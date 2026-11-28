@@ -22,6 +22,12 @@ namespace extensions {
 namespace {
 
 constexpr std::string_view kPrefix = "browserSettings.";
+#if !BUILDFLAG(IS_ANDROID)
+// On desktop, Chromium's preference functions handle it, through PrefMapping
+// (firefox_context_menu_show_event.h).
+constexpr std::string_view kContextMenuShowEvent =
+    "browserSettings.contextMenuShowEvent";
+#endif
 constexpr std::string_view kPeerConnectionEnabled =
     "privacy.network.peerConnectionEnabled";
 
@@ -120,12 +126,10 @@ std::optional<base::Value> Value(Profile& profile, std::string_view key) {
     return base::Value(OverrideDocumentColors(prefs));
   }
   if (key == "contextMenuShowEvent") {
-    // Blink's WebPreferences::context_menu_on_mouse_up.
-#if BUILDFLAG(IS_WIN)
-    return base::Value("mouseup");
-#else
+    // Android, where the menu opens on a long press and set() does nothing,
+    // as in Firefox for Android. On desktop, an add-on sets it
+    // (firefox_context_menu_show_event.h).
     return base::Value("mousedown");
-#endif
   }
 
   // What Chromium always does.
@@ -152,6 +156,11 @@ std::optional<base::Value> Value(Profile& profile, std::string_view key) {
 }  // namespace
 
 bool IsFirefoxBrowserSetting(std::string_view key) {
+#if !BUILDFLAG(IS_ANDROID)
+  if (key == kContextMenuShowEvent) {
+    return false;
+  }
+#endif
   return key.starts_with(kPrefix) || key == kPeerConnectionEnabled;
 }
 

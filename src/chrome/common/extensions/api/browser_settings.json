@@ -4,13 +4,14 @@
 // Firefox add-ons (dubna's webextensions/README.md): Firefox's browserSettings,
 // read-only. get() gives the value (firefox_browser_settings.cc); set() and
 // clear() change nothing, and resolve without a value, where Firefox resolves
-// false. A value is any type, as in Firefox's schema, so that set() doesn't
+// false. On desktop, contextMenuShowEvent is the exception: an add-on sets it
+// (firefox_context_menu_show_event.h), and set() resolves true. A value is any type, as in Firefox's schema, so that set() doesn't
 // throw for a value Firefox takes. Firefox's verticalTabs and colorManagement
 // have no equal here, and add-ons check that they exist.
 [
   {
     "namespace": "browserSettings",
-    "description": "Firefox's browserSettings: the browser's settings, read-only.",
+    "description": "Firefox's browserSettings: the browser's settings, read-only but for contextMenuShowEvent.",
     "dependencies": ["types"],
     "properties": {
       "allowPopupsForUserEvents": {"$ref": "types.ChromeSetting", "value": ["browserSettings.allowPopupsForUserEvents", {"type": "any"}]},

@@ -18,7 +18,9 @@ namespace extensions {
 // whose key starts "browserSettings." (browser_settings.json), so its get(),
 // set() and clear() reach the preference functions, which hand such a key to
 // these instead of a pref. Firefox's privacy.network.peerConnectionEnabled
-// (privacy.json) goes the same way, and is always true.
+// (privacy.json) goes the same way, and is always true. On desktop,
+// contextMenuShowEvent isn't one of them: an add-on sets it, as a pref
+// (firefox_context_menu_show_event.h).
 bool IsFirefoxBrowserSetting(std::string_view key);
 
 // The permission that get() needs: privacy for the privacy setting,
