@@ -13,13 +13,17 @@
 namespace extensions {
 
 bool IsFirefoxAddOn(const Extension& extension) {
-  const base::DictValue* manifest = extension.manifest()->value();
-  if (Manifest::IsUnpackedLocation(extension.location())) {
-    return IsFirefoxAddOnManifest(*manifest);
+  return IsFirefoxAddOn(*extension.manifest());
+}
+
+bool IsFirefoxAddOn(const Manifest& manifest) {
+  const base::DictValue& value = *manifest.value();
+  if (Manifest::IsUnpackedLocation(manifest.location())) {
+    return IsFirefoxAddOnManifest(value);
   }
-  std::string_view gecko_id = GeckoId(*manifest);
+  std::string_view gecko_id = GeckoId(value);
   return !gecko_id.empty() &&
-         extension.id() == ExtensionIdFromGeckoId(gecko_id);
+         manifest.extension_id() == ExtensionIdFromGeckoId(gecko_id);
 }
 
 bool IsFirefoxAddOnManifest(const base::DictValue& manifest) {

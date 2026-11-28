@@ -130,7 +130,7 @@
 # For every extension, a messages.json that isn't an object is a load error,
 # where Chromium crashed in TakeDict().
 # A Firefox add-on gets no warning where Firefox gives none: for the older
-# applications key beside its gecko key, and for an about: host pattern,
+# applications key (IsFirefoxAddOn() of its Manifest), and for an about: host pattern,
 # which is dropped (firefox_host_permissions.h).
 # runtime.getDocumentId() is Firefox's, synchronous: the renderer finds the
 # frame of a window (blink's WebFrame::FromWindowOrNullopt()) or frame
@@ -5051,8 +5051,8 @@
          continue;
        }
 +      // Firefox add-ons (dubna): no warning for Firefox's older name of
-+      // browser_specific_settings beside its gecko key (firefox_add_on.h).
-+      if (item.first == "applications" && IsFirefoxAddOnManifest(value_)) {
++      // browser_specific_settings (firefox_add_on.h).
++      if (item.first == "applications" && IsFirefoxAddOn(*this)) {
 +        continue;
 +      }
  

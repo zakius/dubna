@@ -9,6 +9,7 @@
 namespace extensions {
 
 class Extension;
+class Manifest;
 
 // Firefox add-ons (dubna's webextensions/README.md, "Firefox add-ons only"):
 // whether `extension` gets Firefox's behaviour where Firefox and Chromium
@@ -25,6 +26,10 @@ class Extension;
 //   browser_specific_settings or in the older applications. Only a developer
 //   loads one, and adds the key to get Firefox's behaviour.
 bool IsFirefoxAddOn(const Extension& extension);
+
+// The same, of the extension that `manifest` is for, before the Extension
+// exists.
+bool IsFirefoxAddOn(const Manifest& manifest);
 
 // Whether an unpacked folder with `manifest` is a Firefox add-on, as
 // IsFirefoxAddOn() says of it once loaded: for the checks that read the
