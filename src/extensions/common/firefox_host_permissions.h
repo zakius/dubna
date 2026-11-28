@@ -29,6 +29,12 @@ std::vector<std::string> TakeFirefoxHostPatterns(
     std::string_view key,
     std::vector<std::string>* unhandled);
 
+// Whether a Firefox add-on's host `pattern` is one of the about: scheme,
+// which Firefox's manifest schema drops without a warning, where Chromium
+// warns that the pattern is malformed.
+bool IsQuietFirefoxHostPattern(const Extension& extension,
+                               std::string_view pattern);
+
 }  // namespace extensions
 
 #endif  // EXTENSIONS_COMMON_FIREFOX_HOST_PERMISSIONS_H_

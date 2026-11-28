@@ -55,4 +55,9 @@ std::vector<std::string> TakeFirefoxHostPatterns(
   return patterns;
 }
 
+bool IsQuietFirefoxHostPattern(const Extension& extension,
+                               std::string_view pattern) {
+  return IsFirefoxAddOn(extension) && pattern.starts_with("about:");
+}
+
 }  // namespace extensions

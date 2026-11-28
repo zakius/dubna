@@ -129,6 +129,9 @@
 # unpacked one loads without a locale folder that ICU knows, as in Firefox.
 # For every extension, a messages.json that isn't an object is a load error,
 # where Chromium crashed in TakeDict().
+# A Firefox add-on gets no warning where Firefox gives none: for the older
+# applications key beside its gecko key, and for an about: host pattern,
+# which is dropped (firefox_host_permissions.h).
 # runtime.getDocumentId() is Firefox's, synchronous: the renderer finds the
 # frame of a window (blink's WebFrame::FromWindowOrNullopt()) or frame
 # element and asks the browser for its documentId with a synchronous message
@@ -5020,6 +5023,28 @@
      *error = base::UTF8ToUTF16(utf8_error);
      return false;
    }
+--- a/extensions/common/manifest.cc
++++ b/extensions/common/manifest.cc
+@@ -19,6 +19,7 @@
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/features/feature.h"
+ #include "extensions/common/features/feature_provider.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/install_warning.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handler_helpers.h"
+@@ -313,6 +314,11 @@ void Manifest::ValidateManifest(std::vector<InstallWarning>* warnings) const {
+       if (std::ranges::contains(keys::kIgnoredUnrecognizedKeys, item.first)) {
+         continue;
+       }
++      // Firefox add-ons (dubna): no warning for Firefox's older name of
++      // browser_specific_settings beside its gecko key (firefox_add_on.h).
++      if (item.first == "applications" && IsFirefoxAddOnManifest(value_)) {
++        continue;
++      }
+ 
+       warnings->emplace_back(
+           ErrorUtils::FormatErrorMessage(
 --- a/extensions/common/manifest_handler_registry.cc
 +++ b/extensions/common/manifest_handler_registry.cc
 @@ -11,6 +11,7 @@
@@ -7451,7 +7476,20 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handler.h"
-@@ -285,6 +286,12 @@ bool ParseHelper(Extension* extension,
+@@ -190,6 +191,12 @@ void ParseHostPermissions(Extension* extension,
+       continue;
+     }
+ 
++    // Firefox add-ons (dubna): an about: pattern goes without a warning, as
++    // in Firefox (firefox_host_permissions.h).
++    if (IsQuietFirefoxHostPattern(*extension, permission_str)) {
++      continue;
++    }
++
+     // It's probably an unknown API permission. Do not throw an error so
+     // extensions can retain backwards compatibility (http://crbug.com/42742).
+     extension->AddInstallWarning(
+@@ -285,6 +292,12 @@ bool ParseHelper(Extension* extension,
      ParseHostPermissions(extension, key, host_data, *api_permissions,
                           host_permissions);
    } else {
