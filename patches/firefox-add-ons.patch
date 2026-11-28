@@ -223,9 +223,13 @@
 # pageAction.openPopup() and the menus command _execute_page_action run a
 # Firefox add-on's page action through the window's page action buttons
 # (firefox_page_action_buttons.h), which the desktop browser registers.
-# The popup of a Firefox add-on's Manifest V2 browser_action or page_action
-# with "browser_style": true has Firefox's extension.css, whose body has no
-# margin, so the popup is as large as its content (firefox_browser_style.h).
+# The popup, options_ui page and sidebar of a Firefox add-on's Manifest V2
+# browser_action, page_action, options_ui and sidebar_action with
+# "browser_style" (true by default in options_ui and sidebar_action) have
+# Firefox's extension.css, whose body has no margin, so a popup is as large as
+# its content (firefox_browser_style.h). Blink puts that sheet after the
+# page's own, so its @layer wins over the page's layers, as in Firefox
+# (web_firefox_browser_style.h).
 # On the desktop, a Firefox add-on's onClicked of browserAction, action and
 # pageAction gets Firefox's OnClickData, from the click or key press on the
 # button, and a middle click on the button runs the action: onClicked fires,
@@ -6461,6 +6465,45 @@
    return blink::mojom::WebRtcIpHandlingPolicy::kDefault;
  }
  
+--- a/third_party/blink/renderer/core/css/style_sheet_collection.cc
++++ b/third_party/blink/renderer/core/css/style_sheet_collection.cc
+@@ -28,6 +28,7 @@
+ 
+ #include "third_party/blink/renderer/core/css/style_sheet_collection.h"
+ 
++#include "third_party/blink/public/web/web_firefox_browser_style.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_observable_array_css_style_sheet.h"
+ #include "third_party/blink/renderer/core/css/active_style_sheets.h"
+ #include "third_party/blink/renderer/core/css/css_style_sheet.h"
+@@ -164,6 +165,10 @@ void StyleSheetCollection::PrepareUpdateActiveStyleSheets() {
+   if (!is_shadow_tree_) {
+     for (auto& sheet :
+          GetDocument().GetStyleEngine().InjectedAuthorStyleSheets()) {
++      // Firefox add-ons (dubna): this one comes later, below.
++      if (sheet.first == kWebFirefoxBrowserStyleSheetKey) {
++        continue;
++      }
+       new_active_style_sheets.push_back(std::pair(sheet.second, nullptr));
+     }
+   }
+@@ -192,6 +197,17 @@ void StyleSheetCollection::PrepareUpdateActiveStyleSheets() {
+     }
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's extension.css comes after the
++  // document's sheets (web_firefox_browser_style.h).
++  if (!is_shadow_tree_) {
++    for (auto& sheet :
++         GetDocument().GetStyleEngine().InjectedAuthorStyleSheets()) {
++      if (sheet.first == kWebFirefoxBrowserStyleSheetKey) {
++        new_active_style_sheets.push_back(std::pair(sheet.second, nullptr));
++      }
++    }
++  }
++
+   if (!is_shadow_tree_) {
+     for (CSSStyleSheet* inspector_sheet :
+          GetDocument().GetStyleEngine().InspectorStyleSheets()) {
 --- a/ui/base/BUILD.gn
 +++ b/ui/base/BUILD.gn
 @@ -133,6 +133,8 @@ component("base") {

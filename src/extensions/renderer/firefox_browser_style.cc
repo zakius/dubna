@@ -15,6 +15,7 @@
 #include "extensions/renderer/extension_frame_helper.h"
 #include "third_party/blink/public/platform/web_string.h"
 #include "third_party/blink/public/web/web_document.h"
+#include "third_party/blink/public/web/web_firefox_browser_style.h"
 #include "third_party/blink/public/web/web_local_frame.h"
 #include "ui/base/resource/resource_bundle.h"
 #include "url/gurl.h"
@@ -23,18 +24,22 @@ namespace extensions {
 
 namespace {
 
-bool IsPopup(blink::WebLocalFrame* frame) {
+// The view type of `frame`, if it is a top document.
+mojom::ViewType TopViewType(blink::WebLocalFrame* frame) {
   if (frame->Parent()) {
-    return false;
+    return mojom::ViewType::kInvalid;
   }
   content::RenderFrame* render_frame =
       content::RenderFrame::FromWebFrame(frame);
   ExtensionFrameHelper* helper =
       render_frame ? ExtensionFrameHelper::Get(render_frame) : nullptr;
-  return helper && helper->view_type() == mojom::ViewType::kExtensionPopup;
+  return helper ? helper->view_type() : mojom::ViewType::kInvalid;
 }
 
-bool HasBrowserStyle(const Extension& extension, const GURL& document_url) {
+// Firefox's browser_style defaults to false in browser_action and
+// page_action.
+bool PopupHasBrowserStyle(const Extension& extension,
+                          const GURL& document_url) {
   const base::DictValue* manifest = extension.manifest()->value();
   const base::DictValue* action = manifest->FindDict("browser_action");
   const base::DictValue* page_action = manifest->FindDict("page_action");
@@ -48,20 +53,57 @@ bool HasBrowserStyle(const Extension& extension, const GURL& document_url) {
   return action && action->FindBool("browser_style").value_or(false);
 }
 
+// Firefox's browser_style defaults to true in sidebar_action.
+bool SidebarHasBrowserStyle(const Extension& extension) {
+  const base::DictValue* sidebar =
+      extension.manifest()->value()->FindDict("sidebar_action");
+  return sidebar && sidebar->FindBool("browser_style").value_or(true);
+}
+
+// Firefox's browser_style defaults to true in options_ui, and Firefox
+// ignores it when the options page opens in a tab.
+bool OptionsHasBrowserStyle(const Extension& extension,
+                            const GURL& document_url) {
+  const base::DictValue* options =
+      extension.manifest()->value()->FindDict("options_ui");
+  if (!options || options->FindBool("open_in_tab").value_or(false)) {
+    return false;
+  }
+  const std::string* page = options->FindString("page");
+  return page && extension.ResolveExtensionURL(*page) == document_url &&
+         options->FindBool("browser_style").value_or(true);
+}
+
+bool HasBrowserStyle(blink::WebLocalFrame* frame,
+                     const Extension& extension,
+                     const GURL& document_url) {
+  switch (TopViewType(frame)) {
+    case mojom::ViewType::kExtensionPopup:
+      return PopupHasBrowserStyle(extension, document_url);
+    case mojom::ViewType::kExtensionSidePanel:
+      return SidebarHasBrowserStyle(extension);
+    default:
+      return OptionsHasBrowserStyle(extension, document_url);
+  }
+}
+
 }  // namespace
 
 void InsertFirefoxBrowserStyle(blink::WebLocalFrame* frame,
                                const Extension* extension,
                                const GURL& document_url) {
   if (!extension || !IsFirefoxAddOn(*extension) ||
-      extension->manifest_version() >= 3 || !IsPopup(frame) ||
-      !HasBrowserStyle(*extension, document_url)) {
+      extension->manifest_version() >= 3 ||
+      !HasBrowserStyle(frame, *extension, document_url)) {
     return;
   }
   std::string sheet =
       ui::ResourceBundle::GetSharedInstance().LoadDataResourceString(
           IDR_EXTENSIONS_RENDERER_GENERATED_FIREFOX_EXTENSION_CSS);
-  frame->GetDocument().InsertStyleSheet(blink::WebString::FromUtf8(sheet));
+  blink::WebStyleSheetKey key =
+      blink::WebString::FromAscii(blink::kWebFirefoxBrowserStyleSheetKey);
+  frame->GetDocument().InsertStyleSheet(blink::WebString::FromUtf8(sheet),
+                                        &key);
 }
 
 }  // namespace extensions
