@@ -9,6 +9,7 @@
 #include "base/base64.h"
 #include "base/callback_list.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
@@ -128,13 +129,20 @@ class ConfigService : public net::ProxyConfigService,
 
   // Asks the add-ons for the proxy of a request to `url`, building on the
   // browser's own. As in Firefox, a host on the browser's proxy exceptions
-  // goes direct, without them.
+  // goes direct whatever they answer; they are still asked, as Firefox asks
+  // them before it checks the exceptions. Where Firefox waits for their
+  // answer, such a request doesn't, since the answer changes nothing.
   void Resolve(const GURL& url,
                base::OnceCallback<void(const net::ProxyInfo&)> callback) {
     net::ProxyInfo own = Fallback(url);
     FirefoxProxyRequests* requests = FirefoxProxyRequests::Get(context_);
-    if (!requests || own.did_bypass_proxy()) {
+    if (!requests) {
       std::move(callback).Run(own);
+      return;
+    }
+    if (own.did_bypass_proxy()) {
+      std::move(callback).Run(own);
+      requests->Ask(context_, url, own.proxy_list(), base::DoNothing());
       return;
     }
     requests->Ask(context_, url, own.proxy_list(),
