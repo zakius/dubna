@@ -13,8 +13,10 @@
 //
 // So a Firefox add-on's document_idle injections that would run at that
 // point just before the load event wait with the pending injections, and
-// run after the frame's load event; the 200 ms timer stands for Firefox's
-// idle. Other extensions keep Chromium's timing.
+// run after the frame's load event, or at the 200 ms timer if that comes
+// first: the timer stands for Firefox's idle, and runs them on a page stopped
+// before its load event, which never dispatches one. Other extensions keep
+// Chromium's timing.
 
 #include "content/public/renderer/render_frame.h"
 #include "extensions/common/extension.h"

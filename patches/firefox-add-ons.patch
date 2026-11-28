@@ -6121,17 +6121,25 @@
  }
 --- a/extensions/renderer/script_injection_manager.cc
 +++ b/extensions/renderer/script_injection_manager.cc
-@@ -82,6 +82,9 @@ class ScriptInjectionManager::RFOHelper : public content::RenderFrameObserver {
+@@ -82,6 +82,10 @@ class ScriptInjectionManager::RFOHelper : public content::RenderFrameObserver {
    void DidCreateDocumentElement() override;
    void DidFailProvisionalLoad() override;
    void DidDispatchDOMContentLoadedEvent() override;
 +  // Firefox add-ons (dubna): firefox_document_idle.cc.
 +  void DidHandleOnloadEvents() override;
 +  void RunIdleBeforeLoad();
++  void RunIdleTimeout();
    void WillDetach(blink::DetachReason detach_reason) override;
    void OnDestruct() override;
    void OnStop() override;
-@@ -194,10 +197,23 @@ void ScriptInjectionManager::RFOHelper::DidDispatchDOMContentLoadedEvent() {
+@@ -188,16 +192,40 @@ void ScriptInjectionManager::RFOHelper::DidDispatchDOMContentLoadedEvent() {
+       ->GetTaskRunner(blink::TaskType::kInternalDefault)
+       ->PostDelayedTask(
+           FROM_HERE,
+-          base::BindOnce(&ScriptInjectionManager::RFOHelper::RunIdle,
++          base::BindOnce(&ScriptInjectionManager::RFOHelper::RunIdleTimeout,
+                          weak_factory_.GetWeakPtr()),
+           base::Milliseconds(kScriptIdleTimeoutInMs));
  
    ExtensionFrameHelper::Get(render_frame())
        ->ScheduleAtDocumentIdle(
@@ -6149,6 +6157,17 @@
 +  manager->SetFirefoxIdleBeforeLoad(was_before_load);
 +}
 +
++// The 200 ms timer also runs the Firefox add-ons' injections that wait for a
++// load event, which a stopped page never dispatches.
++void ScriptInjectionManager::RFOHelper::RunIdleTimeout() {
++  // RunIdle() may delete this helper, with its frame.
++  base::WeakPtr<RFOHelper> helper = weak_factory_.GetWeakPtr();
++  RunIdle();
++  if (helper) {
++    manager_->InjectFirefoxIdleScripts(render_frame());
++  }
++}
++
 +void ScriptInjectionManager::RFOHelper::DidHandleOnloadEvents() {
 +  manager_->InjectFirefoxIdleScripts(render_frame());
 +}
@@ -6156,7 +6175,7 @@
  void ScriptInjectionManager::RFOHelper::WillDetach(
      blink::DetachReason detach_reason) {
    // The frame is closing - invalidate.
-@@ -389,6 +405,11 @@ void ScriptInjectionManager::InjectScripts(content::RenderFrame* frame,
+@@ -389,6 +417,11 @@ void ScriptInjectionManager::InjectScripts(content::RenderFrame* frame,
      }
      std::unique_ptr<ScriptInjection> injection(std::move(*iter));
      iter = frame_injections.erase(iter);
