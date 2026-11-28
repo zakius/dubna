@@ -221,6 +221,11 @@
 # window is gone, with the new window the current one, as in Firefox, even if
 # the window system activated another window as it went
 # (firefox_window_activation.h).
+# A Firefox add-on's document_idle injections (content scripts, and
+# tabs.executeScript() and insertCSS() at document_idle) run after the load
+# event, with readyState "complete", as in Firefox, unless the page goes
+# idle first (Chromium's 200 ms after DOMContentLoaded). Chromium runs them
+# just before the load event (firefox_document_idle.cc).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -191,6 +191,7 @@
@@ -5228,7 +5233,7 @@
      "api/core_extensions_renderer_api_provider.cc",
      "api/core_extensions_renderer_api_provider.h",
      "api/declarative_content_hooks_delegate.cc",
-@@ -27,8 +31,24 @@ source_set("renderer") {
+@@ -27,8 +31,27 @@ source_set("renderer") {
      "api/feedback_private_hooks_delegate.h",
      "api/file_system_natives.cc",
      "api/file_system_natives.h",
@@ -5250,10 +5255,13 @@
 +    # Firefox add-ons (dubna): Firefox's storage in the bindings.
 +    "firefox_storage.cc",
 +    "firefox_storage.h",
++
++    # Firefox add-ons (dubna): document_idle scripts wait for the load event.
++    "firefox_document_idle.cc",
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +119,14 @@ source_set("renderer") {
+@@ -99,6 +122,14 @@ source_set("renderer") {
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -5268,7 +5276,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -246,6 +274,29 @@ source_set("renderer") {
+@@ -246,6 +277,29 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -6020,6 +6028,77 @@
      setIcon(details, onIconRetrieved, failureCallback);
    };
  }
+--- a/extensions/renderer/script_injection_manager.cc
++++ b/extensions/renderer/script_injection_manager.cc
+@@ -82,6 +82,9 @@ class ScriptInjectionManager::RFOHelper : public content::RenderFrameObserver {
+   void DidCreateDocumentElement() override;
+   void DidFailProvisionalLoad() override;
+   void DidDispatchDOMContentLoadedEvent() override;
++  // Firefox add-ons (dubna): firefox_document_idle.cc.
++  void DidHandleOnloadEvents() override;
++  void RunIdleBeforeLoad();
+   void WillDetach(blink::DetachReason detach_reason) override;
+   void OnDestruct() override;
+   void OnStop() override;
+@@ -194,10 +197,23 @@ void ScriptInjectionManager::RFOHelper::DidDispatchDOMContentLoadedEvent() {
+ 
+   ExtensionFrameHelper::Get(render_frame())
+       ->ScheduleAtDocumentIdle(
+-          base::BindOnce(&ScriptInjectionManager::RFOHelper::RunIdle,
++          base::BindOnce(&ScriptInjectionManager::RFOHelper::RunIdleBeforeLoad,
+                          weak_factory_.GetWeakPtr()));
+ }
+ 
++// Firefox add-ons (dubna): firefox_document_idle.cc.
++void ScriptInjectionManager::RFOHelper::RunIdleBeforeLoad() {
++  // RunIdle() may delete this helper, with its frame.
++  ScriptInjectionManager* manager = manager_;
++  bool was_before_load = manager->SetFirefoxIdleBeforeLoad(true);
++  RunIdle();
++  manager->SetFirefoxIdleBeforeLoad(was_before_load);
++}
++
++void ScriptInjectionManager::RFOHelper::DidHandleOnloadEvents() {
++  manager_->InjectFirefoxIdleScripts(render_frame());
++}
++
+ void ScriptInjectionManager::RFOHelper::WillDetach(
+     blink::DetachReason detach_reason) {
+   // The frame is closing - invalidate.
+@@ -389,6 +405,11 @@ void ScriptInjectionManager::InjectScripts(content::RenderFrame* frame,
+     }
+     std::unique_ptr<ScriptInjection> injection(std::move(*iter));
+     iter = frame_injections.erase(iter);
++    // Firefox add-ons (dubna): firefox_document_idle.cc.
++    if (WaitsForFirefoxLoadEvent(run_location, *injection)) {
++      pending_injections_.push_back(std::move(injection));
++      continue;
++    }
+     TryToInject(std::move(injection), run_location, &scripts_run_info);
+   }
+ 
+--- a/extensions/renderer/script_injection_manager.h
++++ b/extensions/renderer/script_injection_manager.h
+@@ -119,6 +119,19 @@ class ScriptInjectionManager : public UserScriptSetManager::Observer {
+                    mojom::RunLocation run_location,
+                    ScriptsRunInfo* scripts_run_info);
+ 
++  // Firefox add-ons (dubna): a Firefox add-on's document_idle injections
++  // don't run at Chromium's idle point just before the load event, but after
++  // the load event (firefox_document_idle.cc). RFOHelper sets
++  // SetFirefoxIdleBeforeLoad(true) while it runs that idle point, and the
++  // call returns the value before. WaitsForFirefoxLoadEvent() tells
++  // InjectScripts() which injections wait with the pending ones, and
++  // InjectFirefoxIdleScripts() runs them after the frame's load event.
++  bool SetFirefoxIdleBeforeLoad(bool before_load);
++  bool WaitsForFirefoxLoadEvent(mojom::RunLocation run_location,
++                                const ScriptInjection& injection) const;
++  void InjectFirefoxIdleScripts(content::RenderFrame* frame);
++  bool firefox_idle_before_load_ = false;
++
+   // The map of active web frames to their corresponding statuses. The
+   // RunLocation of the frame corresponds to the last location that has ran.
+   FrameStatusMap frame_statuses_;
 --- a/extensions/renderer/set_icon_natives.cc
 +++ b/extensions/renderer/set_icon_natives.cc
 @@ -12,6 +12,8 @@
