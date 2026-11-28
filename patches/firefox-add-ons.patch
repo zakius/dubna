@@ -127,6 +127,8 @@
 # A Firefox add-on's default_locale folder can be named as its language tag,
 # "en-US", where Chromium reads "en_US" (firefox_locale_files.h), and an
 # unpacked one loads without a locale folder that ICU knows, as in Firefox.
+# For every extension, a messages.json that isn't an object is a load error,
+# where Chromium crashed in TakeDict().
 # runtime.getDocumentId() is Firefox's, synchronous: the renderer finds the
 # frame of a window (blink's WebFrame::FromWindowOrNullopt()) or frame
 # element and asks the browser for its documentId with a synchronous message
@@ -4946,7 +4948,7 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/message_bundle.h"
-@@ -66,8 +68,11 @@ std::optional<base::DictValue> LoadMessageFile(
+@@ -66,16 +68,23 @@ std::optional<base::DictValue> LoadMessageFile(
      const LanguageTag& locale,
      std::string* error,
      extension_l10n_util::GzippedMessagesPermission gzip_permission) {
@@ -4960,7 +4962,20 @@
  
    std::optional<base::DictValue> dictionary;
    if (base::PathExists(file_path)) {
-@@ -271,6 +276,19 @@ bool LocalizeManifest(const extensions::MessageBundle& messages,
+     JSONFileValueDeserializer messages_deserializer(file_path);
+     std::unique_ptr<base::Value> value =
+         messages_deserializer.Deserialize(nullptr, error);
+-    if (value) {
++    // Firefox add-ons (dubna): a messages.json that isn't an object is an
++    // error, not a crash in TakeDict().
++    if (value && value->is_dict()) {
+       dictionary = std::move(*value).TakeDict();
++    } else if (value) {
++      *error = "Expected an object.";
+     }
+   } else if (gzip_permission == extension_l10n_util::GzippedMessagesPermission::
+                                     kAllowForTrustedSource ||
+@@ -271,6 +280,19 @@ bool LocalizeManifest(const extensions::MessageBundle& messages,
    if (!LocalizeManifestValue(keys::kDescription, messages, manifest, error))
      return false;
  
@@ -4980,7 +4995,7 @@
    // Returns the key for the "default_title" entry in the given
    // `action_key`'s manifest entry.
    auto get_title_key = [](const char* action_key) {
-@@ -527,6 +545,12 @@ extensions::MessageBundle* LoadMessageCatalogs(
+@@ -527,6 +549,12 @@ extensions::MessageBundle* LoadMessageCatalogs(
      // Skip all parent locales that are not supplied.
      base::FilePath this_locale_path =
          locale_path.AppendASCII(fallback_locale.ToLegacyICUFormat());
@@ -4993,7 +5008,7 @@
      if (!base::PathExists(this_locale_path)) {
        continue;
      }
-@@ -621,6 +645,11 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+@@ -621,6 +649,11 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
    // TODO(crbug.com/41317803): Continue removing std::string errors and
    // replacing with std::u16string.
    if (valid_locales.empty()) {
