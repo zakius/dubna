@@ -124,6 +124,9 @@
 # any name ("jp"), placeholders that Chromium refused load as Firefox reads
 # them (firefox_locale_files.h), and i18n.getMessage() puts in substitutions
 # as Firefox does (firefox_i18n_substitutions.h).
+# A Firefox add-on's default_locale folder can be named as its language tag,
+# "en-US", where Chromium reads "en_US" (firefox_locale_files.h), and an
+# unpacked one loads without a locale folder that ICU knows, as in Firefox.
 # runtime.getDocumentId() is Firefox's, synchronous: the renderer finds the
 # frame of a window (blink's WebFrame::FromWindowOrNullopt()) or frame
 # element and asks the browser for its documentId with a synchronous message
@@ -4934,7 +4937,30 @@
      *error = errors::kInvalidVersion;
 --- a/extensions/common/extension_l10n_util.cc
 +++ b/extensions/common/extension_l10n_util.cc
-@@ -271,6 +271,19 @@ bool LocalizeManifest(const extensions::MessageBundle& messages,
+@@ -37,6 +37,8 @@
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extensions_client.h"
+ #include "extensions/common/file_util.h"
++#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_locale_files.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/message_bundle.h"
+@@ -66,8 +68,11 @@ std::optional<base::DictValue> LoadMessageFile(
+     const LanguageTag& locale,
+     std::string* error,
+     extension_l10n_util::GzippedMessagesPermission gzip_permission) {
+-  base::FilePath file_path = locale_path.AppendASCII(locale.ToLegacyICUFormat())
+-                                 .Append(extensions::kMessagesFilename);
++  // Firefox add-ons (dubna): the folder that LoadMessageCatalogs() found
++  // (firefox_locale_files.h).
++  base::FilePath file_path =
++      extensions::FirefoxLocaleFolder(locale_path, locale)
++          .Append(extensions::kMessagesFilename);
+ 
+   std::optional<base::DictValue> dictionary;
+   if (base::PathExists(file_path)) {
+@@ -271,6 +276,19 @@ bool LocalizeManifest(const extensions::MessageBundle& messages,
    if (!LocalizeManifestValue(keys::kDescription, messages, manifest, error))
      return false;
  
@@ -4954,6 +4980,31 @@
    // Returns the key for the "default_title" entry in the given
    // `action_key`'s manifest entry.
    auto get_title_key = [](const char* action_key) {
+@@ -527,6 +545,12 @@ extensions::MessageBundle* LoadMessageCatalogs(
+     // Skip all parent locales that are not supplied.
+     base::FilePath this_locale_path =
+         locale_path.AppendASCII(fallback_locale.ToLegacyICUFormat());
++    // Firefox add-ons (dubna): the default locale's folder can be named as its
++    // language tag, "en-US" (firefox_locale_files.h).
++    if (fallback_locale == default_locale) {
++      this_locale_path =
++          extensions::FirefoxLocaleFolder(locale_path, fallback_locale);
++    }
+     if (!base::PathExists(this_locale_path)) {
+       continue;
+     }
+@@ -621,6 +645,11 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+   // TODO(crbug.com/41317803): Continue removing std::string errors and
+   // replacing with std::u16string.
+   if (valid_locales.empty()) {
++    // Firefox add-ons (dubna): an unpacked add-on loads without a locale
++    // folder that ICU knows, as in Firefox (firefox_add_on.h).
++    if (extensions::IsFirefoxAddOnManifest(manifest)) {
++      return true;
++    }
+     *error = base::UTF8ToUTF16(utf8_error);
+     return false;
+   }
 --- a/extensions/common/manifest_handler_registry.cc
 +++ b/extensions/common/manifest_handler_registry.cc
 @@ -11,6 +11,7 @@

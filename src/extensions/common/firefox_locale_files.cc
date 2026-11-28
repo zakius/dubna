@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "base/files/file_util.h"
+#include "base/i18n/language_tag.h"
 #include "base/notreached.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -53,6 +55,15 @@ std::string FirefoxPlaceholderContent(const base::Value& placeholder) {
           ? placeholder.GetDict().Find(MessageBundle::kContentKey)
           : nullptr;
   return content ? JavaScriptString(*content) : std::string();
+}
+
+base::FilePath FirefoxLocaleFolder(const base::FilePath& locales_path,
+                                   const base::i18n::LanguageTag& locale) {
+  base::FilePath folder = locales_path.AppendASCII(locale.ToLegacyICUFormat());
+  if (base::PathExists(folder)) {
+    return folder;
+  }
+  return locales_path.AppendASCII(locale.tag_string());
 }
 
 }  // namespace extensions

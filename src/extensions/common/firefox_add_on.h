@@ -4,6 +4,8 @@
 #ifndef EXTENSIONS_COMMON_FIREFOX_ADD_ON_H_
 #define EXTENSIONS_COMMON_FIREFOX_ADD_ON_H_
 
+#include "base/values.h"
+
 namespace extensions {
 
 class Extension;
@@ -23,6 +25,11 @@ class Extension;
 //   browser_specific_settings or in the older applications. Only a developer
 //   loads one, and adds the key to get Firefox's behaviour.
 bool IsFirefoxAddOn(const Extension& extension);
+
+// Whether an unpacked folder with `manifest` is a Firefox add-on, as
+// IsFirefoxAddOn() says of it once loaded: for the checks that read the
+// manifest before an Extension exists.
+bool IsFirefoxAddOnManifest(const base::DictValue& manifest);
 
 }  // namespace extensions
 

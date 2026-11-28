@@ -15,12 +15,16 @@ namespace extensions {
 bool IsFirefoxAddOn(const Extension& extension) {
   const base::DictValue* manifest = extension.manifest()->value();
   if (Manifest::IsUnpackedLocation(extension.location())) {
-    return manifest->FindDictByDottedPath("browser_specific_settings.gecko") ||
-           manifest->FindDictByDottedPath("applications.gecko");
+    return IsFirefoxAddOnManifest(*manifest);
   }
   std::string_view gecko_id = GeckoId(*manifest);
   return !gecko_id.empty() &&
          extension.id() == ExtensionIdFromGeckoId(gecko_id);
+}
+
+bool IsFirefoxAddOnManifest(const base::DictValue& manifest) {
+  return manifest.FindDictByDottedPath("browser_specific_settings.gecko") ||
+         manifest.FindDictByDottedPath("applications.gecko");
 }
 
 }  // namespace extensions
