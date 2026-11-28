@@ -1,10 +1,20 @@
 {
- "date": "2026-11-27",
+ "date": "2026-11-28",
  "browser": "oganesson 158.0.8127.88 (Chromium 158.0.8127.88)",
- "passing": 32,
- "ported": 108,
+ "passing": 40,
+ "ported": 111,
  "total": 843,
  "tests": {
+  "browser/components/extensions/test/browser/browser_ext_browserAction_click_types.js": {
+   "port": "firefox/browser_ext_browserAction_click_types.py",
+   "passed": false,
+   "error": "FAIL: test_03_clickData_MV3 (firefox.browser_ext_browserAction_click_types.BrowserActionClickTypesTest.test_03_clickData_MV3): AssertionError: timed out after 30s waiting for the event page to stop",
+   "passing": [
+    "test_01_clickData_MV2",
+    "test_02_clickData_MV2_eventpage",
+    "test_04_clickData_reset_MV2"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_browserAction_context.js": {
    "port": "firefox/browser_ext_browserAction_context.py",
    "passed": false,
@@ -16,27 +26,49 @@
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_getUserSettings.js": {
    "port": "firefox/browser_ext_browserAction_getUserSettings.py",
-   "passed": false,
-   "error": "FAIL: test_03_browserAction_getUserSettings_default_area (firefox.browser_ext_browserAction_getUserSettings.BrowserActionGetUserSettingsTest.test_03_browserAction_getUserSettings_default_area): AssertionError: browser.test: isOnToolbar should be true when one of ['navbar', 'tabstrip', 'personaltoolb",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_browserAction_getUserSettings",
     "test_02_action_getUserSettings",
+    "test_03_browserAction_getUserSettings_default_area",
+    "test_04_action_getUserSettings_default_area",
     "test_05_browserAction_getUserSettings_menupanel_default_area",
     "test_06_action_getUserSettings_menupanel_default_area"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_onUserSettingsChanged.js": {
    "port": "firefox/browser_ext_browserAction_onUserSettingsChanged.py",
-   "passed": false,
-   "error": "FAIL: test_01_browserAction_onUserSettingsChanged (firefox.browser_ext_browserAction_onUserSettingsChanged.BrowserActionOnUserSettingsChangedTest.test_01_browserAction_onUserSettingsChanged): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (i",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_02_action_onUserSettingsChanged"
+    "test_01_browserAction_onUserSettingsChanged",
+    "test_02_action_onUserSettingsChanged",
+    "test_03_browserAction_onUserSettingsChanged_default_area",
+    "test_04_action_onUserSettingsChanged_default_area"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_popup.js": {
    "port": "firefox/browser_ext_browserAction_popup.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_browser_action_in_toolbar",
+    "test_02_browser_action_in_panel"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_browserAction_popup_resize.js": {
+   "port": "firefox/browser_ext_browserAction_popup_resize.py",
    "passed": false,
-   "error": "FAIL: test_01_browser_action_in_toolbar (firefox.browser_ext_browserAction_popup.BrowserActionPopupTest.test_01_browser_action_in_toolbar): AssertionError: timed out after 30s waiting for the message 'browserAction-onClicked'; the add-ons logged: []",
+   "error": "FAIL: test_02_browser_action_menu_resize_standards (firefox.browser_ext_browserAction_popup_resize.BrowserActionPopupResizeTest.test_02_browser_action_menu_resize_standards): AssertionError: browser.test: Browser height should increase (448 > 600) | Window height should increase (448 >= 600) | Panel",
+   "passing": [
+    "test_01_browser_action_popup_resize"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_browserAction_popup_resize_bottom.js": {
+   "port": "firefox/browser_ext_browserAction_popup_resize_bottom.py",
+   "passed": false,
+   "error": "FAIL: test_01_browser_action_menu_resize_bottom_arrow (firefox.browser_ext_browserAction_popup_resize_bottom.BrowserActionPopupResizeBottomTest.test_01_browser_action_menu_resize_bottom_arrow): AssertionError: timed out after 15s waiting for the add-on's popup",
    "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_simple.js": {
@@ -57,14 +89,16 @@
   },
   "browser/components/extensions/test/browser/browser_ext_commands_getAll.js": {
    "port": "firefox/browser_ext_commands_getAll.py",
-   "passed": false,
-   "error": "ERROR: test_01_get_all (firefox.browser_ext_commands_getAll.CommandsGetAllTest.test_01_get_all): RuntimeError: Extensions.loadUnpacked: {'code': -32600, 'message': \"Unknown platform for 'command[2]': android. Valid values are: 'windows', 'mac' 'chromeos', 'linux' and 'default'.\"}",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_get_all"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_commands_onCommand.js": {
    "port": "firefox/browser_ext_commands_onCommand.py",
    "passed": false,
-   "error": "FAIL: test_01_user_defined_commands (firefox.browser_ext_commands_onCommand.CommandsOnCommandTest.test_01_user_defined_commands): AssertionError: browser.test: the unrecognized property is warned about - Actual: [] | Expected onCommand listener to fire with the correct name: toggle-ctrl-shift-1 - Ex",
+   "error": "FAIL: test_01_user_defined_commands (firefox.browser_ext_commands_onCommand.CommandsOnCommandTest.test_01_user_defined_commands): AssertionError: browser.test: the unrecognized property is warned about - Actual: []",
    "passing": [
     "test_02_commands_event_page"
    ]
@@ -338,14 +372,21 @@
   "browser/components/extensions/test/browser/browser_ext_pageAction_activeTab.js": {
    "port": "firefox/browser_ext_pageAction_activeTab.py",
    "passed": false,
-   "error": "FAIL: test_01_middle_click_with_activeTab (firefox.browser_ext_pageAction_activeTab.PageActionActiveTabTest.test_01_middle_click_with_activeTab): AssertionError: timed out after 30s waiting for the message 'onClick'; the add-ons logged: []",
-   "passing": []
+   "error": "FAIL: test_02_middle_click_without_activeTab (firefox.browser_ext_pageAction_activeTab.PageActionActiveTabTest.test_02_middle_click_without_activeTab): AssertionError: browser.test: Promise rejected, expecting rejection to match '\"Missing host permission for the tab\"', got 'Error: Cannot access cont",
+   "passing": [
+    "test_01_middle_click_with_activeTab"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_pageAction_click_types.js": {
    "port": "firefox/browser_ext_pageAction_click_types.py",
-   "passed": false,
-   "error": "FAIL: test_01_clickData_MV2 (firefox.browser_ext_pageAction_click_types.PageActionClickTypesTest.test_01_clickData_MV2): AssertionError: timed out after 30s waiting for the message 'onClick'; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_clickData_MV2",
+    "test_02_clickData_MV2_eventPage",
+    "test_03_clickData_reset_MV2",
+    "test_04_clickData_reset_MV2_eventPage"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_pageAction_context.js": {
    "port": "firefox/browser_ext_pageAction_context.py",
@@ -366,9 +407,10 @@
   },
   "browser/components/extensions/test/browser/browser_ext_pageAction_popup.js": {
    "port": "firefox/browser_ext_pageAction_popup.py",
-   "passed": false,
-   "error": "FAIL: test_01_page_action_popup (firefox.browser_ext_pageAction_popup.PageActionPopupTest.test_01_page_action_popup): AssertionError: timed out after 30s waiting for the add-on's next step; the add-ons logged: []",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_page_action_popup",
     "test_02_page_action_security"
    ]
   },
@@ -383,8 +425,10 @@
   "browser/components/extensions/test/browser/browser_ext_pageAction_popup_resize.js": {
    "port": "firefox/browser_ext_pageAction_popup_resize.py",
    "passed": false,
-   "error": "FAIL: test_01_page_action_popup_resize (firefox.browser_ext_pageAction_popup_resize.PageActionPopupResizeTest.test_01_page_action_popup_resize): AssertionError: browser.test: Panel window should be 200px tall - Expected: 200, Actual: 216 | Panel window should be 200px wide - Actual: 216 | Panel wind",
-   "passing": []
+   "error": "FAIL: test_02_page_action_popup_reflow (firefox.browser_ext_pageAction_popup_resize.PageActionPopupResizeTest.test_02_page_action_popup_reflow): AssertionError: browser.test: Panel window should be 800px wide - Expected: 800, Actual: 94 | Panel body should be 800px wide - Expected: 800, Actual: 94 |",
+   "passing": [
+    "test_01_page_action_popup_resize"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_pageAction_show_matches.js": {
    "port": "firefox/browser_ext_pageAction_show_matches.py",
@@ -480,7 +524,7 @@
   "browser/components/extensions/test/xpcshell/test_ext_manifest_commands.js": {
    "port": "firefox/test_ext_manifest_commands.py",
    "passed": false,
-   "error": "FAIL: test_01_manifest_commands (firefox.test_ext_manifest_commands.ManifestCommandsTest.test_01_manifest_commands): AssertionError: browser.test: Command+Y: There should be no manifest errors. - Actual: Extensions.loadUnpacked: {'code': -32600, 'message': \"Invalid value for 'commands[1].suggested_k",
+   "error": "FAIL: test_01_manifest_commands (firefox.test_ext_manifest_commands.ManifestCommandsTest.test_01_manifest_commands): AssertionError: browser.test: The manifest error 'Extensions.loadUnpacked: {\\'code\\': -32600, \\'message\\': \"Invalid value for \\'commands[1].default\\': Shift+Y.\"}' must contain 'Error ",
    "passing": []
   },
   "browser/components/extensions/test/xpcshell/test_ext_menu_startup.js": {
@@ -519,9 +563,10 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_browserAction_onUserSettingsChanged.html": {
    "port": "firefox/test_ext_browserAction_onUserSettingsChanged.py",
-   "passed": false,
-   "error": "FAIL: test_01_browserAction_onUserSettingsChanged (firefox.test_ext_browserAction_onUserSettingsChanged.BrowserActionOnUserSettingsChangedTest.test_01_browserAction_onUserSettingsChanged): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in p",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_browserAction_onUserSettingsChanged",
     "test_02_action_onUserSettingsChanged"
    ]
   },
@@ -530,13 +575,14 @@
    "passed": false,
    "error": "FAIL: test_01_overrideDocumentColors_always (firefox.test_ext_browserSettings_overrideDocumentColors.OverrideDocumentColorsTest.test_01_overrideDocumentColors_always): AssertionError: browser.test: Bg color from user - Expected: rgb(45, 50, 54), Actual: rgb(12, 34, 56) | Fg color from user - Expecte",
    "passing": [
+    "test_02_overrideDocumentColors_never",
     "test_04_with_css_cascade_layers_and_important"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies.html": {
    "port": "firefox/test_ext_cookies.py",
    "passed": false,
-   "error": "FAIL: test_01_cookies (firefox.test_ext_cookies.CookiesTest.test_01_cookies): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) Error: Invalid cookie store id: \"invalid_id\".\", source: chrome-extension://jiapakcimjjokkkemdnoidjhlage",
+   "error": "FAIL: test_01_cookies (firefox.test_ext_cookies.CookiesTest.test_01_cookies): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) Error: Invalid cookie store id: \"invalid_id\".\", source: chrome-extension://mgngkoplagplpcagfkohengmjbhg",
    "passing": []
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_expiry.html": {
@@ -667,7 +713,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://lmkadchbkijaelieadklehpkaeleldhf/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
+   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://jcolpfnpondbdppkoneodfcnbmlgbjae/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
    "passing": [
     "test_01_setup",
     "test_04_cookies_background",
@@ -756,7 +802,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_privacy.js": {
    "port": "firefox/test_ext_privacy.py",
    "passed": false,
-   "error": "FAIL: test_01_privacy (firefox.test_ext_privacy.PrivacyTest.test_01_privacy): AssertionError: timed out after 30s waiting for the message 'gotData'; the add-ons logged: ['\"Uncaught (in promise) Error: You do not have permission to access incognito preferences.\", source: chrome-extension://biblfjgkfe",
+   "error": "FAIL: test_01_privacy (firefox.test_ext_privacy.PrivacyTest.test_01_privacy): AssertionError: timed out after 30s waiting for the message 'gotData'; the add-ons logged: ['\"Uncaught (in promise) Error: You do not have permission to access incognito preferences.\", source: chrome-extension://jippjloono",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_privacy_disable.js": {
@@ -823,13 +869,17 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_script_filenames.js": {
    "port": "firefox/test_ext_script_filenames.py",
-   "passed": false,
-   "error": "FAIL: test_03_bg_script_injects_script_with_invalid_ext (firefox.test_ext_script_filenames.ScriptFilenamesTest.test_03_bg_script_injects_script_with_invalid_ext): AssertionError: browser.test: this should not be executed",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_content_script_filename_without_extension",
     "test_02_content_script_filename_with_invalid_extension",
+    "test_03_bg_script_injects_script_with_invalid_ext",
     "test_04_background_scripts",
-    "test_07_background_script_registers_content_script"
+    "test_05_background_page_injects_scripts_inline",
+    "test_06_background_page_injects_scripts",
+    "test_07_background_script_registers_content_script",
+    "test_08_web_accessible_resources"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_scripting_mv2.js": {
@@ -886,7 +936,7 @@
   "toolkit/components/extensions/test/xpcshell/test_proxy_failover.js": {
    "port": "firefox/test_proxy_failover.py",
    "passed": false,
-   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://hjfdfhlokpgfgmipdjcpjfjnighn",
+   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://kbdmnjkfjlhfkpgkchhacmbndiln",
    "passing": [
     "test_01_failover_content_direct",
     "test_02_failover_content"
