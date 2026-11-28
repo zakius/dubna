@@ -5023,6 +5023,19 @@
      *error = base::UTF8ToUTF16(utf8_error);
      return false;
    }
+@@ -630,6 +663,12 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+   // Performance thus isn't of utmost importance here, but gathering all errors
+   // in all languages at once provides a comprehensive view to extension devs.
+   for (const auto& locale : valid_locales) {
++    // Firefox add-ons (dubna): only a Firefox add-on's folder named as its
++    // language tag is read (firefox_locale_files.h); Chromium skips it.
++    if (!extensions::IsFirefoxAddOnManifest(manifest) &&
++        !base::PathExists(locale_path.AppendASCII(locale.ToLegacyICUFormat()))) {
++      continue;
++    }
+     std::string locale_error;
+     std::unique_ptr<extensions::MessageBundle> bundle(LoadMessageCatalogs(
+         locale_path, locale, GzippedMessagesPermission::kDisallow,
 --- a/extensions/common/manifest.cc
 +++ b/extensions/common/manifest.cc
 @@ -19,6 +19,7 @@
