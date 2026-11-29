@@ -51,6 +51,11 @@ struct Container {
   // The color to draw the container in.
   SkColor color_value() const;
 
+  // Whether `icon` is one of the icon names below.
+  static bool IsKnownIcon(std::string_view icon);
+  // Whether `color` is one of the color names below.
+  static bool IsKnownColor(std::string_view color);
+
   std::string id;
   std::string name;
   // Firefox's icon names: "fingerprint", "briefcase", "dollar", "cart",

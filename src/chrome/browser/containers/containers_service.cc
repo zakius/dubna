@@ -173,6 +173,15 @@ void ContainersService::RemoveObserver(Observer* observer) {
   observers_.RemoveObserver(observer);
 }
 
+void ContainersService::SetContainers(
+    const std::vector<Container>& containers) {
+  base::ListValue list;
+  for (const Container& container : containers) {
+    list.Append(container.ToDict());
+  }
+  profile_->GetPrefs()->SetList(kContainersList, std::move(list));
+}
+
 std::optional<Container> ContainersService::Get(std::string_view id) const {
   for (const Container& container : containers_) {
     if (container.id == id) {

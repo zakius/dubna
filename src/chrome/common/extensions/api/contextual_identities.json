@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 
 // Firefox add-ons (dubna's webextensions/README.md): Firefox's
-// contextualIdentities API, read only, over the browser's containers
-// (//chrome/browser/containers). create, update, remove and move are #103.
+// contextualIdentities API over the browser's containers
+// (//chrome/browser/containers).
 [
   {
     "namespace": "contextualIdentities",
@@ -54,6 +54,78 @@
         "returns_async": {
           "name": "callback",
           "parameters": [{"name": "identity", "$ref": "ContextualIdentity"}]
+        }
+      },
+      {
+        "name": "create",
+        "type": "function",
+        "description": "Adds a container to the end of the user's list.",
+        "parameters": [
+          {
+            "name": "details",
+            "type": "object",
+            "properties": {
+              "name": {"type": "string"},
+              "color": {"type": "string", "description": "Firefox's color name."},
+              "icon": {"type": "string", "description": "Firefox's icon name."}
+            }
+          }
+        ],
+        "returns_async": {
+          "name": "callback",
+          "parameters": [{"name": "identity", "$ref": "ContextualIdentity"}]
+        }
+      },
+      {
+        "name": "update",
+        "type": "function",
+        "description": "Changes a container's name, color or icon.",
+        "parameters": [
+          {"name": "cookieStoreId", "type": "string"},
+          {
+            "name": "details",
+            "type": "object",
+            "properties": {
+              "name": {"type": "string", "optional": true},
+              "color": {"type": "string", "optional": true, "description": "Firefox's color name."},
+              "icon": {"type": "string", "optional": true, "description": "Firefox's icon name."}
+            }
+          }
+        ],
+        "returns_async": {
+          "name": "callback",
+          "parameters": [{"name": "identity", "$ref": "ContextualIdentity"}]
+        }
+      },
+      {
+        "name": "move",
+        "type": "function",
+        "description": "Moves containers, in the user's order, to a position in the list of the others, or to its end at -1.",
+        "parameters": [
+          {
+            "name": "cookieStoreIds",
+            "choices": [
+              {"type": "string"},
+              {"type": "array", "items": {"type": "string"}}
+            ]
+          },
+          {"name": "position", "type": "integer"}
+        ],
+        "returns_async": {
+          "name": "callback",
+          "parameters": []
+        }
+      },
+      {
+        "name": "remove",
+        "type": "function",
+        "description": "Deletes a container, as the user does in Settings: its tabs close and its storage goes.",
+        "parameters": [
+          {"name": "cookieStoreId", "type": "string"}
+        ],
+        "returns_async": {
+          "name": "callback",
+          "parameters": [{"name": "identity", "$ref": "ContextualIdentity", "description": "The container as it was."}]
         }
       }
     ],

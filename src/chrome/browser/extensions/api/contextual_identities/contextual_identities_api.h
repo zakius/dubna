@@ -18,8 +18,9 @@ class Profile;
 namespace extensions {
 
 // Firefox add-ons (dubna's webextensions/README.md): Firefox's
-// contextualIdentities API over the user's containers, read only. Fires
-// onCreated, onUpdated and onRemoved when the user's list changes.
+// contextualIdentities API over the user's containers. Fires onCreated,
+// onUpdated and onRemoved when the user's list changes, from Settings, sync
+// or an add-on.
 class ContextualIdentitiesAPI : public BrowserContextKeyedAPI,
                                 public containers::ContainersService::Observer {
  public:
@@ -72,6 +73,44 @@ class ContextualIdentitiesGetFunction : public ExtensionFunction {
 
  protected:
   ~ContextualIdentitiesGetFunction() override = default;
+  ResponseAction Run() override;
+};
+
+// Changes the user's list as Settings does (ContainersService::SetContainers),
+// so that a deleted container's tabs close.
+class ContextualIdentitiesCreateFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("contextualIdentities.create", UNKNOWN)
+
+ protected:
+  ~ContextualIdentitiesCreateFunction() override = default;
+  ResponseAction Run() override;
+};
+
+class ContextualIdentitiesUpdateFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("contextualIdentities.update", UNKNOWN)
+
+ protected:
+  ~ContextualIdentitiesUpdateFunction() override = default;
+  ResponseAction Run() override;
+};
+
+class ContextualIdentitiesMoveFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("contextualIdentities.move", UNKNOWN)
+
+ protected:
+  ~ContextualIdentitiesMoveFunction() override = default;
+  ResponseAction Run() override;
+};
+
+class ContextualIdentitiesRemoveFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("contextualIdentities.remove", UNKNOWN)
+
+ protected:
+  ~ContextualIdentitiesRemoveFunction() override = default;
   ResponseAction Run() override;
 };
 

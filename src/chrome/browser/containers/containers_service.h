@@ -70,6 +70,10 @@ class ContainersService : public KeyedService,
   // The user's containers, in their order.
   const std::vector<Container>& GetContainers() const { return containers_; }
 
+  // Sets the user's list, as Settings does: a container left out is deleted,
+  // its tabs closed and its storage gone, as above.
+  void SetContainers(const std::vector<Container>& containers);
+
   // Container `id`: one of the user's, a temporary one, or a deleted one that
   // a tab is still in.
   std::optional<Container> Get(std::string_view id) const;
