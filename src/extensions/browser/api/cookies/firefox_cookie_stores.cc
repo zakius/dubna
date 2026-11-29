@@ -1,0 +1,266 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#include "extensions/browser/api/cookies/firefox_cookie_stores.h"
+
+#include <optional>
+#include <set>
+#include <utility>
+
+#include "base/functional/bind.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/no_destructor.h"
+#include "base/strings/strcat.h"
+#include "base/values.h"
+#include "content/public/browser/browser_context.h"
+#include "content/public/browser/containers_partition.h"
+#include "content/public/browser/render_process_host.h"
+#include "content/public/browser/security_principal.h"
+#include "content/public/browser/site_instance.h"
+#include "content/public/browser/storage_partition.h"
+#include "content/public/browser/storage_partition_config.h"
+#include "content/public/browser/web_contents.h"
+#include "extensions/browser/api/cookies/cookies_api_delegate.h"
+#include "extensions/browser/api/extensions_api_client.h"
+#include "extensions/browser/extensions_browser_client.h"
+#include "extensions/browser/firefox_content_script_stores.h"
+#include "extensions/common/error_utils.h"
+#include "extensions/common/event_args.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/firefox_add_on.h"
+#include "extensions/common/firefox_cookie_store.h"
+#include "mojo/public/cpp/bindings/receiver.h"
+
+namespace extensions::firefox_cookie_stores {
+
+namespace {
+
+// Firefox's messages.
+constexpr char kInvalidStoreError[] = "Invalid cookie store id: \"*\"";
+constexpr char kPrivateStoreError[] =
+    "Extension disallowed access to the private cookies storeId.";
+
+void (*g_mark_used)(content::BrowserContext* context,
+                    std::string_view id) = nullptr;
+
+// Every ContainerListeners, which ParseStore() tells of the partitions it
+// loads, so that they hear of the change it makes there.
+std::set<ContainerListeners*>& AllListeners() {
+  static base::NoDestructor<std::set<ContainerListeners*>> listeners;
+  return *listeners;
+}
+
+// The cookie store of pages in the storage partition `config` of `context`,
+// as Firefox's cookieStoreId.
+std::string StoreIdOf(content::BrowserContext* context,
+                      const content::StoragePartitionConfig& config) {
+  if (context->IsOffTheRecord()) {
+    return kFirefoxPrivateCookieStore;
+  }
+  if (content::IsContainersPartition(config)) {
+    return base::StrCat({kFirefoxContainerPrefix, config.partition_name()});
+  }
+  return kFirefoxDefaultCookieStore;
+}
+
+bool WillDispatch(const scoped_refptr<const EventArgs>& firefox_args,
+                  bool firefox_only,
+                  content::BrowserContext* context,
+                  mojom::ContextType target_context,
+                  const Extension* extension,
+                  const base::DictValue* listener_filter,
+                  std::optional<base::ListValue>& event_args_out,
+                  mojom::EventFilteringInfoPtr& event_filtering_info_out,
+                  bool* dispatch_separate_event_out) {
+  if (!extension || !IsFirefoxAddOn(*extension)) {
+    return !firefox_only;
+  }
+  event_args_out = firefox_args->data.Clone();
+  return true;
+}
+
+}  // namespace
+
+network::mojom::CookieManager* ParseStore(content::BrowserContext* context,
+                                          bool include_incognito,
+                                          bool refuse_unknown,
+                                          std::string& store_id,
+                                          std::string& error) {
+  ExtensionsBrowserClient* client = ExtensionsBrowserClient::Get();
+  if (store_id.empty()) {
+    store_id = context->IsOffTheRecord() ? kFirefoxPrivateCookieStore
+                                         : kFirefoxDefaultCookieStore;
+  }
+  content::BrowserContext* original = client->GetOriginalContext(context);
+  content::StoragePartition* partition = nullptr;
+  std::optional<std::string> container =
+      ContainerOfFirefoxCookieStore(store_id);
+  if (store_id == kFirefoxDefaultCookieStore) {
+    partition = original->GetDefaultStoragePartition();
+  } else if (store_id == kFirefoxPrivateCookieStore) {
+    if (!context->IsOffTheRecord() && !include_incognito) {
+      error = kPrivateStoreError;
+      return nullptr;
+    }
+    content::BrowserContext* off_the_record =
+        context->IsOffTheRecord() ? context
+                                  : client->GetOffTheRecordContext(original);
+    if (off_the_record) {
+      partition = off_the_record->GetDefaultStoragePartition();
+    }
+  } else if (container &&
+             firefox_content_scripts::HasContainer(original, *container)) {
+    if (g_mark_used) {
+      g_mark_used(original, *container);
+    }
+    partition =
+        original->GetStoragePartition(content::StoragePartitionConfig::Create(
+            original, content::kContainersPartitionDomain, *container,
+            /*in_memory=*/false));
+    for (ContainerListeners* listeners : AllListeners()) {
+      if (listeners->context() == original) {
+        listeners->ListenToLoaded();
+      }
+    }
+  }
+  if (!partition) {
+    if (refuse_unknown) {
+      error = ErrorUtils::FormatErrorMessage(kInvalidStoreError, store_id);
+    }
+    return nullptr;
+  }
+  return partition->GetCookieManagerForBrowserProcess();
+}
+
+std::vector<api::cookies::CookieStore> GetAll(content::BrowserContext* context,
+                                              bool include_incognito) {
+  std::vector<api::cookies::CookieStore> stores;
+  for (const CookiesApiDelegate::CookieStoreContext& store_context :
+       ExtensionsAPIClient::Get()
+           ->GetCookiesApiDelegate()
+           ->GetCookieStoreContexts(*context, include_incognito)) {
+    for (int tab_id : store_context.tab_ids) {
+      content::WebContents* contents = nullptr;
+      if (!ExtensionsBrowserClient::Get()->IsValidTabId(
+              context, tab_id, include_incognito, &contents) ||
+          !contents) {
+        continue;
+      }
+      std::string id =
+          StoreIdOf(contents->GetBrowserContext(),
+                    contents->GetSiteInstance()
+                        ->GetSecurityPrincipal()
+                        .GetStoragePartitionConfig());
+      api::cookies::CookieStore* store = nullptr;
+      for (api::cookies::CookieStore& listed : stores) {
+        if (listed.id == id) {
+          store = &listed;
+        }
+      }
+      if (!store) {
+        store = &stores.emplace_back();
+        store->incognito = id == kFirefoxPrivateCookieStore;
+        store->id = std::move(id);
+      }
+      store->tab_ids.push_back(tab_id);
+    }
+  }
+  return stores;
+}
+
+Event::WillDispatchCallback ForFirefoxAddOns(const base::ListValue& args,
+                                             content::BrowserContext* context,
+                                             const std::string& container_id) {
+  auto firefox_args = base::MakeRefCounted<EventArgs>(args.Clone());
+  if (base::DictValue* cookie =
+          firefox_args->data[0].GetDict().FindDict("cookie")) {
+    cookie->Set("storeId",
+                container_id.empty()
+                    ? StoreIdOf(context,
+                                content::StoragePartitionConfig::CreateDefault(
+                                    context))
+                    : base::StrCat({kFirefoxContainerPrefix, container_id}));
+  }
+  scoped_refptr<const EventArgs> dispatched = std::move(firefox_args);
+  return base::BindRepeating(&WillDispatch, std::move(dispatched),
+                             !container_id.empty());
+}
+
+void SetMarkUsed(void (*mark_used)(content::BrowserContext* context,
+                                   std::string_view id)) {
+  g_mark_used = mark_used;
+}
+
+class ContainerListeners::Listener
+    : public network::mojom::CookieChangeListener {
+ public:
+  Listener(std::string container_id, OnChange on_change)
+      : container_id_(std::move(container_id)),
+        on_change_(std::move(on_change)) {}
+
+  mojo::Receiver<network::mojom::CookieChangeListener>& receiver() {
+    return receiver_;
+  }
+
+  // network::mojom::CookieChangeListener:
+  void OnCookieChange(const net::CookieChangeInfo& change) override {
+    on_change_.Run(change, container_id_);
+  }
+
+ private:
+  std::string container_id_;
+  OnChange on_change_;
+  mojo::Receiver<network::mojom::CookieChangeListener> receiver_{this};
+};
+
+ContainerListeners::ContainerListeners(content::BrowserContext* context,
+                                       OnChange on_change)
+    : context_(context), on_change_(std::move(on_change)) {
+  AllListeners().insert(this);
+  ListenToLoaded();
+}
+
+ContainerListeners::~ContainerListeners() {
+  AllListeners().erase(this);
+}
+
+void ContainerListeners::ListenToLoaded() {
+  context_->ForEachLoadedStoragePartition(
+      [this](content::StoragePartition* partition) { Listen(partition); });
+}
+
+void ContainerListeners::OnRenderProcessHostCreated(
+    content::RenderProcessHost* process_host) {
+  if (process_host->GetBrowserContext() == context_) {
+    Listen(process_host->GetStoragePartition());
+  }
+}
+
+void ContainerListeners::Listen(content::StoragePartition* partition) {
+  const content::StoragePartitionConfig& config = partition->GetConfig();
+  if (!content::IsContainersPartition(config) ||
+      listeners_.contains(config.partition_name())) {
+    return;
+  }
+  network::mojom::CookieManager* manager =
+      partition->GetCookieManagerForBrowserProcess();
+  if (!manager) {
+    return;
+  }
+  auto listener = std::make_unique<Listener>(config.partition_name(),
+                                             on_change_);
+  manager->AddGlobalChangeListener(
+      listener->receiver().BindNewPipeAndPassRemote());
+  listener->receiver().set_disconnect_handler(
+      base::BindOnce(&ContainerListeners::OnDisconnect, base::Unretained(this),
+                     config.partition_name()));
+  listeners_[config.partition_name()] = std::move(listener);
+}
+
+void ContainerListeners::OnDisconnect(const std::string& container_id) {
+  // The network service restarted: listen to its new cookie managers.
+  listeners_.erase(container_id);
+  ListenToLoaded();
+}
+
+}  // namespace extensions::firefox_cookie_stores

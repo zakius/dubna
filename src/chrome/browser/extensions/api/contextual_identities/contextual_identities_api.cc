@@ -21,6 +21,7 @@
 #include "chrome/browser/containers/containers_service_factory.h"
 #include "chrome/browser/extensions/firefox_cookie_store.h"
 #include "chrome/browser/profiles/profile.h"
+#include "extensions/browser/api/cookies/firefox_cookie_stores.h"
 #include "extensions/browser/event_router.h"
 #include "extensions/browser/event_router_factory.h"
 #include "extensions/browser/extension_event_histogram_value.h"
@@ -59,6 +60,14 @@ containers::ContainersService* ServiceFor(content::BrowserContext* context) {
 bool HasContainer(content::BrowserContext* context, std::string_view id) {
   containers::ContainersService* service = ServiceFor(context);
   return service && service->Get(id).has_value();
+}
+
+// For the cookies API's container stores: what it writes there goes with the
+// container.
+void MarkUsed(content::BrowserContext* context, std::string_view id) {
+  if (containers::ContainersService* service = ServiceFor(context)) {
+    service->MarkUsed(id);
+  }
 }
 
 // Firefox's ContextualIdentity.
@@ -121,6 +130,7 @@ ContextualIdentitiesAPI::ContextualIdentitiesAPI(
     content::BrowserContext* context)
     : profile_(Profile::FromBrowserContext(context)) {
   firefox_content_scripts::SetHasContainer(&HasContainer);
+  firefox_cookie_stores::SetMarkUsed(&MarkUsed);
   containers::ContainersService* service = ServiceFor(context);
   if (service) {
     last_containers_ = service->GetContainers();

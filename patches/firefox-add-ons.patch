@@ -3881,9 +3881,97 @@
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
+--- a/extensions/browser/api/cookies/BUILD.gn
++++ b/extensions/browser/api/cookies/BUILD.gn
+@@ -14,6 +14,10 @@ source_set("cookies") {
+     "cookies_api_delegate.h",
+     "cookies_helpers.cc",
+     "cookies_helpers.h",
++
++    # Firefox add-ons (dubna): Firefox's cookie stores.
++    "firefox_cookie_stores.cc",
++    "firefox_cookie_stores.h",
+   ]
+ 
+   public_deps = [
 --- a/extensions/browser/api/cookies/cookies_api.cc
 +++ b/extensions/browser/api/cookies/cookies_api.cc
-@@ -312,6 +312,12 @@ ExtensionFunction::ResponseAction CookiesGetFunction::Run() {
+@@ -21,6 +21,7 @@
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/browser/api/cookies/cookies_helpers.h"
++#include "extensions/browser/api/cookies/firefox_cookie_stores.h"
+ #include "extensions/browser/api/extensions_api_client.h"
+ #include "extensions/browser/browser_context_lifetime_tracker.h"
+ #include "extensions/browser/event_router.h"
+@@ -33,6 +34,7 @@
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/event_args.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/permissions/permissions_data.h"
+ #include "extensions/common/stack_frame.h"
+ #include "mojo/public/cpp/bindings/callback_helpers.h"
+@@ -142,6 +144,13 @@ CookiesEventRouter::CookiesEventRouter(content::BrowserContext* context)
+       browser_context_lifetime_tracker_(
+           ExtensionsBrowserClient::Get()->GetBrowserContextLifetimeTracker()) {
+   MaybeStartListening();
++  // Firefox add-ons (dubna): containers' cookie changes, which go to Firefox
++  // add-ons only (firefox_cookie_stores.h).
++  firefox_container_listeners_ =
++      std::make_unique<firefox_cookie_stores::ContainerListeners>(
++          ExtensionsBrowserClient::Get()->GetOriginalContext(context),
++          base::BindRepeating(&CookiesEventRouter::OnCookieChange,
++                              base::Unretained(this), /*otr=*/false));
+   if (browser_context_lifetime_tracker_) {
+     browser_context_lifetime_tracker_->StartObserving(*browser_context_, *this);
+   }
+@@ -154,7 +163,8 @@ CookiesEventRouter::~CookiesEventRouter() {
+ }
+ 
+ void CookiesEventRouter::OnCookieChange(bool otr,
+-                                        const net::CookieChangeInfo& change) {
++                                        const net::CookieChangeInfo& change,
++                                        const std::string& container_id) {
+   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+   // There is no way to represent non-serializable
+   // partition keys in JS so return to prevent a crash.
+@@ -220,9 +230,15 @@ void CookiesEventRouter::OnCookieChange(bool otr,
+ 
+   args->data.Append(std::move(dict));
+ 
++  // Firefox add-ons (dubna): Firefox's storeId, and the containers' changes
++  // for them alone.
++  Event::WillDispatchCallback will_dispatch =
++      firefox_cookie_stores::ForFirefoxAddOns(args->data, context,
++                                              container_id);
+   DispatchEvent(context, events::COOKIES_ON_CHANGED,
+                 api::cookies::OnChanged::kEventName, std::move(args),
+-                cookies_helpers::GetURLFromCanonicalCookie(change.cookie));
++                cookies_helpers::GetURLFromCanonicalCookie(change.cookie),
++                std::move(will_dispatch));
+ }
+ 
+ void CookiesEventRouter::OnRelatedOffTheRecordBrowserContextCreated(
+@@ -288,7 +304,8 @@ void CookiesEventRouter::DispatchEvent(
+     events::HistogramValue histogram_value,
+     const std::string& event_name,
+     scoped_refptr<const EventArgs> event_args,
+-    const GURL& cookie_domain) {
++    const GURL& cookie_domain,
++    Event::WillDispatchCallback will_dispatch) {
+   EventRouter* router = context ? EventRouter::Get(context) : nullptr;
+   if (!router) {
+     return;
+@@ -296,6 +313,7 @@ void CookiesEventRouter::DispatchEvent(
+   auto event = std::make_unique<Event>(histogram_value, event_name,
+                                        std::move(event_args), context);
+   event->event_url = cookie_domain;
++  event->will_dispatch_callback = std::move(will_dispatch);
+   router->BroadcastEvent(std::move(event));
+ }
+ 
+@@ -312,10 +330,27 @@ ExtensionFunction::ResponseAction CookiesGetFunction::Run() {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -3894,9 +3982,26 @@
 +  }
 +
    std::string store_id = parsed_args_->details.store_id.value_or(std::string());
-   network::mojom::CookieManager* cookie_manager = ParseStoreCookieManager(
-       browser_context(), include_incognito_information(), &store_id, &error);
-@@ -410,6 +416,12 @@ ExtensionFunction::ResponseAction CookiesGetAllFunction::Run() {
+-  network::mojom::CookieManager* cookie_manager = ParseStoreCookieManager(
+-      browser_context(), include_incognito_information(), &store_id, &error);
++  // Firefox add-ons (dubna): Firefox's cookie stores (firefox_cookie_stores.h).
++  network::mojom::CookieManager* cookie_manager =
++      IsFirefoxAddOn(*extension())
++          ? firefox_cookie_stores::ParseStore(
++                browser_context(), include_incognito_information(),
++                /*refuse_unknown=*/false, store_id, error)
++          : ParseStoreCookieManager(browser_context(),
++                                    include_incognito_information(),
++                                    &store_id, &error);
+   if (!cookie_manager) {
++    // Firefox add-ons (dubna): a store that doesn't exist has no cookies.
++    if (error.empty()) {
++      return RespondNow(WithArguments(base::Value()));
++    }
+     return RespondNow(Error(std::move(error)));
+   }
+ 
+@@ -410,10 +445,28 @@ ExtensionFunction::ResponseAction CookiesGetAllFunction::Run() {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -3907,9 +4012,27 @@
 +  }
 +
    std::string store_id = parsed_args_->details.store_id.value_or(std::string());
-   network::mojom::CookieManager* cookie_manager = ParseStoreCookieManager(
-       browser_context(), include_incognito_information(), &store_id, &error);
-@@ -514,6 +526,13 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
+-  network::mojom::CookieManager* cookie_manager = ParseStoreCookieManager(
+-      browser_context(), include_incognito_information(), &store_id, &error);
++  // Firefox add-ons (dubna): Firefox's cookie stores (firefox_cookie_stores.h).
++  network::mojom::CookieManager* cookie_manager =
++      IsFirefoxAddOn(*extension())
++          ? firefox_cookie_stores::ParseStore(
++                browser_context(), include_incognito_information(),
++                /*refuse_unknown=*/false, store_id, error)
++          : ParseStoreCookieManager(browser_context(),
++                                    include_incognito_information(),
++                                    &store_id, &error);
+   if (!cookie_manager) {
++    // Firefox add-ons (dubna): a store that doesn't exist has no cookies.
++    if (error.empty()) {
++      return RespondNow(
++          ArgumentList(api::cookies::GetAll::Results::Create({})));
++    }
+     return RespondNow(Error(std::move(error)));
+   }
+ 
+@@ -514,9 +567,23 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -3921,9 +4044,21 @@
 +  }
 +
    std::string store_id = parsed_args_->details.store_id.value_or(std::string());
-   network::mojom::CookieManager* cookie_manager = ParseStoreCookieManager(
-       browser_context(), include_incognito_information(), &store_id, &error);
-@@ -696,6 +715,12 @@ ExtensionFunction::ResponseAction CookiesRemoveFunction::Run() {
+-  network::mojom::CookieManager* cookie_manager = ParseStoreCookieManager(
+-      browser_context(), include_incognito_information(), &store_id, &error);
++  // Firefox add-ons (dubna): Firefox's cookie stores (firefox_cookie_stores.h).
++  network::mojom::CookieManager* cookie_manager =
++      IsFirefoxAddOn(*extension())
++          ? firefox_cookie_stores::ParseStore(
++                browser_context(), include_incognito_information(),
++                /*refuse_unknown=*/true, store_id, error)
++          : ParseStoreCookieManager(browser_context(),
++                                    include_incognito_information(),
++                                    &store_id, &error);
+   if (!cookie_manager) {
+     return RespondNow(Error(std::move(error)));
+   }
+@@ -696,10 +763,27 @@ ExtensionFunction::ResponseAction CookiesRemoveFunction::Run() {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -3934,35 +4069,89 @@
 +  }
 +
    std::string store_id = parsed_args_->details.store_id.value_or(std::string());
-   network::mojom::CookieManager* cookie_manager = ParseStoreCookieManager(
-       browser_context(), include_incognito_information(), &store_id, &error);
+-  network::mojom::CookieManager* cookie_manager = ParseStoreCookieManager(
+-      browser_context(), include_incognito_information(), &store_id, &error);
++  // Firefox add-ons (dubna): Firefox's cookie stores (firefox_cookie_stores.h).
++  network::mojom::CookieManager* cookie_manager =
++      IsFirefoxAddOn(*extension())
++          ? firefox_cookie_stores::ParseStore(
++                browser_context(), include_incognito_information(),
++                /*refuse_unknown=*/false, store_id, error)
++          : ParseStoreCookieManager(browser_context(),
++                                    include_incognito_information(),
++                                    &store_id, &error);
+   if (!cookie_manager) {
++    // Firefox add-ons (dubna): a store that doesn't exist has no cookies.
++    if (error.empty()) {
++      return RespondNow(WithArguments(base::Value()));
++    }
+     return RespondNow(Error(std::move(error)));
+   }
+ 
+@@ -862,6 +946,13 @@ ExtensionFunction::ResponseAction CookiesGetPartitionKeyFunction::Run() {
+ }
+ 
+ ExtensionFunction::ResponseAction CookiesGetAllCookieStoresFunction::Run() {
++  // Firefox add-ons (dubna): Firefox's cookie stores, containers' too.
++  if (IsFirefoxAddOn(*extension())) {
++    return RespondNow(
++        ArgumentList(api::cookies::GetAllCookieStores::Results::Create(
++            firefox_cookie_stores::GetAll(browser_context(),
++                                          include_incognito_information()))));
++  }
+   // Return a list of all cookie stores with at least one open tab.
+   std::vector<api::cookies::CookieStore> cookie_stores;
+   for (auto& store_context :
+--- a/extensions/browser/api/cookies/cookies_api.h
++++ b/extensions/browser/api/cookies/cookies_api.h
+@@ -33,6 +33,10 @@ namespace extensions {
+ 
+ class BrowserContextLifetimeTracker;
+ 
++namespace firefox_cookie_stores {
++class ContainerListeners;
++}
++
+ // Observes CookieManager Mojo messages and routes them as events to the
+ // extension system.
+ class CookiesEventRouter : public BrowserContextLifetimeObserver {
+@@ -81,14 +85,19 @@ class CookiesEventRouter : public BrowserContextLifetimeObserver {
+       content::BrowserContext& context);
+   void OnConnectionError(
+       mojo::Receiver<network::mojom::CookieChangeListener>* receiver);
+-  void OnCookieChange(bool otr, const net::CookieChangeInfo& change);
++  // Firefox add-ons (dubna): `container_id` is the container of a change in
++  // a container's storage partition (firefox_cookie_stores.h).
++  void OnCookieChange(bool otr,
++                      const net::CookieChangeInfo& change,
++                      const std::string& container_id = std::string());
+ 
+   // This method dispatches events to the extension message service.
+   void DispatchEvent(content::BrowserContext* context,
+                      events::HistogramValue histogram_value,
+                      const std::string& event_name,
+                      scoped_refptr<const EventArgs> event_args,
+-                     const GURL& cookie_domain);
++                     const GURL& cookie_domain,
++                     Event::WillDispatchCallback will_dispatch);
+ 
+   raw_ptr<content::BrowserContext> browser_context_;
+ 
+@@ -105,6 +114,11 @@ class CookiesEventRouter : public BrowserContextLifetimeObserver {
+   CookieChangeListener otr_listener_{this, true};
+   mojo::Receiver<network::mojom::CookieChangeListener> otr_receiver_{
+       &otr_listener_};
++
++  // Firefox add-ons (dubna): the containers' cookie changes, which only
++  // Firefox add-ons hear of (firefox_cookie_stores.h).
++  std::unique_ptr<firefox_cookie_stores::ContainerListeners>
++      firefox_container_listeners_;
+ };
+ 
+ // Implements the cookies.get() extension function.
 --- a/extensions/browser/api/cookies/cookies_helpers.cc
 +++ b/extensions/browser/api/cookies/cookies_helpers.cc
-@@ -22,6 +22,7 @@
- #include "extensions/common/api/cookies.h"
- #include "extensions/common/constants.h"
- #include "extensions/common/extension.h"
-+#include "extensions/common/firefox_cookie_store.h"
- #include "extensions/common/permissions/permissions_data.h"
- #include "mojo/public/cpp/bindings/callback_helpers.h"
- #include "net/cookies/canonical_cookie.h"
-@@ -80,6 +81,15 @@ content::BrowserContext* ChooseBrowserContextFromStoreId(
-     content::BrowserContext* browser_context,
-     bool include_incognito) {
-   DCHECK(browser_context);
-+  // Firefox add-ons (dubna): Firefox's IDs of the same two stores, which
-+  // add-ons take from Tab.cookieStoreId (firefox_cookie_store.h).
-+  if (store_id == kFirefoxDefaultCookieStore ||
-+      store_id == kFirefoxPrivateCookieStore) {
-+    return ChooseBrowserContextFromStoreId(
-+        store_id == kFirefoxDefaultCookieStore ? kOriginalProfileStoreId
-+                                               : kOffTheRecordProfileStoreId,
-+        browser_context, include_incognito);
-+  }
-   ExtensionsBrowserClient* client = ExtensionsBrowserClient::Get();
-   bool allow_original = !browser_context->IsOffTheRecord();
-   bool allow_incognito =
-@@ -144,6 +154,8 @@ Cookie CreateCookie(const net::CanonicalCookie& canonical_cookie,
+@@ -144,6 +144,8 @@ Cookie CreateCookie(const net::CanonicalCookie& canonical_cookie,
      cookie.expiration_date = expiration_date;
    }
    cookie.store_id = store_id;
@@ -4831,7 +5020,17 @@
            "storeId": {"type": "string", "description": "The ID of the cookie store containing this cookie, as provided in getAllCookieStores()."},
            "partitionKey": {"$ref": "CookiePartitionKey", "optional": true, "description": "The partition key for reading or modifying cookies with the Partitioned attribute."}
          }
-@@ -63,6 +64,7 @@
+@@ -47,7 +48,8 @@
+         "description": "Represents a cookie store in the browser. An incognito mode window, for instance, uses a separate cookie store from a non-incognito window.",
+         "properties": {
+           "id": {"type": "string", "description": "The unique identifier for the cookie store."},
+-          "tabIds": {"type": "array", "items": {"type": "integer"}, "description": "Identifiers of all the browser tabs that share this cookie store."}
++          "tabIds": {"type": "array", "items": {"type": "integer"}, "description": "Identifiers of all the browser tabs that share this cookie store."},
++          "incognito": {"firefox_only": true, "type": "boolean", "optional": true, "description": "Firefox add-ons (dubna): whether this is the private windows' store."}
+         }
+       },
+       {
+@@ -63,6 +65,7 @@
          "properties": {
            "url": {"type": "string", "description": "The URL with which the cookie to access is associated. This argument may be a full URL, in which case any data following the URL path (e.g. the query string) is simply ignored. If host permissions for this URL are not specified in the manifest file, the API call will fail."},
            "name": {"type": "string", "description": "The name of the cookie to access."},
@@ -4839,7 +5038,7 @@
            "storeId": {"type": "string", "optional": true, "description": "The ID of the cookie store in which to look for the cookie. By default, the current execution context's cookie store will be used."},
            "partitionKey": {"$ref": "CookiePartitionKey", "optional": true, "description": "The partition key for reading or modifying cookies with the Partitioned attribute."}
          }
-@@ -114,6 +116,7 @@
+@@ -114,6 +117,7 @@
                "path": {"type": "string", "optional": true, "description": "Restricts the retrieved cookies to those whose path exactly matches this string."},
                "secure": {"type": "boolean", "optional": true, "description": "Filters the cookies by their Secure property."},
                "session": {"type": "boolean", "optional": true, "description": "Filters out session vs. persistent cookies."},
@@ -4847,7 +5046,7 @@
                "storeId": {"type": "string", "optional": true, "description": "The cookie store to retrieve cookies from. If omitted, the current execution context's cookie store will be used."},
                "partitionKey": {"$ref": "CookiePartitionKey", "optional": true, "description": "The partition key for reading or modifying cookies with the Partitioned attribute."}
              }
-@@ -147,6 +150,7 @@
+@@ -147,6 +151,7 @@
                "httpOnly": {"type": "boolean", "optional": true, "description": "Whether the cookie should be marked as HttpOnly. Defaults to false."},
                "sameSite": {"$ref": "SameSiteStatus", "optional": true, "description": "The cookie's same-site status. Defaults to \"unspecified\", i.e., if omitted, the cookie is set without specifying a SameSite attribute."},
                "expirationDate": {"type": "number", "optional": true, "description": "The expiration date of the cookie as the number of seconds since the UNIX epoch. If omitted, the cookie becomes a session cookie."},
