@@ -61,7 +61,8 @@ bool SidebarHasBrowserStyle(const Extension& extension) {
 }
 
 // Firefox's browser_style defaults to true in options_ui, and Firefox
-// ignores it when the options page opens in a tab.
+// gives it only to the options page inline in its add-ons page: not when it
+// opens in a tab, nor to the page loaded in a tab or a frame.
 bool OptionsHasBrowserStyle(const Extension& extension,
                             const GURL& document_url) {
   const base::DictValue* options =
@@ -82,8 +83,10 @@ bool HasBrowserStyle(blink::WebLocalFrame* frame,
       return PopupHasBrowserStyle(extension, document_url);
     case mojom::ViewType::kExtensionSidePanel:
       return SidebarHasBrowserStyle(extension);
-    default:
+    case mojom::ViewType::kExtensionGuest:
       return OptionsHasBrowserStyle(extension, document_url);
+    default:
+      return false;
   }
 }
 
