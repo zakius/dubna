@@ -1,8 +1,8 @@
 {
- "date": "2026-11-28",
+ "date": "2026-11-29",
  "browser": "oganesson 158.0.8127.88 (Chromium 158.0.8127.88)",
- "passing": 40,
- "ported": 111,
+ "passing": 44,
+ "ported": 112,
  "total": 843,
  "tests": {
   "browser/components/extensions/test/browser/browser_ext_browserAction_click_types.js": {
@@ -469,6 +469,14 @@
     "test_06_update_discarded"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_tabs_executeScript_runAt.js": {
+   "port": "firefox/browser_ext_tabs_executeScript_runAt.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testExecuteScript"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_tabs_move_discarded.js": {
    "port": "firefox/browser_ext_tabs_move_discarded.py",
    "passed": false,
@@ -582,7 +590,7 @@
   "toolkit/components/extensions/test/mochitest/test_ext_cookies.html": {
    "port": "firefox/test_ext_cookies.py",
    "passed": false,
-   "error": "FAIL: test_01_cookies (firefox.test_ext_cookies.CookiesTest.test_01_cookies): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) Error: Invalid cookie store id: \"invalid_id\".\", source: chrome-extension://mgngkoplagplpcagfkohengmjbhg",
+   "error": "FAIL: test_01_cookies (firefox.test_ext_cookies.CookiesTest.test_01_cookies): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) Error: Invalid cookie store id: \"invalid_id\".\", source: chrome-extension://inhameoenpbnlmgicahnjponemfp",
    "passing": []
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_expiry.html": {
@@ -631,20 +639,25 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_script_and_service_worker.js": {
    "port": "firefox/test_ext_background_script_and_service_worker.py",
-   "passed": false,
-   "error": "ERROR: test_01_page_and_scripts (firefox.test_ext_background_script_and_service_worker.BackgroundScriptAndServiceWorkerTest.test_01_page_and_scripts): RuntimeError: Extensions.loadUnpacked: {'code': -32600, 'message': \"Only one of 'background.page', 'background.scripts', and 'background.service_work",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_page_and_scripts",
+    "test_02_service_worker_and_document",
+    "test_03_preferred_environment",
+    "test_04_preferred_environment_unrecognized",
     "test_05_preferred_environment_when_sw_enabled"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_type_module.js": {
    "port": "firefox/test_ext_background_type_module.py",
-   "passed": false,
-   "error": "FAIL: test_04_background_scripts_type_invalid (firefox.test_ext_background_type_module.BackgroundTypeModuleTest.test_04_background_scripts_type_invalid): AssertionError: RuntimeError not raised : Expected install to fail",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_background_scripts_type_default",
     "test_02_background_scripts_type_classic",
-    "test_03_background_scripts_type_module"
+    "test_03_background_scripts_type_module",
+    "test_04_background_scripts_type_invalid"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_browserSettings.js": {
@@ -669,6 +682,7 @@
    "error": "FAIL: test_01_contentscripts_register_css (firefox.test_ext_contentScripts_register.ContentScriptsRegisterTest.test_01_contentscripts_register_css): AssertionError: browser.test: Function threw, expecting error to match '/Unexpected property \"unknownParam\"/', got 'TypeError: Error in invocation of c",
    "passing": [
     "test_02_contentscripts_unregister_on_context_unload",
+    "test_03_contentscripts_register_js",
     "test_04_contentscripts_register_all_options",
     "test_05_contentscripts_register_matchOriginAsFallback",
     "test_06_contentscripts_register_cookieStoreId"
@@ -713,7 +727,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://jcolpfnpondbdppkoneodfcnbmlgbjae/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
+   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://pbpncihcacgjohdndgggkppegpkmblia/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
    "passing": [
     "test_01_setup",
     "test_04_cookies_background",
@@ -793,7 +807,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_optional_host_permissions.js": {
    "port": "firefox/test_ext_optional_host_permissions.py",
    "passed": false,
-   "error": "FAIL: test_01_api_permission_ignored (firefox.test_ext_optional_host_permissions.OptionalHostPermissionsTest.test_01_api_permission_ignored): AssertionError: browser.test: Expected warning. - Actual: []",
+   "error": "FAIL: test_01_api_permission_ignored (firefox.test_ext_optional_host_permissions.OptionalHostPermissionsTest.test_01_api_permission_ignored): AssertionError: browser.test: Expected warning. - Actual: [\"URL pattern 'tabs' is malformed.\"]",
    "passing": [
     "test_02_api_permission_all_urls",
     "test_03_api_permission_about_urls"
@@ -802,7 +816,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_privacy.js": {
    "port": "firefox/test_ext_privacy.py",
    "passed": false,
-   "error": "FAIL: test_01_privacy (firefox.test_ext_privacy.PrivacyTest.test_01_privacy): AssertionError: timed out after 30s waiting for the message 'gotData'; the add-ons logged: ['\"Uncaught (in promise) Error: You do not have permission to access incognito preferences.\", source: chrome-extension://jippjloono",
+   "error": "FAIL: test_01_privacy (firefox.test_ext_privacy.PrivacyTest.test_01_privacy): AssertionError: timed out after 30s waiting for the message 'gotData'; the add-ons logged: ['\"Uncaught (in promise) Error: You do not have permission to access incognito preferences.\", source: chrome-extension://pidgfjinbb",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_privacy_disable.js": {
@@ -836,7 +850,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_proxy_documentId.js": {
    "port": "firefox/test_ext_proxy_documentId.py",
    "passed": false,
-   "error": "FAIL: test_01_proxy_documentId (firefox.test_ext_proxy_documentId.ProxyDocumentIdTest.test_01_proxy_documentId): AssertionError: '[\"done\"]' != '[]'",
+   "error": "FAIL: test_01_proxy_documentId (firefox.test_ext_proxy_documentId.ProxyDocumentIdTest.test_01_proxy_documentId): AssertionError: browser.test: different documents have different documentIds | proxy.onRequest and runtime.getDocumentId agree on top-level document ID - Expected: undefined, Actual: 8fde",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_proxy_socks.js": {
@@ -861,10 +875,12 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_runtime_getDocumentId.js": {
    "port": "firefox/test_ext_runtime_getDocumentId.py",
-   "passed": false,
-   "error": "FAIL: test_02_getDocumentId_same_origin_frames (firefox.test_ext_runtime_getDocumentId.RuntimeGetDocumentIdTest.test_02_getDocumentId_same_origin_frames): AssertionError: browser.test: UUID in iframe | UUID in object | UUID in embed | UUID in frame",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_getDocumentId_invalid"
+    "test_01_getDocumentId_invalid",
+    "test_02_getDocumentId_same_origin_frames",
+    "test_03_getDocumentId_cross_origin_frames"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_script_filenames.js": {
@@ -936,7 +952,7 @@
   "toolkit/components/extensions/test/xpcshell/test_proxy_failover.js": {
    "port": "firefox/test_proxy_failover.py",
    "passed": false,
-   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://kbdmnjkfjlhfkpgkchhacmbndiln",
+   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://moiglpfajkmaaifbfcpdibnhfbda",
    "passing": [
     "test_01_failover_content_direct",
     "test_02_failover_content"
