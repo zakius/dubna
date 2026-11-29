@@ -12,6 +12,8 @@
 #include "base/no_destructor.h"
 #include "base/strings/strcat.h"
 #include "base/values.h"
+#include "components/prefs/pref_service.h"
+#include "components/user_prefs/user_prefs.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/containers_partition.h"
 #include "content/public/browser/render_process_host.h"
@@ -79,6 +81,14 @@ bool WillDispatch(const scoped_refptr<const EventArgs>& firefox_args,
   return true;
 }
 
+// Chromium's policy_prefs::kIncognitoModeAvailability, which is
+// IncognitoModeAvailability::kDisabled (1) when policy turns private windows
+// off.
+bool PrivateWindowsDisabled(content::BrowserContext* context) {
+  return user_prefs::UserPrefs::Get(context)->GetInteger(
+             "incognito.mode_availability") == 1;
+}
+
 }  // namespace
 
 network::mojom::CookieManager* ParseStore(content::BrowserContext* context,
@@ -102,9 +112,16 @@ network::mojom::CookieManager* ParseStore(content::BrowserContext* context,
       error = kPrivateStoreError;
       return nullptr;
     }
-    content::BrowserContext* off_the_record =
-        context->IsOffTheRecord() ? context
-                                  : client->GetOffTheRecordContext(original);
+    content::BrowserContext* off_the_record = context;
+    if (!context->IsOffTheRecord()) {
+      // Getting the private profile starts it if no private window has, but
+      // not where policy turns private windows off: there is no such store.
+      off_the_record = nullptr;
+      if (client->HasOffTheRecordContext(original) ||
+          !PrivateWindowsDisabled(original)) {
+        off_the_record = client->GetOffTheRecordContext(original);
+      }
+    }
     if (off_the_record) {
       partition = off_the_record->GetDefaultStoragePartition();
     }
