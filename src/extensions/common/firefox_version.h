@@ -5,12 +5,15 @@
 #define EXTENSIONS_COMMON_FIREFOX_VERSION_H_
 
 #include <string>
+#include <vector>
 
 #include "base/version.h"
 
 namespace extensions {
 
 class Extension;
+class Manifest;
+struct InstallWarning;
 
 // Firefox add-ons (dubna's webextensions/README.md): the manifest's version
 // and name as Firefox loads them. Other extensions keep Chromium's.
@@ -33,6 +36,12 @@ base::Version LoadFirefoxVersion(const std::string& version,
 // slice()) to 75. Returns `name` so cut for a Firefox add-on, else `name`.
 std::string LoadFirefoxName(const std::string& name,
                             const Extension& extension);
+
+// Adds Firefox's warning for that cut to `warnings` when `manifest`'s name is
+// longer: for AddFirefoxManifestWarnings() (firefox_manifest_warnings.h),
+// which gives it to a Firefox add-on.
+void AddFirefoxNameWarning(const Manifest& manifest,
+                           std::vector<InstallWarning>* warnings);
 
 }  // namespace extensions
 

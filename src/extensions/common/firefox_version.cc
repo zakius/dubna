@@ -10,11 +10,13 @@
 #include <utility>
 #include <vector>
 
+#include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "base/strings/utf_string_conversions.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/install_warning.h"
 #include "extensions/common/manifest.h"
 #include "extensions/common/manifest_constants.h"
 #include "extensions/common/manifest_handlers/version_name_info.h"
@@ -68,6 +70,19 @@ std::string LoadFirefoxName(const std::string& name,
   }
   utf16.resize(kFirefoxNameMaxLength);
   return base::UTF16ToUTF8(utf16);
+}
+
+void AddFirefoxNameWarning(const Manifest& manifest,
+                           std::vector<InstallWarning>* warnings) {
+  const std::string* name = manifest.FindStringPath(manifest_keys::kName);
+  if (!name || base::UTF8ToUTF16(*name).size() <= kFirefoxNameMaxLength) {
+    return;
+  }
+  warnings->emplace_back(
+      base::StrCat({"Reading manifest: Warning processing \"name\": must be "
+                    "shorter than ",
+                    base::NumberToString(kFirefoxNameMaxLength)}),
+      manifest_keys::kName);
 }
 
 }  // namespace extensions

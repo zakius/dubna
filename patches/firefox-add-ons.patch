@@ -137,6 +137,10 @@
 # A Firefox add-on gets no warning where Firefox gives none: for the older
 # applications key (IsFirefoxAddOn() of its Manifest), and for an about: host pattern,
 # which is dropped (firefox_host_permissions.h).
+# It gets Firefox's warnings where Chromium gives none, in Firefox's words: a
+# property Firefox's schema doesn't know in background, an action, page_action,
+# a command or browser_specific_settings' gecko and gecko_android, and a name
+# over 75 characters (firefox_manifest_warnings.h).
 # runtime.getDocumentId() is Firefox's, synchronous: the renderer finds the
 # frame of a window (blink's WebFrame::FromWindowOrNullopt()) or frame
 # element and asks the browser for its documentId with a synchronous message
@@ -4599,7 +4603,7 @@
    } else if (prefs->HasAllowFileAccessSetting(id)) {
 --- a/extensions/common/BUILD.gn
 +++ b/extensions/common/BUILD.gn
-@@ -402,6 +402,33 @@ static_library("common") {
+@@ -402,6 +402,35 @@ static_library("common") {
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -4620,6 +4624,8 @@
 +    "firefox_host_permissions.h",
 +    "firefox_locale_files.cc",
 +    "firefox_locale_files.h",
++    "firefox_manifest_warnings.cc",
++    "firefox_manifest_warnings.h",
 +    "firefox_menus_permission.cc",
 +    "firefox_menus_permission.h",
 +    "firefox_page_action.cc",
@@ -5231,15 +5237,16 @@
  // belong to Chrome locales.
 --- a/extensions/common/manifest.cc
 +++ b/extensions/common/manifest.cc
-@@ -19,6 +19,7 @@
+@@ -19,6 +19,8 @@
  #include "extensions/common/error_utils.h"
  #include "extensions/common/features/feature.h"
  #include "extensions/common/features/feature_provider.h"
 +#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_manifest_warnings.h"
  #include "extensions/common/install_warning.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handler_helpers.h"
-@@ -313,6 +314,11 @@ void Manifest::ValidateManifest(std::vector<InstallWarning>* warnings) const {
+@@ -313,6 +315,11 @@ void Manifest::ValidateManifest(std::vector<InstallWarning>* warnings) const {
        if (std::ranges::contains(keys::kIgnoredUnrecognizedKeys, item.first)) {
          continue;
        }
@@ -5251,6 +5258,17 @@
  
        warnings->emplace_back(
            ErrorUtils::FormatErrorMessage(
+@@ -326,6 +333,10 @@ void Manifest::ValidateManifest(std::vector<InstallWarning>* warnings) const {
+     warnings->emplace_back(manifest_errors::kHasDifferentialFingerprint,
+                            manifest_keys::kDifferentialFingerprint);
+   }
++
++  // Firefox add-ons (dubna): Firefox's warnings where Chromium gives none,
++  // a name over 75 characters among them (firefox_manifest_warnings.h).
++  AddFirefoxManifestWarnings(*this, warnings);
+ }
+ 
+ const base::Value* Manifest::FindKey(std::string_view key) const {
 --- a/extensions/common/manifest_handler_registry.cc
 +++ b/extensions/common/manifest_handler_registry.cc
 @@ -11,6 +11,7 @@

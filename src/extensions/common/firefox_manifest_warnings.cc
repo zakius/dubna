@@ -1,0 +1,130 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#include "extensions/common/firefox_manifest_warnings.h"
+
+#include <algorithm>
+#include <string>
+#include <string_view>
+
+#include "base/containers/span.h"
+#include "base/strings/strcat.h"
+#include "base/values.h"
+#include "extensions/common/firefox_add_on.h"
+#include "extensions/common/firefox_version.h"
+#include "extensions/common/install_warning.h"
+#include "extensions/common/manifest.h"
+
+namespace extensions {
+
+namespace {
+
+// The properties of the objects that Firefox's schemas
+// (toolkit/components/extensions/schemas/ and
+// browser/components/extensions/schemas/) give
+// "additionalProperties": {"$ref": "UnrecognizedProperty"}.
+
+// manifest.json: FirefoxSpecificProperties.
+constexpr std::string_view kGecko[] = {
+    "id",
+    "update_url",
+    "strict_min_version",
+    "strict_max_version",
+    "admin_install_only",
+    "data_collection_permissions",
+};
+
+// manifest.json: GeckoAndroidSpecificProperties.
+constexpr std::string_view kGeckoAndroid[] = {
+    "strict_min_version",
+    "strict_max_version",
+};
+
+// manifest.json: WebExtensionManifest's background.
+constexpr std::string_view kBackground[] = {
+    "service_worker", "page",       "scripts",
+    "type",           "persistent", "preferred_environment",
+};
+
+// browser_action.json: ActionManifest.
+constexpr std::string_view kAction[] = {
+    "default_title", "default_icon",  "theme_icons",
+    "default_popup", "browser_style", "default_area",
+};
+
+// commands.json: each entry of commands.
+constexpr std::string_view kCommand[] = {
+    "suggested_key",
+    "description",
+};
+
+// page_action.json: page_action.
+constexpr std::string_view kPageAction[] = {
+    "default_title", "default_icon", "default_popup", "browser_style",
+    "show_matches",  "hide_matches", "pinned",
+};
+
+// Firefox's UnrecognizedProperty deprecation warning, of each property of
+// `object`, the manifest's `path`, that isn't one of `known`.
+void WarnUnexpected(const base::DictValue& object,
+                    std::string_view path,
+                    base::span<const std::string_view> known,
+                    std::vector<InstallWarning>* warnings) {
+  for (const auto item : object) {
+    if (std::ranges::contains(known, item.first)) {
+      continue;
+    }
+    warnings->emplace_back(
+        base::StrCat({"Reading manifest: Warning processing ", path, ".",
+                      item.first,
+                      ": An unexpected property was found in the WebExtension "
+                      "manifest."}),
+        path, item.first);
+  }
+}
+
+void WarnUnexpectedAt(const base::DictValue& manifest,
+                      std::string_view path,
+                      base::span<const std::string_view> known,
+                      std::vector<InstallWarning>* warnings) {
+  const base::DictValue* object = manifest.FindDictByDottedPath(path);
+  if (object) {
+    WarnUnexpected(*object, path, known, warnings);
+  }
+}
+
+}  // namespace
+
+void AddFirefoxManifestWarnings(const Manifest& manifest,
+                                std::vector<InstallWarning>* warnings) {
+  if (!IsFirefoxAddOn(manifest)) {
+    return;
+  }
+  const base::DictValue& value = *manifest.value();
+  WarnUnexpectedAt(value, "browser_specific_settings.gecko", kGecko, warnings);
+  WarnUnexpectedAt(value, "browser_specific_settings.gecko_android",
+                   kGeckoAndroid, warnings);
+  WarnUnexpectedAt(value, "background", kBackground, warnings);
+  // Firefox's schema has browser_action up to Manifest V2 and action from V3.
+  const char* action =
+      manifest.manifest_version() < 3 ? "browser_action" : "action";
+  WarnUnexpectedAt(value, action, kAction, warnings);
+
+  const base::DictValue* commands = value.FindDict("commands");
+  if (commands) {
+    for (const auto item : *commands) {
+      if (item.second.is_dict()) {
+        WarnUnexpected(item.second.GetDict(),
+                       base::StrCat({"commands.", item.first}), kCommand,
+                       warnings);
+      }
+    }
+  }
+
+  WarnUnexpectedAt(value, "page_action", kPageAction, warnings);
+
+  // Firefox checks the name after its schema.
+  AddFirefoxNameWarning(manifest, warnings);
+}
+
+}  // namespace extensions
