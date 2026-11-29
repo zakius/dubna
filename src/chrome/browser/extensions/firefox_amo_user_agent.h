@@ -13,7 +13,8 @@
 namespace extensions {
 
 // Firefox add-ons (dubna's webextensions/README.md): Firefox's user agent on
-// this platform, with Chromium's major version as Firefox's, for example
+// this platform, with FirefoxAppVersion() (firefox_version.h) as Firefox's
+// version, for example
 // "Mozilla/5.0 (X11; Linux x86_64; rv:157.0) Gecko/20100101 Firefox/157.0".
 std::string FirefoxUserAgent();
 

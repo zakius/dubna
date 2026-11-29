@@ -7,13 +7,13 @@
 #include <string>
 
 #include "base/strings/strcat.h"
-#include "base/version_info/version_info.h"
 #include "build/build_config.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/common/firefox_version.h"
 #include "net/http/http_request_headers.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 #include "url/gurl.h"
@@ -48,7 +48,7 @@ bool IsFirefoxUserAgent(const std::string& user_agent) {
 }  // namespace
 
 std::string FirefoxUserAgent() {
-  const std::string version = version_info::GetMajorVersionNumber() + ".0";
+  const std::string version = FirefoxAppVersion();
   // Firefox for Android puts its version where the desktop has a fixed date.
   const std::string gecko =
 #if BUILDFLAG(IS_ANDROID)
