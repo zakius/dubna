@@ -18,6 +18,8 @@
 #include "base/strings/stringprintf.h"
 #include "base/uuid.h"
 #include "base/values.h"
+#include "chrome/browser/containers/container.h"
+#include "chrome/browser/containers/containers_service.h"
 #include "chrome/browser/containers/containers_service_factory.h"
 #include "chrome/browser/extensions/firefox_cookie_store.h"
 #include "chrome/browser/profiles/profile.h"
@@ -55,11 +57,28 @@ containers::ContainersService* ServiceFor(content::BrowserContext* context) {
       Profile::FromBrowserContext(context)->GetOriginalProfile());
 }
 
-// For contentScripts.register()'s cookieStoreId: the containers that
-// contextualIdentities.get() finds.
+// A container the user lists, or a temporary one, which is never listed.
+// ContainersService::Get() also finds a container the user deleted, until its
+// storage goes at the next start: add-ons no longer see it.
+std::optional<containers::Container> LiveContainer(
+    containers::ContainersService* service,
+    std::string_view id) {
+  for (const containers::Container& container : service->GetContainers()) {
+    if (container.id == id) {
+      return container;
+    }
+  }
+  if (id.starts_with(containers::kTemporaryIdPrefix)) {
+    return service->Get(id);
+  }
+  return std::nullopt;
+}
+
+// For contentScripts.register()'s cookieStoreId and the cookies API's
+// container stores: the containers that contextualIdentities.get() finds.
 bool HasContainer(content::BrowserContext* context, std::string_view id) {
   containers::ContainersService* service = ServiceFor(context);
-  return service && service->Get(id).has_value();
+  return service && LiveContainer(service, id).has_value();
 }
 
 // For the cookies API's container stores: what it writes there goes with the
@@ -218,7 +237,7 @@ ExtensionFunction::ResponseAction ContextualIdentitiesGetFunction::Run() {
   std::optional<std::string> id =
       ContainerOfFirefoxCookieStore(cookie_store_id);
   std::optional<containers::Container> container =
-      id ? service->Get(*id) : std::nullopt;
+      id ? LiveContainer(service, *id) : std::nullopt;
   if (!container) {
     return RespondNow(Error(base::StrCat({kInvalidIdentity, cookie_store_id})));
   }
