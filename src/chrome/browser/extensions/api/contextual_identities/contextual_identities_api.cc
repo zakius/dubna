@@ -57,7 +57,8 @@ containers::ContainersService* ServiceFor(content::BrowserContext* context) {
       Profile::FromBrowserContext(context)->GetOriginalProfile());
 }
 
-// A container the user lists, or a temporary one, which is never listed.
+// A container the user lists, a temporary one, which is never listed, or one
+// that sync deleted while the user decides, whose tabs stay open.
 // ContainersService::Get() also finds a container the user deleted, until its
 // storage goes at the next start: add-ons no longer see it.
 std::optional<containers::Container> LiveContainer(
@@ -68,7 +69,8 @@ std::optional<containers::Container> LiveContainer(
       return container;
     }
   }
-  if (id.starts_with(containers::kTemporaryIdPrefix)) {
+  if (id.starts_with(containers::kTemporaryIdPrefix) ||
+      service->IsSyncDeleted(id)) {
     return service->Get(id);
   }
   return std::nullopt;
