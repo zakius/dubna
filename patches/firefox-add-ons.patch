@@ -4292,6 +4292,22 @@
  };
  
  }  // namespace extensions
+--- a/extensions/browser/extension_creator.cc
++++ b/extensions/browser/extension_creator.cc
+@@ -114,10 +114,12 @@ bool ExtensionCreator::ValidateExtension(const base::FilePath& extension_dir,
+       extension_dir, mojom::ManifestLocation::kInternal, create_flags,
+       &error_message_));
+ 
++  // Firefox add-ons (dubna): the .crx made from the folder is never a Firefox
++  // add-on (firefox_add_on.h), so its locales get Chromium's checks.
+   return !!extension.get() &&
+          extension_l10n_util::ValidateExtensionLocales(
+              extension_dir, *extension.get()->manifest()->value(),
+-             &error_message_);
++             &error_message_, /*unpacked=*/false);
+ }
+ 
+ std::optional<crypto::keypair::PrivateKey> ExtensionCreator::ReadInputKey(
 --- a/extensions/browser/extension_protocols.cc
 +++ b/extensions/browser/extension_protocols.cc
 @@ -76,6 +76,7 @@
@@ -5155,31 +5171,64 @@
      if (!base::PathExists(this_locale_path)) {
        continue;
      }
-@@ -621,6 +649,11 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+@@ -602,7 +630,8 @@ extensions::MessageBundle* LoadComponentMessageCatalogs(
+ 
+ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+                               const base::DictValue& manifest,
+-                              std::u16string* error) {
++                              std::u16string* error,
++                              bool unpacked) {
+   // TODO(crbug.com/41317803): Continue removing std::string errors and
+   // replacing with std::u16string.
+   std::string utf8_error;
+@@ -618,9 +647,18 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+ 
+   std::set<LanguageTag> valid_locales =
+       GetValidLocales(locale_path, &utf8_error);
++  // Firefox add-ons (dubna): an unpacked folder with a gecko key is one
++  // (firefox_add_on.h).
++  const bool firefox_add_on =
++      unpacked && extensions::IsFirefoxAddOnManifest(manifest);
    // TODO(crbug.com/41317803): Continue removing std::string errors and
    // replacing with std::u16string.
    if (valid_locales.empty()) {
-+    // Firefox add-ons (dubna): an unpacked add-on loads without a locale
-+    // folder that ICU knows, as in Firefox (firefox_add_on.h).
-+    if (extensions::IsFirefoxAddOnManifest(manifest)) {
++    // Firefox add-ons (dubna): a Firefox add-on loads without a locale
++    // folder that ICU knows, as in Firefox.
++    if (firefox_add_on) {
 +      return true;
 +    }
      *error = base::UTF8ToUTF16(utf8_error);
      return false;
    }
-@@ -630,6 +663,12 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+@@ -630,6 +668,12 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
    // Performance thus isn't of utmost importance here, but gathering all errors
    // in all languages at once provides a comprehensive view to extension devs.
    for (const auto& locale : valid_locales) {
 +    // Firefox add-ons (dubna): only a Firefox add-on's folder named as its
 +    // language tag is read (firefox_locale_files.h); Chromium skips it.
-+    if (!extensions::IsFirefoxAddOnManifest(manifest) &&
++    if (!firefox_add_on &&
 +        !base::PathExists(locale_path.AppendASCII(locale.ToLegacyICUFormat()))) {
 +      continue;
 +    }
      std::string locale_error;
      std::unique_ptr<extensions::MessageBundle> bundle(LoadMessageCatalogs(
          locale_path, locale, GzippedMessagesPermission::kDisallow,
+--- a/extensions/common/extension_l10n_util.h
++++ b/extensions/common/extension_l10n_util.h
+@@ -118,9 +118,12 @@ extensions::MessageBundle* LoadMessageCatalogs(
+ 
+ // Loads message catalogs for all locales to check for validity. Used for
+ // validating unpacked extensions.
++// Firefox add-ons (dubna): `unpacked` is false for a folder that becomes a
++// .crx, which is never a Firefox add-on (firefox_add_on.h).
+ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+                               const base::DictValue& manifest,
+-                              std::u16string* error);
++                              std::u16string* error,
++                              bool unpacked = true);
+ 
+ // Returns true if directory has "." in the name (for .svn) or if it doesn't
+ // belong to Chrome locales.
 --- a/extensions/common/manifest.cc
 +++ b/extensions/common/manifest.cc
 @@ -19,6 +19,7 @@
