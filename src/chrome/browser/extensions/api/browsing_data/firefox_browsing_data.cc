@@ -14,6 +14,7 @@
 #include "content/public/browser/storage_partition.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "net/cookies/canonical_cookie.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 
@@ -49,11 +50,15 @@ void DeleteHostCookies(base::WeakPtr<Profile> profile,
   base::RepeatingClosure deleted =
       base::BarrierClosure(matching.size(), std::move(done));
   for (const net::CanonicalCookie* cookie : matching) {
+    // A cookie pipe that drops still counts the cookie, so that the call
+    // answers.
     CookieManager(profile.get())
         ->DeleteCanonicalCookie(
-            *cookie, base::BindOnce([](base::RepeatingClosure deleted,
-                                       bool) { deleted.Run(); },
-                                    deleted));
+            *cookie, mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+                         base::BindOnce([](base::RepeatingClosure deleted,
+                                           bool) { deleted.Run(); },
+                                        deleted),
+                         false));
   }
 }
 
@@ -89,9 +94,13 @@ void RemoveFirefoxHostCookies(Profile* profile,
                               const std::vector<std::string>& hostnames,
                               base::Time since,
                               base::OnceClosure done) {
+  // With no answer, as when the network service or the profile goes, no
+  // cookies are deleted and the call still answers.
   CookieManager(profile)->GetAllCookies(
-      base::BindOnce(&DeleteHostCookies, profile->GetWeakPtr(), hostnames,
-                     since, std::move(done)));
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+          base::BindOnce(&DeleteHostCookies, profile->GetWeakPtr(), hostnames,
+                         since, std::move(done)),
+          std::vector<net::CanonicalCookie>()));
 }
 
 }  // namespace extensions
