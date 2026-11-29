@@ -5,21 +5,38 @@
 #define CHROME_BROWSER_EXTENSIONS_API_BROWSING_DATA_FIREFOX_BROWSING_DATA_H_
 
 #include <optional>
+#include <string>
+#include <vector>
 
+#include "base/functional/callback_forward.h"
+#include "base/time/time.h"
 #include "base/values.h"
+
+class Profile;
 
 namespace extensions {
 
 class Extension;
 
 // Firefox add-ons (dubna's webextensions/README.md): Firefox's
-// RemovalOptions.hostnames as Chromium's `origins`, each host's https: and
-// http: origin, for a Firefox add-on that sets it. Chromium clears cookies
-// for an origin's whole registrable domain, and so does Firefox for a
-// hostname's subdomains: Facebook Container clears facebook.com this way.
-std::optional<base::ListValue> FirefoxHostnamesAsOrigins(
+// RemovalOptions.hostnames, for a Firefox add-on that sets it.
+std::optional<std::vector<std::string>> FirefoxHostnames(
     const Extension* extension,
     const base::DictValue& options);
+
+// Each hostname's https: and http: origin, as Chromium's `origins` takes
+// them, for the data types other than cookies.
+base::ListValue FirefoxHostnameOrigins(
+    const std::vector<std::string>& hostnames);
+
+// Firefox removes only the cookies whose domain, without its leading dot, is
+// one of `hostnames`; Chromium's origin filter would clear the whole
+// registrable domain, a tracker's subdomain taking the site's sign-in along.
+// Runs `done` once they are gone.
+void RemoveFirefoxHostCookies(Profile* profile,
+                              const std::vector<std::string>& hostnames,
+                              base::Time since,
+                              base::OnceClosure done);
 
 }  // namespace extensions
 

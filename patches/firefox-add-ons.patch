@@ -667,6 +667,14 @@
    ]
  
    deps = [
+@@ -28,6 +30,7 @@ source_set("browsing_data") {
+     "//extensions/browser",
+     "//extensions/common",
+     "//net",
++    "//services/network/public/mojom",
+     "//skia",
+   ]
+ }
 --- a/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
 +++ b/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
 @@ -17,6 +17,7 @@
@@ -677,21 +685,50 @@
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/signin/identity_manager_factory.h"
  #include "chrome/browser/sync/sync_ui_util.h"
-@@ -280,6 +281,14 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
+@@ -280,6 +281,16 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
  
    const base::ListValue* origins =
        options.FindList(extension_browsing_data_api_constants::kOriginsKey);
-+  std::optional<base::ListValue> firefox_origins =
-+      FirefoxHostnamesAsOrigins(extension(), options);
-+  if (firefox_origins && !origins) {
-+    if (firefox_origins->empty()) {
++  base::ListValue firefox_origins;
++  if (auto hostnames = extensions::FirefoxHostnames(extension(), options);
++      hostnames && !origins) {
++    if (hostnames->empty()) {
 +      return RespondNow(NoArguments());
 +    }
-+    origins = &*firefox_origins;
++    firefox_hostnames_ = std::move(*hostnames);
++    firefox_origins = extensions::FirefoxHostnameOrigins(firefox_hostnames_);
++    origins = &firefox_origins;
 +  }
    const base::ListValue* exclude_origins = options.FindList(
        extension_browsing_data_api_constants::kExcludeOriginsKey);
  
+@@ -348,6 +359,15 @@ void BrowsingDataRemoverFunction::StartRemoving() {
+ 
+   CHECK_EQ(pending_tasks_, 0, base::NotFatalUntil::M161);
+   pending_tasks_ = 1;
++  if (removal_mask_ & content::BrowsingDataRemover::DATA_TYPE_COOKIES &&
++      !firefox_hostnames_.empty()) {
++    pending_tasks_ += 1;
++    removal_mask_ &= ~content::BrowsingDataRemover::DATA_TYPE_COOKIES;
++    extensions::RemoveFirefoxHostCookies(
++        profile, firefox_hostnames_, remove_since_,
++        base::BindOnce(&BrowsingDataRemoverFunction::OnTaskFinished,
++                       base::WrapRefCounted(this)));
++  }
+   if (removal_mask_ & content::BrowsingDataRemover::DATA_TYPE_COOKIES &&
+       !origins_.empty()) {
+     pending_tasks_ += 1;
+--- a/chrome/browser/extensions/api/browsing_data/browsing_data_api.h
++++ b/chrome/browser/extensions/api/browsing_data/browsing_data_api.h
+@@ -169,6 +169,8 @@ class BrowsingDataRemoverFunction
+   uint64_t removal_mask_ = 0;
+   uint64_t origin_type_mask_ = 0;
+   std::vector<url::Origin> origins_;
++  // A Firefox add-on's RemovalOptions.hostnames (firefox_browsing_data.h).
++  std::vector<std::string> firefox_hostnames_;
+   content::BrowsingDataFilterBuilder::Mode mode_ =
+       content::BrowsingDataFilterBuilder::Mode::kPreserve;
+   int pending_tasks_ = 0;
 --- a/chrome/browser/extensions/api/commands/commands.cc
 +++ b/chrome/browser/extensions/api/commands/commands.cc
 @@ -10,6 +10,8 @@
