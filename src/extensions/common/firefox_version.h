@@ -34,6 +34,24 @@ base::Version LoadFirefoxVersion(const std::string& version,
 std::string LoadFirefoxName(const std::string& name,
                             const Extension& extension);
 
+// The Firefox version that this browser stands for: Chromium's major version
+// as Firefox's, "158.0". AMO reads the same version from the user agent that
+// it gets (FirefoxUserAgent()), and add-ons the same major version from
+// runtime.getBrowserInfo(), so the store, the add-on and the install agree.
+// The two browsers release every four weeks with close numbers, and an
+// add-on's version range names Firefox's releases.
+std::string FirefoxAppVersion();
+
+// Firefox refuses an add-on whose browser_specific_settings.gecko (in
+// Manifest V2 also the older applications.gecko) strict_min_version is above
+// its version or strict_max_version below it, as Mozilla compares versions
+// ("58.0a1" < "58.0" < "58.0.1" < "58.*"). On Android, gecko_android's
+// strict_min_version and strict_max_version each replace gecko's. For such a
+// Firefox add-on against FirefoxAppVersion(), sets `error` to Firefox's
+// error and returns false; returns true for any other extension.
+bool CheckFirefoxVersionRange(const Extension& extension,
+                              std::u16string* error);
+
 }  // namespace extensions
 
 #endif  // EXTENSIONS_COMMON_FIREFOX_VERSION_H_

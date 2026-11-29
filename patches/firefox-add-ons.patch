@@ -4918,7 +4918,19 @@
    // We have some legacy data where resources have leading slashes.
    // See: http://crbug.com/40767705
    if (!relative_path.empty() && relative_path[0] == '/') {
-@@ -678,6 +690,8 @@ bool Extension::LoadName(std::u16string* error) {
+@@ -666,6 +678,11 @@ bool Extension::LoadRequiredFeatures(
+   if (!LoadName(error) || !LoadVersion(install_warnings, error)) {
+     return false;
+   }
++  // Firefox add-ons (dubna): Firefox refuses an add-on whose
++  // strict_min_version or strict_max_version leaves out its version.
++  if (!CheckFirefoxVersionRange(*this, error)) {
++    return false;
++  }
+   return true;
+ }
+ 
+@@ -678,6 +695,8 @@ bool Extension::LoadName(std::u16string* error) {
    }
  
    non_localized_name_ = *non_localized_name_ptr;
@@ -4927,7 +4939,7 @@
    std::u16string sanitized_name =
        base::CollapseWhitespace(base::UTF8ToUTF16(non_localized_name_), true);
    base::i18n::SanitizeUserSuppliedString(&sanitized_name);
-@@ -692,6 +706,12 @@ bool Extension::LoadVersion(std::vector<InstallWarning>* install_warnings,
+@@ -692,6 +711,12 @@ bool Extension::LoadVersion(std::vector<InstallWarning>* install_warnings,
      *error = errors::kInvalidVersion;
      return false;
    }
