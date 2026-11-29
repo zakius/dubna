@@ -656,6 +656,42 @@
      *error = bookmarks_errors::kInvalidIdError;
      return nullptr;
    }
+--- a/chrome/browser/extensions/api/browsing_data/BUILD.gn
++++ b/chrome/browser/extensions/api/browsing_data/BUILD.gn
+@@ -11,6 +11,8 @@ source_set("browsing_data") {
+   sources = [
+     "browsing_data_api.cc",
+     "browsing_data_api.h",
++    "firefox_browsing_data.cc",
++    "firefox_browsing_data.h",
+   ]
+ 
+   deps = [
+--- a/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
++++ b/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
+@@ -17,6 +17,7 @@
+ #include "base/strings/stringprintf.h"
+ #include "base/task/thread_pool.h"
+ #include "chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h"
++#include "chrome/browser/extensions/api/browsing_data/firefox_browsing_data.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/signin/identity_manager_factory.h"
+ #include "chrome/browser/sync/sync_ui_util.h"
+@@ -280,6 +281,14 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
+ 
+   const base::ListValue* origins =
+       options.FindList(extension_browsing_data_api_constants::kOriginsKey);
++  std::optional<base::ListValue> firefox_origins =
++      FirefoxHostnamesAsOrigins(extension(), options);
++  if (firefox_origins && !origins) {
++    if (firefox_origins->empty()) {
++      return RespondNow(NoArguments());
++    }
++    origins = &*firefox_origins;
++  }
+   const base::ListValue* exclude_origins = options.FindList(
+       extension_browsing_data_api_constants::kExcludeOriginsKey);
+ 
 --- a/chrome/browser/extensions/api/commands/commands.cc
 +++ b/chrome/browser/extensions/api/commands/commands.cc
 @@ -10,6 +10,8 @@
@@ -3227,6 +3263,23 @@
            }
          ]
        }
+--- a/chrome/common/extensions/api/browsing_data.json
++++ b/chrome/common/extensions/api/browsing_data.json
+@@ -46,6 +46,14 @@
+             "minItems": 1,
+             "description": "When present, only data for origins in this list is deleted. Only supported for cookies, storage and cache. Cookies are cleared for the whole registrable domain."
+           },
++          // Firefox add-ons (dubna): Firefox's hosts to delete data for.
++          "hostnames": {
++            "type": "array",
++            "items": {"type": "string"},
++            "optional": true,
++            "firefox_only": true,
++            "description": "Firefox's: only data for these hosts is deleted, as for <code>origins</code>."
++          },
+           "excludeOrigins": {
+             "type": "array",
+             "items": {"type": "string"},
 --- a/chrome/common/extensions/api/context_menus.json
 +++ b/chrome/common/extensions/api/context_menus.json
 @@ -6,6 +6,10 @@
