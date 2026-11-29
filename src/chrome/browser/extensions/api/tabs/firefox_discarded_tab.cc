@@ -7,10 +7,12 @@
 #include <vector>
 
 #include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/containers/containers_tabs.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/restore_type.h"
+#include "content/public/browser/site_instance.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/referrer.h"
 #include "extensions/common/constants.h"
@@ -55,11 +57,19 @@ std::optional<std::string> FirefoxDiscardedTabError(
 std::unique_ptr<content::WebContents> CreateFirefoxDiscardedTab(
     content::BrowserContext& browser_context,
     const GURL& url,
-    const std::optional<std::string>& title) {
+    const std::optional<std::string>& title,
+    const std::string& container_id) {
   // As a session restore makes a tab that waits for the user
   // (browser_tabrestore.cc): no renderer, hidden, and a restored entry, which
-  // the contents load when they are shown.
-  content::WebContents::CreateParams create_params(&browser_context);
+  // the contents load when they are shown. A restored tab of a container
+  // gets its SiteInstance the same way (containers::SiteInstanceToRestore()).
+  scoped_refptr<content::SiteInstance> site_instance;
+  if (!container_id.empty()) {
+    site_instance =
+        containers::SiteInstanceIn(&browser_context, container_id, url);
+  }
+  content::WebContents::CreateParams create_params(&browser_context,
+                                                   site_instance);
   create_params.initially_hidden = true;
   create_params.desired_renderer_state =
       content::WebContents::CreateParams::kNoRendererProcess;

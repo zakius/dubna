@@ -125,6 +125,9 @@
 # tabs.create takes Firefox's discarded and title: the tab is inserted unloaded,
 # as a session restore's tab that waits to be selected, and a Firefox add-on
 # calls such a tab discarded (firefox_discarded_tab.h).
+# tabs.create and windows.create take Firefox's cookieStoreId: the new tabs
+# open in that container, with Firefox's errors, and tabs.query finds a
+# cookie store's tabs (firefox_container_tab.h).
 # before it localizes it. A Firefox add-on's default_locale folder can have
 # any name ("jp"), placeholders that Chromium refused load as Firefox reads
 # them (firefox_locale_files.h), and i18n.getMessage() puts in substitutions
@@ -347,7 +350,7 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -175,11 +181,31 @@ source_set("extensions") {
+@@ -175,11 +181,36 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -359,6 +362,11 @@
 +    # Firefox add-ons (dubna): no "pinned" update for a closing tab.
 +    "api/tabs/firefox_closing_tab.cc",
 +    "api/tabs/firefox_closing_tab.h",
++
++    # Firefox add-ons (dubna): tabs.create's and windows.create's
++    # cookieStoreId.
++    "api/tabs/firefox_container_tab.cc",
++    "api/tabs/firefox_container_tab.h",
 +
 +    # Firefox add-ons (dubna): Firefox's discarded tabs.
 +    "api/tabs/firefox_discarded_tab.cc",
@@ -379,7 +387,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +291,35 @@ source_set("extensions") {
+@@ -265,6 +296,35 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -415,7 +423,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +384,31 @@ source_set("extensions") {
+@@ -329,6 +389,31 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -447,7 +455,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +469,26 @@ source_set("extensions") {
+@@ -389,6 +474,26 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -474,7 +482,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -654,6 +754,12 @@ source_set("extensions") {
+@@ -654,6 +759,15 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -484,10 +492,13 @@
 +
 +    # Firefox add-ons (dubna): the click that runs an action.
 +    "//ui/events",
++
++    # Firefox add-ons (dubna): tabs in a cookieStoreId's container.
++    "//chrome/browser/containers",
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -731,6 +837,11 @@ source_set("extensions") {
+@@ -731,6 +845,11 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1351,15 +1362,50 @@
    // `active` indicates if the tab is active in its tab strip.
 --- a/chrome/browser/extensions/api/tabs/windows_api.cc
 +++ b/chrome/browser/extensions/api/tabs/windows_api.cc
-@@ -18,6 +18,7 @@
+@@ -18,6 +18,8 @@
  #include "base/types/expected.h"
  #include "base/types/optional_util.h"
  #include "chrome/browser/devtools/devtools_window.h"
++#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_window_activation.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/api/tabs/tabs_util.h"
  #include "chrome/browser/extensions/api/tabs/windows_util.h"
-@@ -700,10 +701,18 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -582,12 +584,33 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+       return RespondNow(Error(std::move(error)));
+     }
+ 
++    // Firefox add-ons (dubna): cookieStoreId has to be the moved tab's
++    // (firefox_container_tab.h), checked before the move as Firefox does.
++    if (create_data_->cookie_store_id) {
++      if (std::optional<std::string> cookie_store_error =
++              FirefoxMovedTabCookieStoreError(*create_data_->cookie_store_id,
++                                              *web_contents)) {
++        return RespondNow(Error(std::move(*cookie_store_error)));
++      }
++    }
++
+     // Validate the tab information. Return an error if it's not valid.
+     auto tab_validation = tabs_util::ValidateTabForMove(
+         source_window, window_profile, web_contents, is_locked_fullscreen);
+     if (!tab_validation.has_value()) {
+       return RespondNow(Error(std::move(tab_validation.error())));
+     }
++  } else if (create_data_ && create_data_->cookie_store_id) {
++    // Firefox add-ons (dubna): the new tabs open in cookieStoreId's container
++    // (firefox_container_tab.h).
++    base::expected<std::string, std::string> container =
++        FirefoxContainerForNewWindow(extension(), *calling_profile,
++                                     create_data_->incognito,
++                                     *create_data_->cookie_store_id, urls_);
++    if (!container.has_value()) {
++      return RespondNow(Error(std::move(container.error())));
++    }
++    firefox_container_id_ = std::move(container.value());
+   }
+ 
+   if (is_locked_fullscreen) {
+@@ -700,10 +723,18 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
    }
  
  #if !BUILDFLAG(IS_ANDROID)
@@ -1378,6 +1424,29 @@
    return RespondNow(std::move(response));
  #else
  
+@@ -822,7 +853,9 @@ ExtensionFunction::ResponseValue WindowsCreateFunction::OnBrowserWindowCreated(
+     for (const GURL& url : urls_) {
+       NavigateParams navigate_params = create_nav_params(url, is_first_nav);
+       is_first_nav = false;
+-      Navigate(&navigate_params);
++      // Firefox add-ons (dubna): in cookieStoreId's container
++      // (firefox_container_tab.h).
++      NavigateInFirefoxContainer(navigate_params, firefox_container_id_);
+     }
+   }
+ 
+--- a/chrome/browser/extensions/api/tabs/windows_api.h
++++ b/chrome/browser/extensions/api/tabs/windows_api.h
+@@ -92,6 +92,9 @@ class WindowsCreateFunction : public ExtensionFunction {
+   // The set of parsed URLs to open in the newly-created window.
+   std::vector<GURL> urls_;
+ 
++  // Firefox add-ons (dubna): the container of cookieStoreId, or empty.
++  std::string firefox_container_id_;
++
+   // Whether to set the calling extension context as the opener of the newly-
+   // created window. Not supported for service worker callers.
+   bool set_self_as_opener_ = false;
 --- a/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc
 +++ b/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc
 @@ -19,6 +19,7 @@
@@ -3705,7 +3774,7 @@
          }
        },
        {
-@@ -409,6 +411,22 @@
+@@ -409,6 +411,31 @@
                  "minimum": 0,
                  "optional": true,
                  "description": "The ID of an existing tab to create a split view with. If specified, the split-with tab must meet the following conditions: <ul><li>It must not be an already split tab.</li><li>It must be in the same window as the newly created tab.</li><li>If <var>windowId</var> is specified, it must be the same as the split-with tab's window ID.</li><li>If <var>index</var> is specified, it must be an index adjacent to the split-with tab and will affect the relative positioning of the newly created tab.</li></ul>"
@@ -3725,9 +3794,55 @@
 +                "optional": true,
 +                "nodoc": true,
 +                "description": "Firefox's: the title of a discarded tab until it loads."
++              },
++              // Firefox add-ons (dubna): Firefox's cookieStoreId
++              // (firefox_container_tab.h).
++              "cookieStoreId": {
++                "firefox_only": true,
++                "type": "string",
++                "optional": true,
++                "nodoc": true,
++                "description": "Firefox's: the cookie store the tab opens in, firefox-default, firefox-private or a container's."
                }
              }
            }
+@@ -580,6 +607,18 @@
+                 "optional": true,
+                 "minimum": 0,
+                 "description": "The position of the tabs within their windows."
++              },
++              // Firefox add-ons (dubna): Firefox's cookieStoreId
++              // (firefox_container_tab.h).
++              "cookieStoreId": {
++                "firefox_only": true,
++                "choices": [
++                  {"type": "string"},
++                  {"type": "array", "items": {"type": "string"}}
++                ],
++                "optional": true,
++                "nodoc": true,
++                "description": "Firefox's: the tabs' cookie store, or one of these."
+               }
+             }
+           }
+--- a/chrome/common/extensions/api/windows.json
++++ b/chrome/common/extensions/api/windows.json
+@@ -246,6 +246,15 @@
+                 "type": "boolean",
+                 "optional": true,
+                 "description": "If <code>true</code>, the newly-created window's 'window.opener' is set to the caller and is in the same <a href=\"https://www.w3.org/TR/html51/browsers.html#unit-of-related-browsing-contexts\">unit of related browsing contexts</a> as the caller."
++              },
++              // Firefox add-ons (dubna): Firefox's cookieStoreId
++              // (firefox_container_tab.h).
++              "cookieStoreId": {
++                "firefox_only": true,
++                "type": "string",
++                "optional": true,
++                "nodoc": true,
++                "description": "Firefox's: the cookie store of the window's tabs, firefox-default, firefox-private or a container's."
+               }
+             },
+             "optional": true
 --- a/chrome/common/extensions/chrome_extensions_client.cc
 +++ b/chrome/common/extensions/chrome_extensions_client.cc
 @@ -29,6 +29,8 @@
@@ -7026,15 +7141,16 @@
        return hasModifier(e, false);
 --- a/chrome/browser/extensions/api/tabs/tabs_api.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
-@@ -18,6 +18,7 @@
+@@ -18,6 +18,8 @@
  #include "base/types/optional_util.h"
  #include "base/unguessable_token.h"
  #include "chrome/browser/devtools/devtools_window.h"
++#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/api/tabs/tabs_util.h"
  #include "chrome/browser/extensions/browser_extension_window_controller.h"
-@@ -65,6 +66,7 @@
+@@ -65,6 +67,7 @@
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
@@ -7042,7 +7158,21 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/incognito_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -894,6 +896,18 @@
+@@ -803,6 +806,13 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+     return false;
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's cookieStoreId (firefox_container_tab.h).
++  if (query_info_.cookie_store_id &&
++      !MatchesFirefoxCookieStore(*web_contents,
++                                 *query_info_.cookie_store_id)) {
++    return false;
++  }
++
+   // "title" and "url" properties are considered privileged data and can
+   // only be checked if the extension has access to the tab's data.
+   // Otherwise, this tab is considered not matched.
+@@ -894,6 +904,19 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
    }
  #endif
  
@@ -7054,6 +7184,7 @@
 +  }
 +  discarded_ = create_properties.discarded.value_or(false);
 +  title_ = create_properties.title;
++  cookie_store_id_ = create_properties.cookie_store_id;
 +  if (discarded_) {
 +    active_ = false;
 +  }
@@ -7061,8 +7192,24 @@
    opener_tab_id_ = create_properties.opener_tab_id;
  
    // TODO(jstritar): Add a constant, chrome.tabs.TAB_ID_ACTIVE, that
-@@ -1124,6 +1138,8 @@
+@@ -1122,8 +1145,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+                                           content::WebContents* opener_tab) {
+   OpenTabHelper::Params options;
  
++  // Firefox add-ons (dubna): cookieStoreId's container, for the window the
++  // tab opens in (firefox_container_tab.h).
++  if (cookie_store_id_) {
++    base::expected<std::string, std::string> container =
++        FirefoxContainerForNewTabs(extension(), *browser.GetProfile(),
++                                   browser.GetProfile()->IsOffTheRecord(),
++                                   *cookie_store_id_);
++    if (!container.has_value()) {
++      Respond(Error(std::move(container.error())));
++      return;
++    }
++    options.container_id = std::move(container.value());
++  }
++
    options.active = active_;
    options.pinned = pinned_;
 +  options.discarded = discarded_;
@@ -7070,7 +7217,7 @@
    options.index = index_;
    options.split_with_tab_id = split_with_tab_id_;
  
-@@ -1788,7 +1804,8 @@
+@@ -1788,7 +1827,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
    if (num_tabs == 0) {
      return RespondNow(Error("No tabs given."));
    }
@@ -7082,41 +7229,68 @@
    }
 --- a/chrome/browser/extensions/api/tabs/tabs_api.h
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.h
-@@ -130,6 +130,9 @@
+@@ -130,6 +130,11 @@ class TabsCreateFunction : public ExtensionFunction {
    std::optional<bool> pinned_;
    std::optional<int> index_;
    std::optional<int> split_with_tab_id_;
 +  // Firefox add-ons (dubna): Firefox's discarded and title.
 +  bool discarded_ = false;
 +  std::optional<std::string> title_;
++  // Firefox add-ons (dubna): Firefox's cookieStoreId.
++  std::optional<std::string> cookie_store_id_;
  
    // The validated URL to open.
    GURL validated_url_;
 --- a/chrome/browser/extensions/open_tab_helper.cc
 +++ b/chrome/browser/extensions/open_tab_helper.cc
-@@ -9,2 +9,3 @@
+@@ -7,6 +7,8 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/strings/string_number_conversions.h"
  #include "base/types/expected_macros.h"
++#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
-@@ -198,2 +199,9 @@
+ #include "chrome/browser/extensions/browser_window_util.h"
+ #include "chrome/browser/extensions/chrome_extension_function_details.h"
+@@ -196,6 +198,14 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
+                                     ? WindowOpenDisposition::kNewForegroundTab
+                                     : WindowOpenDisposition::kNewBackgroundTab;
  
 +  // Firefox add-ons (dubna): a discarded tab is inserted as a tab that loads
 +  // its page when it is selected (firefox_discarded_tab.h).
 +  if (params.discarded) {
 +    navigate_params.contents_to_insert = CreateFirefoxDiscardedTab(
-+        *browser.GetProfile(), validated_url, params.title);
++        *browser.GetProfile(), validated_url, params.title,
++        params.container_id);
 +  }
 +
    // If splitWithTabId is specified, determine the relative positioning of the
+   // new tab. Defaults to the right of the target tab if index is not specified.
+   tabs::TabInterface* split_tab = nullptr;
+@@ -247,7 +257,10 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
+ 
+   MaybeSetPdfNavigateParams(function, navigate_params);
+ 
+-  base::WeakPtr<content::NavigationHandle> handle = Navigate(&navigate_params);
++  // Firefox add-ons (dubna): in cookieStoreId's container
++  // (firefox_container_tab.h).
++  base::WeakPtr<content::NavigationHandle> handle =
++      NavigateInFirefoxContainer(navigate_params, params.container_id);
+   if (handle && params.bookmark_id) {
+     ChromeNavigationUIData* ui_data =
+         static_cast<ChromeNavigationUIData*>(handle->GetNavigationUIData());
 --- a/chrome/browser/extensions/open_tab_helper.h
 +++ b/chrome/browser/extensions/open_tab_helper.h
-@@ -33,6 +33,9 @@
+@@ -33,6 +33,12 @@ class OpenTabHelper {
      std::optional<int> index;
      std::optional<int> bookmark_id;
      std::optional<int> split_with_tab_id;
 +    // Firefox add-ons (dubna): Firefox's discarded tab and its title.
 +    bool discarded = false;
 +    std::optional<std::string> title;
++    // Firefox add-ons (dubna): the container of cookieStoreId, or empty
++    // (firefox_container_tab.h).
++    std::string container_id;
    };
  
  #if !BUILDFLAG(IS_ANDROID)
