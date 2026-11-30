@@ -15,6 +15,8 @@
 #include "extensions/common/install_warning.h"
 #include "extensions/common/manifest.h"
 #include "extensions/common/manifest_constants.h"
+#include "extensions/common/manifest_handlers/permissions_parser.h"
+#include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 
 namespace extensions {
 
@@ -36,6 +38,7 @@ bool PickFirefoxBackground(Extension* extension,
                            GURL& page,
                            std::vector<ExtensionResource>& scripts,
                            std::optional<GURL>& service_worker,
+                           bool& persistent,
                            std::u16string* error) {
   const Manifest& manifest = *extension->manifest();
 
@@ -79,6 +82,12 @@ bool PickFirefoxBackground(Extension* extension,
          "Both background.page and background.scripts specified. "
          "background.scripts will be ignored.");
     scripts.clear();
+  }
+
+  if (extension->manifest_version() >= 3 &&
+      !PermissionsParser::HasAPIPermission(
+          extension, mojom::APIPermissionID::kWebRequest)) {
+    persistent = false;
   }
 
   if (!service_worker.has_value() || (!page.is_valid() && scripts.empty())) {

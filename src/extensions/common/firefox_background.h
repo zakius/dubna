@@ -29,14 +29,20 @@ class Extension;
 //   workers enabled, as this browser runs them.
 // - "type" other than "classic" or "module" refuses the add-on, also with
 //   scripts, which Chromium loads as classic scripts.
+// - In Manifest V3, the page or scripts are an event page, whatever
+//   "persistent" says, as in Firefox (Extension.persistentBackground).
+//   Chromium refuses an event page that asks for webRequest, so such an
+//   add-on's page stays persistent, as a Manifest V2 one's does
+//   (BackgroundInfo::LoadBackgroundPersistent()).
 //
-// `page`, `scripts` and `service_worker` are what BackgroundInfo loaded from
-// the manifest; the backgrounds that don't run are cleared. Returns false and
-// sets `error` when Firefox refuses the manifest.
+// `page`, `scripts`, `service_worker` and `persistent` are what BackgroundInfo
+// loaded from the manifest; the backgrounds that don't run are cleared.
+// Returns false and sets `error` when Firefox refuses the manifest.
 bool PickFirefoxBackground(Extension* extension,
                            GURL& page,
                            std::vector<ExtensionResource>& scripts,
                            std::optional<GURL>& service_worker,
+                           bool& persistent,
                            std::u16string* error);
 
 }  // namespace extensions
