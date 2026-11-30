@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 """site.py's release notes without the network: notes become escaped paragraphs and
-lists, and a feed is valid RSS that links each release to its card."""
+lists, a feed is valid RSS that links each release to its card, a Chromium update's
+security line, and the releases releases.html keeps."""
+import datetime
 import importlib.util
 import tempfile
 import unittest
@@ -13,7 +15,7 @@ spec = importlib.util.spec_from_file_location('site_py', Path(__file__).with_nam
 site_py = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(site_py)
 feed, notes_html, release_list = site_py.feed, site_py.notes_html, site_py.release_list
-title = site_py.title
+title, security_line, shown = site_py.title, site_py.security_line, site_py.shown
 
 NOTES = '''Changes since v1:
 
@@ -57,6 +59,30 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(title('tennessine/smaller-apk'), 'Smaller APK')
         self.assertEqual(title('ungoogled-chromium/fix-building-without-mdns-and-service-discovery'),
                          'Fix building without mDNS and service discovery')
+
+    def test_security_line(self):
+        update = {'b': 'og', 'tag': 'v157.0.8103.50-1.20261110133706', 'from': (157, 0, 8103, 38),
+                  'date': '2026-11-10T13:57:00Z'}
+        stable = {(157, 0, 8103, 50): datetime.datetime(2026, 11, 9, 20, 47,
+                                                        tzinfo=datetime.timezone.utc)}
+        # 156's Extended Stable fixed it too, after 157.0.8103.38 was out.
+        zerodays = [((156, 0, 8078, 96), datetime.date(2026, 11, 9), ['CVE-2026-125350']),
+                    ((157, 0, 8103, 50), datetime.date(2026, 11, 9), ['CVE-2026-125350'])]
+        self.assertEqual(security_line(update, stable, zerodays),
+                         'Security: Chromium 157.0.8103.50 and its security fixes, 17 hours after '
+                         'Chrome stable. Zero-day: it fixes CVE-2026-125350, exploited in the wild.')
+        before = dict(update, tag='v157.0.8103.38-1.20261106051039', **{'from': (156, 0, 8078, 79)})
+        self.assertEqual(security_line(before, {}, zerodays),
+                         'Security: Chromium 157.0.8103.38 and its security fixes. None of them is '
+                         'known to be exploited in the wild.')
+
+    def test_shown(self):
+        newest = [{'b': 'og', 'tag': f'v158.0.8127.88-{n}'} for n in range(60)]
+        updates = [{'b': 'og', 'tag': 'v157.0.8103.50-1', 'from': (157, 0, 8103, 38)},
+                   {'b': 'og', 'tag': 'v156.0.8078.79-1', 'from': (156, 0, 8078, 73)}]
+        tennessine = [{'b': 'ts', 'tag': 'v158.0.8127.92-1'}]
+        kept = shown(newest + tennessine + updates, 158)
+        self.assertEqual(kept, newest[:50] + tennessine + updates[:1])
 
 
 if __name__ == '__main__':

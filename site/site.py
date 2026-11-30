@@ -28,6 +28,7 @@ even from a worktree, or through OGANESSON and TENNESSINE. Only our changes are
 checked: Helium's series (we move it), our own patches and docs. Titanium and
 Vanadium are summarized on the site, not listed patch by patch.
 """
+import datetime
 import email.utils
 import html
 import json
@@ -39,12 +40,14 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
 from pathlib import Path
 
 SITE = Path(__file__).resolve().parent
 SITE_URL = 'https://dubna.zakius.xyz'
 DUBNA = SITE.parent
+sys.path.insert(0, str(DUBNA / 'tools'))
+import upstream_status  # noqa: E402  pylint: disable=wrong-import-position
+
 # The browsers sit next to dubna's main checkout, also when this is a worktree.
 GIT_COMMON = subprocess.run(['git', '-C', str(DUBNA), 'rev-parse', '--path-format=absolute',
                              '--git-common-dir'], capture_output=True, text=True).stdout.strip()
@@ -408,26 +411,69 @@ def publish():
                    check=True)
 
 
-# Releases each browser lists on releases.html, and items per RSS feed.
+# Releases each browser lists on releases.html, beside its Chromium updates of the current and
+# the previous milestone, and items per RSS feed.
 RELEASES_SHOWN = 50
 FEED_ITEMS = 30
+# Where chromiumdash has the Chrome stable release that each browser's Chromium version follows.
+STABLE_PLATFORM = {'og': 'Linux', 'ts': 'Android'}
 
 
 def releases():
-    """The newest RELEASES_SHOWN releases of each browser on GitHub, newest first."""
+    """Every release of each browser on GitHub, newest first. A release that moved its
+    browser's Chromium version, as its tag names it (v<Chromium version>-...), has the
+    version it moved from in "from"."""
     out = []
     for key, name in BROWSER.items():
-        data = json.loads(subprocess.run(
-            ['gh', 'api', f'repos/zakius/{name}/releases?per_page={RELEASES_SHOWN}'],
+        pages = json.loads(subprocess.run(
+            ['gh', 'api', '--paginate', '--slurp', f'repos/zakius/{name}/releases?per_page=100'],
             check=True, capture_output=True, text=True).stdout)
-        found = [r for r in data if not r['draft']]
+        found = [r for page in pages for r in page if not r['draft']]
         if not found:
             sys.exit(f'site.py: no releases of {name} on GitHub')
-        for r in found:
-            out.append({'b': key, 'tag': r['tag_name'], 'title': r['name'] or r['tag_name'],
-                        'date': r['published_at'], 'notes': r['body'] or '',
-                        'url': r['html_url']})
+        before = None
+        for r in sorted(found, key=lambda r: r['published_at']):
+            release = {'b': key, 'tag': r['tag_name'], 'title': r['name'] or r['tag_name'],
+                       'date': r['published_at'], 'notes': r['body'] or '',
+                       'url': r['html_url']}
+            chromium = upstream_status.version(r['tag_name'])
+            if before and chromium and chromium != before:
+                release['from'] = before
+            before = chromium or before
+            out.append(release)
     return sorted(out, key=lambda r: r['date'], reverse=True)
+
+
+def shown(rels, milestone):
+    """The releases releases.html lists: each browser's newest RELEASES_SHOWN, and every
+    release that moved Chromium to MILESTONE or the one before it."""
+    count = {key: 0 for key in BROWSER}
+    out = []
+    for r in rels:
+        count[r['b']] += 1
+        update = 'from' in r and upstream_status.version(r['tag'])[0] >= milestone - 1
+        if count[r['b']] <= RELEASES_SHOWN or update:
+            out.append(r)
+    return out
+
+
+def security_line(release, stable, zerodays):
+    """The notes' first line for a release that moved Chromium: the version, how long after
+    Chrome stable (STABLE: version -> time) it shipped, and whether it fixes a bug exploited
+    in the wild (ZERODAYS, from upstream_status.zero_days)."""
+    new, old = upstream_status.version(release['tag']), release['from']
+    line = f'Security: Chromium {upstream_status.show(new)} and its security fixes'
+    if new in stable:
+        hours = round((when(release) - stable[new]).total_seconds() / 3600)
+        line += (f', {hours} hours after Chrome stable' if hours >= 0
+                 else f', {-hours} hours before Chrome stable')
+    # A fix in an older milestone (an Extended Stable release) isn't in this one's earlier
+    # releases, though their versions are higher.
+    cves = sorted({cve for fixed, _, found in zerodays
+                   if fixed[0] == new[0] and old < fixed <= new for cve in found})
+    if cves:
+        return f'{line}. Zero-day: it fixes {", ".join(cves)}, exploited in the wild.'
+    return f'{line}. None of them is known to be exploited in the wild.'
 
 
 def anchor(release):
@@ -459,7 +505,7 @@ def notes_html(text, repo):
 
 
 def when(release):
-    return datetime.fromisoformat(release['date'].replace('Z', '+00:00'))
+    return datetime.datetime.fromisoformat(release['date'].replace('Z', '+00:00'))
 
 
 def release_list(rels):
@@ -502,9 +548,20 @@ def feed(path, title, rels):
 
 
 def build_releases(www):
-    rels = releases()
+    milestone = int((DUBNA / 'milestone.txt').read_text())
+    rels = shown(releases(), milestone)
+    updates = [r for r in rels if 'from' in r]
+    if updates:
+        since = min(when(r) for r in updates).date() - datetime.timedelta(days=30)
+        zerodays, _ = upstream_status.zero_days(datetime.date.today(), since)
+        stable = {key: upstream_status.stable_times(platform, 200)
+                  for key, platform in STABLE_PLATFORM.items()}
+        for r in updates:
+            r['notes'] = security_line(r, stable[r['b']], zerodays) + '\n\n' + r['notes']
     page = (SITE / 'releases.html.in').read_text()
-    page = page.replace('__SHOWN__', str(RELEASES_SHOWN)).replace('__RELEASES__', release_list(rels))
+    page = (page.replace('__SHOWN__', str(RELEASES_SHOWN))
+            .replace('__MILESTONES__', f'{milestone - 1} or {milestone}')
+            .replace('__RELEASES__', release_list(rels)))
     (www / 'releases.html').write_text(page)
     feed(www / 'releases.xml', 'oganesson and tennessine releases', rels)
     for key, name in BROWSER.items():
