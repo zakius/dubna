@@ -218,7 +218,8 @@ def assess(milestone, releases, stable, current, today, zerodays=()):
             fixed, date = fix_for(ours, cve, zerodays)
             if ours >= fixed:
                 continue
-            fix = [r for r in rs if r[0] >= fixed]
+            # A release in another milestone has the fix by that milestone's own.
+            fix = [r for r in rs if r[0] >= fix_for(r[0], cve, zerodays)[0]]
             then = (f'{PRODUCTS[p][0]} {min(fix)[2]} has it: take it now' if fix
                     else f'{PRODUCTS[p][0]} has no release with it: update ourselves')
             findings.append(('zeroday', f'{p}: {cve} exploited in the wild, fixed '

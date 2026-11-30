@@ -66,6 +66,15 @@ desktop_157_78 = [((157, 0, 8103, 78), D(2026, 11, 11), '0.21.3.1')]
 found = assess(157, {'oganesson': desktop_157_78}, [], {'oganesson': (157, 0, 8103, 78)},
                D(2026, 11, 18), again)
 assert found == [], found
+# An upstream release in the next milestone counts only past that milestone's fix.
+fixes_157_158 = [((157, 0, 8103, 90), D(2026, 11, 20), ['CVE-2026-3']),
+                 ((158, 0, 8127, 36), D(2026, 11, 17), ['CVE-2026-3'])]
+helium = [((158, 0, 8127, 36), D(2026, 11, 18), '0.22.1.1'),
+          ((158, 0, 8127, 20), D(2026, 11, 16), '0.22.0.1'),
+          ((157, 0, 8103, 78), D(2026, 11, 11), '0.21.3.1')]
+found = assess(157, {'oganesson': helium}, [], {'oganesson': (157, 0, 8103, 78)},
+               D(2026, 11, 20), fixes_157_158)
+assert [text for kind, text in found if kind == 'zeroday'][0].endswith('0.22.1.1 has it: take it now')
 # Without a fix in its own milestone, a version is judged by the earliest one.
 assert fix_for((158, 0, 8127, 20), 'CVE-2026-125350', fixes)[0] == (156, 0, 8078, 96)
 print('ok')
