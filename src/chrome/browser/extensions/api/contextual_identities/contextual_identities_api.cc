@@ -17,13 +17,13 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
-#include "base/strings/stringprintf.h"
 #include "base/uuid.h"
 #include "base/values.h"
 #include "chrome/browser/containers/container.h"
 #include "chrome/browser/containers/containers_service.h"
 #include "chrome/browser/containers/containers_service_factory.h"
 #include "chrome/browser/containers/traffic_control.h"
+#include "chrome/browser/extensions/api/contextual_identities/firefox_container_icons.h"
 #include "chrome/browser/extensions/firefox_cookie_store.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_service.h"
@@ -35,7 +35,6 @@
 #include "extensions/browser/extensions_browser_client.h"
 #include "extensions/browser/firefox_content_script_stores.h"
 #include "extensions/common/event_args.h"
-#include "third_party/skia/include/core/SkColor.h"
 
 namespace extensions {
 
@@ -47,10 +46,39 @@ constexpr char kOnRemoved[] = "contextualIdentities.onRemoved";
 constexpr char kOnSiteAssociationChanged[] =
     "contextualIdentities.onSiteAssociationChanged";
 
-// The colors of the user's containers, in Firefox's order.
-constexpr const char* kColors[] = {"blue",   "turquoise", "green",
-                                   "yellow", "orange",    "red",
-                                   "pink",   "purple",    "toolbar"};
+// Firefox's container colors, in its order, with their codes. `kept` is the
+// name a container keeps it under: Firefox's name before 153, which Settings,
+// tennessine and Multi-Account Containers' sync use.
+struct Color {
+  const char* name;
+  const char* code;
+  const char* kept;
+};
+constexpr Color kColors[] = {
+    {"gray", "#949297", "toolbar"},  {"yellow", "#f3a81e", "yellow"},
+    {"orange", "#f4682c", "orange"}, {"red", "#ed566e", "red"},
+    {"pink", "#db54bf", "pink"},     {"purple", "#b864ee", "purple"},
+    {"violet", "#764edd", "violet"}, {"blue", "#455fe7", "blue"},
+    {"cyan", "#10a4ca", "turquoise"}, {"green", "#008865", "green"},
+};
+
+// The color that `name` names: Firefox's name, or the one a container keeps,
+// which is also Firefox's old name ("turquoise" for cyan).
+const Color* FindColor(std::string_view name) {
+  for (const Color& color : kColors) {
+    if (name == color.name || name == color.kept) {
+      return &color;
+    }
+  }
+  return nullptr;
+}
+
+// The color of `container`: gray for a name it doesn't know, as the browser
+// draws it.
+const Color& ColorOf(const containers::Container& container) {
+  const Color* color = FindColor(container.color);
+  return color ? *color : kColors[0];
+}
 
 // Firefox's messages.
 constexpr char kIdentitiesDisabled[] =
@@ -109,16 +137,10 @@ void MarkUsed(content::BrowserContext* context, std::string_view id) {
   }
 }
 
-// Firefox's own resource URL of an icon, which add-ons read the icon name
-// from or show the icon with. Only Firefox loads it.
+// Firefox's URL of an icon, which add-ons read the icon name from or show the
+// icon with (firefox_container_icons.h).
 std::string IconUrl(std::string_view icon) {
-  return base::StrCat({"resource://usercontext-content/", icon, ".svg"});
-}
-
-std::string ColorCode(const containers::Container& container) {
-  SkColor color = container.color_value();
-  return base::StringPrintf("#%02x%02x%02x", SkColorGetR(color),
-                            SkColorGetG(color), SkColorGetB(color));
+  return base::StrCat({kFirefoxContainerIconUrlPrefix, icon, ".svg"});
 }
 
 // Firefox's ContextualIdentity.
@@ -127,8 +149,8 @@ base::DictValue Identity(const containers::Container& container) {
       .Set("name", container.name)
       .Set("icon", container.icon)
       .Set("iconUrl", IconUrl(container.icon))
-      .Set("color", container.color)
-      .Set("colorCode", ColorCode(container))
+      .Set("color", ColorOf(container).name)
+      .Set("colorCode", ColorOf(container).code)
       .Set("cookieStoreId",
            base::StrCat({kFirefoxContainerPrefix, container.id}));
 }
@@ -353,7 +375,8 @@ ExtensionFunction::ResponseAction ContextualIdentitiesCreateFunction::Run() {
   if (!containers::Container::IsKnownIcon(*icon)) {
     return RespondNow(Error(kInvalidIcon, *icon));
   }
-  if (!containers::Container::IsKnownColor(*color)) {
+  const Color* known_color = FindColor(*color);
+  if (!known_color) {
     return RespondNow(Error(kInvalidColor, *color));
   }
   if (IsBlank(*name)) {
@@ -364,7 +387,7 @@ ExtensionFunction::ResponseAction ContextualIdentitiesCreateFunction::Run() {
       .id = base::Uuid::GenerateRandomV4().AsLowercaseString(),
       .name = *name,
       .icon = *icon,
-      .color = *color};
+      .color = known_color->kept};
   std::vector<containers::Container> list = service->GetContainers();
   list.push_back(container);
   service->SetContainers(list);
@@ -390,10 +413,11 @@ ExtensionFunction::ResponseAction ContextualIdentitiesUpdateFunction::Run() {
     container->name = *name;
   }
   if (const std::string* color = details.FindString("color")) {
-    if (!containers::Container::IsKnownColor(*color)) {
+    const Color* known_color = FindColor(*color);
+    if (!known_color) {
       return RespondNow(Error(kInvalidColor, *color));
     }
-    container->color = *color;
+    container->color = known_color->kept;
   }
   if (const std::string* icon = details.FindString("icon")) {
     if (!containers::Container::IsKnownIcon(*icon)) {
@@ -491,9 +515,9 @@ ExtensionFunction::ResponseAction ContextualIdentitiesRemoveFunction::Run() {
 ExtensionFunction::ResponseAction
 ContextualIdentitiesGetSupportedColorsFunction::Run() {
   base::ListValue colors;
-  for (const char* color : kColors) {
-    colors.Append(base::DictValue().Set("color", color).Set(
-        "colorCode", ColorCode(containers::Container{.color = color})));
+  for (const Color& color : kColors) {
+    colors.Append(
+        base::DictValue().Set("color", color.name).Set("colorCode", color.code));
   }
   return RespondNow(WithArguments(std::move(colors)));
 }

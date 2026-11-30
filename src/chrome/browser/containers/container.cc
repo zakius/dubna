@@ -27,6 +27,7 @@ constexpr auto kColors = base::MakeFixedFlatMap<std::string_view, SkColor>({
     {"red", SkColorSetRGB(0xff, 0x61, 0x3d)},
     {"pink", SkColorSetRGB(0xff, 0x4b, 0xda)},
     {"purple", SkColorSetRGB(0xaf, 0x51, 0xf5)},
+    {"violet", SkColorSetRGB(0x76, 0x4e, 0xdd)},
     {"toolbar", SkColorSetRGB(0x7c, 0x7c, 0x7d)},
 });
 
@@ -35,11 +36,6 @@ constexpr auto kColors = base::MakeFixedFlatMap<std::string_view, SkColor>({
 // static
 bool Container::IsKnownIcon(std::string_view icon) {
   return std::ranges::contains(kIcons, icon);
-}
-
-// static
-bool Container::IsKnownColor(std::string_view color) {
-  return kColors.contains(color);
 }
 
 // static

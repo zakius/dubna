@@ -61,15 +61,14 @@ struct Container {
 
   // Whether `icon` is one of kIcons.
   static bool IsKnownIcon(std::string_view icon);
-  // Whether `color` is one of the color names below.
-  static bool IsKnownColor(std::string_view color);
 
   std::string id;
   std::string name;
   // One of kIcons, or another name, drawn as a circle.
   std::string icon;
-  // Firefox's color names: "blue", "turquoise", "green", "yellow", "orange",
-  // "red", "pink", "purple", "toolbar". Another is drawn gray.
+  // Firefox's color names as before Firefox 153: "blue", "turquoise",
+  // "green", "yellow", "orange", "red", "pink", "purple", "toolbar", and
+  // Firefox 153's "violet". Another is drawn gray.
   std::string color;
 };
 

@@ -273,6 +273,25 @@
  
    resource_coordinator::ResourceCoordinatorTabHelper::CreateForWebContents(
        web_contents);
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -676,6 +676,7 @@
+ #endif
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++#include "chrome/browser/extensions/api/contextual_identities/firefox_container_icons.h"
+ #include "chrome/browser/extensions/chrome_content_browser_client_extensions_part.h"
+ #include "chrome/browser/extensions/chrome_extension_cookies.h"
+ #include "chrome/browser/extensions/extension_util.h"
+@@ -6893,6 +6894,8 @@ void ChromeContentBrowserClient::
+   if (extension) {
+     InitializeFileURLLoaderFactoryForExtension(
+         render_process_id, browser_context, extension, factories);
++    // Firefox add-ons (dubna): containers' icons at Firefox's URLs.
++    extensions::AddFirefoxContainerIcons(*extension, *factories);
+   }
+ 
+   // This logic should match
 --- a/chrome/browser/download/chrome_download_manager_delegate.cc
 +++ b/chrome/browser/download/chrome_download_manager_delegate.cc
 @@ -144,6 +144,7 @@
