@@ -3,7 +3,16 @@
 
 #include "components/browser_traffic/browser_traffic.h"
 
-#include "components/prefs/testing_pref_service.h"
+#include <memory>
+#include <utility>
+
+#include "base/at_exit.h"
+#include "base/i18n/icu_util.h"
+#include "base/memory/scoped_refptr.h"
+#include "components/prefs/in_memory_pref_store.h"
+#include "components/prefs/pref_registry_simple.h"
+#include "components/prefs/pref_service.h"
+#include "components/prefs/pref_service_factory.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace browser_traffic {
@@ -15,11 +24,20 @@ constexpr Row kRows[] = {Row::kCertificates,   Row::kDrm,
                          Row::kDictionaries,   Row::kBangs,
                          Row::kBrowserUpdates};
 
+// In memory. TestingPrefServiceSimple's target needs Chromium's test fonts,
+// which the browsers' trees don't download.
+std::unique_ptr<PrefService> MakeLocalState() {
+  auto registry = base::MakeRefCounted<PrefRegistrySimple>();
+  RegisterLocalStatePrefs(registry.get());
+  PrefServiceFactory factory;
+  factory.set_user_prefs(base::MakeRefCounted<InMemoryPrefStore>());
+  return factory.Create(std::move(registry));
+}
+
 class BrowserTrafficTest : public testing::Test {
  protected:
-  void SetUp() override { RegisterLocalStatePrefs(prefs_.registry()); }
-
-  TestingPrefServiceSimple prefs_;
+  std::unique_ptr<PrefService> local_state_ = MakeLocalState();
+  PrefService& prefs_ = *local_state_;
 };
 
 TEST_F(BrowserTrafficTest, DefaultIsDirect) {
@@ -159,3 +177,12 @@ TEST_F(BrowserTrafficTest, ComponentsHaveRows) {
 
 }  // namespace
 }  // namespace browser_traffic
+
+// Chromium's run_all_unittests needs its test fonts, which the browsers'
+// trees don't download.
+int main(int argc, char** argv) {
+  base::AtExitManager at_exit;
+  base::i18n::InitializeICU();
+  testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

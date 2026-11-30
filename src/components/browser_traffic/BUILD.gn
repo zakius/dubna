@@ -21,12 +21,14 @@ component("browser_traffic") {
   ]
 }
 
+# With its own main(), as containers_unittests has.
 test("browser_traffic_unittests") {
   sources = [ "browser_traffic_unittest.cc" ]
   deps = [
     ":browser_traffic",
-    "//base/test:run_all_unittests",
-    "//components/prefs:test_support",
+    "//base",
+    "//base:i18n",
+    "//components/prefs",
     "//testing/gtest",
   ]
 }
