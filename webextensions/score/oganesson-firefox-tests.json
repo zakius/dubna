@@ -1,9 +1,9 @@
 {
- "date": "2026-11-29",
+ "date": "2026-11-30",
  "browser": "oganesson 158.0.8127.88 (Chromium 158.0.8127.88)",
- "passing": 44,
- "ported": 112,
- "total": 843,
+ "passing": 51,
+ "ported": 117,
+ "total": 844,
  "tests": {
   "browser/components/extensions/test/browser/browser_ext_browserAction_click_types.js": {
    "port": "firefox/browser_ext_browserAction_click_types.py",
@@ -73,9 +73,12 @@
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_simple.js": {
    "port": "firefox/browser_ext_browserAction_simple.py",
-   "passed": false,
-   "error": "FAIL: test_01_browser_action (firefox.browser_ext_browserAction_simple.BrowserActionSimpleTest.test_01_browser_action): AssertionError: browser.test: Reading manifest: Warning processing browser_action.unrecognized_property: An unexpected property was found - Expected: the warning, Actual: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_browser_action",
+    "test_02_action"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_commands_execute_page_action.js": {
    "port": "firefox/browser_ext_commands_execute_page_action.py",
@@ -97,9 +100,10 @@
   },
   "browser/components/extensions/test/browser/browser_ext_commands_onCommand.js": {
    "port": "firefox/browser_ext_commands_onCommand.py",
-   "passed": false,
-   "error": "FAIL: test_01_user_defined_commands (firefox.browser_ext_commands_onCommand.CommandsOnCommandTest.test_01_user_defined_commands): AssertionError: browser.test: the unrecognized property is warned about - Actual: []",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_user_defined_commands",
     "test_02_commands_event_page"
    ]
   },
@@ -369,6 +373,16 @@
    "error": "FAIL: test_01_openPopup_requires_user_interaction (firefox.browser_ext_openPanel.OpenPanelTest.test_01_openPopup_requires_user_interaction): AssertionError: timed out after 30s waiting for the message 'ready'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Cannot read properties of undefine",
    "passing": []
   },
+  "browser/components/extensions/test/browser/browser_ext_optionsPage_browser_style.js": {
+   "port": "firefox/browser_ext_optionsPage_browser_style.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_options_without_setting_browser_style",
+    "test_02_options_with_browser_style_set_to_true",
+    "test_03_options_with_browser_style_set_to_false"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_pageAction_activeTab.js": {
    "port": "firefox/browser_ext_pageAction_activeTab.py",
    "passed": false,
@@ -443,9 +457,10 @@
   },
   "browser/components/extensions/test/browser/browser_ext_pageAction_simple.js": {
    "port": "firefox/browser_ext_pageAction_simple.py",
-   "passed": false,
-   "error": "FAIL: test_01_pageAction_basic (firefox.browser_ext_pageAction_simple.PageActionSimpleTest.test_01_pageAction_basic): AssertionError: browser.test: the unrecognized property is warned about - Actual: []",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_pageAction_basic",
     "test_02_pageAction_pinned",
     "test_03_pageAction_icon_on_subframe_navigation"
    ]
@@ -584,13 +599,37 @@
    "error": "FAIL: test_01_overrideDocumentColors_always (firefox.test_ext_browserSettings_overrideDocumentColors.OverrideDocumentColorsTest.test_01_overrideDocumentColors_always): AssertionError: browser.test: Bg color from user - Expected: rgb(45, 50, 54), Actual: rgb(12, 34, 56) | Fg color from user - Expecte",
    "passing": [
     "test_02_overrideDocumentColors_never",
+    "test_03_with_css_cascade_layers",
     "test_04_with_css_cascade_layers_and_important"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_browsingData_localStorage.html": {
+   "port": "firefox/test_ext_browsingData_localStorage.py",
+   "passed": false,
+   "error": "FAIL: test_01_local_storage (firefox.test_ext_browsingData_localStorage.BrowsingDataLocalStorageTest.test_01_local_storage): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) TypeError: Error in invocation of tabs.create(object cre",
+   "passing": [
+    "test_02_browserData_on_aboutnewtab_and_file_data",
+    "test_03_browserData_should_not_remove_extension_data"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_browsingData_serviceWorkers.html": {
+   "port": "firefox/test_ext_browsingData_serviceWorkers.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_service_workers"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies.html": {
    "port": "firefox/test_ext_cookies.py",
    "passed": false,
-   "error": "FAIL: test_01_cookies (firefox.test_ext_cookies.CookiesTest.test_01_cookies): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) Error: Invalid cookie store id: \"invalid_id\".\", source: chrome-extension://khjjldiiddhpaofimkacohahchlo",
+   "error": "FAIL: test_01_cookies (firefox.test_ext_cookies.CookiesTest.test_01_cookies): AssertionError: browser.test: all expected properties found - Expected: 13, Actual: 12 | all expected properties found - Expected: 13, Actual: 12 | all expected properties found - Expected: 13, Actual: 12 | all expected pr",
+   "passing": []
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_cookies_containers.html": {
+   "port": "firefox/test_ext_cookies_containers.py",
+   "passed": false,
+   "error": "FAIL: test_01_cookie_containers (firefox.test_ext_cookies_containers.CookiesContainersTest.test_01_cookie_containers): AssertionError: browser.test: all expected properties found - Expected: 13, Actual: 12 | all expected properties found - Expected: 13, Actual: 12 | all expected properties found - E",
    "passing": []
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_expiry.html": {
@@ -607,9 +646,11 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_incognito.html": {
    "port": "firefox/test_ext_cookies_incognito.py",
-   "passed": false,
-   "error": "FAIL: test_01_cookies_incognito_not_allowed (firefox.test_ext_cookies_incognito.CookiesIncognitoTest.test_01_cookies_incognito_not_allowed): AssertionError: browser.test: Promise rejected, expecting rejection to match '/Extension disallowed access/', got 'Error: Invalid cookie store id: \"firefox-pri",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_cookies_incognito_not_allowed"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_permissions_bad.html": {
    "port": "firefox/test_ext_cookies_permissions_bad.py",
@@ -703,20 +744,28 @@
    "error": "FAIL: test_02_contextualIdentities_supported_colors_and_icons (firefox.test_ext_contextual_identities.ContextualIdentitiesTest.test_02_contextualIdentities_supported_colors_and_icons): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promi",
    "passing": [
     "test_01_contextualIdentities_without_permissions",
-    "test_06_contextualIdentity_extensions_enable_containers"
+    "test_03_contextualIdentity_events",
+    "test_05_contextualIdentity_with_permissions",
+    "test_06_contextualIdentity_extensions_enable_containers",
+    "test_07_contextualIdentity_preference_change"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contextual_identities_move.js": {
    "port": "firefox/test_ext_contextual_identities_move.py",
-   "passed": false,
-   "error": "FAIL: test_01_contextualIdentity_move (firefox.test_ext_contextual_identities_move.ContextualIdentitiesMoveTest.test_01_contextualIdentity_move): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) TypeError: browser.contextualIdenti",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_contextualIdentity_move"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_errors.js": {
    "port": "firefox/test_ext_cookies_errors.py",
    "passed": false,
-   "error": "FAIL: test_01_setup_cookies (firefox.test_ext_cookies_errors.CookiesErrorsTest.test_01_setup_cookies): AssertionError: timed out after 30s waiting for the message 'setup_done'; the add-ons logged: ['\"Uncaught (in promise) Error: Invalid cookie store id: \"firefox-private\".\", source: chrome-extension:",
-   "passing": []
+   "error": "FAIL: test_02_error_messages (firefox.test_ext_cookies_errors.CookiesErrorsTest.test_02_error_messages): AssertionError: timed out after 30s waiting for the message 'test_done'; the add-ons logged: ['\"Uncaught (in promise) Error: No host permissions for cookies at url: \"http://example.com/\".\", sourc",
+   "passing": [
+    "test_01_setup_cookies",
+    "test_03_expected_cookies_at_end_of_test"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_expirationDate.js": {
    "port": "firefox/test_ext_cookies_expirationDate.py",
@@ -727,7 +776,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://kgmppnkhhnmfpmdmiifnalnjckkjgnlh/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
+   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://ncefmboakjoomopaeabaapdcgmkddkhf/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
    "passing": [
     "test_01_setup",
     "test_04_cookies_background",
@@ -769,6 +818,15 @@
     "test_02_css_import_allowed_without_document_host_permission"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_dns_doh_settings.js": {
+   "port": "firefox/test_ext_dns_doh_settings.py",
+   "passed": false,
+   "error": "ERROR: test_02_get_defaults (firefox.test_ext_dns_doh_settings.DnsDohSettingsTest.test_02_get_defaults): TypeError: 'NoneType' object is not subscriptable",
+   "passing": [
+    "test_01_android",
+    "test_07_requires_proxy"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_i18n.js": {
    "port": "firefox/test_ext_i18n.py",
    "passed": false,
@@ -798,9 +856,12 @@
    "passed": false,
    "error": "FAIL: test_01_manifest (firefox.test_ext_manifest.ManifestTest.test_01_manifest): AssertionError: browser.test: Should have an error for \"\" - Actual: Extensions.loadUnpacked: {'code': -32600, 'message': \"Invalid value for 'icons'.\"} | Should have an error for \"\" - Actual: Extensions.loadUnpacked: {'",
    "passing": [
+    "test_02_manifest_warnings_on_unexpected_props",
     "test_03_mv2_scripting_permission_always_enabled",
     "test_04_mv3_scripting_permission_always_enabled",
+    "test_05_name_too_long",
     "test_10_non_gecko_bss_install",
+    "test_11_gecko_bss_unrecognized_property",
     "test_12_load_mv3_theme"
    ]
   },
@@ -816,7 +877,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_privacy.js": {
    "port": "firefox/test_ext_privacy.py",
    "passed": false,
-   "error": "FAIL: test_01_privacy (firefox.test_ext_privacy.PrivacyTest.test_01_privacy): AssertionError: timed out after 30s waiting for the message 'gotData'; the add-ons logged: ['\"Uncaught (in promise) Error: You do not have permission to access incognito preferences.\", source: chrome-extension://cloikfjiln",
+   "error": "FAIL: test_01_privacy (firefox.test_ext_privacy.PrivacyTest.test_01_privacy): AssertionError: timed out after 30s waiting for the message 'gotData'; the add-ons logged: ['\"Uncaught (in promise) Error: You do not have permission to access incognito preferences.\", source: chrome-extension://haljbcajeb",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_privacy_disable.js": {
@@ -952,7 +1013,7 @@
   "toolkit/components/extensions/test/xpcshell/test_proxy_failover.js": {
    "port": "firefox/test_proxy_failover.py",
    "passed": false,
-   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://iedfangcafdimmecbbpbeejjamgk",
+   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://jjibfbnjchlfhibloodhdhippcla",
    "passing": [
     "test_01_failover_content_direct",
     "test_02_failover_content"
