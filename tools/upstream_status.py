@@ -75,12 +75,23 @@ def upstream_releases(name, repo, milestone):
     return found
 
 
+def stable_times(platform, num):
+    """Chromium's NUM newest stable releases on PLATFORM (Linux, Android, ...) in
+    chromiumdash: version -> the UTC time it reached stable."""
+    url = ('https://chromiumdash.appspot.com/fetch_releases?channel=Stable'
+           f'&platform={platform}&num={num}')
+    times = {}
+    for r in get(url):
+        when = datetime.datetime.fromtimestamp(r['time'] / 1000, datetime.timezone.utc)
+        v = version(r['version'])
+        times[v] = min(when, times.get(v, when))
+    return times
+
+
 def chromium_stable():
     """(version, date) of Chromium's recent Linux stable releases. Vanadium
     tags follow the desktop version numbers, so Linux stands for both."""
-    url = 'https://chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Linux&num=30'
-    return [(version(r['version']), datetime.date.fromtimestamp(r['time'] / 1000))
-            for r in get(url)]
+    return [(v, when.date()) for v, when in stable_times('Linux', 30).items()]
 
 
 def chromium_beta():
@@ -96,36 +107,65 @@ def chromium_beta():
 KEV = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'
 
 
-def zero_days(today):
+def zero_days(today, since=None):
     """([(fixed version, date, CVEs)], [unplaced CVE]) for the Chromium exploits
-    known in the wild. The CVEs come from two sources: the Chrome Releases
-    sentences that say "in the wild" (Google's only marker; severity is no
-    sign), and the Chromium entries CISA added to its Known Exploited
-    Vulnerabilities catalog in the last 30 days. Each CVE is fixed in the
-    earliest recent desktop post that names it; the first full version in a
-    post is the Linux one. An unplaced CVE needs a reader."""
-    feed = get('https://chromereleases.googleblog.com/feeds/posts/default'
-               '?alt=json&max-results=50')['feed']['entry']
+    known in the wild, from the Chrome Releases posts since SINCE (a date, by
+    default 30 days before TODAY). The CVEs come from two sources: the Chrome
+    Releases sentences that say "in the wild" (Google's only marker; severity is
+    no sign), and the Chromium entries CISA added to its Known Exploited
+    Vulnerabilities catalog since SINCE. place() finds the releases that fix
+    them."""
+    since = since or today - datetime.timedelta(days=30)
     posts = []
-    for post in feed:
-        text = re.sub(r'\s+', ' ', html.unescape(re.sub('<[^>]+>', ' ', post['content']['$t'])))
-        if 'Desktop' in post['title']['$t'] and version(text):
-            posts.append((datetime.date.fromisoformat(post['published']['$t'][:10]),
-                          version(text), text))
+    # The feed gives at most 80 posts a page.
+    start = 1
+    while True:
+        feed = get('https://chromereleases.googleblog.com/feeds/posts/default'
+                   f'?alt=json&max-results=80&start-index={start}')['feed'].get('entry', [])
+        for post in feed:
+            text = re.sub(r'\s+', ' ', html.unescape(re.sub('<[^>]+>', ' ', post['content']['$t'])))
+            if 'Desktop' in post['title']['$t'] and version(text):
+                posts.append((datetime.date.fromisoformat(post['published']['$t'][:10]),
+                              version(text), text))
+        if not feed or feed[-1]['published']['$t'][:10] < since.isoformat():
+            break
+        start += len(feed)
     wild = {cve for _, _, text in posts for sentence in re.findall(r'[^.]*in the wild[^.]*', text)
             for cve in re.findall(r'CVE-\d+-\d+', sentence)}
-    recent = (today - datetime.timedelta(days=30)).isoformat()
     wild |= {v['cveID'] for v in get(KEV)['vulnerabilities']
              if v['vendorProject'] == 'Google' and 'Chromium' in v['product']
-             and v['dateAdded'] >= recent}
+             and v['dateAdded'] >= since.isoformat()}
+    return place(wild, posts)
+
+
+def place(cves, posts):
+    """([(fixed version, date, CVEs)], [unplaced CVE]): each CVE is fixed, in each
+    milestone, in the earliest of POSTS [(date, version, text)] that names it in
+    that milestone. The first full version in a desktop post is the Linux one. An
+    Extended Stable post can name the CVE in the milestone before, on the same day:
+    that fix doesn't cover the current milestone's releases. An unplaced CVE needs
+    a reader."""
     fixes, unplaced = {}, []
-    for cve in sorted(wild):
+    for cve in sorted(cves):
         naming = sorted((date, v) for date, v, text in posts if cve in text)
-        if naming:
-            fixes.setdefault(naming[0][::-1], []).append(cve)
-        else:
+        if not naming:
             unplaced.append(cve)
+        firsts = {}
+        for date, v in naming:
+            firsts.setdefault(v[0], (v, date))
+        for fix in firsts.values():
+            fixes.setdefault(fix, []).append(cve)
     return [(v, date, cves) for (v, date), cves in fixes.items()], unplaced
+
+
+def fix_for(version, cve, zerodays):
+    """The (fixed version, date) of CVE that VERSION is judged by: the fix in VERSION's own
+    milestone, or without one, the earliest fix. VERSION has the fix when it is at least that.
+    A later milestone's post may name the CVE again, and an Extended Stable post may fix it in
+    an earlier milestone after this one's first releases: neither decides for this milestone."""
+    fixes = sorted((v, date) for v, date, cves in zerodays if cve in cves)
+    own = [fix for fix in fixes if fix[0][0] == version[0]]
+    return (own or fixes)[0]
 
 
 def current_versions(desktop, android):
@@ -174,13 +214,15 @@ def assess(milestone, releases, stable, current, today, zerodays=()):
         # An exploit in the wild overrides the milestone rule: any upstream
         # release with the fix, or our own update when there is none.
         ours = current.get(p, best)
-        for fixed, date, cves in zerodays:
+        for cve in sorted({cve for _, _, cves in zerodays for cve in cves}):
+            fixed, date = fix_for(ours, cve, zerodays)
             if ours >= fixed:
                 continue
-            fix = [r for r in rs if r[0] >= fixed]
+            # A release in another milestone has the fix by that milestone's own.
+            fix = [r for r in rs if r[0] >= fix_for(r[0], cve, zerodays)[0]]
             then = (f'{PRODUCTS[p][0]} {min(fix)[2]} has it: take it now' if fix
                     else f'{PRODUCTS[p][0]} has no release with it: update ourselves')
-            findings.append(('zeroday', f'{p}: {", ".join(cves)} exploited in the wild, fixed '
+            findings.append(('zeroday', f'{p}: {cve} exploited in the wild, fixed '
                                         f'in Chromium {show(fixed)} ({date}); we build '
                                         f'{show(ours)}; {then}'))
     return findings
