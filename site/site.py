@@ -467,10 +467,9 @@ def security_line(release, stable, zerodays):
         hours = round((when(release) - stable[new]).total_seconds() / 3600)
         line += (f', {hours} hours after Chrome stable' if hours >= 0
                  else f', {-hours} hours before Chrome stable')
-    # A fix in an older milestone (an Extended Stable release) isn't in this one's earlier
-    # releases, though their versions are higher.
-    cves = sorted({cve for fixed, _, found in zerodays
-                   if fixed[0] == new[0] and old < fixed <= new for cve in found})
+    fixed = lambda v, cve: v >= upstream_status.fix_for(v, cve, zerodays)[0]
+    cves = sorted({cve for _, _, found in zerodays for cve in found
+                   if fixed(new, cve) and not fixed(old, cve)})
     if cves:
         return f'{line}. Zero-day: it fixes {", ".join(cves)}, exploited in the wild.'
     return f'{line}. None of them is known to be exploited in the wild.'

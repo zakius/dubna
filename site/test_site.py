@@ -75,6 +75,9 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(security_line(before, {}, zerodays),
                          'Security: Chromium 157.0.8103.38 and its security fixes. None of them is '
                          'known to be exploited in the wild.')
+        # From the milestone before, short of its fix, to one no post names it in.
+        move = dict(update, tag='v158.0.8127.36-1.20261119194927', **{'from': (157, 0, 8103, 38)})
+        self.assertIn('Zero-day: it fixes CVE-2026-125350', security_line(move, {}, zerodays))
 
     def test_shown(self):
         newest = [{'b': 'og', 'tag': f'v158.0.8127.88-{n}'} for n in range(60)]

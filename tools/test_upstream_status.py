@@ -5,7 +5,7 @@ import datetime, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from upstream_status import assess, place
+from upstream_status import assess, fix_for, place
 
 D = datetime.date
 TODAY = D(2026, 10, 20)
@@ -59,4 +59,13 @@ v157_38 = (157, 0, 8103, 38)
 desktop_157 = [((157, 0, 8103, 50), D(2026, 11, 9), '0.21.2.1')]
 found = assess(157, {'oganesson': desktop_157}, [], {'oganesson': v157_38}, D(2026, 11, 9), fixes)
 assert sorted(k for k, _ in found) == ['update', 'zeroday']
+# A later milestone's post that names the CVE again doesn't make ours, on its own milestone's
+# fix, due for an update.
+again = fixes + [((158, 0, 8127, 36), D(2026, 11, 17), ['CVE-2026-125350'])]
+desktop_157_78 = [((157, 0, 8103, 78), D(2026, 11, 11), '0.21.3.1')]
+found = assess(157, {'oganesson': desktop_157_78}, [], {'oganesson': (157, 0, 8103, 78)},
+               D(2026, 11, 18), again)
+assert found == [], found
+# Without a fix in its own milestone, a version is judged by the earliest one.
+assert fix_for((158, 0, 8127, 20), 'CVE-2026-125350', fixes)[0] == (156, 0, 8078, 96)
 print('ok')

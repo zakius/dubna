@@ -158,6 +158,16 @@ def place(cves, posts):
     return [(v, date, cves) for (v, date), cves in fixes.items()], unplaced
 
 
+def fix_for(version, cve, zerodays):
+    """The (fixed version, date) of CVE that VERSION is judged by: the fix in VERSION's own
+    milestone, or without one, the earliest fix. VERSION has the fix when it is at least that.
+    A later milestone's post may name the CVE again, and an Extended Stable post may fix it in
+    an earlier milestone after this one's first releases: neither decides for this milestone."""
+    fixes = sorted((v, date) for v, date, cves in zerodays if cve in cves)
+    own = [fix for fix in fixes if fix[0][0] == version[0]]
+    return (own or fixes)[0]
+
+
 def current_versions(desktop, android):
     current = {}
     if desktop:
@@ -204,13 +214,14 @@ def assess(milestone, releases, stable, current, today, zerodays=()):
         # An exploit in the wild overrides the milestone rule: any upstream
         # release with the fix, or our own update when there is none.
         ours = current.get(p, best)
-        for fixed, date, cves in zerodays:
+        for cve in sorted({cve for _, _, cves in zerodays for cve in cves}):
+            fixed, date = fix_for(ours, cve, zerodays)
             if ours >= fixed:
                 continue
             fix = [r for r in rs if r[0] >= fixed]
             then = (f'{PRODUCTS[p][0]} {min(fix)[2]} has it: take it now' if fix
                     else f'{PRODUCTS[p][0]} has no release with it: update ourselves')
-            findings.append(('zeroday', f'{p}: {", ".join(cves)} exploited in the wild, fixed '
+            findings.append(('zeroday', f'{p}: {cve} exploited in the wild, fixed '
                                         f'in Chromium {show(fixed)} ({date}); we build '
                                         f'{show(ours)}; {then}'))
     return findings
