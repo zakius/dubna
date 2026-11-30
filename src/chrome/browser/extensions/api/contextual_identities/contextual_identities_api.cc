@@ -555,21 +555,14 @@ ContextualIdentitiesSetSiteAssociationFunction::Run() {
   }
   ScopedListPrefUpdate rules(PrefsFor(browser_context()),
                              containers::kTrafficControlRules);
-  bool found = false;
-  for (base::Value& value : rules.Get()) {
-    std::optional<containers::TrafficRule> rule = RuleOf(value);
-    if (AssociatedSite(rule) == canonical) {
-      rule->container = container->id;
-      value = base::Value(rule->ToDict());
-      found = true;
-    }
-  }
-  // First, so that no rule of the user's for more sites comes before it.
-  if (!found) {
-    containers::TrafficRule rule{.url_filter = "." + *canonical,
-                                 .container = container->id};
-    rules->Insert(rules->begin(), base::Value(rule.ToDict()));
-  }
+  rules->EraseIf([&canonical](const base::Value& value) {
+    return AssociatedSite(RuleOf(value)) == canonical;
+  });
+  // First, so that no rule of the user's for more sites comes before it:
+  // Traffic Control follows the first rule that matches.
+  containers::TrafficRule rule{.url_filter = "." + *canonical,
+                               .container = container->id};
+  rules->Insert(rules->begin(), base::Value(rule.ToDict()));
   return RespondNow(NoArguments());
 }
 
