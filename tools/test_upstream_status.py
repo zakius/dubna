@@ -5,7 +5,7 @@ import datetime, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from upstream_status import assess
+from upstream_status import assess, place
 
 D = datetime.date
 TODAY = D(2026, 10, 20)
@@ -46,4 +46,17 @@ assert kinds({'oganesson': desktop_155, 'tennessine': android_156}, current={'og
              'tennessine': (156, 0, 8078, 25)}, zerodays=fixed_in_156) == ['waiting', 'zeroday']
 fixed_in_39 = [(v39, D(2026, 10, 8), ['CVE-2026-2'])]
 assert kinds(both, current={'oganesson': v39, 'tennessine': v39}, zerodays=fixed_in_39) == []
+# A zero-day fix is placed in each milestone: on 2026-11-09 an Extended Stable post for 156 named
+# CVE-2026-125350 before the 157 post did, and 157.0.8103.38 still lacked the fix.
+posts = [(D(2026, 11, 9), (156, 0, 8078, 96), 'CVE-2026-125350 in the wild'),
+         (D(2026, 11, 9), (157, 0, 8103, 50), 'CVE-2026-125350 in the wild'),
+         (D(2026, 11, 11), (157, 0, 8103, 78), 'CVE-2026-125350, again')]
+fixes, unplaced = place({'CVE-2026-125350', 'CVE-2026-9'}, posts)
+assert sorted(fixes) == [((156, 0, 8078, 96), D(2026, 11, 9), ['CVE-2026-125350']),
+                         ((157, 0, 8103, 50), D(2026, 11, 9), ['CVE-2026-125350'])]
+assert unplaced == ['CVE-2026-9']
+v157_38 = (157, 0, 8103, 38)
+desktop_157 = [((157, 0, 8103, 50), D(2026, 11, 9), '0.21.2.1')]
+found = assess(157, {'oganesson': desktop_157}, [], {'oganesson': v157_38}, D(2026, 11, 9), fixes)
+assert sorted(k for k, _ in found) == ['update', 'zeroday']
 print('ok')
