@@ -57,9 +57,10 @@ bool IsValidUrlFilter(std::string_view url_filter);
 std::optional<std::string> CanonicalSite(std::string_view site);
 
 // The site of a rule that is Firefox's site association ("always open this
-// site in this container"): an enabled rule whose one pattern is a site, as
-// the user types it, or "." and the site, as an add-on sets it, and that opens
-// a container. nullopt for any other rule.
+// site in this container"): an enabled rule whose one pattern is "." and the
+// site, which matches that host alone, as Firefox's association does and as
+// the containers sync writes it, and that opens a container. nullopt for any
+// other rule: a site without the dot matches its subdomains too.
 std::optional<std::string> SiteOf(const TrafficRule& rule);
 
 // The rules of a list pref, in order.

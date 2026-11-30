@@ -108,9 +108,10 @@ std::optional<std::string> SiteOf(const TrafficRule& rule) {
     return std::nullopt;
   }
   std::string_view pattern = patterns[0];
-  if (pattern.starts_with('.')) {
-    pattern.remove_prefix(1);
+  if (!pattern.starts_with('.')) {
+    return std::nullopt;
   }
+  pattern.remove_prefix(1);
   return CanonicalSite(pattern);
 }
 

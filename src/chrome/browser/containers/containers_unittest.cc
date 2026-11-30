@@ -77,16 +77,17 @@ TEST(ContainersTest, CanonicalSite) {
 TEST(ContainersTest, SiteOf) {
   EXPECT_EQ(SiteOf({.url_filter = ".Example.com", .container = "work"}),
             "example.com");
-  EXPECT_EQ(SiteOf({.url_filter = "# mine\nexample.com", .container = "work"}),
+  EXPECT_EQ(SiteOf({.url_filter = "# mine\n.example.com", .container = "work"}),
             "example.com");
-  // Not one site, or not a container.
+  // Not one host, or not a container.
   for (const TrafficRule& rule :
-       {TrafficRule{.url_filter = "a.example\nb.example", .container = "w"},
+       {TrafficRule{.url_filter = "example.com", .container = "w"},
+        TrafficRule{.url_filter = ".a.example\n.b.example", .container = "w"},
         TrafficRule{.url_filter = "https://example.com/a", .container = "w"},
-        TrafficRule{.url_filter = "example.com", .container = ""},
-        TrafficRule{.url_filter = "example.com", .container = kTemporaryTarget},
+        TrafficRule{.url_filter = ".example.com", .container = ""},
+        TrafficRule{.url_filter = ".example.com", .container = kTemporaryTarget},
         TrafficRule{
-            .url_filter = "example.com", .container = "w", .enabled = false}}) {
+            .url_filter = ".example.com", .container = "w", .enabled = false}}) {
     EXPECT_EQ(SiteOf(rule), std::nullopt) << rule.url_filter;
   }
 }
