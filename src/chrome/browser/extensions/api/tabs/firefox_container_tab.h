@@ -46,6 +46,7 @@ base::expected<std::string, std::string> FirefoxContainerForNewTabs(
 // `urls`: the container of its tabs, as FirefoxContainerForNewTabs() gives
 // it for windows.create()'s `incognito`. A window in a container opens the
 // new tab page in it when `urls` is empty, so `urls` gets that page then.
+// On Android, an error for a container.
 base::expected<std::string, std::string> FirefoxContainerForNewWindow(
     const Extension* extension,
     content::BrowserContext& context,

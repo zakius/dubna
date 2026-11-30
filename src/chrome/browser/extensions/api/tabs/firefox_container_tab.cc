@@ -8,6 +8,7 @@
 
 #include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
+#include "build/build_config.h"
 #include "chrome/browser/containers/containers_service.h"
 #include "chrome/browser/containers/containers_service_factory.h"
 #include "chrome/browser/containers/containers_tabs.h"
@@ -23,6 +24,7 @@
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/browser/firefox_content_script_stores.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
@@ -78,8 +80,10 @@ base::expected<std::string, std::string> FirefoxContainerForNewTabs(
   if (!service) {
     return base::unexpected("Contextual identities are currently disabled");
   }
+  // Not a container the user deleted, whose storage waits for the next
+  // start: add-ons no longer see it.
   std::optional<std::string> id = ContainerOfFirefoxCookieStore(cookie_store_id);
-  if (!id || !service->Get(*id)) {
+  if (!id || !firefox_content_scripts::HasContainer(profile, *id)) {
     return base::unexpected(
         base::StrCat({"No cookie store exists with ID ", cookie_store_id}));
   }
@@ -95,6 +99,14 @@ base::expected<std::string, std::string> FirefoxContainerForNewWindow(
   base::expected<std::string, std::string> container =
       FirefoxContainerForNewTabs(extension, context, incognito.value_or(false),
                                  cookie_store_id);
+#if BUILDFLAG(IS_ANDROID)
+  // A new window there loads its first URL in the tab it already has, which
+  // isn't in the container. Firefox for Android has no windows.create().
+  if (container.has_value() && !container->empty()) {
+    return base::unexpected(
+        "windows.create() can't open a container's tabs on Android");
+  }
+#endif
   if (container.has_value() && !container->empty() && urls.empty()) {
     urls.push_back(chrome::ChromeUINewTabURLAsGURL());
   }
