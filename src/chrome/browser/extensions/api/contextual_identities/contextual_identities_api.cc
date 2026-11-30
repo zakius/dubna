@@ -3,6 +3,7 @@
 
 #include "chrome/browser/extensions/api/contextual_identities/contextual_identities_api.h"
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -11,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/functional/bind.h"
 #include "base/no_destructor.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
@@ -21,8 +23,11 @@
 #include "chrome/browser/containers/container.h"
 #include "chrome/browser/containers/containers_service.h"
 #include "chrome/browser/containers/containers_service_factory.h"
+#include "chrome/browser/containers/traffic_control.h"
 #include "chrome/browser/extensions/firefox_cookie_store.h"
 #include "chrome/browser/profiles/profile.h"
+#include "components/prefs/pref_service.h"
+#include "components/prefs/scoped_user_pref_update.h"
 #include "extensions/browser/api/cookies/firefox_cookie_stores.h"
 #include "extensions/browser/event_router.h"
 #include "extensions/browser/event_router_factory.h"
@@ -39,6 +44,13 @@ namespace {
 constexpr char kOnCreated[] = "contextualIdentities.onCreated";
 constexpr char kOnUpdated[] = "contextualIdentities.onUpdated";
 constexpr char kOnRemoved[] = "contextualIdentities.onRemoved";
+constexpr char kOnSiteAssociationChanged[] =
+    "contextualIdentities.onSiteAssociationChanged";
+
+// The colors of the user's containers, in Firefox's order.
+constexpr const char* kColors[] = {"blue",   "turquoise", "green",
+                                   "yellow", "orange",    "red",
+                                   "pink",   "purple",    "toolbar"};
 
 // Firefox's messages.
 constexpr char kIdentitiesDisabled[] =
@@ -48,6 +60,7 @@ constexpr char kInvalidIcon[] = "Invalid icon * for container";
 constexpr char kInvalidColor[] = "Invalid color name * for container";
 constexpr char kDuplicateIdentity[] = "Duplicate contextual identity: ";
 constexpr char kInvalidPosition[] = "Moving to invalid position *";
+constexpr char kInvalidSite[] = "Invalid site: ";
 // Firefox's message for an error of its own code, which is what an add-on
 // sees when ContextualIdentityService refuses a name of only whitespace.
 constexpr char kUnexpectedError[] = "An unexpected error occurred";
@@ -55,6 +68,11 @@ constexpr char kUnexpectedError[] = "An unexpected error occurred";
 containers::ContainersService* ServiceFor(content::BrowserContext* context) {
   return containers::ContainersServiceFactory::GetForProfile(
       Profile::FromBrowserContext(context)->GetOriginalProfile());
+}
+
+// The prefs of the user's containers and Traffic Control rules.
+PrefService* PrefsFor(content::BrowserContext* context) {
+  return Profile::FromBrowserContext(context)->GetOriginalProfile()->GetPrefs();
 }
 
 // A container the user lists, a temporary one, which is never listed, or one
@@ -91,22 +109,40 @@ void MarkUsed(content::BrowserContext* context, std::string_view id) {
   }
 }
 
+// Firefox's own resource URL of an icon, which add-ons read the icon name
+// from or show the icon with. Only Firefox loads it.
+std::string IconUrl(std::string_view icon) {
+  return base::StrCat({"resource://usercontext-content/", icon, ".svg"});
+}
+
+std::string ColorCode(const containers::Container& container) {
+  SkColor color = container.color_value();
+  return base::StringPrintf("#%02x%02x%02x", SkColorGetR(color),
+                            SkColorGetG(color), SkColorGetB(color));
+}
+
 // Firefox's ContextualIdentity.
 base::DictValue Identity(const containers::Container& container) {
-  SkColor color = container.color_value();
   return base::DictValue()
       .Set("name", container.name)
       .Set("icon", container.icon)
-      // Firefox's own resource URL, which add-ons read the icon name from or
-      // show the icon with. Only Firefox loads it.
-      .Set("iconUrl", base::StrCat({"resource://usercontext-content/",
-                                    container.icon, ".svg"}))
+      .Set("iconUrl", IconUrl(container.icon))
       .Set("color", container.color)
-      .Set("colorCode",
-           base::StringPrintf("#%02x%02x%02x", SkColorGetR(color),
-                              SkColorGetG(color), SkColorGetB(color)))
+      .Set("colorCode", ColorCode(container))
       .Set("cookieStoreId",
            base::StrCat({kFirefoxContainerPrefix, container.id}));
+}
+
+// The changeInfo of onCreated, onUpdated and onRemoved.
+base::DictValue IdentityChange(const containers::Container& container) {
+  return base::DictValue().Set("contextualIdentity", Identity(container));
+}
+
+// Firefox's SiteAssociation.
+base::DictValue Association(const std::string& site,
+                            const std::string& container_id) {
+  return base::DictValue().Set("site", site).Set(
+      "cookieStoreId", base::StrCat({kFirefoxContainerPrefix, container_id}));
 }
 
 bool SameLook(const containers::Container& a, const containers::Container& b) {
@@ -145,6 +181,38 @@ bool IsBlank(std::string_view name) {
   return base::TrimWhitespaceASCII(name, base::TRIM_ALL).empty();
 }
 
+// A rule of the Traffic Control pref.
+std::optional<containers::TrafficRule> RuleOf(const base::Value& value) {
+  return value.is_dict() ? containers::TrafficRule::FromDict(value.GetDict())
+                         : std::nullopt;
+}
+
+// The site of `rule`, if it is a site association.
+std::optional<std::string> AssociatedSite(
+    const std::optional<containers::TrafficRule>& rule) {
+  return rule ? containers::SiteOf(*rule) : std::nullopt;
+}
+
+// The site associations, by site: the id of the container that the site's
+// first rule opens, if it is one of the user's, as Traffic Control follows
+// only that rule.
+std::map<std::string, std::string> Associations(
+    content::BrowserContext* context,
+    containers::ContainersService& service) {
+  std::map<std::string, std::string> associations;
+  for (const base::Value& value :
+       PrefsFor(context)->GetList(containers::kTrafficControlRules)) {
+    std::optional<containers::TrafficRule> rule = RuleOf(value);
+    if (std::optional<std::string> site = AssociatedSite(rule)) {
+      associations.emplace(*site, rule->container);
+    }
+  }
+  std::erase_if(associations, [&service](const auto& association) {
+    return !Find(service.GetContainers(), association.second);
+  });
+  return associations;
+}
+
 }  // namespace
 
 ContextualIdentitiesAPI::ContextualIdentitiesAPI(
@@ -156,6 +224,12 @@ ContextualIdentitiesAPI::ContextualIdentitiesAPI(
   if (service) {
     last_containers_ = service->GetContainers();
     observation_.Observe(service);
+    last_associations_ = Associations(context, *service);
+    rules_.Init(PrefsFor(context));
+    rules_.Add(
+        containers::kTrafficControlRules,
+        base::BindRepeating(&ContextualIdentitiesAPI::OnSiteAssociationsChanged,
+                            base::Unretained(this)));
   }
 }
 
@@ -175,28 +249,47 @@ void ContextualIdentitiesAPI::OnContainersChanged() {
       observation_.GetSource()->GetContainers();
   for (const containers::Container& old : last_containers_) {
     if (!Find(containers, old.id)) {
-      Dispatch(kOnRemoved, old);
+      Dispatch(kOnRemoved, IdentityChange(old));
     }
   }
   for (const containers::Container& container : containers) {
     const containers::Container* old = Find(last_containers_, container.id);
     if (!old) {
-      Dispatch(kOnCreated, container);
+      Dispatch(kOnCreated, IdentityChange(container));
     } else if (!SameLook(*old, container)) {
-      Dispatch(kOnUpdated, container);
+      Dispatch(kOnUpdated, IdentityChange(container));
     }
   }
   last_containers_ = std::move(containers);
+  // A site association of a container that is gone goes with it.
+  OnSiteAssociationsChanged();
+}
+
+void ContextualIdentitiesAPI::OnSiteAssociationsChanged() {
+  std::map<std::string, std::string> associations =
+      Associations(profile_, *observation_.GetSource());
+  for (const auto& [site, container_id] : last_associations_) {
+    if (!associations.contains(site)) {
+      Dispatch(kOnSiteAssociationChanged, base::DictValue().Set("site", site));
+    }
+  }
+  for (const auto& [site, container_id] : associations) {
+    auto old = last_associations_.find(site);
+    if (old == last_associations_.end() || old->second != container_id) {
+      Dispatch(kOnSiteAssociationChanged, Association(site, container_id));
+    }
+  }
+  last_associations_ = std::move(associations);
 }
 
 void ContextualIdentitiesAPI::Dispatch(const char* event_name,
-                                       const containers::Container& container) {
+                                       base::DictValue change_info) {
   EventRouter* router = EventRouter::Get(profile_);
   if (!router || !router->HasEventListener(event_name)) {
     return;
   }
   base::ListValue args;
-  args.Append(base::DictValue().Set("contextualIdentity", Identity(container)));
+  args.Append(std::move(change_info));
   // A stub histogram value, as theme.onUpdated's: one of our own could clash
   // with the upstreams' additions to that enum, and UNKNOWN fails a DCHECK.
   router->BroadcastEvent(
@@ -393,6 +486,136 @@ ExtensionFunction::ResponseAction ContextualIdentitiesRemoveFunction::Run() {
   });
   service->SetContainers(list);
   return RespondNow(WithArguments(std::move(identity)));
+}
+
+ExtensionFunction::ResponseAction
+ContextualIdentitiesGetSupportedColorsFunction::Run() {
+  base::ListValue colors;
+  for (const char* color : kColors) {
+    colors.Append(base::DictValue().Set("color", color).Set(
+        "colorCode", ColorCode(containers::Container{.color = color})));
+  }
+  return RespondNow(WithArguments(std::move(colors)));
+}
+
+ExtensionFunction::ResponseAction
+ContextualIdentitiesGetSupportedIconsFunction::Run() {
+  base::ListValue icons;
+  for (std::string_view icon : containers::kIcons) {
+    icons.Append(
+        base::DictValue().Set("icon", icon).Set("iconUrl", IconUrl(icon)));
+  }
+  return RespondNow(WithArguments(std::move(icons)));
+}
+
+ExtensionFunction::ResponseAction
+ContextualIdentitiesSetSiteAssociationFunction::Run() {
+  EXTENSION_FUNCTION_VALIDATE(!args().empty() && args()[0].is_dict());
+  const base::DictValue& details = args()[0].GetDict();
+  const std::string* site = details.FindString("site");
+  const std::string* cookie_store_id = details.FindString("cookieStoreId");
+  EXTENSION_FUNCTION_VALIDATE(site && cookie_store_id);
+  containers::ContainersService* service = ServiceFor(browser_context());
+  if (!service) {
+    return RespondNow(Error(kIdentitiesDisabled));
+  }
+  std::optional<std::string> canonical = containers::CanonicalSite(*site);
+  if (!canonical) {
+    return RespondNow(Error(base::StrCat({kInvalidSite, *site})));
+  }
+  std::vector<containers::Container> list = service->GetContainers();
+  containers::Container* container = Listed(list, *cookie_store_id);
+  if (!container) {
+    return RespondNow(
+        Error(base::StrCat({kInvalidIdentity, *cookie_store_id})));
+  }
+  ScopedListPrefUpdate rules(PrefsFor(browser_context()),
+                             containers::kTrafficControlRules);
+  bool found = false;
+  for (base::Value& value : rules.Get()) {
+    std::optional<containers::TrafficRule> rule = RuleOf(value);
+    if (AssociatedSite(rule) == canonical) {
+      rule->container = container->id;
+      value = base::Value(rule->ToDict());
+      found = true;
+    }
+  }
+  // First, so that no rule of the user's for more sites comes before it.
+  if (!found) {
+    containers::TrafficRule rule{.url_filter = "." + *canonical,
+                                 .container = container->id};
+    rules->Insert(rules->begin(), base::Value(rule.ToDict()));
+  }
+  return RespondNow(NoArguments());
+}
+
+ExtensionFunction::ResponseAction
+ContextualIdentitiesRemoveSiteAssociationFunction::Run() {
+  EXTENSION_FUNCTION_VALIDATE(!args().empty() && args()[0].is_dict());
+  const std::string* site = args()[0].GetDict().FindString("site");
+  EXTENSION_FUNCTION_VALIDATE(site);
+  if (!ServiceFor(browser_context())) {
+    return RespondNow(Error(kIdentitiesDisabled));
+  }
+  std::optional<std::string> canonical = containers::CanonicalSite(*site);
+  if (!canonical) {
+    return RespondNow(Error(base::StrCat({kInvalidSite, *site})));
+  }
+  ScopedListPrefUpdate(PrefsFor(browser_context()),
+                       containers::kTrafficControlRules)
+      ->EraseIf([&canonical](const base::Value& value) {
+        return AssociatedSite(RuleOf(value)) == canonical;
+      });
+  return RespondNow(NoArguments());
+}
+
+ExtensionFunction::ResponseAction
+ContextualIdentitiesGetSiteAssociationFunction::Run() {
+  EXTENSION_FUNCTION_VALIDATE(!args().empty() && args()[0].is_dict());
+  const std::string* site = args()[0].GetDict().FindString("site");
+  EXTENSION_FUNCTION_VALIDATE(site);
+  containers::ContainersService* service = ServiceFor(browser_context());
+  if (!service) {
+    return RespondNow(Error(kIdentitiesDisabled));
+  }
+  std::optional<std::string> canonical = containers::CanonicalSite(*site);
+  if (!canonical) {
+    return RespondNow(Error(base::StrCat({kInvalidSite, *site})));
+  }
+  std::map<std::string, std::string> associations =
+      Associations(browser_context(), *service);
+  auto association = associations.find(*canonical);
+  if (association == associations.end()) {
+    return RespondNow(WithArguments(base::Value()));
+  }
+  return RespondNow(
+      WithArguments(Association(association->first, association->second)));
+}
+
+ExtensionFunction::ResponseAction
+ContextualIdentitiesQuerySiteAssociationsFunction::Run() {
+  EXTENSION_FUNCTION_VALIDATE(!args().empty() && args()[0].is_dict());
+  const std::string* cookie_store_id =
+      args()[0].GetDict().FindString("cookieStoreId");
+  containers::ContainersService* service = ServiceFor(browser_context());
+  if (!service) {
+    return RespondNow(Error(kIdentitiesDisabled));
+  }
+  std::vector<containers::Container> list = service->GetContainers();
+  const containers::Container* container =
+      cookie_store_id ? Listed(list, *cookie_store_id) : nullptr;
+  if (cookie_store_id && !container) {
+    return RespondNow(
+        Error(base::StrCat({kInvalidIdentity, *cookie_store_id})));
+  }
+  base::ListValue associations;
+  for (const auto& [site, container_id] :
+       Associations(browser_context(), *service)) {
+    if (!container || container->id == container_id) {
+      associations.Append(Association(site, container_id));
+    }
+  }
+  return RespondNow(WithArguments(std::move(associations)));
 }
 
 }  // namespace extensions

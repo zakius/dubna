@@ -39,6 +39,14 @@ inline constexpr char kNewTabContainer[] = "containers.new_tab";
 // list, and its storage goes once no tab, saved session or closed tab uses it.
 inline constexpr char kTemporaryIdPrefix[] = "t-";
 
+// Firefox's icon names, in its order. A browser draws a name it has no icon
+// for as a circle.
+inline constexpr std::string_view kIcons[] = {
+    "fingerprint", "briefcase", "dollar", "cart",  "vacation",
+    "gift",        "food",      "fruit",  "pet",   "tree",
+    "chill",       "circle",    "fence",  "robot",
+};
+
 struct Container {
   // What a partition name may hold: UUIDs, the default containers' names.
   static bool IsValidId(std::string_view id);
@@ -51,16 +59,14 @@ struct Container {
   // The color to draw the container in.
   SkColor color_value() const;
 
-  // Whether `icon` is one of the icon names below.
+  // Whether `icon` is one of kIcons.
   static bool IsKnownIcon(std::string_view icon);
   // Whether `color` is one of the color names below.
   static bool IsKnownColor(std::string_view color);
 
   std::string id;
   std::string name;
-  // Firefox's icon names: "fingerprint", "briefcase", "dollar", "cart",
-  // "circle", "gift", "vacation", "food", "fruit", "pet", "tree", "chill",
-  // "fence". A browser draws a name it has no icon for as a circle.
+  // One of kIcons, or another name, drawn as a circle.
   std::string icon;
   // Firefox's color names: "blue", "turquoise", "green", "yellow", "orange",
   // "red", "pink", "purple", "toolbar". Another is drawn gray.

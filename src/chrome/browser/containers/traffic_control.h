@@ -51,6 +51,17 @@ struct TrafficRule {
 // Whether `url_filter` has at least one pattern, and every pattern is valid.
 bool IsValidUrlFilter(std::string_view url_filter);
 
+// A site as Firefox's site associations name one: a host alone, lowercase and
+// ASCII ("xn--bcher-kva.example" for "BÜCHER.example"). nullopt for anything
+// else, such as a path, a port or a wildcard.
+std::optional<std::string> CanonicalSite(std::string_view site);
+
+// The site of a rule that is Firefox's site association ("always open this
+// site in this container"): an enabled rule whose one pattern is a site, as
+// the user types it, or "." and the site, as an add-on sets it, and that opens
+// a container. nullopt for any other rule.
+std::optional<std::string> SiteOf(const TrafficRule& rule);
+
 // The rules of a list pref, in order.
 class TrafficRules {
  public:

@@ -64,6 +64,33 @@ TEST(ContainersTest, UrlFilters) {
   EXPECT_FALSE(IsValidUrlFilter("example.com\nhttps://"));
 }
 
+TEST(ContainersTest, CanonicalSite) {
+  EXPECT_EQ(CanonicalSite("EXAMPLE.com"), "example.com");
+  EXPECT_EQ(CanonicalSite("BÜCHER.example"), "xn--bcher-kva.example");
+  for (std::string_view site :
+       {"", "example.com/path", "*.example.com", "example.com:8080",
+        "user@example.com", "exa mple.com"}) {
+    EXPECT_EQ(CanonicalSite(site), std::nullopt) << site;
+  }
+}
+
+TEST(ContainersTest, SiteOf) {
+  EXPECT_EQ(SiteOf({.url_filter = ".Example.com", .container = "work"}),
+            "example.com");
+  EXPECT_EQ(SiteOf({.url_filter = "# mine\nexample.com", .container = "work"}),
+            "example.com");
+  // Not one site, or not a container.
+  for (const TrafficRule& rule :
+       {TrafficRule{.url_filter = "a.example\nb.example", .container = "w"},
+        TrafficRule{.url_filter = "https://example.com/a", .container = "w"},
+        TrafficRule{.url_filter = "example.com", .container = ""},
+        TrafficRule{.url_filter = "example.com", .container = kTemporaryTarget},
+        TrafficRule{
+            .url_filter = "example.com", .container = "w", .enabled = false}}) {
+    EXPECT_EQ(SiteOf(rule), std::nullopt) << rule.url_filter;
+  }
+}
+
 TEST(ContainersTest, TrafficRulesMatchFirstEnabledRule) {
   TrafficRules rules(ParseJsonList(R"([
       {"url_filter": "shop.example", "container": "a", "enabled": false},

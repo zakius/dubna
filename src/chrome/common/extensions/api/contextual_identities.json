@@ -21,6 +21,31 @@
           "colorCode": {"type": "string", "description": "The color, as #rrggbb."},
           "cookieStoreId": {"type": "string", "description": "firefox-container- and the container's id."}
         }
+      },
+      {
+        "id": "SiteAssociation",
+        "type": "object",
+        "description": "A site that opens in a container: a Traffic Control rule for that site alone.",
+        "properties": {
+          "site": {"type": "string", "description": "The host, lowercase and ASCII."},
+          "cookieStoreId": {"type": "string", "description": "The container's cookieStoreId."}
+        }
+      },
+      {
+        "id": "SupportedColor",
+        "type": "object",
+        "properties": {
+          "color": {"type": "string", "description": "Firefox's color name."},
+          "colorCode": {"type": "string", "description": "The color, as #rrggbb."}
+        }
+      },
+      {
+        "id": "SupportedIcon",
+        "type": "object",
+        "properties": {
+          "icon": {"type": "string", "description": "Firefox's icon name."},
+          "iconUrl": {"type": "string", "description": "Firefox's URL of the icon."}
+        }
       }
     ],
     "functions": [
@@ -127,6 +152,107 @@
           "name": "callback",
           "parameters": [{"name": "identity", "$ref": "ContextualIdentity", "description": "The container as it was."}]
         }
+      },
+      {
+        "name": "getSupportedColors",
+        "type": "function",
+        "description": "The colors a container can have, in Firefox's order.",
+        "parameters": [],
+        "returns_async": {
+          "name": "callback",
+          "parameters": [
+            {"name": "colors", "type": "array", "items": {"$ref": "SupportedColor"}}
+          ]
+        }
+      },
+      {
+        "name": "getSupportedIcons",
+        "type": "function",
+        "description": "The icons a container can have, in Firefox's order.",
+        "parameters": [],
+        "returns_async": {
+          "name": "callback",
+          "parameters": [
+            {"name": "icons", "type": "array", "items": {"$ref": "SupportedIcon"}}
+          ]
+        }
+      },
+      {
+        "name": "setSiteAssociation",
+        "type": "function",
+        "description": "Opens a site in a container: sets the site's Traffic Control rule, or adds one first in the list.",
+        "parameters": [
+          {
+            "name": "details",
+            "type": "object",
+            "properties": {
+              "site": {"type": "string", "description": "A host."},
+              "cookieStoreId": {"type": "string"}
+            }
+          }
+        ],
+        "returns_async": {
+          "name": "callback",
+          "parameters": []
+        }
+      },
+      {
+        "name": "removeSiteAssociation",
+        "type": "function",
+        "description": "Removes a site's Traffic Control rules.",
+        "parameters": [
+          {
+            "name": "details",
+            "type": "object",
+            "properties": {
+              "site": {"type": "string", "description": "A host."}
+            }
+          }
+        ],
+        "returns_async": {
+          "name": "callback",
+          "parameters": []
+        }
+      },
+      {
+        "name": "getSiteAssociation",
+        "type": "function",
+        "description": "The container a site opens in, or null.",
+        "parameters": [
+          {
+            "name": "details",
+            "type": "object",
+            "properties": {
+              "site": {"type": "string", "description": "A host."}
+            }
+          }
+        ],
+        "returns_async": {
+          "name": "callback",
+          "parameters": [
+            {"name": "association", "$ref": "SiteAssociation", "optional": true}
+          ]
+        }
+      },
+      {
+        "name": "querySiteAssociations",
+        "type": "function",
+        "description": "The sites that open in containers, by site.",
+        "parameters": [
+          {
+            "name": "details",
+            "type": "object",
+            "properties": {
+              "cookieStoreId": {"type": "string", "optional": true, "description": "Only the sites of this container."}
+            }
+          }
+        ],
+        "returns_async": {
+          "name": "callback",
+          "parameters": [
+            {"name": "associations", "type": "array", "items": {"$ref": "SiteAssociation"}}
+          ]
+        }
       }
     ],
     "events": [
@@ -163,6 +289,21 @@
             "name": "changeInfo",
             "type": "object",
             "properties": {"contextualIdentity": {"$ref": "ContextualIdentity"}}
+          }
+        ]
+      },
+      {
+        "name": "onSiteAssociationChanged",
+        "type": "function",
+        "description": "A site's association was added, changed or removed, by an add-on, Settings or sync.",
+        "parameters": [
+          {
+            "name": "changeInfo",
+            "type": "object",
+            "properties": {
+              "site": {"type": "string"},
+              "cookieStoreId": {"type": "string", "optional": true, "description": "Left out when the site's association was removed."}
+            }
           }
         ]
       }

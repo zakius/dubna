@@ -10,6 +10,7 @@
 
 #include "chrome/browser/containers/traffic_control.h"
 
+#include "base/strings/strcat.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "chrome/browser/containers/container.h"
@@ -77,6 +78,40 @@ bool IsValidUrlFilter(std::string_view url_filter) {
     }
   }
   return true;
+}
+
+std::optional<std::string> CanonicalSite(std::string_view site) {
+  if (site.empty() ||
+      site.find_first_of("/\\:?#@*") != std::string_view::npos) {
+    return std::nullopt;
+  }
+  GURL url(base::StrCat({"http://", site, "/"}));
+  if (!url.is_valid() || url.host().empty()) {
+    return std::nullopt;
+  }
+  for (char c : url.host()) {
+    if (!base::IsAsciiLower(c) && !base::IsAsciiDigit(c) && c != '-' &&
+        c != '.' && c != '_') {
+      return std::nullopt;
+    }
+  }
+  return std::string(url.host());
+}
+
+std::optional<std::string> SiteOf(const TrafficRule& rule) {
+  if (!rule.enabled || rule.container.empty() ||
+      rule.container == kTemporaryTarget) {
+    return std::nullopt;
+  }
+  std::vector<std::string> patterns = Patterns(rule.url_filter);
+  if (patterns.size() != 1) {
+    return std::nullopt;
+  }
+  std::string_view pattern = patterns[0];
+  if (pattern.starts_with('.')) {
+    pattern.remove_prefix(1);
+  }
+  return CanonicalSite(pattern);
 }
 
 TrafficRules::TrafficRules() = default;

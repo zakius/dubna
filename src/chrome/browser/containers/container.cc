@@ -3,8 +3,9 @@
 
 #include "chrome/browser/containers/container.h"
 
+#include <algorithm>
+
 #include "base/containers/fixed_flat_map.h"
-#include "base/containers/fixed_flat_set.h"
 #include "base/strings/string_util.h"
 
 namespace containers {
@@ -29,17 +30,11 @@ constexpr auto kColors = base::MakeFixedFlatMap<std::string_view, SkColor>({
     {"toolbar", SkColorSetRGB(0x7c, 0x7c, 0x7d)},
 });
 
-// Firefox's container icons.
-constexpr auto kIcons = base::MakeFixedFlatSet<std::string_view>({
-    "fingerprint", "briefcase", "dollar", "cart", "circle", "gift", "vacation",
-    "food", "fruit", "pet", "tree", "chill", "fence",
-});
-
 }  // namespace
 
 // static
 bool Container::IsKnownIcon(std::string_view icon) {
-  return kIcons.contains(icon);
+  return std::ranges::contains(kIcons, icon);
 }
 
 // static
