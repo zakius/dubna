@@ -221,12 +221,14 @@ void RemoveFirefoxLocalStorage(
     }
   }
   // Only the containers whose storage may be on disk: a removal loads the
-  // partition, and creates it if it isn't.
+  // partition, and creates it if it isn't. Not a container the user deleted,
+  // whose storage ContainersService deletes, unloaded.
   Profile* profile = Profile::FromBrowserContext(function.browser_context());
   std::vector<std::string> containers;
   for (auto [id, value] :
        profile->GetPrefs()->GetDict(containers::kContainersUsed)) {
-    if (!only || id == *only) {
+    if ((!only || id == *only) &&
+        firefox_content_scripts::HasContainer(profile, id)) {
       containers.push_back(id);
     }
   }
