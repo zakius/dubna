@@ -101,11 +101,11 @@ bool PickFirefoxBackground(Extension* extension,
     scripts.clear();
   }
 
-  if (extension->manifest_version() >= 3 &&
-      !PermissionsParser::HasAPIPermission(
-          extension, mojom::APIPermissionID::kWebRequest) &&
-      !AsksForOptionalWebRequest(manifest)) {
-    persistent = false;
+  // Firefox ignores "persistent" in Manifest V3.
+  if (extension->manifest_version() >= 3) {
+    persistent = PermissionsParser::HasAPIPermission(
+                     extension, mojom::APIPermissionID::kWebRequest) ||
+                 AsksForOptionalWebRequest(manifest);
   }
 
   if (!service_worker.has_value() || (!page.is_valid() && scripts.empty())) {
