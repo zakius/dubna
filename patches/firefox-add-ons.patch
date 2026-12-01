@@ -131,6 +131,9 @@
 # A Firefox add-on's windows.create() with a tabId and no incognito makes a
 # window of the tab's private mode, and an incognito that differs gets
 # Firefox's error (firefox_moved_tab_window.h).
+# browsingData clears a Firefox add-on's local storage in the containers too,
+# or only in the store of Firefox's cookieStoreId, and refuses since for it,
+# as Firefox does (firefox_browsing_data.h).
 # before it localizes it. A Firefox add-on's default_locale folder can have
 # any name ("jp"), placeholders that Chromium refused load as Firefox reads
 # them (firefox_locale_files.h), and i18n.getMessage() puts in substitutions
@@ -708,12 +711,16 @@
    ]
  
    deps = [
-@@ -28,6 +30,7 @@ source_set("browsing_data") {
+@@ -28,6 +30,11 @@ source_set("browsing_data") {
      "//extensions/browser",
      "//extensions/common",
      "//net",
 +    "//services/network/public/mojom",
      "//skia",
++
++    # Firefox add-ons (dubna): the containers' local storage.
++    "//chrome/browser/containers:core",
++    "//components/prefs",
    ]
  }
 --- a/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
@@ -726,7 +733,15 @@
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/signin/identity_manager_factory.h"
  #include "chrome/browser/sync/sync_ui_util.h"
-@@ -280,6 +281,16 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
+@@ -277,9 +278,24 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
+     return RespondNow(
+         Error(extension_browsing_data_api_constants::kDeprecatedDataTypeError));
+   }
++  if (std::string error = extensions::FirefoxRemovalError(
++          *this, args(), removal_mask_, remove_since_);
++      !error.empty()) {
++    return RespondNow(Error(std::move(error)));
++  }
  
    const base::ListValue* origins =
        options.FindList(extension_browsing_data_api_constants::kOriginsKey);
@@ -743,10 +758,13 @@
    const base::ListValue* exclude_origins = options.FindList(
        extension_browsing_data_api_constants::kExcludeOriginsKey);
  
-@@ -348,6 +359,15 @@ void BrowsingDataRemoverFunction::StartRemoving() {
+@@ -348,6 +364,18 @@ void BrowsingDataRemoverFunction::StartRemoving() {
  
    CHECK_EQ(pending_tasks_, 0, base::NotFatalUntil::M161);
    pending_tasks_ = 1;
++  extensions::RemoveFirefoxLocalStorage(*this, args(), remover, this, mode_,
++                                       origins_, origin_type_mask_,
++                                       removal_mask_, pending_tasks_);
 +  if (removal_mask_ & content::BrowsingDataRemover::DATA_TYPE_COOKIES &&
 +      !firefox_hostnames_.empty()) {
 +    pending_tasks_ += 1;
@@ -3416,7 +3434,7 @@
        }
 --- a/chrome/common/extensions/api/browsing_data.json
 +++ b/chrome/common/extensions/api/browsing_data.json
-@@ -46,6 +46,14 @@
+@@ -46,6 +46,21 @@
              "minItems": 1,
              "description": "When present, only data for origins in this list is deleted. Only supported for cookies, storage and cache. Cookies are cleared for the whole registrable domain."
            },
@@ -3427,6 +3445,13 @@
 +            "optional": true,
 +            "firefox_only": true,
 +            "description": "Firefox's: only data for these hosts is deleted, as for <code>origins</code>."
++          },
++          // Firefox add-ons (dubna): Firefox's cookie store to delete data in.
++          "cookieStoreId": {
++            "type": "string",
++            "optional": true,
++            "firefox_only": true,
++            "description": "Firefox's: only data in this cookie store is deleted. Only supported for localStorage."
 +          },
            "excludeOrigins": {
              "type": "array",

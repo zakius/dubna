@@ -4,6 +4,7 @@
 #ifndef CHROME_BROWSER_EXTENSIONS_API_BROWSING_DATA_FIREFOX_BROWSING_DATA_H_
 #define CHROME_BROWSER_EXTENSIONS_API_BROWSING_DATA_FIREFOX_BROWSING_DATA_H_
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -11,7 +12,11 @@
 #include "base/functional/callback_forward.h"
 #include "base/time/time.h"
 #include "base/values.h"
+#include "content/public/browser/browsing_data_filter_builder.h"
+#include "content/public/browser/browsing_data_remover.h"
+#include "url/origin.h"
 
+class ExtensionFunction;
 class Profile;
 
 namespace extensions {
@@ -37,6 +42,34 @@ void RemoveFirefoxHostCookies(Profile* profile,
                               const std::vector<std::string>& hostnames,
                               base::Time since,
                               base::OnceClosure done);
+
+// Firefox's error for a Firefox add-on's removal of the data types in
+// `removal_mask` since `since`, with `function`'s `args`, or empty when it
+// may go ahead. Firefox refuses
+// `since` for local storage, a RemovalOptions.cookieStoreId that doesn't
+// exist, and one with a data type that it doesn't clear by store: here every
+// type but local storage.
+std::string FirefoxRemovalError(const ExtensionFunction& function,
+                                const base::ListValue& args,
+                                uint64_t removal_mask,
+                                base::Time since);
+
+// Removes a Firefox add-on's local storage where Firefox does: in each
+// container's storage partition as well as the default one's, or only in the
+// store of RemovalOptions.cookieStoreId, which in the private store clears
+// nothing, as in Firefox. Takes local storage out of `removal_mask` when the
+// default partition isn't one of them. Adds each removal it starts on
+// `remover` to `pending_tasks`, and `observer` hears of each when it is done.
+void RemoveFirefoxLocalStorage(
+    const ExtensionFunction& function,
+    const base::ListValue& args,
+    content::BrowsingDataRemover* remover,
+    content::BrowsingDataRemover::Observer* observer,
+    content::BrowsingDataFilterBuilder::Mode mode,
+    const std::vector<url::Origin>& origins,
+    uint64_t origin_type_mask,
+    uint64_t& removal_mask,
+    int& pending_tasks);
 
 }  // namespace extensions
 

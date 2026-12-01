@@ -4,16 +4,25 @@
 #include "chrome/browser/extensions/api/browsing_data/firefox_browsing_data.h"
 
 #include <algorithm>
+#include <string_view>
 #include <utility>
 
 #include "base/barrier_closure.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/strings/string_util.h"
+#include "chrome/browser/containers/container.h"
 #include "chrome/browser/profiles/profile.h"
+#include "components/prefs/pref_service.h"
+#include "content/public/browser/containers_partition.h"
 #include "content/public/browser/storage_partition.h"
+#include "content/public/browser/storage_partition_config.h"
+#include "extensions/browser/extension_function.h"
+#include "extensions/browser/firefox_content_script_stores.h"
+#include "extensions/common/error_utils.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/firefox_cookie_store.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "net/cookies/canonical_cookie.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
@@ -21,6 +30,48 @@
 namespace extensions {
 
 namespace {
+
+// Firefox's messages.
+constexpr char kLocalStorageSinceError[] =
+    "Firefox does not support clearing localStorage with 'since'.";
+constexpr char kCookieStoreIdTypeError[] =
+    "Firefox does not support clearing * with 'cookieStoreId'.";
+constexpr char kInvalidCookieStoreIdError[] = "Invalid cookieStoreId: *";
+
+constexpr uint64_t kLocalStorage =
+    content::BrowsingDataRemover::DATA_TYPE_LOCAL_STORAGE;
+
+bool IsFirefoxAddOnFunction(const ExtensionFunction& function) {
+  return function.extension() && IsFirefoxAddOn(*function.extension());
+}
+
+const std::string* CookieStoreId(const base::ListValue& args) {
+  return args[0].GetDict().FindString("cookieStoreId");
+}
+
+// The first data type besides local storage that `function` removes, by its
+// key in DataTypeSet, or empty: one of remove()'s dataToRemove in `args`, or
+// the one of a function such as removeCookies(), "cookies".
+std::string OtherDataType(const ExtensionFunction& function,
+                          const base::ListValue& args) {
+  if (args.size() > 1 && args[1].is_dict()) {
+    for (auto [type, value] : args[1].GetDict()) {
+      if (type != "localStorage" && value.GetIfBool().value_or(false)) {
+        return type;
+      }
+    }
+    return std::string();
+  }
+  std::string_view name = function.name();
+  constexpr std::string_view kPrefix = "browsingData.remove";
+  if (!name.starts_with(kPrefix) || name.size() == kPrefix.size() ||
+      name == "browsingData.removeLocalStorage") {
+    return std::string();
+  }
+  std::string type(name.substr(kPrefix.size()));
+  type[0] = base::ToLowerASCII(type[0]);
+  return type;
+}
 
 network::mojom::CookieManager* CookieManager(Profile* profile) {
   return profile->GetDefaultStoragePartition()
@@ -101,6 +152,86 @@ void RemoveFirefoxHostCookies(Profile* profile,
           base::BindOnce(&DeleteHostCookies, profile->GetWeakPtr(), hostnames,
                          since, std::move(done)),
           std::vector<net::CanonicalCookie>()));
+}
+
+std::string FirefoxRemovalError(const ExtensionFunction& function,
+                                const base::ListValue& args,
+                                uint64_t removal_mask,
+                                base::Time since) {
+  if (!IsFirefoxAddOnFunction(function)) {
+    return std::string();
+  }
+  if (const std::string* store_id = CookieStoreId(args)) {
+    std::string type = OtherDataType(function, args);
+    if (!type.empty()) {
+      return ErrorUtils::FormatErrorMessage(kCookieStoreIdTypeError, type);
+    }
+    std::optional<std::string> container =
+        ContainerOfFirefoxCookieStore(*store_id);
+    bool exists = *store_id == kFirefoxDefaultCookieStore ||
+                  *store_id == kFirefoxPrivateCookieStore ||
+                  (container && firefox_content_scripts::HasContainer(
+                                    function.browser_context(), *container));
+    if (!exists) {
+      return ErrorUtils::FormatErrorMessage(kInvalidCookieStoreIdError,
+                                            *store_id);
+    }
+  }
+  if (removal_mask & kLocalStorage && !since.is_null()) {
+    return kLocalStorageSinceError;
+  }
+  return std::string();
+}
+
+void RemoveFirefoxLocalStorage(
+    const ExtensionFunction& function,
+    const base::ListValue& args,
+    content::BrowsingDataRemover* remover,
+    content::BrowsingDataRemover::Observer* observer,
+    content::BrowsingDataFilterBuilder::Mode mode,
+    const std::vector<url::Origin>& origins,
+    uint64_t origin_type_mask,
+    uint64_t& removal_mask,
+    int& pending_tasks) {
+  if (!(removal_mask & kLocalStorage) || !IsFirefoxAddOnFunction(function)) {
+    return;
+  }
+  // The one container to clear, or none for all of them.
+  std::optional<std::string> only;
+  if (const std::string* store_id = CookieStoreId(args)) {
+    if (*store_id == kFirefoxDefaultCookieStore) {
+      return;
+    }
+    removal_mask &= ~kLocalStorage;
+    only = ContainerOfFirefoxCookieStore(*store_id);
+    if (!only) {
+      return;
+    }
+  }
+  // Only the containers whose storage may be on disk: a removal loads the
+  // partition, and creates it if it isn't.
+  Profile* profile = Profile::FromBrowserContext(function.browser_context());
+  std::vector<std::string> containers;
+  for (auto [id, value] :
+       profile->GetPrefs()->GetDict(containers::kContainersUsed)) {
+    if (!only || id == *only) {
+      containers.push_back(id);
+    }
+  }
+  for (const std::string& id : containers) {
+    auto filter_builder = content::BrowsingDataFilterBuilder::Create(mode);
+    for (const url::Origin& origin : origins) {
+      filter_builder->AddOrigin(origin);
+    }
+    filter_builder->SetStoragePartitionConfig(
+        content::StoragePartitionConfig::Create(
+            profile, content::kContainersPartitionDomain, id,
+            /*in_memory=*/false));
+    pending_tasks += 1;
+    remover->RemoveWithFilterAndReply(base::Time(), base::Time::Max(),
+                                      kLocalStorage, origin_type_mask,
+                                      std::move(filter_builder), observer);
+  }
 }
 
 }  // namespace extensions
