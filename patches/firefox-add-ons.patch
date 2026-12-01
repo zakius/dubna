@@ -45,6 +45,10 @@
 # browserSettings is Firefox's, read-only: each setting is a types.ChromeSetting,
 # and the preference functions hand its key to firefox_browser_settings.cc.
 # So is privacy.network.peerConnectionEnabled, which is always true.
+# A Firefox add-on's settings (privacy, browserSettings, proxy.settings) are
+# Firefox's types.Setting: get({incognito: true}) gives the regular value,
+# not_controllable, and set() or clear() with a scope other than regular
+# rejects as in Firefox (firefox_setting_scope.h).
 # On desktop, an add-on sets browserSettings.contextMenuShowEvent: PrefMapping
 # maps it to an extension-controlled pref (firefox_context_menu_show_event.h),
 # which browser_prefs.cc registers, each page's WebPreferences takes as
@@ -1080,12 +1084,14 @@
    void NotifyChange();
 --- a/chrome/browser/extensions/api/preference/BUILD.gn
 +++ b/chrome/browser/extensions/api/preference/BUILD.gn
-@@ -10,12 +10,15 @@ assert(enable_extensions_core,
+@@ -10,12 +10,17 @@ assert(enable_extensions_core,
  
  source_set("preference") {
    sources = [
 +    "firefox_browser_settings.cc",
 +    "firefox_browser_settings.h",
++    "firefox_setting_scope.cc",
++    "firefox_setting_scope.h",
      "preference_api.cc",
      "preference_api.h",
    ]
@@ -1111,15 +1117,16 @@
        static_cast<int>(prefetch::NetworkPredictionOptions::kDisabled));
 --- a/chrome/browser/extensions/api/preference/preference_api.cc
 +++ b/chrome/browser/extensions/api/preference/preference_api.cc
-@@ -19,6 +19,7 @@
+@@ -19,6 +19,8 @@
  #include "base/notreached.h"
  #include "base/values.h"
  #include "build/build_config.h"
 +#include "chrome/browser/extensions/api/preference/firefox_browser_settings.h"
++#include "chrome/browser/extensions/api/preference/firefox_setting_scope.h"
  #include "chrome/browser/extensions/extension_service.h"
  #include "chrome/browser/extensions/pref_mapping.h"
  #include "chrome/browser/extensions/preference/preference_helpers.h"
-@@ -41,6 +42,7 @@
+@@ -41,6 +43,7 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension_id.h"
@@ -1127,7 +1134,7 @@
  #include "extensions/common/permissions/api_permission.h"
  #include "extensions/common/permissions/permissions_data.h"
  #include "media/media_buildflags.h"
-@@ -274,6 +276,19 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
+@@ -274,11 +277,31 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
    const std::string& pref_key = args()[0].GetString();
    const base::Value& details = args()[1];
  
@@ -1147,10 +1154,38 @@
    bool incognito = false;
    if (std::optional<bool> result = details.GetDict().FindBool(kIncognitoKey)) {
      incognito = *result;
-@@ -364,6 +379,11 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+   }
+ 
++  // Firefox add-ons (dubna): Firefox has no private-window settings, so
++  // get({incognito: true}) gives the regular value, not controllable.
++  const bool private_get = incognito;
++  if (IsFirefoxAddOn(*extension())) {
++    incognito = false;
++  }
++
+   // Check incognito access.
+   if (incognito) {
+     // Extensions are only allowed to modify incognito preferences if they are
+@@ -315,6 +338,9 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
+   std::string level_of_control =
+       extensions::preference_helpers::GetLevelOfControl(
+           profile, extension_id(), browser_pref, incognito);
++  if (private_get && IsFirefoxAddOn(*extension())) {
++    level_of_control = "not_controllable";
++  }
+ 
+   base::DictValue result;
+   ProduceGetResult(&result, pref->GetValue(), level_of_control, browser_pref,
+@@ -364,6 +390,17 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    const base::Value* value = details.Find(kValue);
    EXTENSION_FUNCTION_VALIDATE(value);
  
++  // Firefox add-ons (dubna): Firefox's scope only (firefox_setting_scope.h).
++  if (std::optional<std::string> error =
++          FirefoxSettingScopeError(*extension(), details)) {
++    return RespondNow(Error(std::move(*error)));
++  }
++
 +  // Firefox add-ons (dubna): browserSettings is read-only.
 +  if (IsFirefoxBrowserSetting(pref_key)) {
 +    return RespondNow(NoArguments());
@@ -1159,7 +1194,7 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
-@@ -456,6 +476,10 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -456,6 +493,10 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    prefs_helper->SetExtensionControlledPref(extension_id(), browser_pref, scope,
                                             browser_pref_value->Clone());
  
@@ -1170,10 +1205,16 @@
    return RespondNow(NoArguments());
  }
  
-@@ -469,6 +493,11 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
+@@ -469,6 +510,17 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
    std::string pref_key = args()[0].GetString();
    const base::DictValue& details = args()[1].GetDict();
  
++  // Firefox add-ons (dubna): Firefox's scope only (firefox_setting_scope.h).
++  if (std::optional<std::string> error =
++          FirefoxSettingScopeError(*extension(), details)) {
++    return RespondNow(Error(std::move(*error)));
++  }
++
 +  // Firefox add-ons (dubna): browserSettings is read-only.
 +  if (IsFirefoxBrowserSetting(pref_key)) {
 +    return RespondNow(NoArguments());
