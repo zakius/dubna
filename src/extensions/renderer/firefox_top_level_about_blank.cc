@@ -14,6 +14,7 @@
 #include "third_party/blink/public/web/web_document.h"
 #include "third_party/blink/public/web/web_local_frame.h"
 #include "url/gurl.h"
+#include "url/origin.h"
 #include "url/url_constants.h"
 
 namespace extensions {
@@ -47,8 +48,14 @@ bool MayScriptFirefoxTopLevelAboutBlank(
   if (match_origin_as_fallback ==
           mojom::MatchOriginAsFallbackBehavior::kNever ||
       !frame->IsOutermostMainFrame() ||
-      GURL(frame->GetDocument().Url()) != GURL(url::kAboutBlankURL) ||
-      !frame->GetSecurityOrigin().IsOpaque()) {
+      GURL(frame->GetDocument().Url()) != GURL(url::kAboutBlankURL)) {
+    return false;
+  }
+  // Only a document that no other one made: Chromium's check reaches the
+  // maker's origin (a sandboxed page's popup) and decides by it.
+  url::Origin origin = frame->GetSecurityOrigin();
+  if (!origin.opaque() ||
+      origin.GetTupleOrPrecursorTupleIfOpaque().IsValid()) {
     return false;
   }
   const Extension* extension =

@@ -20,7 +20,9 @@ namespace extensions {
 // such a document has no origin that a pattern could match
 // (MozDocumentMatcher::Matches() and DocInfo::IsTopLevelOpaqueAboutBlank() in
 // Firefox's WebExtensionPolicy.cpp). Chromium's renderer refuses it, since the
-// document has no creator for match_about_blank to climb to.
+// document has no creator for match_about_blank to climb to. Only a document
+// without a precursor origin qualifies here: for one that a page opened (a
+// sandboxed page's popup), Chromium's check decides by the opener's origin.
 // Whether the Firefox add-on `extension_id` may script `frame` so, for the
 // renderer's check of a programmatic injection. Other extensions keep
 // Chromium's refusal. scripting.executeScript() still gets the refusal, from
