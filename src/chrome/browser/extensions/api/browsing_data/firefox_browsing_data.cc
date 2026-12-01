@@ -36,14 +36,12 @@ constexpr char kLocalStorageSinceError[] =
     "Firefox does not support clearing localStorage with 'since'.";
 constexpr char kCookieStoreIdTypeError[] =
     "Firefox does not support clearing * with 'cookieStoreId'.";
-// Firefox clears these by store; here only local storage is.
+// Firefox clears cookies and indexedDB by store too; here only local storage.
 constexpr char kCookieStoreIdNotYetError[] =
     "Clearing * with 'cookieStoreId' isn't supported yet.";
-// The data types Firefox refuses to clear by store
-// (browser_ext_browsingData_cookieStoreId.js).
-constexpr std::string_view kFirefoxStorelessTypes[] = {
-    "cache",     "downloads",  "formData",      "history",
-    "passwords", "pluginData", "serviceWorkers"};
+// The data types Firefox clears by store (doRemoval() in ext-browsingData.js).
+constexpr std::string_view kFirefoxStoreTypes[] = {"cookies", "indexedDB",
+                                                   "localStorage"};
 constexpr char kInvalidCookieStoreIdError[] = "Invalid cookieStoreId: *";
 
 constexpr uint64_t kLocalStorage =
@@ -57,28 +55,28 @@ const std::string* CookieStoreId(const base::ListValue& args) {
   return args[0].GetDict().FindString("cookieStoreId");
 }
 
-// The first data type besides local storage that `function` removes, by its
-// key in DataTypeSet, or empty: one of remove()'s dataToRemove in `args`, or
-// the one of a function such as removeCookies(), "cookies".
-std::string OtherDataType(const ExtensionFunction& function,
-                          const base::ListValue& args) {
+// The data types that `function` removes, by their keys in DataTypeSet:
+// remove()'s dataToRemove in `args`, or the one of a function such as
+// removeCookies(), "cookies".
+std::vector<std::string> RemovedDataTypes(const ExtensionFunction& function,
+                                          const base::ListValue& args) {
+  std::vector<std::string> types;
   if (args.size() > 1 && args[1].is_dict()) {
     for (auto [type, value] : args[1].GetDict()) {
-      if (type != "localStorage" && value.GetIfBool().value_or(false)) {
-        return type;
+      if (value.GetIfBool().value_or(false)) {
+        types.push_back(type);
       }
     }
-    return std::string();
+    return types;
   }
   std::string_view name = function.name();
   constexpr std::string_view kPrefix = "browsingData.remove";
-  if (!name.starts_with(kPrefix) || name.size() == kPrefix.size() ||
-      name == "browsingData.removeLocalStorage") {
-    return std::string();
+  if (name.starts_with(kPrefix) && name.size() > kPrefix.size()) {
+    std::string type(name.substr(kPrefix.size()));
+    type[0] = base::ToLowerASCII(type[0]);
+    types.push_back(type);
   }
-  std::string type(name.substr(kPrefix.size()));
-  type[0] = base::ToLowerASCII(type[0]);
-  return type;
+  return types;
 }
 
 network::mojom::CookieManager* CookieManager(Profile* profile) {
@@ -170,6 +168,13 @@ std::string FirefoxRemovalError(const ExtensionFunction& function,
     return std::string();
   }
   if (const std::string* store_id = CookieStoreId(args)) {
+    // Firefox's order: a type it doesn't clear by store, then the store.
+    std::vector<std::string> types = RemovedDataTypes(function, args);
+    for (const std::string& type : types) {
+      if (!std::ranges::contains(kFirefoxStoreTypes, type)) {
+        return ErrorUtils::FormatErrorMessage(kCookieStoreIdTypeError, type);
+      }
+    }
     std::optional<std::string> container =
         ContainerOfFirefoxCookieStore(*store_id);
     bool exists = *store_id == kFirefoxDefaultCookieStore ||
@@ -180,13 +185,11 @@ std::string FirefoxRemovalError(const ExtensionFunction& function,
       return ErrorUtils::FormatErrorMessage(kInvalidCookieStoreIdError,
                                             *store_id);
     }
-    std::string type = OtherDataType(function, args);
-    if (!type.empty()) {
-      return ErrorUtils::FormatErrorMessage(
-          std::ranges::contains(kFirefoxStorelessTypes, type)
-              ? kCookieStoreIdTypeError
-              : kCookieStoreIdNotYetError,
-          type);
+    for (const std::string& type : types) {
+      if (type != "localStorage") {
+        return ErrorUtils::FormatErrorMessage(kCookieStoreIdNotYetError,
+                                              type);
+      }
     }
   }
   if (removal_mask & kLocalStorage && !since.is_null()) {
