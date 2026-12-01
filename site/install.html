@@ -67,7 +67,7 @@ sudo apt update &amp;&amp; sudo apt install oganesson</pre>
     <div class="ib"><h3>Fedora</h3>
 <pre>sudo curl -fsSL -o /etc/yum.repos.d/oganesson.repo https://packages.zakius.xyz/oganesson.repo
 sudo dnf install oganesson</pre>
-<p style="margin-top:12px">dnf checks the signature on the repository's metadata, which holds each package's checksum.</p></div>
+<p style="margin-top:12px">dnf checks the signature on each package and on the repository's metadata. An .rpm from a GitHub release carries the same signature: <code>rpm -K</code> checks it once the key is imported.</p></div>
   </div>
   <p class="note">Updates come with your system's: Discover, GNOME Software, <code>apt upgrade</code> or <code>dnf upgrade</code>. To get them without asking, turn on automatic updates there, or use <code>unattended-upgrades</code> with the origin <code>oganesson</code>, or <code>dnf5-automatic</code>.</p>
 </div></section>
@@ -114,7 +114,7 @@ sudo dnf install oganesson</pre>
 </div></section>
 
 <section class="band"><div class="wrap">
-  <p class="note" style="margin:0 0 18px">Just me, with AI coding agents: they write, review and release the code in scheduled runs (<a href="https://github.com/zakius/dubna/blob/main/docs/nightly.md">how they work</a>), and I review their work afterwards. An oganesson release stops on a failing browser test, or on a Firefox or Chromium extension test or an add-on from its test set that passed before and fails now; tennessine&#x27;s release runs no tests of its own. Zero-day updates can ship before any review.</p>
+  <p class="note" style="margin:0 0 18px">Just me, with AI coding agents: they write, review and release the code in scheduled runs (<a href="https://github.com/zakius/dubna/blob/main/docs/nightly.md">how they work</a>), and I review their work afterwards. An oganesson release stops on a failing unit or browser test, or on a Firefox or Chromium extension test or an add-on from its test set that passed before and fails now; a tennessine release stops on a failing test on the Android emulator. Zero-day updates can ship before any review.</p>
   <div class="warn"><span class="ic" aria-hidden="true">⚠️</span><p><b>Highly volatile.</b> This is a personal project. Features change or disappear without notice, updates can break things, and development may stop at any time. Use it knowing that.</p></div>
 </div></section>
 
