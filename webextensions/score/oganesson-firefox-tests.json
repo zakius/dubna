@@ -1,9 +1,9 @@
 {
- "date": "2026-11-30",
+ "date": "2026-12-01",
  "browser": "oganesson 158.0.8127.88 (Chromium 158.0.8127.88)",
- "passing": 51,
- "ported": 117,
- "total": 844,
+ "passing": 53,
+ "ported": 121,
+ "total": 845,
  "tests": {
   "browser/components/extensions/test/browser/browser_ext_browserAction_click_types.js": {
    "port": "firefox/browser_ext_browserAction_click_types.py",
@@ -474,12 +474,29 @@
     "test_02_default_title"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_tabs_cookieStoreId.js": {
+   "port": "firefox/browser_ext_tabs_cookieStoreId.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tabs_create_cookieStoreId",
+    "test_02_tabs_query_cookiestoreid_nocookiepermission",
+    "test_03_tabs_query_multiple_cookiestoreId"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_cookieStoreId_private.js": {
+   "port": "firefox/browser_ext_tabs_cookieStoreId_private.py",
+   "passed": false,
+   "error": "ERROR: test_01_perma_private_browsing_mode (firefox.browser_ext_tabs_cookieStoreId_private.TabsCookieStoreIdPrivateTest.test_01_perma_private_browsing_mode): urllib.error.HTTPError: HTTP Error 500: Internal Server Error",
+   "passing": []
+  },
   "browser/components/extensions/test/browser/browser_ext_tabs_discarded.js": {
    "port": "firefox/browser_ext_tabs_discarded.py",
    "passed": false,
-   "error": "FAIL: test_02_create_discarded_with_cookieStoreId (firefox.browser_ext_tabs_discarded.TabsDiscardedTest.test_02_create_discarded_with_cookieStoreId): AssertionError: timed out after 15s waiting for a tab at http://example.com/#firefox-container-personal",
+   "error": "FAIL: test_03_create_then_discard (firefox.browser_ext_tabs_discarded.TabsDiscardedTest.test_03_create_then_discard): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: []",
    "passing": [
     "test_01_discarded",
+    "test_02_create_discarded_with_cookieStoreId",
     "test_04_create_discarded",
     "test_06_update_discarded"
    ]
@@ -526,6 +543,15 @@
     "test_04_filter_windowId",
     "test_05_filter_cookieStoreId",
     "test_07_filter_property"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_windows_create_cookieStoreId.js": {
+   "port": "firefox/browser_ext_windows_create_cookieStoreId.py",
+   "passed": false,
+   "error": "ERROR: test_03_perma_private_browsing_mode (firefox.browser_ext_windows_create_cookieStoreId.WindowsCreateCookieStoreIdPermaPrivateTest.test_03_perma_private_browsing_mode): urllib.error.HTTPError: HTTP Error 500: Internal Server Error",
+   "passing": [
+    "test_01_no_cookies_permission",
+    "test_02_invalid_cookieStoreId"
    ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_bookmarks.js": {
@@ -606,7 +632,7 @@
   "toolkit/components/extensions/test/mochitest/test_ext_browsingData_localStorage.html": {
    "port": "firefox/test_ext_browsingData_localStorage.py",
    "passed": false,
-   "error": "FAIL: test_01_local_storage (firefox.test_ext_browsingData_localStorage.BrowsingDataLocalStorageTest.test_01_local_storage): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) TypeError: Error in invocation of tabs.create(object cre",
+   "error": "FAIL: test_01_local_storage (firefox.test_ext_browsingData_localStorage.BrowsingDataLocalStorageTest.test_01_local_storage): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) TypeError: Error in invocation of browsingData.removeLoc",
    "passing": [
     "test_02_browserData_on_aboutnewtab_and_file_data",
     "test_03_browserData_should_not_remove_extension_data"
@@ -678,6 +704,16 @@
     "test_01_tabs_executeScript"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_tabs_create_cookieStoreId.html": {
+   "port": "firefox/test_ext_tabs_create_cookieStoreId.py",
+   "passed": false,
+   "error": "ERROR: test_03_perma_private_browsing_mode (firefox.test_ext_tabs_create_cookieStoreId.TabsCreateCookieStoreIdPermaPrivateTest.test_03_perma_private_browsing_mode): urllib.error.HTTPError: HTTP Error 500: Internal Server Error",
+   "passing": [
+    "test_01_no_cookies_permission",
+    "test_02_invalid_cookieStoreId",
+    "test_04_valid_cookieStoreId"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_script_and_service_worker.js": {
    "port": "firefox/test_ext_background_script_and_service_worker.py",
    "passed": true,
@@ -740,14 +776,19 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contextual_identities.js": {
    "port": "firefox/test_ext_contextual_identities.py",
-   "passed": false,
-   "error": "FAIL: test_02_contextualIdentities_supported_colors_and_icons (firefox.test_ext_contextual_identities.ContextualIdentitiesTest.test_02_contextualIdentities_supported_colors_and_icons): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promi",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_contextualIdentities_without_permissions",
+    "test_02_contextualIdentities_supported_colors_and_icons",
     "test_03_contextualIdentity_events",
+    "test_04_contextualIdentity_site_associations",
     "test_05_contextualIdentity_with_permissions",
     "test_06_contextualIdentity_extensions_enable_containers",
-    "test_07_contextualIdentity_preference_change"
+    "test_07_contextualIdentity_preference_change",
+    "test_08_contextualIdentity_event_page",
+    "test_09_contextualIdentity_color_api_names",
+    "test_10_contextualIdentity_color_aliases_api"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contextual_identities_move.js": {
@@ -776,7 +817,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://ncefmboakjoomopaeabaapdcgmkddkhf/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
+   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://kbheaiaclmhmdhkichohabhiiillkphc/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
    "passing": [
     "test_01_setup",
     "test_04_cookies_background",
@@ -860,6 +901,7 @@
     "test_03_mv2_scripting_permission_always_enabled",
     "test_04_mv3_scripting_permission_always_enabled",
     "test_05_name_too_long",
+    "test_09_bss_gecko_android",
     "test_10_non_gecko_bss_install",
     "test_11_gecko_bss_unrecognized_property",
     "test_12_load_mv3_theme"
@@ -877,7 +919,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_privacy.js": {
    "port": "firefox/test_ext_privacy.py",
    "passed": false,
-   "error": "FAIL: test_01_privacy (firefox.test_ext_privacy.PrivacyTest.test_01_privacy): AssertionError: timed out after 30s waiting for the message 'gotData'; the add-ons logged: ['\"Uncaught (in promise) Error: You do not have permission to access incognito preferences.\", source: chrome-extension://haljbcajeb",
+   "error": "FAIL: test_01_privacy (firefox.test_ext_privacy.PrivacyTest.test_01_privacy): AssertionError: timed out after 30s waiting for the message 'gotData'; the add-ons logged: ['\"Uncaught (in promise) Error: You do not have permission to access incognito preferences.\", source: chrome-extension://bffelnkdfk",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_privacy_disable.js": {
@@ -1013,7 +1055,7 @@
   "toolkit/components/extensions/test/xpcshell/test_proxy_failover.js": {
    "port": "firefox/test_proxy_failover.py",
    "passed": false,
-   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://jjibfbnjchlfhibloodhdhippcla",
+   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://hgcogibgpheeodicclofmikgbnod",
    "passing": [
     "test_01_failover_content_direct",
     "test_02_failover_content"
