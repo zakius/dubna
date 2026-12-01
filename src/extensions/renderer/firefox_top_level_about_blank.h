@@ -1,0 +1,35 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#ifndef EXTENSIONS_RENDERER_FIREFOX_TOP_LEVEL_ABOUT_BLANK_H_
+#define EXTENSIONS_RENDERER_FIREFOX_TOP_LEVEL_ABOUT_BLANK_H_
+
+#include "extensions/common/extension_id.h"
+#include "extensions/common/mojom/match_origin_as_fallback.mojom-shared.h"
+
+namespace blink {
+class WebLocalFrame;
+}
+
+namespace extensions {
+
+// Firefox add-ons (dubna's webextensions/README.md): Firefox runs
+// tabs.executeScript() with matchAboutBlank, and scripting.executeScript(),
+// in a tab's top-level about:blank with an opaque origin when the add-on's
+// host permissions match every http and https URL ("<all_urls>", "*://*/*"):
+// such a document has no origin that a pattern could match
+// (MozDocumentMatcher::Matches() and DocInfo::IsTopLevelOpaqueAboutBlank() in
+// Firefox's WebExtensionPolicy.cpp). Chromium's renderer refuses it, since the
+// document has no creator for match_about_blank to climb to.
+// Whether the Firefox add-on `extension_id` may script `frame` so, for the
+// renderer's check of a programmatic injection. Other extensions keep
+// Chromium's refusal. scripting.executeScript() still gets the refusal, from
+// its browser-side check (HasPermissionToInjectIntoFrame()).
+bool MayScriptFirefoxTopLevelAboutBlank(
+    const ExtensionId& extension_id,
+    blink::WebLocalFrame* frame,
+    mojom::MatchOriginAsFallbackBehavior match_origin_as_fallback);
+
+}  // namespace extensions
+
+#endif  // EXTENSIONS_RENDERER_FIREFOX_TOP_LEVEL_ABOUT_BLANK_H_
