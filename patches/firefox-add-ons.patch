@@ -128,6 +128,9 @@
 # tabs.create and windows.create take Firefox's cookieStoreId: the new tabs
 # open in that container, with Firefox's errors, and tabs.query finds a
 # cookie store's tabs (firefox_container_tab.h).
+# A Firefox add-on's windows.create() with a tabId and no incognito makes a
+# window of the tab's private mode, and an incognito that differs gets
+# Firefox's error (firefox_moved_tab_window.h).
 # before it localizes it. A Firefox add-on's default_locale folder can have
 # any name ("jp"), placeholders that Chromium refused load as Firefox reads
 # them (firefox_locale_files.h), and i18n.getMessage() puts in substitutions
@@ -372,7 +375,7 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -175,11 +181,36 @@ source_set("extensions") {
+@@ -175,11 +181,41 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -394,6 +397,11 @@
 +    "api/tabs/firefox_discarded_tab.cc",
 +    "api/tabs/firefox_discarded_tab.h",
 +
++    # Firefox add-ons (dubna): windows.create() takes a moved tab's private
++    # mode.
++    "api/tabs/firefox_moved_tab_window.cc",
++    "api/tabs/firefox_moved_tab_window.h",
++
 +    # Firefox add-ons (dubna): tabs.onUpdated's status in Firefox.
 +    "api/tabs/firefox_tab_status.cc",
 +    "api/tabs/firefox_tab_status.h",
@@ -409,7 +417,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +296,35 @@ source_set("extensions") {
+@@ -265,6 +301,35 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -445,7 +453,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +389,31 @@ source_set("extensions") {
+@@ -329,6 +394,31 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -477,7 +485,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +474,26 @@ source_set("extensions") {
+@@ -389,6 +479,26 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -504,7 +512,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -654,6 +759,15 @@ source_set("extensions") {
+@@ -654,6 +764,15 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -520,7 +528,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -731,6 +845,11 @@ source_set("extensions") {
+@@ -731,6 +850,11 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1384,16 +1392,31 @@
    // `active` indicates if the tab is active in its tab strip.
 --- a/chrome/browser/extensions/api/tabs/windows_api.cc
 +++ b/chrome/browser/extensions/api/tabs/windows_api.cc
-@@ -18,6 +18,8 @@
+@@ -18,6 +18,9 @@
  #include "base/types/expected.h"
  #include "base/types/optional_util.h"
  #include "chrome/browser/devtools/devtools_window.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
++#include "chrome/browser/extensions/api/tabs/firefox_moved_tab_window.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_window_activation.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/api/tabs/tabs_util.h"
  #include "chrome/browser/extensions/api/tabs/windows_util.h"
-@@ -582,12 +584,33 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -544,6 +547,13 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+   }
+ #endif
+ 
++  // Firefox add-ons (dubna): a moved tab's window takes the tab's private
++  // mode (firefox_moved_tab_window.h).
++  if (std::optional<std::string> incognito_error =
++          SetFirefoxMovedTabIncognito(*this, create_data_)) {
++    return RespondNow(Error(std::move(*incognito_error)));
++  }
++
+   // Decide whether we are opening a normal window or an incognito window.
+   Profile* calling_profile = Profile::FromBrowserContext(browser_context());
+   windows_util::IncognitoResult incognito_result =
+@@ -582,12 +592,33 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
        return RespondNow(Error(std::move(error)));
      }
  
@@ -1427,7 +1450,7 @@
    }
  
    if (is_locked_fullscreen) {
-@@ -700,10 +723,18 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -700,10 +731,18 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
    }
  
  #if !BUILDFLAG(IS_ANDROID)
@@ -1446,7 +1469,7 @@
    return RespondNow(std::move(response));
  #else
  
-@@ -822,7 +853,9 @@ ExtensionFunction::ResponseValue WindowsCreateFunction::OnBrowserWindowCreated(
+@@ -822,7 +861,9 @@ ExtensionFunction::ResponseValue WindowsCreateFunction::OnBrowserWindowCreated(
      for (const GURL& url : urls_) {
        NavigateParams navigate_params = create_nav_params(url, is_first_nav);
        is_first_nav = false;
