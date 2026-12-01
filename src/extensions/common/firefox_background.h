@@ -31,8 +31,10 @@ class Extension;
 //   scripts, which Chromium loads as classic scripts.
 // - In Manifest V3, the page or scripts are an event page, whatever
 //   "persistent" says, as in Firefox (Extension.persistentBackground).
-//   Chromium refuses an event page that asks for webRequest, so such an
-//   add-on's page stays persistent, as a Manifest V2 one's does
+//   Chromium refuses an event page that asks for webRequest, and doesn't
+//   wake one for a blocking listener, so an add-on that asks for webRequest,
+//   also as an optional permission, keeps a persistent page, as a Manifest
+//   V2 one with the required permission does
 //   (BackgroundInfo::LoadBackgroundPersistent()).
 //
 // `page`, `scripts`, `service_worker` and `persistent` are what BackgroundInfo

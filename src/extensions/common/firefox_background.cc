@@ -32,6 +32,23 @@ void Warn(Extension* extension, std::string_view key, std::string_view text) {
       key));
 }
 
+// Chromium doesn't wake an event page for a blocking webRequest listener, so
+// a page that may get webRequest later stays persistent too.
+bool AsksForOptionalWebRequest(const Manifest& manifest) {
+  const base::Value* optional =
+      manifest.FindPath(manifest_keys::kOptionalPermissions);
+  if (!optional || !optional->is_list()) {
+    return false;
+  }
+  for (const base::Value& permission : optional->GetList()) {
+    if (permission.is_string() &&
+        permission.GetString().starts_with("webRequest")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 bool PickFirefoxBackground(Extension* extension,
@@ -86,7 +103,8 @@ bool PickFirefoxBackground(Extension* extension,
 
   if (extension->manifest_version() >= 3 &&
       !PermissionsParser::HasAPIPermission(
-          extension, mojom::APIPermissionID::kWebRequest)) {
+          extension, mojom::APIPermissionID::kWebRequest) &&
+      !AsksForOptionalWebRequest(manifest)) {
     persistent = false;
   }
 
