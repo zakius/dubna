@@ -13,6 +13,7 @@
 #include "v8/include/v8-container.h"
 #include "v8/include/v8-context.h"
 #include "v8/include/v8-isolate.h"
+#include "v8/include/v8-microtask-queue.h"
 #include "v8/include/v8-object.h"
 #include "v8/include/v8-primitive.h"
 
@@ -159,6 +160,11 @@ void GiveFirefoxDocumentIds(v8::Local<v8::Context> context,
   if (!IsGiven(name) || !firefox_schema_view::IsFirefoxContext(context)) {
     return;
   }
+  // The arguments are the add-on's objects, whose reads may run its script:
+  // V8 wants a scope there, as when the event's listeners run.
+  v8::MicrotasksScope microtasks(v8::Isolate::GetCurrent(),
+                                 context->GetMicrotaskQueue(),
+                                 v8::MicrotasksScope::kDoNotRunMicrotasks);
   for (v8::Local<v8::Value> value : values) {
     if (value.IsEmpty() || !value->IsObject()) {
       continue;
