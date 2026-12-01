@@ -36,6 +36,14 @@ constexpr char kLocalStorageSinceError[] =
     "Firefox does not support clearing localStorage with 'since'.";
 constexpr char kCookieStoreIdTypeError[] =
     "Firefox does not support clearing * with 'cookieStoreId'.";
+// Firefox clears these by store; here only local storage is.
+constexpr char kCookieStoreIdNotYetError[] =
+    "Clearing * with 'cookieStoreId' isn't supported yet.";
+// The data types Firefox refuses to clear by store
+// (browser_ext_browsingData_cookieStoreId.js).
+constexpr std::string_view kFirefoxStorelessTypes[] = {
+    "cache",     "downloads",  "formData",      "history",
+    "passwords", "pluginData", "serviceWorkers"};
 constexpr char kInvalidCookieStoreIdError[] = "Invalid cookieStoreId: *";
 
 constexpr uint64_t kLocalStorage =
@@ -162,10 +170,6 @@ std::string FirefoxRemovalError(const ExtensionFunction& function,
     return std::string();
   }
   if (const std::string* store_id = CookieStoreId(args)) {
-    std::string type = OtherDataType(function, args);
-    if (!type.empty()) {
-      return ErrorUtils::FormatErrorMessage(kCookieStoreIdTypeError, type);
-    }
     std::optional<std::string> container =
         ContainerOfFirefoxCookieStore(*store_id);
     bool exists = *store_id == kFirefoxDefaultCookieStore ||
@@ -175,6 +179,14 @@ std::string FirefoxRemovalError(const ExtensionFunction& function,
     if (!exists) {
       return ErrorUtils::FormatErrorMessage(kInvalidCookieStoreIdError,
                                             *store_id);
+    }
+    std::string type = OtherDataType(function, args);
+    if (!type.empty()) {
+      return ErrorUtils::FormatErrorMessage(
+          std::ranges::contains(kFirefoxStorelessTypes, type)
+              ? kCookieStoreIdTypeError
+              : kCookieStoreIdNotYetError,
+          type);
     }
   }
   if (removal_mask & kLocalStorage && !since.is_null()) {

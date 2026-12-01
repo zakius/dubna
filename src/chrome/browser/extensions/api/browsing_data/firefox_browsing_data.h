@@ -43,12 +43,13 @@ void RemoveFirefoxHostCookies(Profile* profile,
                               base::Time since,
                               base::OnceClosure done);
 
-// Firefox's error for a Firefox add-on's removal of the data types in
+// The error for a Firefox add-on's removal of the data types in
 // `removal_mask` since `since`, with `function`'s `args`, or empty when it
-// may go ahead. Firefox refuses
-// `since` for local storage, a RemovalOptions.cookieStoreId that doesn't
-// exist, and one with a data type that it doesn't clear by store: here every
-// type but local storage.
+// may go ahead. Firefox refuses `since` for local storage, a
+// RemovalOptions.cookieStoreId that doesn't exist, and one with a data type
+// that it doesn't clear by store, with its errors. Firefox clears cookies and
+// indexedDB by store too; here only local storage is, so those get an error
+// of this browser's own.
 std::string FirefoxRemovalError(const ExtensionFunction& function,
                                 const base::ListValue& args,
                                 uint64_t removal_mask,
