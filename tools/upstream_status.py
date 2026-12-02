@@ -14,7 +14,7 @@ on the milestone after ours, for the next-milestone check (docs/nightly.md,
 "Next milestone"); it is not a finding. GITHUB_TOKEN, when set, goes to
 api.github.com only.
 """
-import argparse, base64, datetime, html, json, os, re, sys, urllib.request
+import argparse, base64, datetime, html, json, os, re, subprocess, sys, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -173,7 +173,11 @@ def current_versions(desktop, android):
     if desktop:
         current['oganesson'] = version((Path(desktop) / 'helium/chromium_version.txt').read_text())
     if android:
-        current['tennessine'] = version((Path(android) / 'vanadium/args.gn').read_text())
+        # Vanadium's tag names the version (158.0.8127.107.0 is Chromium 158.0.8127.107):
+        # its args.gn no longer does.
+        tag = subprocess.run(['git', '-C', str(Path(android) / 'vanadium'), 'describe', '--tags',
+                              '--exact-match'], capture_output=True, text=True, check=True)
+        current['tennessine'] = version(tag.stdout)
     return current
 
 
