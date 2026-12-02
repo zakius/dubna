@@ -1,7 +1,7 @@
 {
- "date": "2026-12-01",
+ "date": "2026-12-02",
  "browser": "oganesson 158.0.8127.88 (Chromium 158.0.8127.88)",
- "passing": 53,
+ "passing": 55,
  "ported": 121,
  "total": 845,
  "tests": {
@@ -486,9 +486,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_cookieStoreId_private.js": {
    "port": "firefox/browser_ext_tabs_cookieStoreId_private.py",
-   "passed": false,
-   "error": "ERROR: test_01_perma_private_browsing_mode (firefox.browser_ext_tabs_cookieStoreId_private.TabsCookieStoreIdPrivateTest.test_01_perma_private_browsing_mode): urllib.error.HTTPError: HTTP Error 500: Internal Server Error",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_perma_private_browsing_mode"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_discarded.js": {
    "port": "firefox/browser_ext_tabs_discarded.py",
@@ -548,10 +550,11 @@
   "browser/components/extensions/test/browser/browser_ext_windows_create_cookieStoreId.js": {
    "port": "firefox/browser_ext_windows_create_cookieStoreId.py",
    "passed": false,
-   "error": "ERROR: test_03_perma_private_browsing_mode (firefox.browser_ext_windows_create_cookieStoreId.WindowsCreateCookieStoreIdPermaPrivateTest.test_03_perma_private_browsing_mode): urllib.error.HTTPError: HTTP Error 500: Internal Server Error",
+   "error": "FAIL: test_04_valid_cookieStoreId (firefox.browser_ext_windows_create_cookieStoreId.WindowsCreateCookieStoreIdTest.test_04_valid_cookieStoreId): AssertionError: browser.test: expected executeScript result for tab 0 (no explicit URL) - Expected: Missing host permission for the tab, Actual: Cannot acc",
    "passing": [
     "test_01_no_cookies_permission",
-    "test_02_invalid_cookieStoreId"
+    "test_02_invalid_cookieStoreId",
+    "test_03_perma_private_browsing_mode"
    ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_bookmarks.js": {
@@ -631,9 +634,10 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_browsingData_localStorage.html": {
    "port": "firefox/test_ext_browsingData_localStorage.py",
-   "passed": false,
-   "error": "FAIL: test_01_local_storage (firefox.test_ext_browsingData_localStorage.BrowsingDataLocalStorageTest.test_01_local_storage): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) TypeError: Error in invocation of browsingData.removeLoc",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_local_storage",
     "test_02_browserData_on_aboutnewtab_and_file_data",
     "test_03_browserData_should_not_remove_extension_data"
    ]
@@ -707,7 +711,7 @@
   "toolkit/components/extensions/test/mochitest/test_ext_tabs_create_cookieStoreId.html": {
    "port": "firefox/test_ext_tabs_create_cookieStoreId.py",
    "passed": false,
-   "error": "ERROR: test_03_perma_private_browsing_mode (firefox.test_ext_tabs_create_cookieStoreId.TabsCreateCookieStoreIdPermaPrivateTest.test_03_perma_private_browsing_mode): urllib.error.HTTPError: HTTP Error 500: Internal Server Error",
+   "error": "FAIL: test_03_perma_private_browsing_mode (firefox.test_ext_tabs_create_cookieStoreId.TabsCreateCookieStoreIdPermaPrivateTest.test_03_perma_private_browsing_mode): AssertionError: browser.test: Promise rejected, expecting rejection to match '/Contextual identities are unavailable in permanent privat",
    "passing": [
     "test_01_no_cookies_permission",
     "test_02_invalid_cookieStoreId",
@@ -817,7 +821,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://kbheaiaclmhmdhkichohabhiiillkphc/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
+   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://bjeiekfoklccoohpokgnnekoccohbfpp/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
    "passing": [
     "test_01_setup",
     "test_04_cookies_background",
@@ -919,8 +923,11 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_privacy.js": {
    "port": "firefox/test_ext_privacy.py",
    "passed": false,
-   "error": "FAIL: test_01_privacy (firefox.test_ext_privacy.PrivacyTest.test_01_privacy): AssertionError: timed out after 30s waiting for the message 'gotData'; the add-ons logged: ['\"Uncaught (in promise) Error: You do not have permission to access incognito preferences.\", source: chrome-extension://bffelnkdfk",
-   "passing": []
+   "error": "FAIL: test_02_privacy_other_prefs (firefox.test_ext_privacy.PrivacyTest.test_02_privacy_other_prefs): AssertionError: timed out after 30s waiting for the message 'settingData'; the add-ons logged: []",
+   "passing": [
+    "test_01_privacy",
+    "test_03_exceptions"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_privacy_disable.js": {
    "port": "firefox/test_ext_privacy_disable.py",
@@ -1055,7 +1062,7 @@
   "toolkit/components/extensions/test/xpcshell/test_proxy_failover.js": {
    "port": "firefox/test_proxy_failover.py",
    "passed": false,
-   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://hgcogibgpheeodicclofmikgbnod",
+   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://omghcgnenjmknppjdbgakchndbfg",
    "passing": [
     "test_01_failover_content_direct",
     "test_02_failover_content"
