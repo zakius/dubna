@@ -176,7 +176,7 @@ def current_versions(desktop, android):
         # Vanadium's tag names the version (158.0.8127.107.0 is Chromium 158.0.8127.107):
         # its args.gn no longer does.
         tag = subprocess.run(['git', '-C', str(Path(android) / 'vanadium'), 'describe', '--tags',
-                              '--exact-match'], capture_output=True, text=True, check=True)
+                              '--exact-match'], stdout=subprocess.PIPE, text=True, check=True)
         current['tennessine'] = version(tag.stdout)
     return current
 
