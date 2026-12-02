@@ -62,9 +62,10 @@ def webhook(stage):
 
 def post(url):
     """Posts to a stage's webhook and returns the HTTP status. An error's message can
-    carry the URL: report only its type and code."""
-    request = urllib.request.Request(url, data=b'{}', method='POST',
-                                     headers={'content-type': 'application/json'})
+    carry the URL: report only its type and code. The relay's Cloudflare answers 403 to
+    Python's default User-Agent, so send our own."""
+    headers = {'content-type': 'application/json', 'user-agent': 'dubna-nightly'}
+    request = urllib.request.Request(url, data=b'{}', method='POST', headers=headers)
     with urllib.request.urlopen(request, timeout=30) as response:
         return response.status
 
