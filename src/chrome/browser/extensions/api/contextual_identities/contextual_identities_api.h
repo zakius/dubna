@@ -12,7 +12,7 @@
 #include "base/scoped_observation.h"
 #include "base/values.h"
 #include "chrome/browser/containers/container.h"
-#include "chrome/browser/containers/containers_service.h"
+#include "chrome/browser/containers/containers_manager.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "extensions/browser/browser_context_keyed_api_factory.h"
 #include "extensions/browser/extension_function.h"
@@ -27,7 +27,7 @@ namespace extensions {
 // onUpdated, onRemoved and onSiteAssociationChanged when the user's list or
 // rules change, from Settings, sync or an add-on.
 class ContextualIdentitiesAPI : public BrowserContextKeyedAPI,
-                                public containers::ContainersService::Observer {
+                                public containers::ContainersManager::Observer {
  public:
   explicit ContextualIdentitiesAPI(content::BrowserContext* context);
   ContextualIdentitiesAPI(const ContextualIdentitiesAPI&) = delete;
@@ -44,7 +44,7 @@ class ContextualIdentitiesAPI : public BrowserContextKeyedAPI,
   static const bool kServiceIsNULLWhileTesting = true;
   static const bool kServiceRedirectedInIncognito = true;
 
-  // containers::ContainersService::Observer:
+  // containers::ContainersManager::Observer:
   void OnContainersChanged() override;
 
   // Fires onSiteAssociationChanged for each site whose association changed.
@@ -53,8 +53,8 @@ class ContextualIdentitiesAPI : public BrowserContextKeyedAPI,
   void Dispatch(const char* event_name, base::DictValue change_info);
 
   raw_ptr<Profile> profile_;
-  base::ScopedObservation<containers::ContainersService,
-                          containers::ContainersService::Observer>
+  base::ScopedObservation<containers::ContainersManager,
+                          containers::ContainersManager::Observer>
       observation_{this};
   // The user's list at the last change, to tell what changed.
   std::vector<containers::Container> last_containers_;
@@ -87,7 +87,7 @@ class ContextualIdentitiesGetFunction : public ExtensionFunction {
   ResponseAction Run() override;
 };
 
-// Changes the user's list as Settings does (ContainersService::SetContainers),
+// Changes the user's list as Settings does (ContainersManager::SetContainers),
 // so that a deleted container's tabs close.
 class ContextualIdentitiesCreateFunction : public ExtensionFunction {
  public:

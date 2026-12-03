@@ -20,8 +20,8 @@
 #include "base/uuid.h"
 #include "base/values.h"
 #include "chrome/browser/containers/container.h"
-#include "chrome/browser/containers/containers_service.h"
-#include "chrome/browser/containers/containers_service_factory.h"
+#include "chrome/browser/containers/containers_manager.h"
+#include "chrome/browser/containers/containers_manager_factory.h"
 #include "chrome/browser/containers/traffic_control.h"
 #include "chrome/browser/extensions/api/contextual_identities/firefox_container_icons.h"
 #include "chrome/browser/extensions/firefox_cookie_store.h"
@@ -93,8 +93,8 @@ constexpr char kInvalidSite[] = "Invalid site: ";
 // sees when ContextualIdentityService refuses a name of only whitespace.
 constexpr char kUnexpectedError[] = "An unexpected error occurred";
 
-containers::ContainersService* ServiceFor(content::BrowserContext* context) {
-  return containers::ContainersServiceFactory::GetForProfile(
+containers::ContainersManager* ServiceFor(content::BrowserContext* context) {
+  return containers::ContainersManagerFactory::GetForProfile(
       Profile::FromBrowserContext(context)->GetOriginalProfile());
 }
 
@@ -105,10 +105,10 @@ PrefService* PrefsFor(content::BrowserContext* context) {
 
 // A container the user lists, a temporary one, which is never listed, or one
 // that sync deleted while the user decides, whose tabs stay open.
-// ContainersService::Get() also finds a container the user deleted, until its
+// ContainersManager::Get() also finds a container the user deleted, until its
 // storage goes at the next start: add-ons no longer see it.
 std::optional<containers::Container> LiveContainer(
-    containers::ContainersService* service,
+    containers::ContainersManager* service,
     std::string_view id) {
   for (const containers::Container& container : service->GetContainers()) {
     if (container.id == id) {
@@ -125,14 +125,14 @@ std::optional<containers::Container> LiveContainer(
 // For contentScripts.register()'s cookieStoreId and the cookies API's
 // container stores: the containers that contextualIdentities.get() finds.
 bool HasContainer(content::BrowserContext* context, std::string_view id) {
-  containers::ContainersService* service = ServiceFor(context);
+  containers::ContainersManager* service = ServiceFor(context);
   return service && LiveContainer(service, id).has_value();
 }
 
 // For the cookies API's container stores: what it writes there goes with the
 // container.
 void MarkUsed(content::BrowserContext* context, std::string_view id) {
-  if (containers::ContainersService* service = ServiceFor(context)) {
+  if (containers::ContainersManager* service = ServiceFor(context)) {
     service->MarkUsed(id);
   }
 }
@@ -220,7 +220,7 @@ std::optional<std::string> AssociatedSite(
 // only that rule.
 std::map<std::string, std::string> Associations(
     content::BrowserContext* context,
-    containers::ContainersService& service) {
+    containers::ContainersManager& service) {
   std::map<std::string, std::string> associations;
   for (const base::Value& value :
        PrefsFor(context)->GetList(containers::kTrafficControlRules)) {
@@ -242,7 +242,7 @@ ContextualIdentitiesAPI::ContextualIdentitiesAPI(
     : profile_(Profile::FromBrowserContext(context)) {
   firefox_content_scripts::SetHasContainer(&HasContainer);
   firefox_cookie_stores::SetMarkUsed(&MarkUsed);
-  containers::ContainersService* service = ServiceFor(context);
+  containers::ContainersManager* service = ServiceFor(context);
   if (service) {
     last_containers_ = service->GetContainers();
     observation_.Observe(service);
@@ -325,13 +325,13 @@ void BrowserContextKeyedAPIFactory<
     ContextualIdentitiesAPI>::DeclareFactoryDependencies() {
   DependsOn(ExtensionsBrowserClient::Get()->GetExtensionSystemFactory());
   DependsOn(EventRouterFactory::GetInstance());
-  DependsOn(containers::ContainersServiceFactory::GetInstance());
+  DependsOn(containers::ContainersManagerFactory::GetInstance());
 }
 
 ExtensionFunction::ResponseAction ContextualIdentitiesQueryFunction::Run() {
   EXTENSION_FUNCTION_VALIDATE(!args().empty() && args()[0].is_dict());
   const std::string* name = args()[0].GetDict().FindString("name");
-  containers::ContainersService* service = ServiceFor(browser_context());
+  containers::ContainersManager* service = ServiceFor(browser_context());
   if (!service) {
     return RespondNow(Error(kIdentitiesDisabled));
   }
@@ -347,7 +347,7 @@ ExtensionFunction::ResponseAction ContextualIdentitiesQueryFunction::Run() {
 ExtensionFunction::ResponseAction ContextualIdentitiesGetFunction::Run() {
   EXTENSION_FUNCTION_VALIDATE(!args().empty() && args()[0].is_string());
   const std::string& cookie_store_id = args()[0].GetString();
-  containers::ContainersService* service = ServiceFor(browser_context());
+  containers::ContainersManager* service = ServiceFor(browser_context());
   if (!service) {
     return RespondNow(Error(kIdentitiesDisabled));
   }
@@ -368,7 +368,7 @@ ExtensionFunction::ResponseAction ContextualIdentitiesCreateFunction::Run() {
   const std::string* color = details.FindString("color");
   const std::string* icon = details.FindString("icon");
   EXTENSION_FUNCTION_VALIDATE(name && color && icon);
-  containers::ContainersService* service = ServiceFor(browser_context());
+  containers::ContainersManager* service = ServiceFor(browser_context());
   if (!service) {
     return RespondNow(Error(kIdentitiesDisabled));
   }
@@ -399,7 +399,7 @@ ExtensionFunction::ResponseAction ContextualIdentitiesUpdateFunction::Run() {
                               args()[1].is_dict());
   const std::string& cookie_store_id = args()[0].GetString();
   const base::DictValue& details = args()[1].GetDict();
-  containers::ContainersService* service = ServiceFor(browser_context());
+  containers::ContainersManager* service = ServiceFor(browser_context());
   if (!service) {
     return RespondNow(Error(kIdentitiesDisabled));
   }
@@ -446,7 +446,7 @@ ExtensionFunction::ResponseAction ContextualIdentitiesMoveFunction::Run() {
     }
   }
   int position = args()[1].GetInt();
-  containers::ContainersService* service = ServiceFor(browser_context());
+  containers::ContainersManager* service = ServiceFor(browser_context());
   if (!service) {
     return RespondNow(Error(kIdentitiesDisabled));
   }
@@ -494,7 +494,7 @@ ExtensionFunction::ResponseAction ContextualIdentitiesMoveFunction::Run() {
 ExtensionFunction::ResponseAction ContextualIdentitiesRemoveFunction::Run() {
   EXTENSION_FUNCTION_VALIDATE(!args().empty() && args()[0].is_string());
   const std::string& cookie_store_id = args()[0].GetString();
-  containers::ContainersService* service = ServiceFor(browser_context());
+  containers::ContainersManager* service = ServiceFor(browser_context());
   if (!service) {
     return RespondNow(Error(kIdentitiesDisabled));
   }
@@ -539,7 +539,7 @@ ContextualIdentitiesSetSiteAssociationFunction::Run() {
   const std::string* site = details.FindString("site");
   const std::string* cookie_store_id = details.FindString("cookieStoreId");
   EXTENSION_FUNCTION_VALIDATE(site && cookie_store_id);
-  containers::ContainersService* service = ServiceFor(browser_context());
+  containers::ContainersManager* service = ServiceFor(browser_context());
   if (!service) {
     return RespondNow(Error(kIdentitiesDisabled));
   }
@@ -591,7 +591,7 @@ ContextualIdentitiesGetSiteAssociationFunction::Run() {
   EXTENSION_FUNCTION_VALIDATE(!args().empty() && args()[0].is_dict());
   const std::string* site = args()[0].GetDict().FindString("site");
   EXTENSION_FUNCTION_VALIDATE(site);
-  containers::ContainersService* service = ServiceFor(browser_context());
+  containers::ContainersManager* service = ServiceFor(browser_context());
   if (!service) {
     return RespondNow(Error(kIdentitiesDisabled));
   }
@@ -614,7 +614,7 @@ ContextualIdentitiesQuerySiteAssociationsFunction::Run() {
   EXTENSION_FUNCTION_VALIDATE(!args().empty() && args()[0].is_dict());
   const std::string* cookie_store_id =
       args()[0].GetDict().FindString("cookieStoreId");
-  containers::ContainersService* service = ServiceFor(browser_context());
+  containers::ContainersManager* service = ServiceFor(browser_context());
   if (!service) {
     return RespondNow(Error(kIdentitiesDisabled));
   }

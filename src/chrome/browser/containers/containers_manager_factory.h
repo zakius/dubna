@@ -1,8 +1,8 @@
 // Copyright 2026 The oganesson Authors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 
-#ifndef CHROME_BROWSER_CONTAINERS_CONTAINERS_SERVICE_FACTORY_H_
-#define CHROME_BROWSER_CONTAINERS_CONTAINERS_SERVICE_FACTORY_H_
+#ifndef CHROME_BROWSER_CONTAINERS_CONTAINERS_MANAGER_FACTORY_H_
+#define CHROME_BROWSER_CONTAINERS_CONTAINERS_MANAGER_FACTORY_H_
 
 #include "base/no_destructor.h"
 #include "chrome/browser/profiles/profile_keyed_service_factory.h"
@@ -11,21 +11,21 @@ class Profile;
 
 namespace containers {
 
-class ContainersService;
+class ContainersManager;
 
 // Containers are for regular profiles: incognito and guest profiles have
 // none.
-class ContainersServiceFactory : public ProfileKeyedServiceFactory {
+class ContainersManagerFactory : public ProfileKeyedServiceFactory {
  public:
   // Null for a profile without containers.
-  static ContainersService* GetForProfile(Profile* profile);
-  static ContainersServiceFactory* GetInstance();
+  static ContainersManager* GetForProfile(Profile* profile);
+  static ContainersManagerFactory* GetInstance();
 
  private:
-  friend base::NoDestructor<ContainersServiceFactory>;
+  friend base::NoDestructor<ContainersManagerFactory>;
 
-  ContainersServiceFactory();
-  ~ContainersServiceFactory() override;
+  ContainersManagerFactory();
+  ~ContainersManagerFactory() override;
 
   // BrowserContextKeyedServiceFactory:
   std::unique_ptr<KeyedService> BuildServiceInstanceForBrowserContext(
@@ -37,4 +37,4 @@ class ContainersServiceFactory : public ProfileKeyedServiceFactory {
 
 }  // namespace containers
 
-#endif  // CHROME_BROWSER_CONTAINERS_CONTAINERS_SERVICE_FACTORY_H_
+#endif  // CHROME_BROWSER_CONTAINERS_CONTAINERS_MANAGER_FACTORY_H_

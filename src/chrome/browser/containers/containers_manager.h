@@ -8,8 +8,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#ifndef CHROME_BROWSER_CONTAINERS_CONTAINERS_SERVICE_H_
-#define CHROME_BROWSER_CONTAINERS_CONTAINERS_SERVICE_H_
+#ifndef CHROME_BROWSER_CONTAINERS_CONTAINERS_MANAGER_H_
+#define CHROME_BROWSER_CONTAINERS_CONTAINERS_MANAGER_H_
 
 #include <optional>
 #include <set>
@@ -47,7 +47,9 @@ namespace containers {
 // once nothing uses it, checked at each start. When sync deletes a container
 // that has tabs or storage, the user chooses whether it goes here too or
 // comes back; until then its tabs and storage stay.
-class ContainersService : public KeyedService,
+// Named apart from Brave's containers::ContainersService, which Helium also
+// builds into oganesson.
+class ContainersManager : public KeyedService,
                           public ContainersCleanup::Delegate,
                           public sessions::TabRestoreServiceObserver {
  public:
@@ -59,10 +61,10 @@ class ContainersService : public KeyedService,
 
   static void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
 
-  explicit ContainersService(Profile* profile);
-  ContainersService(const ContainersService&) = delete;
-  ContainersService& operator=(const ContainersService&) = delete;
-  ~ContainersService() override;
+  explicit ContainersManager(Profile* profile);
+  ContainersManager(const ContainersManager&) = delete;
+  ContainersManager& operator=(const ContainersManager&) = delete;
+  ~ContainersManager() override;
 
   void AddObserver(Observer* observer);
   void RemoveObserver(Observer* observer);
@@ -149,9 +151,9 @@ class ContainersService : public KeyedService,
   base::ScopedObservation<sessions::TabRestoreService,
                           sessions::TabRestoreServiceObserver>
       tab_restore_observation_{this};
-  base::WeakPtrFactory<ContainersService> weak_factory_{this};
+  base::WeakPtrFactory<ContainersManager> weak_factory_{this};
 };
 
 }  // namespace containers
 
-#endif  // CHROME_BROWSER_CONTAINERS_CONTAINERS_SERVICE_H_
+#endif  // CHROME_BROWSER_CONTAINERS_CONTAINERS_MANAGER_H_

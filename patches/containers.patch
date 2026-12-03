@@ -22,8 +22,9 @@
 # - chrome_browser_main_extra_parts_profiles.cc: the service, created with each regular
 #   profile, with its prefs and the session handler.
 # - chrome_content_browser_client_navigation_throttles.cc: Traffic Control's throttle.
-# - host_zoom_map_impl.cc: containers share the default partition's zoom levels, as in Firefox;
-#   Chromium keeps one HostZoomMap per partition.
+# Each browser's own containers patch has the hunk that makes containers share the default
+# partition's zoom levels, as in Firefox (host_zoom_map_impl.cc): Helium's Brave containers
+# change that function in oganesson, so no hunk fits both trees.
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -1072,6 +1072,7 @@ source_set("core") {
@@ -44,7 +45,7 @@
  #include "chrome/browser/autocomplete/aim_eligibility_refresh_navigation_throttle.h"
  #include "chrome/browser/browser_process.h"
  #include "chrome/browser/contextual_tasks/contextual_tasks_navigation_throttle.h"
-@@ -487,6 +488,7 @@ void CreateAndAddChromeThrottlesForNavigation(
+@@ -488,6 +489,7 @@ void CreateAndAddChromeThrottlesForNavigation(
  #endif  // BUILDFLAG(ENABLE_DEVTOOLS_FRONTEND)
  
    app_links::MaybeAddThrottle(registry);
@@ -54,25 +55,25 @@
    if (base::FeatureList::IsEnabled(features::kInstantUsesSpareRenderer)) {
 --- a/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
 +++ b/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
-@@ -64,6 +64,7 @@
+@@ -65,6 +65,7 @@
  #include "chrome/browser/collaboration/messaging/messaging_backend_service_factory.h"
  #include "chrome/browser/commerce/shopping_service_factory.h"
  #include "chrome/browser/consent_auditor/consent_auditor_factory.h"
-+#include "chrome/browser/containers/containers_service_factory.h"
++#include "chrome/browser/containers/containers_manager_factory.h"
  #include "chrome/browser/content_index/content_index_provider_factory.h"
  #include "chrome/browser/content_settings/cookie_settings_factory.h"
  #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
-@@ -907,6 +908,7 @@ void ChromeBrowserMainExtraPartsProfiles::
+@@ -908,6 +909,7 @@ void ChromeBrowserMainExtraPartsProfiles::
  #endif
    commerce::ShoppingServiceFactory::GetInstance();
    ConsentAuditorFactory::GetInstance();
-+  containers::ContainersServiceFactory::GetInstance();
++  containers::ContainersManagerFactory::GetInstance();
    ContextHubServiceFactory::GetInstance();
    contextual_cueing::ContextualCueingServiceFactory::GetInstance();
  
 --- a/chrome/browser/sessions/session_service_base.cc
 +++ b/chrome/browser/sessions/session_service_base.cc
-@@ -55,6 +55,7 @@
+@@ -56,6 +56,7 @@
  #include "components/tab_groups/tab_group_id.h"
  #include "components/tabs/public/split_tab_data.h"
  #include "components/tabs/public/tab_group.h"
@@ -80,7 +81,7 @@
  #include "content/public/browser/navigation_controller.h"
  #include "content/public/browser/navigation_details.h"
  #include "content/public/browser/navigation_entry.h"
-@@ -294,7 +295,7 @@ void SessionServiceBase::TabInserted(WebContents* contents) {
+@@ -295,7 +296,7 @@ void SessionServiceBase::TabInserted(WebContents* contents) {
    // just the default. This in particular will not work for tabs with only
    // isolated apps which won't have a default partition.
    content::SessionStorageNamespaceHandle* session_storage_namespace =
@@ -89,7 +90,7 @@
    ScheduleCommand(sessions::CreateSessionStorageAssociatedCommand(
        session_tab_helper->session_id(), session_storage_namespace->id()));
    session_storage_namespace->SetShouldPersist(true);
-@@ -311,7 +312,7 @@ void SessionServiceBase::TabClosing(WebContents* contents) {
+@@ -312,7 +313,7 @@ void SessionServiceBase::TabClosing(WebContents* contents) {
        sessions::SessionTabHelper::FromWebContents(contents);
    if (ShouldDeleteSessionStorageOnTabClosing(session_tab_helper->window_id())) {
      content::SessionStorageNamespaceHandle* session_storage_namespace =
@@ -98,7 +99,7 @@
      // Allow the associated sessionStorage to get deleted; the tab close is
      // being committed and it won't be needed in session restore.
      session_storage_namespace->SetShouldPersist(false);
-@@ -677,7 +678,7 @@ void SessionServiceBase::BuildCommandsForTab(
+@@ -685,7 +686,7 @@ void SessionServiceBase::BuildCommandsForTab(
  
    // Record the association between the sessionStorage namespace and the tab.
    content::SessionStorageNamespaceHandle* session_storage_namespace =
@@ -168,33 +169,6 @@
      if (base::FeatureList::IsEnabled(features::kPrecomputeSiteInfo)) {
        instance->SetSiteInfoAndOriginalUrl(site_info, url_info.url);
      } else {
---- a/content/browser/host_zoom_map_impl.cc
-+++ b/content/browser/host_zoom_map_impl.cc
-@@ -16,9 +16,11 @@
- #include "content/browser/renderer_host/navigation_entry_impl.h"
- #include "content/browser/renderer_host/render_frame_host_impl.h"
- #include "content/browser/renderer_host/render_process_host_impl.h"
-+#include "content/browser/storage_partition_impl.h"
- #include "content/browser/web_contents/web_contents_impl.h"
- #include "content/public/browser/browser_context.h"
- #include "content/public/browser/browser_thread.h"
-+#include "content/public/browser/containers_partition.h"
- #include "content/public/browser/content_browser_client.h"
- #include "content/public/browser/host_zoom_map.h"
- #include "content/public/browser/render_frame_host.h"
-@@ -122,6 +124,12 @@ HostZoomMap* HostZoomMap::GetForStoragePartition(
-     StoragePartition* storage_partition) {
-   CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M160);
-   CHECK(storage_partition);
-+  // Containers keep the default partition's zoom levels, as in Firefox.
-+  if (IsContainersPartition(storage_partition->GetConfig())) {
-+    storage_partition = static_cast<StoragePartitionImpl*>(storage_partition)
-+                            ->browser_context()
-+                            ->GetDefaultStoragePartition();
-+  }
-   return storage_partition->GetHostZoomMap();
- }
- 
 --- a/content/browser/notifications/notification_event_dispatcher_impl.cc
 +++ b/content/browser/notifications/notification_event_dispatcher_impl.cc
 @@ -18,6 +18,7 @@
@@ -205,7 +179,7 @@
  #include "content/public/browser/render_frame_host.h"
  #include "content/public/browser/render_process_host.h"
  #include "content/public/browser/storage_partition.h"
-@@ -364,6 +365,12 @@ void DispatchNotificationEvent(
+@@ -378,6 +379,12 @@ void DispatchNotificationEvent(
  
    StoragePartition* partition =
        browser_context->GetStoragePartitionForUrl(origin);
@@ -295,7 +269,7 @@
  #include "content/public/browser/reload_type.h"
  #include "content/public/common/content_constants.h"
  #include "content/public/common/url_constants.h"
-@@ -1384,4 +1385,15 @@ GURL NavigationEntryImpl::GetHistoryURLForDataURL() {
+@@ -1401,4 +1402,15 @@ GURL NavigationEntryImpl::GetHistoryURLForDataURL() {
    return GetBaseURLForDataURL().is_empty() ? GURL() : GetVirtualURL();
  }
  
@@ -342,18 +316,20 @@
  #include "content/public/browser/content_browser_client.h"
  #include "content/public/browser/context_menu_params.h"
  #include "content/public/browser/device_service.h"
-@@ -5819,6 +5820,10 @@ FrameTree* WebContentsImpl::CreateNewWindow(
-       // as long as they preserve the guest's StoragePartition.
-       site_instance =
-           SiteInstance::CreateForGuest(GetBrowserContext(), partition_config);
-+    } else if (IsContainersPartition(partition_config)) {
+@@ -5815,7 +5816,11 @@ FrameTree* WebContentsImpl::CreateNewWindow(
+   // SiteInstance is created in a new BrowsingInstance.
+   scoped_refptr<SiteInstance> site_instance;
+   if (params.opener_suppressed) {
+-    if (is_guest) {
++    if (IsContainersPartition(partition_config)) {
 +      // A tab container's page: the window stays in its container.
 +      site_instance = SiteInstance::CreateForFixedStoragePartition(
 +          GetBrowserContext(), GURL(), partition_config);
-     } else {
-       site_instance = SiteInstance::Create(GetBrowserContext());
-     }
-@@ -13519,4 +13524,15 @@ void WebContentsImpl::EmitTracingSlice(const std::string& title) {
++    } else if (is_guest) {
+       // For guests, noopener windows can be created in a new BrowsingInstance
+       // as long as they preserve the guest's StoragePartition.
+       site_instance =
+@@ -13523,4 +13528,15 @@ void WebContentsImpl::EmitTracingSlice(const std::string& title) {
                });
  }
  

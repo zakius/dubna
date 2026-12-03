@@ -9,8 +9,8 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
 #include "build/build_config.h"
-#include "chrome/browser/containers/containers_service.h"
-#include "chrome/browser/containers/containers_service_factory.h"
+#include "chrome/browser/containers/containers_manager.h"
+#include "chrome/browser/containers/containers_manager_factory.h"
 #include "chrome/browser/containers/containers_tabs.h"
 #include "chrome/browser/extensions/firefox_cookie_store.h"
 #include "chrome/browser/prefs/incognito_mode_prefs.h"
@@ -75,8 +75,8 @@ base::expected<std::string, std::string> FirefoxContainerForNewTabs(
         "Contextual identities are unavailable in permanent private browsing "
         "mode");
   }
-  containers::ContainersService* service =
-      containers::ContainersServiceFactory::GetForProfile(profile);
+  containers::ContainersManager* service =
+      containers::ContainersManagerFactory::GetForProfile(profile);
   if (!service) {
     return base::unexpected("Contextual identities are currently disabled");
   }

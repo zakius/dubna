@@ -15,8 +15,8 @@
 #include "base/memory/raw_ref.h"
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/containers/containers_platform.h"
-#include "chrome/browser/containers/containers_service.h"
-#include "chrome/browser/containers/containers_service_factory.h"
+#include "chrome/browser/containers/containers_manager.h"
+#include "chrome/browser/containers/containers_manager_factory.h"
 #include "chrome/browser/containers/containers_tabs.h"
 #include "chrome/browser/profiles/profile.h"
 #include "content/public/browser/navigation_controller.h"
@@ -35,7 +35,7 @@ namespace {
 class TrafficControlThrottle : public content::NavigationThrottle {
  public:
   TrafficControlThrottle(content::NavigationThrottleRegistry& registry,
-                         ContainersService& service)
+                         ContainersManager& service)
       : content::NavigationThrottle(registry), service_(service) {}
 
   ThrottleCheckResult WillStartRequest() override { return Check(); }
@@ -112,7 +112,7 @@ class TrafficControlThrottle : public content::NavigationThrottle {
     return CANCEL;
   }
 
-  const raw_ref<ContainersService> service_;
+  const raw_ref<ContainersManager> service_;
 };
 
 }  // namespace
@@ -123,8 +123,8 @@ void MaybeAddTrafficControlThrottle(
   if (!handle.IsInPrimaryMainFrame() && !handle.IsInPrerenderedMainFrame()) {
     return;
   }
-  ContainersService* service =
-      ContainersServiceFactory::GetForProfile(Profile::FromBrowserContext(
+  ContainersManager* service =
+      ContainersManagerFactory::GetForProfile(Profile::FromBrowserContext(
           handle.GetWebContents()->GetBrowserContext()));
   if (service) {
     registry.AddThrottle(

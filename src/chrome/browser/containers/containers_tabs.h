@@ -42,7 +42,7 @@ content::StoragePartitionConfig PartitionOf(content::BrowserContext* context,
                                             std::string_view id);
 
 // A SiteInstance for a new tab that loads `url` in container `id`. Records
-// that the container has storage now (ContainersService::MarkUsed()). Every
+// that the container has storage now (ContainersManager::MarkUsed()). Every
 // tab gets into a container through this, which also makes sessions and
 // closed tabs keep each page's container (a sessions::ExtendedInfoHandler).
 scoped_refptr<content::SiteInstance> SiteInstanceIn(

@@ -61,7 +61,7 @@ Event::WillDispatchCallback ForFirefoxAddOns(const base::ListValue& args,
                                              const std::string& container_id);
 
 // Sets the function that records that container `id` of `context` has
-// storage now (ContainersService::MarkUsed()), so that its storage goes when
+// storage now (ContainersManager::MarkUsed()), so that its storage goes when
 // it does. The contextualIdentities API sets it with each profile
 // (contextual_identities_api.cc).
 void SetMarkUsed(void (*mark_used)(content::BrowserContext* context,

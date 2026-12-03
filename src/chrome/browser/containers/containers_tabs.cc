@@ -7,8 +7,8 @@
 #include <utility>
 
 #include "chrome/browser/containers/container.h"
-#include "chrome/browser/containers/containers_service.h"
-#include "chrome/browser/containers/containers_service_factory.h"
+#include "chrome/browser/containers/containers_manager.h"
+#include "chrome/browser/containers/containers_manager_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/sessions/content/content_serialized_navigation_driver.h"
 #include "components/sessions/content/extended_info_handler.h"
@@ -114,7 +114,7 @@ scoped_refptr<content::SiteInstance> SiteInstanceIn(
     std::string_view id,
     const GURL& url) {
   RegisterSessionHandler();
-  if (ContainersService* service = ContainersServiceFactory::GetForProfile(
+  if (ContainersManager* service = ContainersManagerFactory::GetForProfile(
           Profile::FromBrowserContext(context))) {
     service->MarkUsed(id);
   }
@@ -137,7 +137,7 @@ void InheritContainer(content::SiteInstance* source,
 
 std::string ContainerToRestore(content::BrowserContext* context,
                                std::string_view id) {
-  ContainersService* service = ContainersServiceFactory::GetForProfile(
+  ContainersManager* service = ContainersManagerFactory::GetForProfile(
       Profile::FromBrowserContext(context));
   if (id.empty() || !service || id.starts_with(kTemporaryIdPrefix) ||
       service->IsSyncDeleted(id)) {

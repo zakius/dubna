@@ -9,7 +9,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#include "chrome/browser/containers/containers_service.h"
+#include "chrome/browser/containers/containers_manager.h"
 
 #include <array>
 #include <utility>
@@ -25,7 +25,7 @@
 #include "base/task/thread_pool.h"
 #include "base/uuid.h"
 #include "chrome/browser/containers/containers_platform.h"
-#include "chrome/browser/containers/containers_service_factory.h"
+#include "chrome/browser/containers/containers_manager_factory.h"
 #include "chrome/browser/containers/containers_tabs.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/sessions/tab_restore_service_factory.h"
@@ -119,7 +119,7 @@ void AddContainerIds(const sessions::tab_restore::Entry& entry,
 }  // namespace
 
 // static
-void ContainersService::RegisterProfilePrefs(
+void ContainersManager::RegisterProfilePrefs(
     user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterListPref(kContainersList, DefaultContainers());
   registry->RegisterDictionaryPref(kContainersUsed);
@@ -128,17 +128,17 @@ void ContainersService::RegisterProfilePrefs(
   registry->RegisterStringPref(kNewTabContainer, std::string());
 }
 
-ContainersService::ContainersService(Profile* profile)
+ContainersManager::ContainersManager(Profile* profile)
     : profile_(profile), cleanup_(profile->GetPrefs(), this) {
   prefs_.Init(profile->GetPrefs());
   prefs_.Add(kContainersList,
-             base::BindRepeating(&ContainersService::OnListChanged,
+             base::BindRepeating(&ContainersManager::OnListChanged,
                                  base::Unretained(this)));
   prefs_.Add(kContainersUsed,
-             base::BindRepeating(&ContainersService::OnUsedChanged,
+             base::BindRepeating(&ContainersManager::OnUsedChanged,
                                  base::Unretained(this)));
   prefs_.Add(kTrafficControlRules,
-             base::BindRepeating(&ContainersService::OnRulesChanged,
+             base::BindRepeating(&ContainersManager::OnRulesChanged,
                                  base::Unretained(this)));
   containers_ =
       ContainersFromList(profile->GetPrefs()->GetList(kContainersList));
@@ -149,31 +149,31 @@ ContainersService::ContainersService(Profile* profile)
   // After startup's own tasks, such as restoring the last session. A
   // question the user left unanswered in the last run comes back.
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-      FROM_HERE, base::BindOnce(&ContainersService::AskAboutSyncDeleted,
+      FROM_HERE, base::BindOnce(&ContainersManager::AskAboutSyncDeleted,
                                 weak_factory_.GetWeakPtr()));
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-      FROM_HERE, base::BindOnce(&ContainersService::Cleanup,
+      FROM_HERE, base::BindOnce(&ContainersManager::Cleanup,
                                 weak_factory_.GetWeakPtr(), base::OnceClosure()));
 }
 
-ContainersService::~ContainersService() = default;
+ContainersManager::~ContainersManager() = default;
 
-void ContainersService::Shutdown() {
+void ContainersManager::Shutdown() {
   weak_factory_.InvalidateWeakPtrs();
   cleanup_.Stop();
   tab_restore_observation_.Reset();
   prefs_.RemoveAll();
 }
 
-void ContainersService::AddObserver(Observer* observer) {
+void ContainersManager::AddObserver(Observer* observer) {
   observers_.AddObserver(observer);
 }
 
-void ContainersService::RemoveObserver(Observer* observer) {
+void ContainersManager::RemoveObserver(Observer* observer) {
   observers_.RemoveObserver(observer);
 }
 
-void ContainersService::SetContainers(
+void ContainersManager::SetContainers(
     const std::vector<Container>& containers) {
   base::ListValue list;
   for (const Container& container : containers) {
@@ -182,7 +182,7 @@ void ContainersService::SetContainers(
   profile_->GetPrefs()->SetList(kContainersList, std::move(list));
 }
 
-std::optional<Container> ContainersService::Get(std::string_view id) const {
+std::optional<Container> ContainersManager::Get(std::string_view id) const {
   for (const Container& container : containers_) {
     if (container.id == id) {
       return container;
@@ -194,7 +194,7 @@ std::optional<Container> ContainersService::Get(std::string_view id) const {
               : std::nullopt;
 }
 
-Container ContainersService::CreateTemporary() {
+Container ContainersManager::CreateTemporary() {
   std::set<std::string> names;
   for (auto [id, value] : profile_->GetPrefs()->GetDict(kContainersUsed)) {
     if (const std::string* name =
@@ -221,7 +221,7 @@ Container ContainersService::CreateTemporary() {
   return container;
 }
 
-std::string ContainersService::NewTabContainer() {
+std::string ContainersManager::NewTabContainer() {
   const std::string& id = profile_->GetPrefs()->GetString(kNewTabContainer);
   if (id == kTemporaryTarget) {
     return CreateTemporary().id;
@@ -229,7 +229,7 @@ std::string ContainersService::NewTabContainer() {
   return listed_.contains(id) ? id : std::string();
 }
 
-void ContainersService::MarkUsed(std::string_view id) {
+void ContainersManager::MarkUsed(std::string_view id) {
   std::optional<Container> container = Get(id);
   if (!container) {
     // A container this profile doesn't know, as from a session another
@@ -248,7 +248,7 @@ void ContainersService::MarkUsed(std::string_view id) {
   }
 }
 
-void ContainersService::OnListChanged() {
+void ContainersManager::OnListChanged() {
   containers_ =
       ContainersFromList(profile_->GetPrefs()->GetList(kContainersList));
   std::set<std::string> listed;
@@ -295,7 +295,7 @@ void ContainersService::OnListChanged() {
   }
 }
 
-void ContainersService::AskAboutSyncDeleted() {
+void ContainersManager::AskAboutSyncDeleted() {
   for (const base::Value& id :
        profile_->GetPrefs()->GetList(kContainersSyncDeleted).Clone()) {
     if (!id.is_string() || listed_.contains(id.GetString()) ||
@@ -310,12 +310,12 @@ void ContainersService::AskAboutSyncDeleted() {
     asking_.insert(id.GetString());
     AskToDeleteSyncedContainer(
         profile_, *container,
-        base::BindOnce(&ContainersService::OnSyncDeletedAnswer,
+        base::BindOnce(&ContainersManager::OnSyncDeletedAnswer,
                        weak_factory_.GetWeakPtr(), id.GetString()));
   }
 }
 
-void ContainersService::OnSyncDeletedAnswer(const std::string& id,
+void ContainersManager::OnSyncDeletedAnswer(const std::string& id,
                                             bool delete_it) {
   asking_.erase(id);
   // Listed again meanwhile.
@@ -336,33 +336,33 @@ void ContainersService::OnSyncDeletedAnswer(const std::string& id,
   }
 }
 
-bool ContainersService::IsSyncDeleted(std::string_view id) const {
+bool ContainersManager::IsSyncDeleted(std::string_view id) const {
   return profile_->GetPrefs()->GetList(kContainersSyncDeleted).contains(id);
 }
 
-void ContainersService::ForgetSyncDeleted(const std::string& id) {
+void ContainersManager::ForgetSyncDeleted(const std::string& id) {
   ScopedListPrefUpdate(profile_->GetPrefs(), kContainersSyncDeleted)
       ->EraseValue(base::Value(id));
 }
 
-void ContainersService::OnUsedChanged() {
+void ContainersManager::OnUsedChanged() {
   observers_.Notify(&Observer::OnContainersChanged);
 }
 
-void ContainersService::OnRulesChanged() {
+void ContainersManager::OnRulesChanged() {
   traffic_rules_ =
       TrafficRules(profile_->GetPrefs()->GetList(kTrafficControlRules));
 }
 
-void ContainersService::Cleanup(base::OnceClosure done) {
+void ContainersManager::Cleanup(base::OnceClosure done) {
   cleanup_.Run(std::move(done));
 }
 
-bool ContainersService::Keeps(const std::string& id) {
+bool ContainersManager::Keeps(const std::string& id) {
   return listed_.contains(id) || IsSyncDeleted(id);
 }
 
-void ContainersService::LoadClosedTabs(base::OnceClosure loaded) {
+void ContainersManager::LoadClosedTabs(base::OnceClosure loaded) {
   sessions::TabRestoreService* tab_restore =
       TabRestoreServiceFactory::GetForProfile(profile_);
   if (!tab_restore || tab_restore->IsLoaded()) {
@@ -376,7 +376,7 @@ void ContainersService::LoadClosedTabs(base::OnceClosure loaded) {
   tab_restore->LoadTabsFromLastSession();
 }
 
-void ContainersService::TabRestoreServiceLoaded(
+void ContainersManager::TabRestoreServiceLoaded(
     sessions::TabRestoreService* service) {
   tab_restore_observation_.Reset();
   if (closed_tabs_loaded_) {
@@ -384,12 +384,12 @@ void ContainersService::TabRestoreServiceLoaded(
   }
 }
 
-void ContainersService::TabRestoreServiceDestroyed(
+void ContainersManager::TabRestoreServiceDestroyed(
     sessions::TabRestoreService* service) {
   tab_restore_observation_.Reset();
 }
 
-void ContainersService::GetInUse(
+void ContainersManager::GetInUse(
     const std::set<std::string>& deleted,
     base::OnceCallback<void(std::set<std::string>)> callback) {
   std::set<std::string> closed_tabs;
@@ -421,7 +421,7 @@ void ContainersService::GetInUse(
           std::move(closed_tabs), std::move(callback)));
 }
 
-void ContainersService::DeleteStorage(const std::string& id,
+void ContainersManager::DeleteStorage(const std::string& id,
                                       base::OnceCallback<void(bool)> done) {
   // A partition loaded in this run keeps its files open: deleting them
   // would leave it on unlinked files, whose data a container that sync
@@ -445,8 +445,8 @@ void ContainersService::DeleteStorage(const std::string& id,
 }
 
 // static
-void ContainersService::DeleteStaleSessionData(Profile* profile) {
-  ContainersService* service = ContainersServiceFactory::GetForProfile(profile);
+void ContainersManager::DeleteStaleSessionData(Profile* profile) {
+  ContainersManager* service = ContainersManagerFactory::GetForProfile(profile);
   if (!service) {
     return;
   }
@@ -471,11 +471,11 @@ void ContainersService::DeleteStaleSessionData(Profile* profile) {
             return ids;
           },
           std::move(partitions)),
-      base::BindOnce(&ContainersService::OnSessionStorageFound,
+      base::BindOnce(&ContainersManager::OnSessionStorageFound,
                      service->weak_factory_.GetWeakPtr()));
 }
 
-void ContainersService::OnSessionStorageFound(std::vector<std::string> ids) {
+void ContainersManager::OnSessionStorageFound(std::vector<std::string> ids) {
   for (const std::string& id : ids) {
     // A container deleted meanwhile loses all its storage in Cleanup().
     if (listed_.contains(id)) {
