@@ -204,7 +204,7 @@ Container ContainersManager::CreateTemporary() {
   }
   std::string name;
   for (int n = 1; name.empty() || names.contains(name); ++n) {
-    name = l10n_util::GetStringFUTF8(IDS_CONTAINERS_TEMPORARY_NAME,
+    name = l10n_util::GetStringFUTF8(IDS_CONTAINERS_TEMPORARY_NUMBERED_NAME,
                                      base::NumberToString16(n));
   }
   static constexpr auto kColors = std::to_array<const char*>(
