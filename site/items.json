@@ -819,6 +819,25 @@
 },
 {
 "b": "og",
+"o": "Brave",
+"a": "Tabs & windows",
+"p": "brave/containers/vendor · brave/containers/adapt-sources · brave/containers/core · brave/containers/sessions · brave/containers/command-line · brave/containers/pinned-tabs",
+"w": "Brave's containers, which Helium imports behind a chrome://flags switch, off by default. They do nothing while that switch is off. oganesson carries them only because Helium's persistent pins build on them, and leaves out the switch: it has its own containers, shared with tennessine and synced with Firefox.",
+"s": "off",
+"n": "",
+"t": "Brave's containers"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Settings & flags",
+"p": "helium/core/containers/flag",
+"w": "Helium's chrome://flags switch \"Container tabs\", which turns on Brave's containers. oganesson leaves it out, so the switch can't turn them on over its own containers, which keep their data in the same place.",
+"s": "dropped",
+"n": ""
+},
+{
+"b": "og",
 "o": "Helium",
 "a": "Importers",
 "p": "helium/core/add-zen-importer",
@@ -1469,6 +1488,16 @@
 {
 "b": "og",
 "o": "Helium",
+"a": "History",
+"p": "helium/core/clear-data-on-exit · helium/settings/clear-data-on-exit-settings",
+"w": "The Delete browsing data dialog gets a Delete on exit tab. The data you choose there (browsing and download history, cookies and site data, cached files, site settings, hosted app data) is deleted when you close the profile's last window. Nothing is chosen by default.",
+"s": "off",
+"n": "",
+"t": "Delete browsing data on exit"
+},
+{
+"b": "og",
+"o": "Helium",
 "a": "Settings & flags",
 "p": "helium/core/exclude-irrelevant-flags",
 "w": "Helium hides a long list of chrome://flags entries it thinks are broken or useless for Helium. oganesson keeps them visible.",
@@ -1817,9 +1846,19 @@
 "o": "Helium",
 "a": "Helium services",
 "p": "helium/core/component-updates",
-"w": "Blocks Google's component-update server (update.googleapis.com). Component updates come from Helium's server instead, only if its services, your consent and the update setting allow it. Only the certificate revocation list, PKI Metadata (the Chrome Root Store, the Certificate Transparency log list and key pins), the SSL Error Assistant's list of captive portals and interception software, and Widevine (DRM) may register; other components are refused. chrome://components explains the errors when services are off.",
+"w": "Blocks Google's component-update server (update.googleapis.com). Component updates come from Helium's server instead, only if its services, your consent and the update setting allow it. Only Helium's own certificate revocation list (opencrlset, in place of Chromium's CRLSet), PKI Metadata (the Chrome Root Store, the Certificate Transparency log list and key pins), the SSL Error Assistant's list of captive portals and interception software, and Widevine (DRM) may register; other components are refused. chrome://components explains the errors when services are off.",
 "s": "on",
-"n": "components come straight from Google's update server by default, or through your own server, never Helium's; the SSL Error Assistant never updates, and update checks send no pings; oganesson lets TranslateKit's components register too, which check for updates straight at Google's update server, and only while on-device translation is on"
+"n": "components come straight from Google's update server by default, or through your own server, never Helium's; the certificate revocation list stays Chromium's CRLSet; the SSL Error Assistant never updates, and update checks send no pings; oganesson lets TranslateKit's components register too, which check for updates straight at Google's update server, and only while on-device translation is on"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Network & security",
+"p": "upstream-fixes/crlset-compact-serials · helium/core/enable-crlset-compact-serials",
+"w": "A Chromium change, turned on: the certificate revocation list (CRLSet) keeps its revoked serial numbers in a compact sorted form. With today's list that uses about 25 MB less memory and checks a certificate much faster. The file is the same, so what is revoked doesn't change.",
+"s": "on",
+"n": "",
+"t": "Compact CRLSet serials"
 },
 {
 "b": "og",
@@ -2899,8 +2938,17 @@
 "b": "og",
 "o": "Helium",
 "a": "Tabs & windows",
-"p": "helium/ui/center-window-on-launch",
-"w": "When there is no saved window position, the first browser window opens in the center of the screen, not near the top-left corner.",
+"p": "helium/ui/default-window-bounds",
+"w": "A new window with no saved size and position opens in the center of the screen at 16:10, at most 960 pixels high and smaller on small screens, not near the top-left corner.",
+"s": "on",
+"n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Look & layout",
+"p": "helium/ui/fix-fractional-scale-gap",
+"w": "Bug fix: at fractional display scales such as 125%, a one-pixel line was left unpainted between the toolbar and the page. Now it is filled.",
 "s": "on",
 "n": ""
 },
