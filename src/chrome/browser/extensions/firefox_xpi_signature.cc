@@ -19,6 +19,7 @@
 #include "base/files/file_enumerator.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
+#include "base/memory/raw_ptr.h"
 #include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
 #include "components/cbor/reader.h"
@@ -499,7 +500,7 @@ bool VerifyManifest(std::string_view mf,
 // A PKCS #7 SignerInfo, with what Firefox reads of it.
 struct Signer {
   // SHA-256 or SHA-1, the digests Firefox takes.
-  const EVP_MD* md = nullptr;
+  raw_ptr<const EVP_MD> md = nullptr;
   // Whether it names its certificate by issuer and serial number, as AMO's
   // do, the only way Firefox finds the certificate.
   bool named = false;
