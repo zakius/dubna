@@ -232,6 +232,12 @@
 # its descendant's child, an invalid url pattern (firefox_menu_errors.h). Its
 # runtime.lastError is null without an error, as in Firefox
 # (firefox_last_error.h).
+# Where Firefox and Chromium both refuse a call, a Firefox add-on gets
+# Firefox's text: ExtensionFunction hands a failed function's error to
+# firefox_function_errors.h (a tab or window that isn't one, tabs.executeScript
+# without the host permission, an action's badge colour or popup, a missing
+# user gesture), and ArgumentSpec an integer out of its schema's bounds to
+# firefox_argument_errors.h.
 # A Firefox add-on's host patterns in optional_permissions are optional host
 # permissions in Manifest V3 too, as in Firefox (firefox_host_permissions.h).
 # An unsigned .xpi's install is checked again when it happens, after the
@@ -4181,7 +4187,7 @@
    // throughout the navigation.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -300,6 +300,15 @@
+@@ -303,6 +303,17 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -4193,6 +4199,8 @@
 +    "firefox_content_script_stores.h",
 +    "firefox_document_id.cc",
 +    "firefox_document_id.h",
++    "firefox_function_errors.cc",
++    "firefox_function_errors.h",
 +    "firefox_page_action.cc",
      "extension_allowlist.cc",
      "extension_allowlist.h",
@@ -4828,6 +4836,28 @@
  }
  
  std::optional<crypto::keypair::PrivateKey> ExtensionCreator::ReadInputKey(
+--- a/extensions/browser/extension_function.cc
++++ b/extensions/browser/extension_function.cc
+@@ -43,6 +43,7 @@
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_util.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_function_errors.h"
+ #include "extensions/browser/renderer_startup_helper.h"
+ #include "extensions/browser/service_worker/service_worker_keepalive.h"
+ #include "extensions/common/constants.h"
+@@ -763,6 +764,11 @@ void ExtensionFunction::SendResponseImpl(bool success) {
+     extra_data = extensions::mojom::ExtraResponseData::New(
+         std::move(transferred_blobs_));
+   }
++  // Firefox add-ons (dubna): Firefox's text (firefox_function_errors.h).
++  if (response == ResponseType::kFailed) {
++    extensions::SetFirefoxFunctionError(extension(), name(),
++                                        args_ ? &*args_ : nullptr, error_);
++  }
+   std::move(response_callback_)
+       .Run(response, std::move(results), GetError(), std::move(extra_data));
+   LogUma(success, timer_.Elapsed(), histogram_value_);
 --- a/extensions/browser/extension_protocols.cc
 +++ b/extensions/browser/extension_protocols.cc
 @@ -76,6 +76,7 @@
@@ -6114,7 +6144,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +122,14 @@ source_set("renderer") {
+@@ -99,6 +122,18 @@ source_set("renderer") {
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -6126,10 +6156,14 @@
 +    # Firefox add-ons (dubna): the schemas' Chromium view.
 +    "bindings/firefox_schema_view.cc",
 +    "bindings/firefox_schema_view.h",
++
++    # Firefox add-ons (dubna): Firefox's texts for an integer out of bounds.
++    "bindings/firefox_argument_errors.cc",
++    "bindings/firefox_argument_errors.h",
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -246,6 +277,33 @@ source_set("renderer") {
+@@ -246,6 +281,33 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -6374,15 +6408,16 @@
  };
 --- a/extensions/renderer/bindings/argument_spec.cc
 +++ b/extensions/renderer/bindings/argument_spec.cc
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,8 @@
  #include "content/public/renderer/v8_value_converter.h"
  #include "extensions/renderer/bindings/api_invocation_errors.h"
  #include "extensions/renderer/bindings/api_type_reference_map.h"
++#include "extensions/renderer/bindings/firefox_argument_errors.h"
 +#include "extensions/renderer/bindings/firefox_schema_view.h"
  #include "gin/converter.h"
  #include "gin/data_object_builder.h"
  #include "gin/dictionary.h"
-@@ -85,6 +86,12 @@ ArgumentSpec::ArgumentSpec(const base::DictValue& dict) {
+@@ -85,6 +87,12 @@ ArgumentSpec::ArgumentSpec(const base::DictValue& dict) {
      name_ = *name;
  
    InitializeType(dict);
@@ -6395,7 +6430,7 @@
  }
  
  ArgumentSpec::ArgumentSpec(ArgumentType type) : type_(type) {}
-@@ -278,6 +285,11 @@ bool ArgumentSpec::ParseArgument(v8::Local<v8::Context> context,
+@@ -278,6 +286,11 @@ bool ArgumentSpec::ParseArgument(v8::Local<v8::Context> context,
                                   std::optional<base::Value>* out_value,
                                   v8::Local<v8::Value>* v8_out_value,
                                   std::string* error) const {
@@ -6407,6 +6442,20 @@
    // Note: for top-level arguments (i.e., those passed directly to the function,
    // as opposed to a property on an object, or the item of an array), we will
    // have already checked the type. Doing so again should be nearly free, but
+@@ -393,8 +406,12 @@ bool ArgumentSpec::ParseArgumentToFundamental(
+         DCHECK_EQ(0.0, value.As<v8::Number>()->Value());
+         int_val = 0;
+       }
+-      if (!CheckFundamentalBounds(int_val, minimum_, maximum_, error))
++      if (!CheckFundamentalBounds(int_val, minimum_, maximum_, error)) {
++        // Firefox add-ons (dubna): see firefox_argument_errors.h.
++        SetFirefoxIntegerBoundsError(context, int_val, minimum_, maximum_,
++                                     error);
+         return false;
++      }
+       if (out_value)
+         *out_value = base::Value(int_val);
+       if (v8_out_value)
 --- a/extensions/renderer/bindings/argument_spec.h
 +++ b/extensions/renderer/bindings/argument_spec.h
 @@ -208,6 +208,10 @@ class ArgumentSpec {
