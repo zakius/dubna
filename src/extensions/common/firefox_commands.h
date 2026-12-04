@@ -21,8 +21,10 @@ class Extension;
 // mac, linux and windows), and loses the others, android and ios among them,
 // which Firefox ignores. In its keys, Command is Ctrl: both are Firefox's
 // accel key, which is Command on macOS and Ctrl elsewhere. Returns false with
-// `error` for a key with the same modifier twice, Ctrl and Command included,
-// which Firefox refuses.
+// Firefox's error in `error` for a key that Firefox refuses. Firefox takes a
+// media key alone, F1 to F12 alone or with modifiers, and another key with
+// one or two different modifiers other than Shift alone (Ctrl and Command
+// are the same). F13 to F19 only the user may assign.
 bool ReadFirefoxCommands(const base::DictValue& commands,
                          base::DictValue* chromium_commands,
                          std::u16string* error);

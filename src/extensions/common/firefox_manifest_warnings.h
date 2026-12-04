@@ -21,6 +21,10 @@ struct InstallWarning;
 //   gecko_android. Chromium ignores those properties quietly.
 // - A name longer than Firefox's 75 characters, which LoadFirefoxName()
 //   (firefox_version.h) cuts.
+// - A version that isn't Firefox's simple format of one to four numbers
+//   (AddFirefoxVersionWarning()), which loads all the same.
+// - browser_action or applications in Manifest V3, or action in Manifest V2,
+//   which Firefox ignores: Firefox's warning replaces Chromium's.
 //
 // Other extensions keep Chromium's warnings.
 void AddFirefoxManifestWarnings(const Manifest& manifest,
