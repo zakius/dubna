@@ -8,6 +8,7 @@
 
 #include "base/check.h"
 #include "base/strings/strcat.h"
+#include "build/build_config.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/pref_service.h"
@@ -115,6 +116,12 @@ bool HasRoute(Row row, Route route) {
       return route == Route::kProxy;
     case Row::kBrowserUpdates:
       return route == Route::kDirect;
+#if BUILDFLAG(IS_ANDROID)
+    // Android's DRM is MediaDrm, which provisions with Google's server:
+    // helium-services has no path for it.
+    case Row::kDrm:
+      return route == Route::kDirect;
+#endif
     default:
       return true;
   }
