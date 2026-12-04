@@ -1,0 +1,163 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#include "extensions/browser/firefox_function_errors.h"
+
+#include <optional>
+
+#include "base/strings/string_util.h"
+#include "extensions/common/constants.h"
+#include "extensions/common/error_utils.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/firefox_add_on.h"
+#include "extensions/common/manifest_constants.h"
+#include "url/gurl.h"
+
+namespace extensions {
+
+namespace {
+
+// Chromium's texts that aren't in a header this target may include:
+// extensions/browser/api/constants.h, ExtensionTabUtil's and
+// permissions_api.cc's.
+constexpr char kTabNotFoundError[] = "No tab with id: *.";
+constexpr char kWindowNotFoundError[] = "No window with id: *.";
+constexpr char kUserGestureRequiredError[] =
+    "This function must be called during a user gesture";
+
+// Firefox's texts.
+constexpr char kFirefoxInvalidTabIdError[] = "Invalid tab ID: *";
+constexpr char kFirefoxInvalidWindowIdError[] = "Invalid window ID: *";
+constexpr char kFirefoxMissingHostPermissionError[] =
+    "Missing host permission for the tab";
+constexpr char kFirefoxMissingHostPermissionOrFramesError[] =
+    "Missing host permission for the tab or frames";
+constexpr char kFirefoxInvalidBadgeColorError[] =
+    "Invalid badge * color: \"*\"";
+constexpr char kFirefoxAccessDeniedError[] = "Access denied for URL *";
+constexpr char kFirefoxUserInputError[] =
+    "* may only be called from a user input handler";
+
+// The text in place of the * of `format` (one *), if `error` is `format` with
+// a text there.
+std::optional<std::string_view> FormatArgument(std::string_view format,
+                                               std::string_view error) {
+  size_t star = format.find('*');
+  std::string_view prefix = format.substr(0, star);
+  std::string_view suffix = format.substr(star + 1);
+  if (error.size() < prefix.size() + suffix.size() ||
+      !base::StartsWith(error, prefix) || !base::EndsWith(error, suffix)) {
+    return std::nullopt;
+  }
+  return error.substr(prefix.size(),
+                      error.size() - prefix.size() - suffix.size());
+}
+
+// The details object of an action's or a tabs injection's call, its first
+// object argument.
+const base::DictValue* FindDetails(const base::ListValue* args) {
+  if (!args) {
+    return nullptr;
+  }
+  for (const base::Value& arg : *args) {
+    if (arg.is_dict()) {
+      return &arg.GetDict();
+    }
+  }
+  return nullptr;
+}
+
+bool IsTabsInjection(std::string_view function_name) {
+  return function_name == "tabs.executeScript" ||
+         function_name == "tabs.insertCSS" || function_name == "tabs.removeCSS";
+}
+
+// Chromium's texts for a page that `extension` may not script
+// (PermissionsData::CanAccessPage(), ProgrammaticScriptInjector). Its own
+// pages are left out: Firefox lets an add-on script them, so that refusal is
+// a gap and keeps Chromium's text, which names the page.
+bool IsHostPermissionError(const Extension& extension, std::string_view error) {
+  if (error.find(extension.url().spec()) != std::string_view::npos) {
+    return false;
+  }
+  return base::StartsWith(error, "Cannot access ") ||
+         error == manifest_errors::kCannotScriptGallery ||
+         error == manifest_errors::kCannotScriptNtp ||
+         error == extension_misc::kPolicyBlockedScripting;
+}
+
+// Firefox names the frames too unless the call is for the top frame alone.
+std::string MissingHostPermissionError(const base::DictValue* details) {
+  bool all_frames = details && details->FindBool("allFrames").value_or(false);
+  int frame_id = details ? details->FindInt("frameId").value_or(0) : 0;
+  if (all_frames || frame_id != 0) {
+    return kFirefoxMissingHostPermissionOrFramesError;
+  }
+  return kFirefoxMissingHostPermissionError;
+}
+
+// "background" or "text" for the action's setter of that badge colour, else
+// empty.
+std::string_view BadgeColorKind(std::string_view function_name) {
+  if (base::EndsWith(function_name, ".setBadgeBackgroundColor")) {
+    return "background";
+  }
+  if (base::EndsWith(function_name, ".setBadgeTextColor")) {
+    return "text";
+  }
+  return {};
+}
+
+}  // namespace
+
+void SetFirefoxFunctionError(const Extension* extension,
+                             const char* function_name,
+                             const base::ListValue* args,
+                             std::string& error) {
+  if (!extension || !IsFirefoxAddOn(*extension) || !function_name) {
+    return;
+  }
+  std::string_view name = function_name;
+
+  if (std::optional<std::string_view> id =
+          FormatArgument(kTabNotFoundError, error)) {
+    error = ErrorUtils::FormatErrorMessage(kFirefoxInvalidTabIdError, *id);
+    return;
+  }
+  if (std::optional<std::string_view> id =
+          FormatArgument(kWindowNotFoundError, error)) {
+    error = ErrorUtils::FormatErrorMessage(kFirefoxInvalidWindowIdError, *id);
+    return;
+  }
+  if (error == kUserGestureRequiredError) {
+    error = ErrorUtils::FormatErrorMessage(kFirefoxUserInputError, name);
+    return;
+  }
+
+  const base::DictValue* details = FindDetails(args);
+  if (IsTabsInjection(name) && IsHostPermissionError(*extension, error)) {
+    error = MissingHostPermissionError(details);
+    return;
+  }
+
+  std::string_view badge_kind = BadgeColorKind(name);
+  const std::string* color = details ? details->FindString("color") : nullptr;
+  if (!badge_kind.empty() && color &&
+      error == extension_misc::kInvalidColorError) {
+    error = ErrorUtils::FormatErrorMessage(kFirefoxInvalidBadgeColorError,
+                                           badge_kind, *color);
+    return;
+  }
+
+  const std::string* popup = details ? details->FindString("popup") : nullptr;
+  if (base::EndsWith(name, ".setPopup") && popup &&
+      error == manifest_errors::kInvalidExtensionPopupPath) {
+    // Firefox names the URL it resolved, which is the popup itself for an
+    // absolute URL such as about:addons.
+    GURL url(*popup);
+    std::string_view shown = url.is_valid() ? url.spec() : *popup;
+    error = ErrorUtils::FormatErrorMessage(kFirefoxAccessDeniedError, shown);
+  }
+}
+
+}  // namespace extensions
