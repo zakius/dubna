@@ -274,6 +274,11 @@
 # permission, and cookies.set() refuses with Firefox's errors: "Permission
 # denied to set cookie" and the cookie service's reason, which Chromium's
 # CookieInclusionStatus gives (firefox_cookie_errors.h).
+# A Firefox add-on's call whose argument its schema refuses throws Firefox's
+# "Type error for parameter <name> (...)" with Firefox's text for the value,
+# such as 'Unexpected property "x"' (firefox_argument_errors.h), and a write
+# over a storage area's quota rejects with Firefox's "QuotaExceededError: ..."
+# (firefox_storage_errors.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -5173,7 +5178,7 @@
    bool removal_triggered = scripting::RemoveScripts(
 --- a/extensions/browser/api/storage/BUILD.gn
 +++ b/extensions/browser/api/storage/BUILD.gn
-@@ -28,6 +28,10 @@ source_set("storage") {
+@@ -28,6 +28,14 @@ source_set("storage") {
    sources = [
      "backend_task_runner.cc",
      "backend_task_runner.h",
@@ -5181,6 +5186,10 @@
 +    # Firefox add-ons (dubna): Firefox's sizes in storage.session.
 +    "firefox_session_size.cc",
 +    "firefox_session_size.h",
++
++    # Firefox add-ons (dubna): Firefox's quota errors.
++    "firefox_storage_errors.cc",
++    "firefox_storage_errors.h",
      "local_value_store_cache.cc",
      "local_value_store_cache.h",
      "session_storage_manager.cc",
@@ -5263,6 +5272,27 @@
      // Total bytes stored in session by the extension. Includes both keys and
      // values.
      size_t used_total_ = 0;
+--- a/extensions/browser/api/storage/storage_api.cc
++++ b/extensions/browser/api/storage/storage_api.cc
+@@ -20,6 +20,7 @@
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_task_traits.h"
+ #include "content/public/browser/browser_thread.h"
++#include "extensions/browser/api/storage/firefox_storage_errors.h"
+ #include "extensions/browser/api/storage/session_storage_manager.h"
+ #include "extensions/browser/api/storage/storage_frontend.h"
+ #include "extensions/browser/api/storage/storage_utils.h"
+@@ -184,7 +185,9 @@ void SettingsFunction::OnWriteOperationFinished(
+ 
+   if (!status.success) {
+     CHECK(status.error.has_value());
+-    Respond(Error(*status.error));
++    // Firefox add-ons (dubna): firefox_storage_errors.h.
++    Respond(Error(
++        FirefoxStorageError(extension(), storage_area(), *status.error)));
+     return;
+   }
+ 
 --- a/extensions/browser/crx_installer.cc
 +++ b/extensions/browser/crx_installer.cc
 @@ -1139,6 +1139,17 @@ void CrxInstaller::ReportSuccessFromUIThread() {
@@ -7010,6 +7040,19 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
+@@ -289,6 +347,12 @@ source_set("renderer") {
+     ]
+   }
+ 
++  # Firefox add-ons (dubna): Firefox's schema errors in a call.
++  sources += [
++    "bindings/firefox_argument_errors.cc",
++    "bindings/firefox_argument_errors.h",
++  ]
++
+   if (enable_pdf) {
+     deps += [
+       "//components/pdf/common:util",
 --- a/extensions/renderer/api/context_menus_custom_bindings.cc
 +++ b/extensions/renderer/api/context_menus_custom_bindings.cc
 @@ -10,6 +10,7 @@
@@ -7260,15 +7303,26 @@
    if (pending_request.user_gesture_token) {
 --- a/extensions/renderer/bindings/api_signature.cc
 +++ b/extensions/renderer/bindings/api_signature.cc
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,8 @@
  #include "extensions/renderer/bindings/api_binding_util.h"
  #include "extensions/renderer/bindings/api_invocation_errors.h"
  #include "extensions/renderer/bindings/argument_spec.h"
++#include "extensions/renderer/bindings/firefox_argument_errors.h"
 +#include "extensions/renderer/bindings/firefox_schema_view.h"
  
  namespace extensions {
  
-@@ -527,15 +528,27 @@ std::unique_ptr<APISignature> APISignature::CreateFromValues(
+@@ -402,7 +404,8 @@ bool ArgumentParser::ParseArgument(const ArgumentSpec& spec,
+   DCHECK(spec.IsCorrectType(value, *type_refs_, &error_));
+   if (!spec.ParseArgument(context_, value, *type_refs_, GetBaseBuffer(),
+                           GetV8Buffer(), &parse_error_)) {
+-    error_ = api_errors::ArgumentError(spec.name(), parse_error_);
++    // Firefox add-ons (dubna): firefox_argument_errors.h.
++    error_ = FirefoxArgumentError(context_, spec.name(), value, parse_error_);
+     return false;
+   }
+ 
+@@ -527,15 +530,27 @@ std::unique_ptr<APISignature> APISignature::CreateFromValues(
          BuildReturnsAsyncFromValues(returns_async->GetDict());
    }
  
@@ -7299,7 +7353,7 @@
        .ParseArguments();
  }
  
-@@ -543,7 +556,8 @@ APISignature::JSONParseResult APISignature::ParseArgumentsToJSON(
+@@ -543,7 +558,8 @@ APISignature::JSONParseResult APISignature::ParseArgumentsToJSON(
      v8::Local<v8::Context> context,
      const v8::LocalVector<v8::Value>& arguments,
      const APITypeReferenceMap& type_refs) const {
@@ -7309,7 +7363,7 @@
        .ParseArguments();
  }
  
-@@ -619,6 +633,13 @@ bool APISignature::ValidateCall(v8::Local<v8::Context> context,
+@@ -619,6 +635,13 @@ bool APISignature::ValidateCall(v8::Local<v8::Context> context,
        context, arguments, expected_arguments_, type_refs, error);
  }
  
