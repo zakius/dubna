@@ -151,6 +151,22 @@ TEST_F(BrowserTrafficTest, NoFallback) {
   EXPECT_TRUE(FetchesAutomatically(prefs(), Row::kCertificates));
 }
 
+// DRM's Automatic waits for the first page that needs it, then stays on, as
+// On request stays off.
+TEST_F(BrowserTrafficTest, DrmWaitsForAPage) {
+  EXPECT_FALSE(DrmNeeded(prefs()));
+  EXPECT_FALSE(FetchesAutomatically(prefs(), Row::kDrm));
+  RecordDrmNeeded(prefs());
+  EXPECT_TRUE(FetchesAutomatically(prefs(), Row::kDrm));
+  SetDownload(prefs(), Row::kDrm, Download::kOnRequest);
+  EXPECT_TRUE(DrmNeeded(prefs()));
+  EXPECT_FALSE(FetchesAutomatically(prefs(), Row::kDrm));
+  // A preset leaves the record alone.
+  ApplyPreset(prefs(), Preset::kDirect, kRows);
+  EXPECT_EQ(GetPreset(prefs(), kRows), Preset::kDirect);
+  EXPECT_TRUE(FetchesAutomatically(prefs(), Row::kDrm));
+}
+
 TEST_F(BrowserTrafficTest, OnlyAutomaticCertificateDataTurnsStale) {
   const base::Time now = base::Time::Now();
   RecordCertificatesUpdated(prefs(), now);

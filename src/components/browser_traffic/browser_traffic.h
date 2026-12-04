@@ -112,9 +112,18 @@ std::optional<GURL> GetProxyURL(const PrefService& local_state,
 // Proxied, with no valid server.
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
 bool IsIdle(const PrefService& local_state, Row row);
-// Automatic and not idle: the browser may fetch without being asked.
+// Automatic and not idle: the browser may fetch without being asked. The DRM
+// row's Automatic waits until a page first needs DRM (RecordDrmNeeded()), then
+// keeps it current.
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
 bool FetchesAutomatically(const PrefService& local_state, Row row);
+
+// A page asked for DRM (the EME API), whatever the DRM row's settings. Kept for
+// good: once a page needed DRM, Automatic keeps it ready.
+COMPONENT_EXPORT(BROWSER_TRAFFIC)
+void RecordDrmNeeded(PrefService& local_state);
+COMPONENT_EXPORT(BROWSER_TRAFFIC)
+bool DrmNeeded(const PrefService& local_state);
 
 // `rows` are the ones the browser shows; a preset sets only those.
 COMPONENT_EXPORT(BROWSER_TRAFFIC)

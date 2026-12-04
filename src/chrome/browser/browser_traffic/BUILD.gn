@@ -18,11 +18,17 @@ source_set("browser_traffic") {
     "//components/helium_services",
     "//components/prefs",
     "//components/update_client",
+    "//content/public/browser",
     "//net",
     "//services/network/public/cpp",
     "//url",
   ]
   if (is_win) {
     deps += [ "//chrome/install_static:install_static_util" ]
+  }
+  if (is_linux) {
+    # The desktop browser's restart notice after Widevine's first install
+    # (platform/drm_restart_notice.h).
+    deps += [ "//chrome/browser/browser_traffic/platform" ]
   }
 }
