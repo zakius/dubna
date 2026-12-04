@@ -64,7 +64,7 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "Iridium",
 "a": "De-Googling & telemetry",
 "p": "iridium-browser/safe-browsing-disable-reporting",
@@ -73,7 +73,7 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "ungoogled-chromium",
 "a": "De-Googling & telemetry",
 "p": "ungoogled-chromium/disable-google-host-detection",
@@ -100,7 +100,7 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "ungoogled-chromium",
 "a": "Look & layout",
 "p": "ungoogled-chromium/disable-profile-avatar-downloading",
@@ -127,7 +127,7 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "ungoogled-chromium",
 "a": "De-Googling & telemetry",
 "p": "ungoogled-chromium/block-trk-and-subdomains",
@@ -154,7 +154,7 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "ungoogled-chromium",
 "a": "Extensions & uBlock",
 "p": "ungoogled-chromium/disable-webstore-urls",
@@ -163,7 +163,7 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "ungoogled-chromium",
 "a": "Network & security",
 "p": "ungoogled-chromium/fix-learn-doubleclick-hsts",
@@ -172,7 +172,7 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "ungoogled-chromium",
 "a": "Network & security",
 "p": "ungoogled-chromium/disable-webrtc-log-uploader",
@@ -236,7 +236,7 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "ungoogled-chromium",
 "a": "De-Googling & telemetry",
 "p": "ungoogled-chromium/block-requests",
@@ -318,13 +318,13 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "Inox",
 "a": "Settings & flags",
 "p": "inox-patchset/modify-default-prefs",
 "w": "Changes defaults for privacy. Off: background mode, link pings, preloading, search suggestions, translate offers, autofill, saving passwords and payment checks. Third-party cookies are blocked. The bookmarks bar is shown.",
 "s": "on",
-"n": "oganesson's translation offers to translate by default once you turn translation on"
+"n": "both browsers keep offering to save passwords; oganesson's translation offers to translate by default once you turn translation on; in tennessine, profiles that never changed these settings get the new defaults too"
 },
 {
 "b": "og",
@@ -399,7 +399,7 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "ungoogled-chromium",
 "a": "De-Googling & telemetry",
 "p": "ungoogled-chromium/disable-intranet-redirect-detector",
@@ -885,13 +885,13 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "Helium",
 "a": "Helium services",
 "p": "helium/core/services-prefs",
 "w": "Groundwork for \"Helium services\". Adds a Settings > Privacy > \"Helium services\" page with an on/off switch (on by default in Helium), a field for your own server, and a \"services changed\" notice. Helium's default server is https://services.helium.imput.net. Later Helium service patches build on it.",
 "s": "off",
-"n": "oganesson's Browser traffic page takes its place, and its settings follow browser traffic; Helium's own services server is never used"
+"n": "Browser traffic takes its place in both browsers, and its settings follow browser traffic; Helium's own services server is never used"
 },
 {
 "b": "og",
@@ -1235,11 +1235,11 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "Helium",
 "a": "Extensions & uBlock",
 "p": "helium/core/proxy-extension-downloads",
-"w": "Sends extension installs and updates from the Chrome Web Store through Helium's server, not Google's. Adds the setting \"Proxy extension downloads and updates\" (on). When it is off, or Helium's services are off, oganesson installs and updates from the Chrome Web Store directly, as Chromium does.",
+"w": "Sends extension installs and updates from the Chrome Web Store through Helium's server, not Google's. Adds the setting \"Proxy extension downloads and updates\" (on). When it is off, or Helium's services are off, the browser installs and updates from the Chrome Web Store directly, as Chromium does.",
 "s": "off",
 "n": "without the proxy, Chrome Web Store installs and updates go straight to Google, as in Chromium"
 },
@@ -1744,7 +1744,7 @@
 "n": ""
 },
 {
-"b": "og",
+"b": "both",
 "o": "Helium",
 "a": "De-Googling & telemetry",
 "p": "helium/core/disable-ad-topics-and-etc",
@@ -1843,7 +1843,7 @@
 "n": "oganesson has no setting: give Ctrl+Tab to Cycle to recently used tab on the Shortcuts page"
 },
 {
-"b": "og",
+"b": "both",
 "o": "Helium",
 "a": "Helium services",
 "p": "helium/core/component-updates",
@@ -4229,15 +4229,26 @@
 "t": "Its own policy folder on Linux"
 },
 {
-"b": "og",
-"o": "oganesson",
+"b": "both",
+"o": "dubna",
 "a": "Network & security",
-"p": "oganesson/core/browser-traffic",
-"w": "Decides what the browser downloads by itself and which way each kind goes: certificate security data, Widevine, extensions, uBlock Origin's filter lists, spellcheck dictionaries, the !bang list and, on Windows, browser updates. Each goes direct to its source or through your own helium-services server, automatically or only when you ask, never to Helium's server; a row set to your server never falls back to direct. By default everything goes direct and stays current. Each row has Update now; the app menu flags certificate data over a day old, and update checks send no pings.",
+"p": "dubna/patches/browser-traffic",
+"w": "Decides what the browser downloads by itself and which way each kind goes: certificate security data, DRM, Chrome Web Store extensions and uBlock Origin's filter lists, plus a few rows only one browser has. Each goes direct to its source or through your own helium-services server, automatically or only when you ask, never to Helium's server; a row set to your server never falls back to direct. By default everything goes direct and stays current, and update checks send no pings.",
 "s": "on",
 "n": "",
 "own": 1,
 "t": "Browser traffic"
+},
+{
+"b": "og",
+"o": "oganesson",
+"a": "Network & security",
+"p": "oganesson/core/browser-traffic",
+"w": "Browser traffic's rows for the desktop's own downloads: the built-in uBlock Origin's filter lists, spellcheck dictionaries, the !bang list and, on Windows, browser updates, each direct or through your own server, automatically or only when you ask. Each row has Update now, and the app menu flags certificate data over a day old.",
+"s": "on",
+"n": "",
+"own": 1,
+"t": "Browser traffic on desktop"
 },
 {
 "b": "og",
@@ -4384,7 +4395,7 @@
 "p": "dubna/patches/prerender-cross-origin-frames",
 "w": "When the browser prerenders a page you are likely to open next, that page's cross-origin frames, such as ads, trackers and embeds, load only once you open it. Chromium 158 lets sites in an origin trial load them early, and Chromium 159 does so for every site; here only the chrome://flags entry turns it on.",
 "s": "on",
-"n": "oganesson keeps preloading off by default, so there this matters only once it is turned on; tennessine has Chromium's standard preloading on",
+"n": "both browsers keep preloading off by default, so this matters only once it is turned on",
 "own": 1
 },
 {
@@ -4808,7 +4819,7 @@
 "o": "project",
 "a": "Build & plumbing",
 "p": "project:emulator-tests",
-"w": "Automated tests on the Android emulator cover add-on installs from a .xpi, the user agent addons.mozilla.org gets, page widths at other font sizes and web app links before release.",
+"w": "Automated tests on the Android emulator cover add-on installs from a .xpi, the user agent addons.mozilla.org gets, page widths at other font sizes, web app links and, from a net log, what the browser downloads by itself before release.",
 "s": "on",
 "n": "",
 "own": 1
@@ -4911,6 +4922,17 @@
 {
 "b": "ts",
 "o": "tennessine",
+"a": "Sync",
+"p": "tennessine/offer-to-save-passwords",
+"w": "The browser keeps offering to save the passwords you type, as oganesson does, although Helium's default prefs turn that off.",
+"s": "on",
+"n": "",
+"own": 1,
+"t": "Offers to save passwords"
+},
+{
+"b": "ts",
+"o": "tennessine",
 "a": "Address bar & search",
 "p": "tennessine/omnibox-phone",
 "w": "Address bar suggestions work as on a phone, with its number of suggestions, grouping, and clipboard and most-visited suggestions, not as on a desktop Android tablet.",
@@ -4968,5 +4990,58 @@
 "s": "on",
 "n": "",
 "own": 1
+},
+{
+"b": "ts",
+"o": "tennessine",
+"a": "Settings & flags",
+"p": "tennessine/browser-traffic",
+"w": "Settings > Privacy and security > Browser traffic, with oganesson's presets: Direct (the default), Through my server and Shut in, a server field with a test, and a row each for certificate security data, DRM, extensions and uBlock Origin's filter lists. DRM is Android's MediaDrm, which gets its certificates from Google directly: set to On request, it waits until a page plays protected media. uBlock Origin itself installs and updates only while its row downloads automatically and directly.",
+"s": "on",
+"n": "",
+"own": 1,
+"t": "Browser traffic settings"
+},
+{
+"b": "ts",
+"o": "tennessine",
+"a": "De-Googling & telemetry",
+"p": "tennessine/google-traffic-android",
+"w": "Turns off what Android asks Google for and the desktop doesn't: the new tab page's popular sites and their icons, so it shows only sites you visited, and the optimization guide's models. Safe Browsing, which on Android goes through Google Play services, starts off; you can turn it on in Settings.",
+"s": "on",
+"n": "",
+"own": 1,
+"t": "No Google downloads of Android's own"
+},
+{
+"b": "ts",
+"o": "tennessine",
+"a": "Build & plumbing",
+"p": "tennessine/helium-component-updates",
+"w": "Helium's component updates patch, fitted to Android's code.",
+"s": "on",
+"n": "",
+"own": 1
+},
+{
+"b": "ts",
+"o": "tennessine",
+"a": "Build & plumbing",
+"p": "tennessine/helium-proxy-extension-downloads",
+"w": "Helium's Chrome Web Store download patch, fitted to Android's code.",
+"s": "on",
+"n": "",
+"own": 1
+},
+{
+"b": "ts",
+"o": "project",
+"a": "De-Googling & telemetry",
+"p": "project:domain-substitution",
+"w": "As in Helium's build, Google's addresses in the code, Android's Java included, are rewritten to names the browser blocks, so a request that no patch turned off fails without leaving the device. Chrome Web Store links, and Play Store links that open the Play Store app, stay as they are.",
+"s": "on",
+"n": "",
+"own": 1,
+"t": "Domain substitution"
 }
 ]
