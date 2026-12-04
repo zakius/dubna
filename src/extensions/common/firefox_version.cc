@@ -17,6 +17,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/version_info/version_info.h"
 #include "build/build_config.h"
@@ -191,6 +192,34 @@ void AddFirefoxNameWarning(const Manifest& manifest,
                     "shorter than ",
                     base::NumberToString(kFirefoxNameMaxLength)}),
       manifest_keys::kName);
+}
+
+void AddFirefoxVersionWarning(const Manifest& manifest,
+                              std::vector<InstallWarning>* warnings) {
+  const std::string* version = manifest.FindStringPath(manifest_keys::kVersion);
+  if (!version) {
+    return;
+  }
+  // Firefox's versionString format: one to four numbers of up to 9 digits,
+  // without leading zeros.
+  std::vector<std::string_view> parts = base::SplitStringPiece(
+      *version, ".", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
+  bool simple = !parts.empty() && parts.size() <= 4;
+  for (std::string_view part : parts) {
+    bool digits = !part.empty() && part.size() <= 9 &&
+                  std::ranges::all_of(part, base::IsAsciiDigit<char>);
+    if (!digits || (part.size() > 1 && part[0] == '0')) {
+      simple = false;
+    }
+  }
+  if (simple) {
+    return;
+  }
+  warnings->emplace_back(
+      "Reading manifest: Warning processing version: version must be a "
+      "version string consisting of at most 4 integers of at most 9 digits "
+      "without leading zeros, and separated with dots",
+      manifest_keys::kVersion);
 }
 
 std::string FirefoxAppVersion() {

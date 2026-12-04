@@ -43,6 +43,13 @@ std::string LoadFirefoxName(const std::string& name,
 void AddFirefoxNameWarning(const Manifest& manifest,
                            std::vector<InstallWarning>* warnings);
 
+// Adds Firefox's warning to `warnings` when `manifest`'s version isn't one to
+// four numbers of up to 9 digits without leading zeros ("1.1pre1aa", "01",
+// "1.2.3.4.5", "1000000000"), which Firefox loads all the same: for
+// AddFirefoxManifestWarnings().
+void AddFirefoxVersionWarning(const Manifest& manifest,
+                              std::vector<InstallWarning>* warnings);
+
 // The Firefox version that this browser stands for: Chromium's major version
 // as Firefox's, "158.0". AMO reads the same version from the user agent that
 // it gets (FirefoxUserAgent()), and add-ons the same major version from
