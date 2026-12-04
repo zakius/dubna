@@ -834,7 +834,8 @@
 "p": "helium/core/containers/flag",
 "w": "Helium's chrome://flags switch \"Container tabs\", which turns on Brave's containers. oganesson leaves it out, so the switch can't turn them on over its own containers, which keep their data in the same place.",
 "s": "dropped",
-"n": ""
+"n": "",
+"t": "Containers flag"
 },
 {
 "b": "og",
@@ -1848,7 +1849,7 @@
 "p": "helium/core/component-updates",
 "w": "Blocks Google's component-update server (update.googleapis.com). Component updates come from Helium's server instead, only if its services, your consent and the update setting allow it. Only Helium's own certificate revocation list (opencrlset, in place of Chromium's CRLSet), PKI Metadata (the Chrome Root Store, the Certificate Transparency log list and key pins), the SSL Error Assistant's list of captive portals and interception software, and Widevine (DRM) may register; other components are refused. chrome://components explains the errors when services are off.",
 "s": "on",
-"n": "components come straight from Google's update server by default, or through your own server, never Helium's; the certificate revocation list stays Chromium's CRLSet; the SSL Error Assistant never updates, and update checks send no pings; oganesson lets TranslateKit's components register too, which check for updates straight at Google's update server, and only while on-device translation is on"
+"n": "components come straight from Google's update server by default, or through your own server, never Helium's, and Helium's \"Component update server URL\" flag does nothing; the certificate revocation list stays Chromium's CRLSet; the SSL Error Assistant never updates, and update checks send no pings; oganesson lets TranslateKit's components register too, which check for updates straight at Google's update server, and only while on-device translation is on"
 },
 {
 "b": "og",
@@ -2604,7 +2605,7 @@
 "o": "Helium",
 "a": "Tabs & windows",
 "p": "helium/ui/tab-icon",
-"w": "Tabs no longer show a spinning ring around the site icon. Sleeping tabs, and restored tabs that have not loaded yet, show a faded gray icon instead of Chrome's dotted ring. Chrome's tip popup about sleeping tabs is removed. The Performance setting is renamed \"Differentiate hibernated tabs\".",
+"w": "Sleeping tabs, and restored tabs that have not loaded yet, show a faded gray icon instead of Chrome's dotted ring. Chrome's tip popup about sleeping tabs is removed. The Performance setting is renamed \"Differentiate hibernated tabs\".",
 "s": "on",
 "n": ""
 },
@@ -3192,7 +3193,7 @@
 "o": "Helium",
 "a": "Look & layout",
 "p": "helium/ui/layout/settings",
-"w": "On the Appearance page, the \"Tab strip position\" dropdown is replaced by \"Browser layout\" (Classic, Dynamic, Compact, Vertical). \"Show vertical tabs on right side\" appears when Vertical is chosen. Several stock options are removed: expand vertical tabs on hover, organizer panel button, \"everything menu\" button, auto-show tab scroll buttons and \"Show tab search button\".",
+"w": "On the Appearance page, the \"Tab strip position\" dropdown is replaced by \"Browser layout\" (Classic, Dynamic, Compact, Vertical). \"Show vertical tabs on right side\" appears when Vertical is chosen. Several stock options are removed: expand vertical tabs on hover, organizer panel button, \"everything menu\" button, auto-show tab scroll buttons (back as \"Show scroll buttons when tabs don't fit\" with the scrollable tab strip flag on) and \"Show tab search button\".",
 "s": "on",
 "n": "",
 "t": "Layout: settings"
@@ -3242,7 +3243,7 @@
 "o": "Helium",
 "a": "Tabs & windows",
 "p": "helium/ui/layout/horizontal-tabs",
-"w": "In Dynamic and Vertical layouts, hides the \"+\" new tab button (and the divider after the last tab) in the horizontal tab strip. Classic and Compact keep it.",
+"w": "In Dynamic and Vertical layouts, hides the \"+\" new tab button (and the divider after the last tab) in the horizontal tab strip. Classic and Compact keep it. Also adds the flag \"Scrollable horizontal tab strip\", off by default: horizontal tabs scroll when they don't fit instead of shrinking further, and pin and unpin by dragging.",
 "s": "on",
 "n": "",
 "t": "Layout: horizontal tabs"
@@ -3372,7 +3373,7 @@
 "o": "Helium",
 "a": "Tabs & windows",
 "p": "helium/ui/drag-to-pin",
-"w": "In the vertical tab strip, dragging a tab into the pinned tabs pins it, and dragging a pinned tab out among the other tabs unpins it. The horizontal tab strip doesn't do this yet.",
+"w": "In the vertical tab strip, dragging a tab into the pinned tabs pins it, and dragging a pinned tab out among the other tabs unpins it. The horizontal tab strip does it only with the \"Scrollable horizontal tab strip\" flag on.",
 "s": "on",
 "n": "",
 "t": "Drag to pin"
@@ -3491,7 +3492,7 @@
 "o": "Helium",
 "a": "Look & layout",
 "p": "helium/ui/progress-bar",
-"w": "Shows page-loading progress as a thin glowing line along the bottom of the address bar, in the theme's accent color. A \"Show loading progress in the address bar\" switch in Settings > Appearance is on by default.",
+"w": "Shows page-loading progress as a thin glowing line along the bottom of the address bar, in the theme's accent color. A \"Show loading progress in the address bar\" switch in Settings > Appearance is on by default. While it is on, tabs show no spinning ring around their icon; turned off, the ring comes back.",
 "s": "on",
 "n": ""
 },
