@@ -209,6 +209,10 @@
 # (firefox_bookmark_nodes.h).
 # The bookmarks API gives a Firefox add-on Firefox's folder IDs, such as
 # toolbar_____ and unfiled_____, in its nodes and events (firefox_bookmark_ids.h).
+# A bookmarks function refuses a Firefox add-on in Firefox's words, which
+# BookmarksFunction::Error() puts for Chromium's (firefox_bookmark_errors.h).
+# A Firefox add-on's call whose arguments fit no signature throws Firefox's
+# "Incorrect argument types for <function>." (firefox_invocation_errors.h).
 # The menus items of a Firefox add-on whose background Firefox runs as an event
 # page, Manifest V3's or one with "persistent": false, stay across a restart,
 # a disable and a reinstall of the same version, in its extension prefs, and
@@ -369,12 +373,15 @@
        DownloadItem::TARGET_DISPOSITION_PROMPT)
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -68,6 +68,12 @@ source_set("extensions") {
+@@ -68,6 +68,15 @@ source_set("extensions") {
      "api/bookmarks/bookmarks_api_watcher.h",
      "api/bookmarks_core/bookmarks_function.cc",
      "api/bookmarks_core/bookmarks_function.h",
 +
-+    # Firefox add-ons (dubna): Firefox's bookmark folder IDs and nodes.
++    # Firefox add-ons (dubna): Firefox's bookmark folder IDs, nodes and
++    # error texts.
++    "api/bookmarks_core/firefox_bookmark_errors.cc",
++    "api/bookmarks_core/firefox_bookmark_errors.h",
 +    "api/bookmarks_core/firefox_bookmark_ids.cc",
 +    "api/bookmarks_core/firefox_bookmark_ids.h",
 +    "api/bookmarks_core/firefox_bookmark_nodes.cc",
@@ -382,7 +389,7 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -175,11 +181,41 @@ source_set("extensions") {
+@@ -175,11 +184,41 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -424,7 +431,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +301,35 @@ source_set("extensions") {
+@@ -265,6 +304,35 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -460,7 +467,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +394,31 @@ source_set("extensions") {
+@@ -329,6 +397,31 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -492,7 +499,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +479,26 @@ source_set("extensions") {
+@@ -389,6 +482,26 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -519,7 +526,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -654,6 +764,15 @@ source_set("extensions") {
+@@ -654,6 +767,15 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -535,7 +542,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -731,6 +850,11 @@ source_set("extensions") {
+@@ -731,6 +853,11 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -672,16 +679,17 @@
  
 --- a/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.cc
 +++ b/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.cc
-@@ -13,6 +13,8 @@
+@@ -13,6 +13,9 @@
  #include "chrome/browser/bookmarks/bookmark_model_factory.h"
  #include "chrome/browser/bookmarks/managed_bookmark_service_factory.h"
  #include "chrome/browser/extensions/api/bookmarks/bookmarks_api_watcher.h"
++#include "chrome/browser/extensions/api/bookmarks_core/firefox_bookmark_errors.h"
 +#include "chrome/browser/extensions/api/bookmarks_core/firefox_bookmark_ids.h"
 +#include "chrome/browser/extensions/api/bookmarks_core/firefox_bookmark_nodes.h"
  #include "chrome/browser/extensions/bookmarks/bookmarks_error_constants.h"
  #include "chrome/browser/extensions/bookmarks/bookmarks_features.h"
  #include "chrome/browser/profiles/profile.h"
-@@ -46,6 +48,13 @@ ExtensionFunction::ResponseAction BookmarksFunction::Run() {
+@@ -46,6 +49,18 @@ ExtensionFunction::ResponseAction BookmarksFunction::Run() {
    return RunOnReady();
  }
  
@@ -692,10 +700,15 @@
 +                             std::move(results)));
 +}
 +
++ExtensionFunction::ResponseValue BookmarksFunction::Error(std::string error) {
++  return ExtensionFunction::Error(FirefoxBookmarkError(
++      extension(), *GetBookmarkModel(), name(), args(), std::move(error)));
++}
++
  BookmarkModel* BookmarksFunction::GetBookmarkModel() {
    return BookmarkModelFactory::GetForBrowserContext(GetProfile());
  }
-@@ -58,7 +67,7 @@ const BookmarkNode* BookmarksFunction::GetBookmarkNodeFromId(
+@@ -58,7 +73,7 @@ const BookmarkNode* BookmarksFunction::GetBookmarkNodeFromId(
      const std::string& id_string,
      std::string* error) {
    int64_t id;
@@ -6114,7 +6127,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +122,14 @@ source_set("renderer") {
+@@ -99,6 +122,19 @@ source_set("renderer") {
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -6126,10 +6139,15 @@
 +    # Firefox add-ons (dubna): the schemas' Chromium view.
 +    "bindings/firefox_schema_view.cc",
 +    "bindings/firefox_schema_view.h",
++
++    # Firefox add-ons (dubna): Firefox's text for arguments that fit no
++    # signature.
++    "bindings/firefox_invocation_errors.cc",
++    "bindings/firefox_invocation_errors.h",
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -246,6 +277,33 @@ source_set("renderer") {
+@@ -246,6 +282,33 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -6243,7 +6261,15 @@
      sender_builder.Set("documentLifecycle", source.document_lifecycle);
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -607,6 +607,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -24,6 +24,7 @@
+ #include "extensions/renderer/bindings/api_type_reference_map.h"
+ #include "extensions/renderer/bindings/binding_access_checker.h"
+ #include "extensions/renderer/bindings/declarative_event.h"
++#include "extensions/renderer/bindings/firefox_invocation_errors.h"
+ #include "gin/arguments.h"
+ #include "gin/per_context_data.h"
+ #include "gin/public/gin_embedders.h"
+@@ -607,6 +608,9 @@ void APIBinding::HandleCall(const std::string& name,
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -6253,6 +6279,18 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
+@@ -697,8 +701,9 @@ void APIBinding::HandleCall(const std::string& name,
+     }
+   }
+   if (!parse_result.succeeded()) {
+-    arguments->ThrowTypeError(api_errors::InvocationError(
+-        name, signature->GetExpectedSignature(), *parse_result.error));
++    // Firefox add-ons (dubna): firefox_invocation_errors.h.
++    arguments->ThrowTypeError(FirefoxInvocationError(
++        context, name, signature->GetExpectedSignature(), *parse_result.error));
+     return;
+   }
+ 
 --- a/extensions/renderer/bindings/api_request_handler.cc
 +++ b/extensions/renderer/bindings/api_request_handler.cc
 @@ -13,6 +13,8 @@
@@ -8176,7 +8214,7 @@
  
 --- a/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.h
 +++ b/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.h
-@@ -35,6 +35,11 @@ class BookmarksFunction : public ExtensionFunction,
+@@ -35,6 +35,17 @@ class BookmarksFunction : public ExtensionFunction,
    // Run semantic equivalent called when the bookmarks are ready.
    virtual ResponseAction RunOnReady() = 0;
  
@@ -8184,6 +8222,12 @@
 +  // what each bookmarks function answers a Firefox add-on has Firefox's nodes
 +  // (firefox_bookmark_nodes.h).
 +  ResponseValue ArgumentList(base::ListValue results);
++
++  // Firefox add-ons (dubna): hides ExtensionFunction::Error(std::string), so
++  // that each bookmarks function refuses a Firefox add-on in Firefox's words
++  // (firefox_bookmark_errors.h).
++  using ExtensionFunction::Error;
++  ResponseValue Error(std::string error);
 +
    // Helper to get the BookmarkModel.
    bookmarks::BookmarkModel* GetBookmarkModel();
