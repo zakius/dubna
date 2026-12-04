@@ -101,4 +101,4 @@ Pull requests start nothing: the runners would run their code on the build machi
 
 ## License
 
-GPL-2.0 or GPL-3.0, at your option, Both browsers are GPL-3.0, because Helium's patches are. The GPL-2.0 option is from when tennessine was built on Vanadium's GPL-2.0-only patches. Under section 14 of GPL-3.0 I am the proxy who decides whether a future GPL version can be used too. See `LICENSE`.
+GPL-2.0 or GPL-3.0, at your option. Both browsers are GPL-3.0, because Helium's patches are. The GPL-2.0 option is from when tennessine was built on Vanadium's GPL-2.0-only patches. Under section 14 of GPL-3.0 I am the proxy who decides whether a future GPL version can be used too. See `LICENSE`.

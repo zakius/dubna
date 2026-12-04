@@ -77,4 +77,34 @@ found = assess(157, {'oganesson': helium}, [], {'oganesson': (157, 0, 8103, 78)}
 assert [text for kind, text in found if kind == 'zeroday'][0].endswith('0.22.1.1 has it: take it now')
 # Without a fix in its own milestone, a version is judged by the earliest one.
 assert fix_for((158, 0, 8127, 20), 'CVE-2026-125350', fixes)[0] == (156, 0, 8078, 96)
+
+# Where the versions come from, with get and github_releases replaced: Helium's Chromium is its
+# chromium_version.txt at the tag, helium-linux's that of its helium-chromium submodule's commit,
+# and a checkout's that of its helium submodule.
+import base64, tempfile
+import upstream_status
+
+
+def chromium_version_file(text):
+    return {'content': base64.b64encode(text.encode()).decode()}
+
+
+answers = {
+    'imputnet/helium/contents/chromium_version.txt?ref=0.22.6': chromium_version_file('158.0.8127.100\n'),
+    'imputnet/helium/contents/chromium_version.txt?ref=0.21.3': chromium_version_file('157.0.8103.78\n'),
+    'imputnet/helium/contents/chromium_version.txt?ref=f00d': chromium_version_file('158.0.8127.107\n'),
+    'imputnet/helium-linux/contents/helium-chromium?ref=0.22.6.1': {'sha': 'f00d'},
+}
+upstream_status.get = lambda url: answers[url.split('/repos/', 1)[1]]
+upstream_status.github_releases = lambda repo: [('0.22.6', D(2026, 12, 2)), ('0.21.3', D(2026, 11, 11))]
+assert upstream_status.helium_chromium('0.22.6') == (158, 0, 8127, 100)
+assert upstream_status.helium_linux_chromium('0.22.6.1') == (158, 0, 8127, 107)
+assert upstream_status.upstream_releases('helium', 'imputnet/helium', 158) == [
+    ((158, 0, 8127, 100), D(2026, 12, 2), '0.22.6')]
+with tempfile.TemporaryDirectory() as desktop, tempfile.TemporaryDirectory() as android:
+    for root, text in ((desktop, '158.0.8127.107\n'), (android, '158.0.8127.100\n')):
+        (Path(root) / 'helium').mkdir()
+        (Path(root) / 'helium/chromium_version.txt').write_text(text)
+    assert upstream_status.current_versions(desktop, android) == {
+        'oganesson': (158, 0, 8127, 107), 'tennessine': (158, 0, 8127, 100)}
 print('ok')
