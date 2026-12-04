@@ -36,65 +36,66 @@ std::unique_ptr<PrefService> MakeLocalState() {
 
 class BrowserTrafficTest : public testing::Test {
  protected:
+  PrefService& prefs() { return *local_state_; }
+
   std::unique_ptr<PrefService> local_state_ = MakeLocalState();
-  PrefService& prefs_ = *local_state_;
 };
 
 TEST_F(BrowserTrafficTest, DefaultIsDirect) {
-  EXPECT_EQ(GetPreset(prefs_, kRows), Preset::kDirect);
-  EXPECT_EQ(GetRoute(prefs_, Row::kCertificates), Route::kDirect);
+  EXPECT_EQ(GetPreset(prefs(), kRows), Preset::kDirect);
+  EXPECT_EQ(GetRoute(prefs(), Row::kCertificates), Route::kDirect);
   // A row only has its own routes.
-  EXPECT_EQ(GetRoute(prefs_, Row::kBangs), Route::kProxy);
-  EXPECT_EQ(GetRoute(prefs_, Row::kBrowserUpdates), Route::kDirect);
-  EXPECT_FALSE(NeedsServer(prefs_, kRows));
-  EXPECT_FALSE(HasChosen(prefs_));
+  EXPECT_EQ(GetRoute(prefs(), Row::kBangs), Route::kProxy);
+  EXPECT_EQ(GetRoute(prefs(), Row::kBrowserUpdates), Route::kDirect);
+  EXPECT_FALSE(NeedsServer(prefs(), kRows));
+  EXPECT_FALSE(HasChosen(prefs()));
 }
 
 TEST_F(BrowserTrafficTest, PresetsAreDerived) {
-  ApplyPreset(prefs_, Preset::kThroughServer, kRows);
-  EXPECT_EQ(GetPreset(prefs_, kRows), Preset::kThroughServer);
-  EXPECT_EQ(GetRoute(prefs_, Row::kExtensions), Route::kProxy);
+  ApplyPreset(prefs(), Preset::kThroughServer, kRows);
+  EXPECT_EQ(GetPreset(prefs(), kRows), Preset::kThroughServer);
+  EXPECT_EQ(GetRoute(prefs(), Row::kExtensions), Route::kProxy);
   // Browser updates can't go through the server: the preset skips the route.
-  EXPECT_EQ(GetRoute(prefs_, Row::kBrowserUpdates), Route::kDirect);
-  EXPECT_EQ(GetHealthCheck(prefs_), HealthCheck::kPeriodically);
-  EXPECT_TRUE(NeedsServer(prefs_, kRows));
+  EXPECT_EQ(GetRoute(prefs(), Row::kBrowserUpdates), Route::kDirect);
+  EXPECT_EQ(GetHealthCheck(prefs()), HealthCheck::kPeriodically);
+  EXPECT_TRUE(NeedsServer(prefs(), kRows));
 
   // Shut in leaves the routes as they are.
-  ApplyPreset(prefs_, Preset::kShutIn, kRows);
-  EXPECT_EQ(GetPreset(prefs_, kRows), Preset::kShutIn);
-  EXPECT_EQ(GetRoute(prefs_, Row::kExtensions), Route::kProxy);
-  EXPECT_EQ(GetDownload(prefs_, Row::kCertificates), Download::kOnRequest);
-  EXPECT_EQ(GetHealthCheck(prefs_), HealthCheck::kOnRequest);
+  ApplyPreset(prefs(), Preset::kShutIn, kRows);
+  EXPECT_EQ(GetPreset(prefs(), kRows), Preset::kShutIn);
+  EXPECT_EQ(GetRoute(prefs(), Row::kExtensions), Route::kProxy);
+  EXPECT_EQ(GetDownload(prefs(), Row::kCertificates), Download::kOnRequest);
+  EXPECT_EQ(GetHealthCheck(prefs()), HealthCheck::kOnRequest);
 
   // One row off a preset makes Custom.
-  ApplyPreset(prefs_, Preset::kDirect, kRows);
-  EXPECT_EQ(GetPreset(prefs_, kRows), Preset::kDirect);
-  SetRoute(prefs_, Row::kDictionaries, Route::kProxy);
-  EXPECT_EQ(GetPreset(prefs_, kRows), Preset::kCustom);
-  SetRoute(prefs_, Row::kDictionaries, Route::kDirect);
-  SetDownload(prefs_, Row::kBangs, Download::kOnRequest);
-  EXPECT_EQ(GetPreset(prefs_, kRows), Preset::kCustom);
+  ApplyPreset(prefs(), Preset::kDirect, kRows);
+  EXPECT_EQ(GetPreset(prefs(), kRows), Preset::kDirect);
+  SetRoute(prefs(), Row::kDictionaries, Route::kProxy);
+  EXPECT_EQ(GetPreset(prefs(), kRows), Preset::kCustom);
+  SetRoute(prefs(), Row::kDictionaries, Route::kDirect);
+  SetDownload(prefs(), Row::kBangs, Download::kOnRequest);
+  EXPECT_EQ(GetPreset(prefs(), kRows), Preset::kCustom);
 
   // Custom sets nothing.
-  ApplyPreset(prefs_, Preset::kCustom, kRows);
-  EXPECT_EQ(GetDownload(prefs_, Row::kBangs), Download::kOnRequest);
+  ApplyPreset(prefs(), Preset::kCustom, kRows);
+  EXPECT_EQ(GetDownload(prefs(), Row::kBangs), Download::kOnRequest);
 }
 
 TEST_F(BrowserTrafficTest, PresetsSetOnlyTheShownRows) {
   constexpr Row kLinuxRows[] = {Row::kCertificates, Row::kDrm,
                                 Row::kExtensions,   Row::kContentBlocker,
                                 Row::kDictionaries, Row::kBangs};
-  ApplyPreset(prefs_, Preset::kShutIn, kLinuxRows);
-  EXPECT_EQ(GetPreset(prefs_, kLinuxRows), Preset::kShutIn);
-  EXPECT_EQ(GetDownload(prefs_, Row::kBrowserUpdates), Download::kAutomatic);
-  EXPECT_EQ(GetPreset(prefs_, kRows), Preset::kCustom);
+  ApplyPreset(prefs(), Preset::kShutIn, kLinuxRows);
+  EXPECT_EQ(GetPreset(prefs(), kLinuxRows), Preset::kShutIn);
+  EXPECT_EQ(GetDownload(prefs(), Row::kBrowserUpdates), Download::kAutomatic);
+  EXPECT_EQ(GetPreset(prefs(), kRows), Preset::kCustom);
 }
 
 TEST_F(BrowserTrafficTest, ARouteTheRowLacksIsIgnored) {
-  SetRoute(prefs_, Row::kBangs, Route::kDirect);
-  SetRoute(prefs_, Row::kBrowserUpdates, Route::kProxy);
-  EXPECT_EQ(GetRoute(prefs_, Row::kBangs), Route::kProxy);
-  EXPECT_EQ(GetRoute(prefs_, Row::kBrowserUpdates), Route::kDirect);
+  SetRoute(prefs(), Row::kBangs, Route::kDirect);
+  SetRoute(prefs(), Row::kBrowserUpdates, Route::kProxy);
+  EXPECT_EQ(GetRoute(prefs(), Row::kBangs), Route::kProxy);
+  EXPECT_EQ(GetRoute(prefs(), Row::kBrowserUpdates), Route::kDirect);
 }
 
 TEST_F(BrowserTrafficTest, ServerMustBeHttpsOrLocalHttp) {
@@ -115,52 +116,52 @@ TEST_F(BrowserTrafficTest, ServerMustBeHttpsOrLocalHttp) {
 }
 
 TEST_F(BrowserTrafficTest, ProxyURLsAreOnTheServer) {
-  SetServer(prefs_, "https://example.org");
-  SetRoute(prefs_, Row::kCertificates, Route::kProxy);
-  SetRoute(prefs_, Row::kContentBlocker, Route::kProxy);
-  EXPECT_EQ(GetProxyURL(prefs_, Row::kCertificates, "com"),
+  SetServer(prefs(), "https://example.org");
+  SetRoute(prefs(), Row::kCertificates, Route::kProxy);
+  SetRoute(prefs(), Row::kContentBlocker, Route::kProxy);
+  EXPECT_EQ(GetProxyURL(prefs(), Row::kCertificates, "com"),
             GURL("https://example.org/com"));
-  EXPECT_EQ(GetProxyURL(prefs_, Row::kContentBlocker, "ubo/assets.json"),
+  EXPECT_EQ(GetProxyURL(prefs(), Row::kContentBlocker, "ubo/assets.json"),
             GURL("https://example.org/ubo/assets.json"));
-  EXPECT_EQ(GetProxyURL(prefs_, Row::kBangs, "bangs.json"),
+  EXPECT_EQ(GetProxyURL(prefs(), Row::kBangs, "bangs.json"),
             GURL("https://example.org/bangs.json"));
   // A direct row goes to its own source.
-  EXPECT_FALSE(GetProxyURL(prefs_, Row::kExtensions, "ext"));
-  EXPECT_FALSE(IsIdle(prefs_, Row::kExtensions));
+  EXPECT_FALSE(GetProxyURL(prefs(), Row::kExtensions, "ext"));
+  EXPECT_FALSE(IsIdle(prefs(), Row::kExtensions));
 }
 
 // Without a valid server a proxied row has no URL at all: never direct, never
 // Helium's own server.
 TEST_F(BrowserTrafficTest, NoFallback) {
-  ApplyPreset(prefs_, Preset::kThroughServer, kRows);
+  ApplyPreset(prefs(), Preset::kThroughServer, kRows);
   for (const char* server : {"", "not a url", "http://example.org",
                              "https://services.helium.imput.net:bad"}) {
-    SetServer(prefs_, server);
+    SetServer(prefs(), server);
     for (Row row : kRows) {
       if (row == Row::kBrowserUpdates) {
         continue;
       }
-      EXPECT_FALSE(GetProxyURL(prefs_, row, "x")) << server;
-      EXPECT_TRUE(IsIdle(prefs_, row)) << server;
-      EXPECT_FALSE(FetchesAutomatically(prefs_, row)) << server;
+      EXPECT_FALSE(GetProxyURL(prefs(), row, "x")) << server;
+      EXPECT_TRUE(IsIdle(prefs(), row)) << server;
+      EXPECT_FALSE(FetchesAutomatically(prefs(), row)) << server;
     }
-    EXPECT_TRUE(FetchesAutomatically(prefs_, Row::kBrowserUpdates));
+    EXPECT_TRUE(FetchesAutomatically(prefs(), Row::kBrowserUpdates));
   }
-  SetServer(prefs_, "https://services.example.org");
-  EXPECT_TRUE(FetchesAutomatically(prefs_, Row::kCertificates));
+  SetServer(prefs(), "https://services.example.org");
+  EXPECT_TRUE(FetchesAutomatically(prefs(), Row::kCertificates));
 }
 
 TEST_F(BrowserTrafficTest, OnlyAutomaticCertificateDataTurnsStale) {
   const base::Time now = base::Time::Now();
-  RecordCertificatesUpdated(prefs_, now);
-  EXPECT_FALSE(CertificatesStale(prefs_, now + base::Hours(23)));
-  EXPECT_EQ(CertificatesStaleAt(prefs_, now), now + kCertificatesStaleAfter);
-  EXPECT_TRUE(CertificatesStale(prefs_, now + base::Hours(25)));
-  EXPECT_FALSE(CertificatesStaleAt(prefs_, now + base::Hours(25)));
+  RecordCertificatesUpdated(prefs(), now);
+  EXPECT_FALSE(CertificatesStale(prefs(), now + base::Hours(23)));
+  EXPECT_EQ(CertificatesStaleAt(prefs(), now), now + kCertificatesStaleAfter);
+  EXPECT_TRUE(CertificatesStale(prefs(), now + base::Hours(25)));
+  EXPECT_FALSE(CertificatesStaleAt(prefs(), now + base::Hours(25)));
 
-  SetDownload(prefs_, Row::kCertificates, Download::kOnRequest);
-  EXPECT_FALSE(CertificatesStale(prefs_, now + base::Days(30)));
-  EXPECT_FALSE(CertificatesStaleAt(prefs_, now));
+  SetDownload(prefs(), Row::kCertificates, Download::kOnRequest);
+  EXPECT_FALSE(CertificatesStale(prefs(), now + base::Days(30)));
+  EXPECT_FALSE(CertificatesStaleAt(prefs(), now));
 }
 
 TEST_F(BrowserTrafficTest, ComponentsHaveRows) {

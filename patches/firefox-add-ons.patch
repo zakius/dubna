@@ -8431,15 +8431,21 @@
      return *this;
 --- a/extensions/renderer/bindings/api_last_error.cc
 +++ b/extensions/renderer/bindings/api_last_error.cc
-@@ -267,6 +267,12 @@ void APILastError::SetErrorOnPrimaryParent(v8::Local<v8::Context> context,
+@@ -267,6 +267,18 @@ void APILastError::SetErrorOnPrimaryParent(v8::Local<v8::Context> context,
    // optionally throw it if one exists.
    if (!parent->Get(context, key).ToLocal(&v8_error))
      return;
 +  // Firefox add-ons (dubna): a Firefox add-on's runtime has a null lastError
 +  // under it without an error (extensions/renderer/firefox_last_error.h).
-+  if (v8_error->IsNull() &&
-+      !parent->HasOwnProperty(context, key).FromMaybe(true)) {
-+    v8_error = v8::Undefined(isolate);
++  if (v8_error->IsNull()) {
++    // HasOwnProperty() can run script, so V8 checks that it runs in a
++    // microtasks scope.
++    v8::MicrotasksScope microtasks_scope(
++        isolate, context->GetMicrotaskQueue(),
++        v8::MicrotasksScope::kDoNotRunMicrotasks);
++    if (!parent->HasOwnProperty(context, key).FromMaybe(true)) {
++      v8_error = v8::Undefined(isolate);
++    }
 +  }
  
    if (!v8_error->IsUndefined()) {

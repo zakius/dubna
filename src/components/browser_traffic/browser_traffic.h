@@ -29,7 +29,7 @@ namespace browser_traffic {
 
 enum class Row {
   kCertificates,     // CRLSet, the Chrome Root Store, the CT log list
-  kDrm,              // Widevine
+  kDrm,              // Widevine; on Android, MediaDrm provisioning
   kExtensions,       // store installs, item info, updates
   kContentBlocker,   // uBlock Origin's filter lists
   kDictionaries,     // spellcheck dictionaries
