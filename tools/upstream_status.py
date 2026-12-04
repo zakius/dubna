@@ -5,16 +5,15 @@
 Usage: tools/upstream_status.py [--desktop OGANESSON_CHECKOUT] [--android TENNESSINE_CHECKOUT]
 
 Reads the shared milestone from milestone.txt, each product's current Chromium
-version from its checkout (when given), the releases of helium-linux, Vanadium
-and Titanium from GitHub, and Chromium's Linux stable releases from
-chromiumdash, and the exploits Google reports in the wild from the Chrome
+version from its checkout (when given), the releases of helium-linux and
+Helium from GitHub, and Chromium's Linux stable releases from chromiumdash, and the exploits Google reports in the wild from the Chrome
 Releases blog. The first line is "status: current" or "status: action"; each
 later line is one finding. A `next:` line names Chromium's Linux beta when it is
 on the milestone after ours, for the next-milestone check (docs/nightly.md,
 "Next milestone"); it is not a finding. GITHUB_TOKEN, when set, goes to
 api.github.com only.
 """
-import argparse, base64, datetime, html, json, os, re, subprocess, sys, urllib.request
+import argparse, base64, datetime, html, json, os, re, sys, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,7 +23,7 @@ GH = 'https://api.github.com'
 GRACE = datetime.timedelta(days=7)
 # Product: (upstream it follows, its GitHub repo).
 PRODUCTS = {'oganesson': ('helium-linux', 'imputnet/helium-linux'),
-            'tennessine': ('vanadium', 'GrapheneOS/Vanadium')}
+            'tennessine': ('helium', 'imputnet/helium')}
 
 
 def version(text):
@@ -53,12 +52,16 @@ def github_releases(repo):
             if not r['draft'] and not r['prerelease']]
 
 
-def helium_linux_chromium(tag):
-    """helium-linux tags don't name Chromium: its helium-chromium submodule's
-    chromium_version.txt does."""
-    sha = get(f'{GH}/repos/imputnet/helium-linux/contents/helium-chromium?ref={tag}')['sha']
-    file = get(f'{GH}/repos/imputnet/helium/contents/chromium_version.txt?ref={sha}')
+def helium_chromium(ref):
+    """Helium's tags don't name Chromium: its chromium_version.txt does."""
+    file = get(f'{GH}/repos/imputnet/helium/contents/chromium_version.txt?ref={ref}')
     return version(base64.b64decode(file['content']).decode())
+
+
+def helium_linux_chromium(tag):
+    """The Chromium of the Helium commit in helium-linux's helium-chromium submodule."""
+    submodule = get(f'{GH}/repos/imputnet/helium-linux/contents/helium-chromium?ref={tag}')
+    return helium_chromium(submodule['sha'])
 
 
 def upstream_releases(name, repo, milestone):
@@ -66,7 +69,7 @@ def upstream_releases(name, repo, milestone):
     newest first, and at least the newest one."""
     found = []
     for tag, date in github_releases(repo):
-        v = helium_linux_chromium(tag) if name == 'helium-linux' else version(tag)
+        v = helium_linux_chromium(tag) if name == 'helium-linux' else helium_chromium(tag)
         if v is None:
             continue
         if found and v[0] < milestone:
@@ -89,8 +92,8 @@ def stable_times(platform, num):
 
 
 def chromium_stable():
-    """(version, date) of Chromium's recent Linux stable releases. Vanadium
-    tags follow the desktop version numbers, so Linux stands for both."""
+    """(version, date) of Chromium's recent Linux stable releases. Both products
+    build Helium's Chromium, which follows the desktop version numbers."""
     return [(v, when.date()) for v, when in stable_times('Linux', 30).items()]
 
 
@@ -173,11 +176,7 @@ def current_versions(desktop, android):
     if desktop:
         current['oganesson'] = version((Path(desktop) / 'helium/chromium_version.txt').read_text())
     if android:
-        # Vanadium's tag names the version (158.0.8127.107.0 is Chromium 158.0.8127.107):
-        # its args.gn no longer does.
-        tag = subprocess.run(['git', '-C', str(Path(android) / 'vanadium'), 'describe', '--tags',
-                              '--exact-match'], stdout=subprocess.PIPE, text=True, check=True)
-        current['tennessine'] = version(tag.stdout)
+        current['tennessine'] = version((Path(android) / 'helium/chromium_version.txt').read_text())
     return current
 
 
@@ -241,7 +240,6 @@ def main():
     releases = {p: upstream_releases(name, repo, milestone)
                 for p, (name, repo) in PRODUCTS.items()}
     stable = chromium_stable()
-    titanium = github_releases('jqssun/android-titanium-browser')[0]
     today = datetime.date.today()
     fixes, unplaced = zero_days(today)
     findings = assess(milestone, releases, stable, current_versions(args.desktop, args.android),
@@ -260,8 +258,7 @@ def main():
     print(f'info: milestone {milestone}; ' + '; '.join(
         f'{PRODUCTS[p][0]} {rs[0][2]} = Chromium {show(rs[0][0])} ({rs[0][1]})'
         for p, rs in releases.items())
-        + f'; titanium {titanium[0]} ({titanium[1]}); '
-        f'Linux stable {show(max(stable)[0])}')
+        + f'; Linux stable {show(max(stable)[0])}')
 
 
 if __name__ == '__main__':

@@ -25,8 +25,7 @@ needs an update.
 
 The repos are found next to dubna's main checkout (../oganesson, ../tennessine),
 even from a worktree, or through OGANESSON and TENNESSINE. Only our changes are
-checked: Helium's series (we move it), our own patches and docs. Titanium and
-Vanadium are summarized on the site, not listed patch by patch.
+checked: Helium's series (we move it), our own patches and docs.
 """
 import datetime
 import email.utils
@@ -153,8 +152,8 @@ def check():
 def is_patch(path):
     """Whether a site path names a patch in a series (not a source folder or a
     summary item)."""
-    return not path.endswith('/') and not path.startswith(('vanadium', 'titanium/', 'src/',
-                                                           'tools/', 'README', 'dubna/README'))
+    return not path.endswith('/') and not path.startswith(('src/', 'tools/', 'README',
+                                                           'dubna/README'))
 
 
 # everything.html's areas, in page order, with their blurbs.

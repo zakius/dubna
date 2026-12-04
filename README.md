@@ -5,7 +5,7 @@ dubna holds the code shared by two Chromium-based browsers:
 | Browser | Platform | Built on |
 |---|---|---|
 | [oganesson](https://github.com/zakius/oganesson) | Desktop: Linux and Windows | [Helium](https://github.com/imputnet/helium), through [helium-linux](https://github.com/imputnet/helium-linux) and [helium-windows](https://github.com/imputnet/helium-windows) |
-| [tennessine](https://github.com/zakius/tennessine) | Android | [Vanadium](https://github.com/GrapheneOS/Vanadium), with [Titanium](https://github.com/jqssun/android-titanium-browser)'s extension support |
+| [tennessine](https://github.com/zakius/tennessine) | Android | [Helium](https://github.com/imputnet/helium)'s cross-platform core, with Chromium's desktop Android extension support fitted to phones |
 
 It contains the Chromium milestone both browsers build, and the code, patches and tools they both use.
 
@@ -34,7 +34,7 @@ Both browsers are named after elements. oganesson takes its name from element 11
 | `webextensions/` | The plan, the rules and the status of the Firefox WebExtensions climb, with its corpus list and scores. |
 | `site/` | dubna's site (https://dubna.zakius.xyz): `site.py` builds, publishes and checks it; `server/` holds the server's compose and nginx files. The site's release notes (`releases.html`, with an RSS feed per browser and one for both) are built from the browsers' GitHub releases, through `gh`. |
 
-Both browsers include dubna as a submodule. oganesson copies `dubna/src/` in before its own `src/`, and its `patches/series` lists `../dubna/patches/…`. In tennessine the submodule sits next to Vanadium and Titanium.
+Both browsers include dubna as a submodule. oganesson copies `dubna/src/` in before its own `src/`, and its `patches/series` lists `../dubna/patches/…`. In tennessine the submodule sits next to Helium's.
 
 A shared feature registers its own prefs and strings, so it doesn't depend on hooks in either browser. Each browser's patch check warns when its Chromium version is off `milestone.txt`.
 
@@ -54,7 +54,7 @@ Each new milestone makes us fit our patches again, in both browsers. Write each 
 
 Each browser has one entry point: `oganesson.py` for oganesson, `tennessine.py` for tennessine. Shared jobs are Python tools in this repo, stdlib only.
 
-Scripts that run inside a build container or come from an upstream stay in bash. Those are the `container-build.sh` scripts (oganesson's `linux/` and `windows/`, tennessine's `tools/`), the helium-linux scripts oganesson's Linux one runs, Titanium's `build.sh` and `common.sh`, and tennessine's `post-sync.sh`, which its `container-build.sh` runs. The `build-sync-lib.sh` scripts also stay in bash, and they share nothing but the crate.
+Scripts that run inside a build container or come from an upstream stay in bash. Those are the `container-build.sh` scripts (oganesson's `linux/` and `windows/`, tennessine's `tools/`), the helium-linux scripts oganesson's Linux one runs, and tennessine's `post-sync.sh`, which its `container-build.sh` runs. The `build-sync-lib.sh` scripts also stay in bash, and they share nothing but the crate.
 
 ## Update policy
 
@@ -62,7 +62,7 @@ Each browser takes its upstream's patches as they are, so the upstream does the 
 
 1. **New Chromium release in the same milestone: take it now.** These releases carry security fixes. Each browser moves as soon as its own upstream has the release, so the two may build different releases of one milestone for a while. That is an experiment: Chromium's version numbers say nothing about internal changes, but shared patches have so far fit every release of a milestone. Each browser's patch check applies the shared patches to its own release, so a break shows there. If breaks become common, both browsers wait for the release both upstreams have instead.
 2. **New milestone: wait until every upstream has it.** Then move both browsers and `milestone.txt` together. While one upstream lags, the other browser stays on the current milestone, at its upstream's newest release in that milestone.
-3. **Exploited in the wild: update now.** When Chromium fixes an exploit that is used in the wild, each browser takes the first upstream release with the fix at once. It does so even into a new milestone, before the other upstream gets there. If its upstream has no such release yet, bump the browser's Chromium version ourselves and fix the upstream patches that fail (Helium's, or Vanadium's and Titanium's). Those fixes stay ours only until the upstream catches up. In September 2026 both upstreams shipped each zero-day fix within about a day, so the upstream usually comes first.
+3. **Exploited in the wild: update now.** When Chromium fixes an exploit that is used in the wild, each browser takes the first upstream release with the fix at once. It does so even into a new milestone, before the other upstream gets there. If its upstream has no such release yet, bump the browser's Chromium version ourselves and fix the upstream patches that fail (Helium's). Those fixes stay ours only until the upstream catches up. In September 2026 both upstreams shipped each zero-day fix within about a day, so the upstream usually comes first.
 4. **Stable ahead for long.** When Chromium stable has been newer than the policy allows for more than 7 days, read the release notes and decide whether to act as in rule 3. Nearly every release has fixes rated High, so severity alone doesn't decide it.
 
 `tools/upstream_status.py` applies these rules and prints what is due:
@@ -101,4 +101,4 @@ Pull requests start nothing: the runners would run their code on the build machi
 
 ## License
 
-GPL-2.0 or GPL-3.0, at your option, so that both browsers can build dubna in: tennessine is GPL-2.0, because Vanadium's patches are GPL-2.0-only, and oganesson is GPL-3.0, because Helium's are. Under section 14 of GPL-3.0 I am the proxy who decides whether a future GPL version can be used too. See `LICENSE`.
+GPL-2.0 or GPL-3.0, at your option. Both browsers are GPL-3.0, because Helium's patches are. The GPL-2.0 option is from when tennessine was built on Vanadium's GPL-2.0-only patches. Under section 14 of GPL-3.0 I am the proxy who decides whether a future GPL version can be used too. See `LICENSE`.
