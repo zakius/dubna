@@ -63,7 +63,7 @@ WATCHED = {
     'dubna': ['patches', 'src', 'rust', 'README.md', 'webextensions/score'],
     'oganesson': ['patches', 'src', 'late', 'linux/late', 'windows/late', 'README.md',
                   'goals.md', 'docs', 'helium', 'linux/helium-linux', 'windows/helium-windows'],
-    'tennessine': ['patches', 'src', 'README.md', 'docs'],
+    'tennessine': ['patches', 'src', 'README.md', 'goals.md', 'docs', 'helium'],
 }
 PAGES = ('index.html', 'install.html', 'firefox-add-ons.html')
 # The longest description an everything.html item may have: past this, the page reads as a
@@ -415,7 +415,7 @@ def publish():
 RELEASES_SHOWN = 50
 FEED_ITEMS = 30
 # Where chromiumdash has the Chrome stable release that each browser's Chromium version follows.
-STABLE_PLATFORM = {'og': 'Linux', 'ts': 'Android'}
+STABLE_PLATFORM = {'og': 'Linux', 'ts': 'Linux'}
 
 
 def releases():
