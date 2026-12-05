@@ -1,0 +1,39 @@
+# Copyright 2026 The oganesson Authors
+# SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+# The hardening opt-ins (hardening.h): their prefs, the features they set at
+# startup and the battery stub; and the JavaScript optimizer setting's Block
+# without JIT, which their JIT switch sets.
+source_set("hardening") {
+  sources = [
+    "//chrome/browser/content_settings/javascript_optimizer_jit.cc",
+    "//chrome/browser/content_settings/javascript_optimizer_jit.h",
+    "hardening.cc",
+    "hardening.h",
+  ]
+  deps = [
+    "//base",
+    "//chrome/app:oganesson_strings",
+    "//chrome/browser:browser_features",
+    "//chrome/browser:browser_process",
+    "//chrome/browser/content_settings:content_settings_factory",
+    "//chrome/browser/profiles:profile",
+    "//chrome/common:chrome_features",
+    "//components/content_settings/core/browser",
+    "//components/content_settings/core/common",
+    "//components/prefs",
+    "//content/public/browser",
+    "//content/public/common",
+    "//gpu/config",
+    "//mojo/public/cpp/bindings",
+    "//net",
+    "//services/device/public/mojom",
+    "//services/network/public/cpp",
+    "//third_party/blink/public/mojom:mojom_platform",
+    "//ui/base",
+    "//url",
+  ]
+  if (is_android) {
+    deps += [ "//components/site_isolation" ]
+  }
+}
