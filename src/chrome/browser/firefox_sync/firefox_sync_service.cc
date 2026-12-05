@@ -212,7 +212,11 @@ std::string ErrorJson(std::string_view message) {
 
 // Sends the library's HTTP requests with the profile's network stack. The
 // library calls Send() on the sync sequence, which waits for the UI thread.
-class HttpBridge : public base::RefCountedThreadSafe<HttpBridge> {
+// A call in flight when the service goes holds the last reference: the bridge,
+// and the profile's URL loader factory with it, go on the UI thread.
+class HttpBridge : public base::RefCountedThreadSafe<
+                       HttpBridge,
+                       content::BrowserThread::DeleteOnUIThread> {
  public:
   explicit HttpBridge(scoped_refptr<network::SharedURLLoaderFactory> factory)
       : factory_(std::move(factory)) {}
@@ -230,7 +234,9 @@ class HttpBridge : public base::RefCountedThreadSafe<HttpBridge> {
   }
 
  private:
-  friend class base::RefCountedThreadSafe<HttpBridge>;
+  friend struct content::BrowserThread::DeleteOnThread<
+      content::BrowserThread::UI>;
+  friend class base::DeleteHelper<HttpBridge>;
   ~HttpBridge() = default;
 
   static void Finish(std::string* response,
