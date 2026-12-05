@@ -21,6 +21,9 @@ namespace {
 
 constexpr char kServerPref[] = "browser_traffic.server";
 constexpr char kHealthCheckPref[] = "browser_traffic.health_check";
+constexpr char kSetupFinishedPref[] = "browser_traffic.setup_finished";
+// Before setup held the rows: the user chose browser traffic, in oganesson's
+// setup or in Settings. Read once, by SetLocalState().
 constexpr char kChosenPref[] = "browser_traffic.chosen";
 constexpr char kServerAnsweredPref[] = "browser_traffic.server_answered";
 constexpr char kServerFailedPref[] = "browser_traffic.server_failed";
@@ -79,6 +82,12 @@ bool Matches(const PrefService& local_state,
            (!preset.route || !HasRoute(row, *preset.route) ||
             GetRoute(local_state, row) == *preset.route);
   });
+}
+
+// Held rows wait for setup as On request ones wait for their user.
+bool UpdatesItself(const PrefService& local_state) {
+  return SetupFinished(local_state) &&
+         GetDownload(local_state, Row::kCertificates) == Download::kAutomatic;
 }
 
 }  // namespace
@@ -159,6 +168,7 @@ void RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(kServerPref, std::string());
   registry->RegisterIntegerPref(kHealthCheckPref,
                                 static_cast<int>(HealthCheck::kPeriodically));
+  registry->RegisterBooleanPref(kSetupFinishedPref, false);
   registry->RegisterBooleanPref(kChosenPref, false);
   registry->RegisterTimePref(kServerAnsweredPref, base::Time());
   registry->RegisterTimePref(kServerFailedPref, base::Time());
@@ -175,6 +185,7 @@ void AddObserver(PrefChangeRegistrar& registrar,
   }
   registrar.Add(kServerPref, settings_observer);
   registrar.Add(kHealthCheckPref, settings_observer);
+  registrar.Add(kSetupFinishedPref, settings_observer);
   for (const char* pref : {kServerAnsweredPref, kServerFailedPref,
                            kCertificatesUpdatedPref}) {
     registrar.Add(pref, results_observer);
@@ -183,11 +194,24 @@ void AddObserver(PrefChangeRegistrar& registrar,
 
 void SetLocalState(PrefService* local_state) {
   g_local_state = local_state;
+  if (!local_state) {
+    return;
+  }
   // The first run starts the clock of the certificate data, which the build
   // brings with it.
-  if (local_state && GetCertificatesUpdated(*local_state).is_null()) {
+  if (GetCertificatesUpdated(*local_state).is_null()) {
     RecordCertificatesUpdated(*local_state, base::Time::Now());
   }
+  // oganesson's setup, before it held the rows, could only be left at its
+  // browser traffic step, which recorded the choice: a desktop user who made
+  // it has finished setup. tennessine had no setup: there the choice came
+  // from Settings alone.
+#if !BUILDFLAG(IS_ANDROID)
+  if (local_state->GetBoolean(kChosenPref)) {
+    FinishSetup(*local_state);
+  }
+#endif
+  local_state->ClearPref(kChosenPref);
 }
 
 PrefService* GetLocalState() {
@@ -257,7 +281,8 @@ bool IsIdle(const PrefService& local_state, Row row) {
 }
 
 bool FetchesAutomatically(const PrefService& local_state, Row row) {
-  return GetDownload(local_state, row) == Download::kAutomatic &&
+  return SetupFinished(local_state) &&
+         GetDownload(local_state, row) == Download::kAutomatic &&
          !IsIdle(local_state, row) &&
          (row != Row::kDrm || DrmNeeded(local_state));
 }
@@ -318,12 +343,12 @@ void SetHealthCheck(PrefService& local_state, HealthCheck health_check) {
   local_state.SetInteger(kHealthCheckPref, static_cast<int>(health_check));
 }
 
-bool HasChosen(const PrefService& local_state) {
-  return local_state.GetBoolean(kChosenPref);
+bool SetupFinished(const PrefService& local_state) {
+  return local_state.GetBoolean(kSetupFinishedPref);
 }
 
-void SetChosen(PrefService& local_state) {
-  local_state.SetBoolean(kChosenPref, true);
+void FinishSetup(PrefService& local_state) {
+  local_state.SetBoolean(kSetupFinishedPref, true);
 }
 
 void RecordServerResult(PrefService& local_state,
@@ -349,15 +374,13 @@ base::Time GetCertificatesUpdated(const PrefService& local_state) {
 }
 
 bool CertificatesStale(const PrefService& local_state, base::Time now) {
-  return GetDownload(local_state, Row::kCertificates) ==
-             Download::kAutomatic &&
+  return UpdatesItself(local_state) &&
          now - GetCertificatesUpdated(local_state) > kCertificatesStaleAfter;
 }
 
 std::optional<base::Time> CertificatesStaleAt(const PrefService& local_state,
                                               base::Time now) {
-  if (GetDownload(local_state, Row::kCertificates) != Download::kAutomatic ||
-      CertificatesStale(local_state, now)) {
+  if (!UpdatesItself(local_state) || CertificatesStale(local_state, now)) {
     return std::nullopt;
   }
   return GetCertificatesUpdated(local_state) + kCertificatesStaleAfter;

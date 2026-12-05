@@ -101,6 +101,8 @@ class Monitor : public component_updater::ServiceObserver,
     if (auto* manager = g_browser_process->profile_manager()) {
       profiles_observation_.Observe(manager);
     }
+    certificates_automatic_ =
+        FetchesAutomatically(LocalState(), Row::kCertificates);
     Reschedule();
     OnResultsChanged();
   }
@@ -159,6 +161,15 @@ class Monitor : public component_updater::ServiceObserver,
       prefs->SetInteger(prefs::kHeliumSchemaVersion,
                         prefs->GetInteger(prefs::kHeliumSchemaVersion) + 1);
     }
+    // Certificate data that starts to update by itself, as when setup is
+    // finished, updates now rather than at the next scheduled check, hours
+    // away.
+    const bool automatic =
+        FetchesAutomatically(LocalState(), Row::kCertificates);
+    if (automatic && !certificates_automatic_) {
+      UpdateComponentsNow(Row::kCertificates);
+    }
+    certificates_automatic_ = automatic;
     Reschedule();
     OnResultsChanged();
   }
@@ -184,6 +195,7 @@ class Monitor : public component_updater::ServiceObserver,
 
   void Reschedule() {
     const bool periodic =
+        SetupFinished(LocalState()) &&
         GetHealthCheck(LocalState()) == HealthCheck::kPeriodically &&
         NeedsServer(LocalState(), ShownRows()) && GetServer(LocalState());
     if (!periodic) {
@@ -208,6 +220,7 @@ class Monitor : public component_updater::ServiceObserver,
 #if BUILDFLAG(IS_LINUX)
   bool drm_missing_ = false;
 #endif
+  bool certificates_automatic_ = false;
   PrefChangeRegistrar registrar_;
   base::RepeatingTimer health_timer_;
   base::OneShotTimer stale_timer_;

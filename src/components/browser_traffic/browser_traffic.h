@@ -112,9 +112,9 @@ std::optional<GURL> GetProxyURL(const PrefService& local_state,
 // Proxied, with no valid server.
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
 bool IsIdle(const PrefService& local_state, Row row);
-// Automatic and not idle: the browser may fetch without being asked. The DRM
-// row's Automatic waits until a page first needs DRM (RecordDrmNeeded()), then
-// keeps it current.
+// Automatic and not idle, and setup finished: the browser may fetch without
+// being asked. The DRM row's Automatic waits until a page first needs DRM
+// (RecordDrmNeeded()), then keeps it current.
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
 bool FetchesAutomatically(const PrefService& local_state, Row row);
 
@@ -142,12 +142,14 @@ HealthCheck GetHealthCheck(const PrefService& local_state);
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
 void SetHealthCheck(PrefService& local_state, HealthCheck health_check);
 
-// Whether the user chose, in setup or in Settings. Until then the defaults,
-// the Direct preset, apply.
+// Whether the user finished setup, in any of its ways. Until then every row is
+// held, whatever it says: nothing downloads by itself, as under Shut in, and
+// the health check waits. What the user asks for still downloads. Startup
+// opens setup until it is finished.
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
-bool HasChosen(const PrefService& local_state);
+bool SetupFinished(const PrefService& local_state);
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
-void SetChosen(PrefService& local_state);
+void FinishSetup(PrefService& local_state);
 
 // Results of the health check and of real fetches through the server.
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
@@ -163,7 +165,8 @@ void RecordCertificatesUpdated(PrefService& local_state, base::Time now);
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
 base::Time GetCertificatesUpdated(const PrefService& local_state);
 // Automatic certificate data more than kCertificatesStaleAfter old, for any
-// reason. A row set to On request is never stale: its user updates it.
+// reason. A row set to On request is never stale: its user updates it. Nor is
+// one held until setup is finished.
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
 bool CertificatesStale(const PrefService& local_state, base::Time now);
 // When the data turns stale, if it isn't yet.

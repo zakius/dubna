@@ -9,6 +9,7 @@
 #include "base/at_exit.h"
 #include "base/i18n/icu_util.h"
 #include "base/memory/scoped_refptr.h"
+#include "build/build_config.h"
 #include "components/prefs/in_memory_pref_store.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/pref_service.h"
@@ -48,7 +49,42 @@ TEST_F(BrowserTrafficTest, DefaultIsDirect) {
   EXPECT_EQ(GetRoute(prefs(), Row::kBangs), Route::kProxy);
   EXPECT_EQ(GetRoute(prefs(), Row::kBrowserUpdates), Route::kDirect);
   EXPECT_FALSE(NeedsServer(prefs(), kRows));
-  EXPECT_FALSE(HasChosen(prefs()));
+  EXPECT_FALSE(SetupFinished(prefs()));
+}
+
+// Until setup is finished every row is held, as under Shut in, whatever it
+// says; then the rows apply.
+TEST_F(BrowserTrafficTest, RowsWaitForSetup) {
+  RecordDrmNeeded(prefs());
+  for (Row row : kRows) {
+    EXPECT_FALSE(FetchesAutomatically(prefs(), row));
+  }
+  const base::Time now = base::Time::Now();
+  RecordCertificatesUpdated(prefs(), now);
+  EXPECT_FALSE(CertificatesStale(prefs(), now + base::Days(30)));
+  EXPECT_FALSE(CertificatesStaleAt(prefs(), now));
+  FinishSetup(prefs());
+  EXPECT_TRUE(SetupFinished(prefs()));
+  for (Row row : kRows) {
+    // Bangs go only through the server, which isn't set.
+    EXPECT_EQ(FetchesAutomatically(prefs(), row), row != Row::kBangs)
+        << RowName(row);
+  }
+  EXPECT_TRUE(CertificatesStale(prefs(), now + base::Days(30)));
+}
+
+// oganesson's setup recorded only the browser traffic choice: a desktop
+// profile that made it has finished setup.
+TEST_F(BrowserTrafficTest, AnEarlierChoiceFinishedSetup) {
+  prefs().SetBoolean("browser_traffic.chosen", true);
+  SetLocalState(&prefs());
+  SetLocalState(nullptr);
+#if BUILDFLAG(IS_ANDROID)
+  EXPECT_FALSE(SetupFinished(prefs()));
+#else
+  EXPECT_TRUE(SetupFinished(prefs()));
+#endif
+  EXPECT_FALSE(prefs().GetBoolean("browser_traffic.chosen"));
 }
 
 TEST_F(BrowserTrafficTest, PresetsAreDerived) {
@@ -133,6 +169,7 @@ TEST_F(BrowserTrafficTest, ProxyURLsAreOnTheServer) {
 // Without a valid server a proxied row has no URL at all: never direct, never
 // Helium's own server.
 TEST_F(BrowserTrafficTest, NoFallback) {
+  FinishSetup(prefs());
   ApplyPreset(prefs(), Preset::kThroughServer, kRows);
   for (const char* server : {"", "not a url", "http://example.org",
                              "https://services.helium.imput.net:bad"}) {
@@ -154,6 +191,7 @@ TEST_F(BrowserTrafficTest, NoFallback) {
 // DRM's Automatic waits for the first page that needs it, then stays on, as
 // On request stays off.
 TEST_F(BrowserTrafficTest, DrmWaitsForAPage) {
+  FinishSetup(prefs());
   EXPECT_FALSE(DrmNeeded(prefs()));
   EXPECT_FALSE(FetchesAutomatically(prefs(), Row::kDrm));
   RecordDrmNeeded(prefs());
@@ -168,6 +206,7 @@ TEST_F(BrowserTrafficTest, DrmWaitsForAPage) {
 }
 
 TEST_F(BrowserTrafficTest, OnlyAutomaticCertificateDataTurnsStale) {
+  FinishSetup(prefs());
   const base::Time now = base::Time::Now();
   RecordCertificatesUpdated(prefs(), now);
   EXPECT_FALSE(CertificatesStale(prefs(), now + base::Hours(23)));
