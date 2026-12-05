@@ -7,6 +7,8 @@
 #   ships has no address for it, nor for most lists.
 # - Through the server: the server's catalog; if the server doesn't answer, the bundled catalog
 #   without its remote addresses, so uBO blocks with its bundled lists and nothing goes direct.
+#   uBO's debugAssetsJson developer setting can't bring the bundled catalog, with the lists' own
+#   addresses, in either.
 # - On request (Shut in), idle, or waiting for setup: an update that an earlier automatic row
 #   scheduled doesn't run, and until the first request the managed storage holds the lists: a
 #   list uBO doesn't bundle waits (on first start uBO picks AdGuard Mobile, and a regional list
@@ -99,6 +101,22 @@
      if ( contentURLs.length === 0 && reIsExternalPath.test(assetKey) ) {
          assetDetails.content = 'filters';
          contentURLs.push(assetKey);
+@@ -1418,7 +1463,14 @@
+     remoteServerFriendly = updaterAuto;
+ 
+     let result;
+-    if ( assetKey !== 'assets.json' || µb.hiddenSettings.debugAssetsJson !== true ) {
++    // dubna: debugAssetsJson's catalog is the bundled one, with the
++    // lists' own addresses: a catalog that browser traffic sets (the
++    // server's, or the placeholder) keeps it out, so nothing goes direct.
++    if (
++        assetKey !== 'assets.json' ||
++        µb.hiddenSettings.debugAssetsJson !== true ||
++        µb.assetsBootstrapLocation
++    ) {
+         result = await getRemote(assetKey, { favorOrigin: updaterAuto === false });
+     } else {
+         result = await assets.fetchText(µb.assetsJsonPath);
 --- a/third_party/ublock/js/start.js
 +++ b/third_party/ublock/js/start.js
 @@ -483,12 +483,29 @@
