@@ -1591,10 +1591,10 @@
 "b": "both",
 "o": "Helium",
 "a": "Extensions & uBlock",
-"p": "helium/core/ublock-dns-uncloaking · tennessine/ublock-dns-compat",
+"p": "helium/core/ublock-dns-uncloaking",
 "w": "Gives uBlock Origin a DNS lookup tool, so it can block trackers that hide behind a site's own subdomain, as in Firefox. It follows your Secure DNS and proxy settings.",
 "s": "on",
-"n": "tennessine fits it to the uBlock Origin it installs, which isn't a component as in Helium",
+"n": "",
 "own": 0,
 "t": "CNAME uncloaking for uBlock Origin"
 },
@@ -3679,14 +3679,15 @@
 "own": 1
 },
 {
-"b": "og",
-"o": "oganesson",
+"b": "both",
+"o": "dubna",
 "a": "Extensions & uBlock",
-"p": "oganesson/core/ublock-assets-update",
-"w": "The built-in uBlock Origin refreshes its filter list catalog from GitHub directly, so lists stay current with Helium's services off.",
+"p": "dubna/patches/ublock-lists",
+"w": "uBlock Origin is built in and can be turned off, not removed. Its filter lists follow Browser traffic's content-blocker row: straight from the list authors, through your own server, or only when you ask, with Update filter lists now. Until setup is finished, and whenever its lists can't be fetched, it runs on the lists it comes with. Its debugAssetsJson developer setting can't bring direct addresses into your server's list catalog.",
 "s": "on",
 "n": "",
-"own": 1
+"own": 1,
+"t": "uBlock Origin's lists under Browser traffic"
 },
 {
 "b": "og",
@@ -4233,7 +4234,7 @@
 "o": "dubna",
 "a": "Network & security",
 "p": "dubna/patches/browser-traffic",
-"w": "Decides what the browser downloads by itself and which way each kind goes: certificate security data, DRM, Chrome Web Store extensions and uBlock Origin's filter lists, plus a few rows only one browser has. Each goes direct to its source or through your own helium-services server, automatically or only when you ask, never to Helium's server; a row set to your server never falls back to direct. By default everything goes direct and stays current, but DRM waits for the first site that asks for it, and update checks send no pings.",
+"w": "Decides what the browser downloads by itself and which way each kind goes: certificate security data, DRM, Chrome Web Store extensions and uBlock Origin's filter lists, plus a few rows only one browser has. Each goes direct to its source or through your own helium-services server, automatically or only when you ask, never to Helium's server; a row set to your server never falls back to direct. Nothing goes until setup is finished. Then, by default, everything goes direct and stays current, but DRM waits for the first site that asks for it, and update checks send no pings.",
 "s": "on",
 "n": "",
 "own": 1,
@@ -4266,7 +4267,29 @@
 "o": "oganesson",
 "a": "Settings & flags",
 "p": "oganesson/settings/setup-page",
-"w": "oganesson's own setup at chrome://settings/setup opens on a first start: Welcome, Import, Firefox Sync, Browser traffic, Google features, Search, Tabs, Passwords, Privacy extras, Default browser and Done. Every step but Welcome and Browser traffic can be skipped. Google features has switches for Google Lens, page translation, casting and push messages from closed sites, all off, each setting the same pref as Settings. Settings > About runs it again.",
+"w": "oganesson's own setup at chrome://settings/setup opens on a first start, and once for a profile from before it, with only the new choices. Welcome offers Use defaults, Paranoid mode (Shut in, every privacy option on) or Next: Import, Firefox Sync, Browser traffic, Google features, Search, Tabs, Passwords, Privacy, Default browser and Done, each step with Keep these choices and finish. Until it is finished, the browser downloads nothing by itself. Google features' switches are all off. Settings > About runs it again.",
+"s": "on",
+"n": "",
+"own": 1,
+"t": "Setup on first start"
+},
+{
+"b": "og",
+"o": "oganesson",
+"a": "Settings & flags",
+"p": "oganesson/settings/privacy-opt-ins",
+"w": "Setup's Privacy step and Settings > Privacy and security have four switches: block third-party cookies and hide your local IP address from WebRTC, both on from the start as in Helium, send Do Not Track, and open links from other apps in incognito. Use defaults puts them back; Paranoid mode turns them all on.",
+"s": "on",
+"n": "",
+"own": 1,
+"t": "Privacy switches in setup"
+},
+{
+"b": "ts",
+"o": "tennessine",
+"a": "Settings & flags",
+"p": "tennessine/setup",
+"w": "tennessine's setup, as oganesson's, in Settings' own screens, opens over the first tab until it is finished: Use defaults, Paranoid mode (Shut in, every privacy option on), or a choice per page, Browser traffic then Privacy. Third-party cookies are blocked from the start; WebRTC's local address, Do Not Track and links from other apps in incognito stay off until you turn them on, in setup or in Settings. Until it is finished, the browser downloads nothing by itself.",
 "s": "on",
 "n": "",
 "own": 1,
@@ -4635,17 +4658,6 @@
 "n": "",
 "own": 1,
 "t": "Open new windows side by side"
-},
-{
-"b": "ts",
-"o": "tennessine",
-"a": "Extensions & uBlock",
-"p": "tennessine/ublock-installer",
-"w": "On first run the browser downloads Helium's uBlock Origin build, checks it against a fixed SHA-256 checksum and installs it as an extension with Helium's extension ID, so its settings carry over.",
-"s": "on",
-"n": "",
-"own": 1,
-"t": "uBlock Origin on first run"
 },
 {
 "b": "ts",
