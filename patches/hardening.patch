@@ -1,0 +1,135 @@
+# The hardening opt-ins (src/chrome/browser/hardening): off by default, on setup's hardening page
+# and in Settings, each browser's own UI. Their Local State prefs register here, and the features
+# they turn on register at startup before Chromium's own overrides, so the command line still
+# wins: every site and origin in its own process; the cache, connections and HTTP sign-ins kept
+# per site; no payments or WebGPU, motion sensors refused and the battery status full and
+# charging (binder stubs here); HSTS for top-level navigations only and Certificate Transparency;
+# on Android, PartitionAlloc's memory tagging in every process, not permissive. The JIT switch is
+# the JavaScript optimizer setting's default: a Block the user sets runs a site without JIT
+# (src/chrome/browser/content_settings/javascript_optimizer_jit.h), and a renderer
+# started without JIT gets no new executable memory from seccomp-bpf
+# (src/sandbox/policy/linux/dynamic_code_linux.h), as Windows' ACG already does for it.
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1065,6 +1065,7 @@
+     ":browser_process_impl",
+     "//chrome/browser/app_links/platform",
+     "//chrome/browser/containers/platform",
++    "//chrome/browser/hardening",
+     ":browser_process_platform_part",
+     ":buildflags",
+     ":chained_back_navigation_tracker",
+--- a/chrome/browser/chrome_browser_field_trials.cc
++++ b/chrome/browser/chrome_browser_field_trials.cc
+@@ -16,6 +16,7 @@
+ #include "base/strings/string_util.h"
+ #include "base/time/time.h"
+ #include "build/build_config.h"
++#include "chrome/browser/hardening/hardening.h"
+ #include "chrome/browser/metrics/chrome_browser_sampling_trials.h"
+ #include "chrome/browser/metrics/chrome_metrics_service_accessor.h"
+ #include "chrome/browser/metrics/chrome_metrics_service_client.h"
+@@ -125,6 +126,8 @@
+ 
+ void ChromeBrowserFieldTrials::RegisterFeatureOverrides(
+     base::FeatureList* feature_list) {
++  // dubna: the hardening opt-ins, before Chromium's own overrides.
++  hardening::RegisterFeatureOverrides(local_state_, feature_list);
+   variations::FeatureOverrides feature_overrides(*feature_list);
+ 
+ #if BUILDFLAG(IS_ANDROID)
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -82,6 +82,7 @@
+ #include "chrome/browser/chrome_content_browser_client_parts.h"
+ #include "chrome/browser/content_settings/cookie_settings_factory.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
++#include "chrome/browser/content_settings/javascript_optimizer_jit.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service_factory.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_url_loader_factory_interceptor.h"
+@@ -8490,6 +8491,10 @@
+     const GURL& site_url) {
+   Profile* profile = Profile::FromBrowserContext(browser_context);
+   auto* map = HostContentSettingsMapFactory::GetForProfile(profile);
++  // dubna: the JavaScript optimizer setting's Block runs the site without JIT.
++  if (javascript_optimizer_jit::IsJitOffForSite(map, site_url)) {
++    return true;
++  }
+   // Special case to determine if any policy is set.
+   if (map && site_url.is_empty()) {
+     return map->GetDefaultContentSetting(ContentSettingsType::JAVASCRIPT_JIT,
+--- a/chrome/browser/chrome_content_browser_client_receiver_bindings.cc
++++ b/chrome/browser/chrome_content_browser_client_receiver_bindings.cc
+@@ -16,6 +16,7 @@
+ #include "chrome/browser/chrome_content_browser_client_parts.h"
+ #include "chrome/browser/content_settings/content_settings_manager_delegate.h"
+ #include "chrome/browser/facilitated_payments/facilitated_payments_driver_binder.h"
++#include "chrome/browser/hardening/hardening.h"
+ #include "chrome/browser/headless/headless_mode_util.h"
+ #include "chrome/browser/net/net_error_tab_helper.h"
+ #include "chrome/browser/net_benchmarking.h"
+@@ -351,6 +352,8 @@
+     mojo::BinderMapWithContext<content::RenderFrameHost*>* map) {
+   chrome::internal::PopulateChromeFrameBinders(map, render_frame_host);
+   chrome::internal::PopulateChromeWebUIFrameBinders(map, render_frame_host);
++  // dubna: the hardening opt-ins' battery stub.
++  hardening::PopulateFrameBinders(render_frame_host, map);
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   if (!render_frame_host->GetSiteInstance()->GetSecurityPrincipal().SchemeIs(
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -38,6 +38,7 @@
+ #include "chrome/browser/glic/glic_pref_names.h"
+ #include "chrome/browser/glic/suggestions/contextual_cueing_prefs.h"
+ #include "chrome/browser/gpu/gpu_mode_manager.h"
++#include "chrome/browser/hardening/hardening.h"
+ #include "chrome/browser/hid/hid_policy_allowed_devices.h"
+ #include "chrome/browser/intranet_redirect_detector.h"
+ #include "chrome/browser/lifetime/browser_shutdown.h"
+@@ -1727,6 +1728,7 @@
+ #endif
+   autofill::prefs::RegisterLocalStatePrefs(registry);
+   browser_traffic::RegisterLocalStatePrefs(registry);
++  hardening::RegisterLocalStatePrefs(registry);
+   breadcrumbs::RegisterPrefs(registry);
+   browser_shutdown::RegisterPrefs(registry);
+   BrowserProcessImpl::RegisterPrefs(registry);
+--- a/sandbox/policy/BUILD.gn
++++ b/sandbox/policy/BUILD.gn
+@@ -28,6 +28,13 @@
+     "//sandbox/policy/mojom",
+   ]
+   public_deps = [ "//sandbox:common" ]
++  # dubna: no new executable memory in a renderer started without JIT.
++  if (is_android || is_linux || is_chromeos) {
++    sources += [
++      "linux/dynamic_code_linux.cc",
++      "linux/dynamic_code_linux.h",
++    ]
++  }
+   if (is_android) {
+     sources += [
+       "linux/bpf_base_policy_linux.cc",
+--- a/sandbox/policy/linux/bpf_renderer_policy_linux.cc
++++ b/sandbox/policy/linux/bpf_renderer_policy_linux.cc
+@@ -15,6 +15,7 @@
+ #include "sandbox/linux/seccomp-bpf-helpers/syscall_sets.h"
+ #include "sandbox/linux/system_headers/linux_prctl.h"
+ #include "sandbox/linux/system_headers/linux_syscalls.h"
++#include "sandbox/policy/linux/dynamic_code_linux.h"
+ #include "sandbox/policy/linux/sandbox_linux.h"
+ 
+ // TODO(vignatti): replace the local definitions below with #include
+@@ -62,6 +63,10 @@
+ RendererProcessPolicy::~RendererProcessPolicy() = default;
+ 
+ ResultExpr RendererProcessPolicy::EvaluateSyscall(int sysno) const {
++  // dubna: no new executable memory if the browser started it without JIT.
++  if (RestrictsDynamicCode(sysno)) {
++    return RestrictDynamicCode(sysno, BPFBasePolicy::EvaluateSyscall(sysno));
++  }
+   switch (sysno) {
+     // The baseline policy allows __NR_clock_gettime. Allow
+     // clock_getres() for V8. crbug.com/329053.
