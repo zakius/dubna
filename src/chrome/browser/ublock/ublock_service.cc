@@ -76,6 +76,12 @@ UBlockService::UBlockService(Profile* profile) : profile_(profile) {
   base::RepeatingClosure changed = base::BindRepeating(
       &UBlockService::OnManagedStateChanged, base::Unretained(this));
   if (PrefService* local_state = browser_traffic::GetLocalState()) {
+    // Until setup is finished, the lists wait for its own button: a request
+    // from before (an earlier build's, or one from a setup left unfinished)
+    // doesn't count.
+    if (!browser_traffic::SetupFinished(*local_state)) {
+      profile->GetPrefs()->ClearPref(extensions::kUBlockListsUpdateRequestPref);
+    }
     traffic_registrar_.Init(local_state);
     browser_traffic::AddObserver(traffic_registrar_, changed,
                                  base::DoNothing());

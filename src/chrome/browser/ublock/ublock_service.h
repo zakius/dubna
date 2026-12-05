@@ -43,11 +43,12 @@ void BeforeAdd(Profile* profile);
 // (helium/core/ublock-install-as-component). This service, one per profile,
 // reloads it when browser traffic's content-blocker row changes, setup is
 // finished, or the lists are to update: uBO reads all of it from its managed
-// storage when it starts (extensions/browser/api/storage/
+// storage when it starts (extensions/browser/api/storage/ublock/
 // ublock_managed_storage.h). It forgets the last request when the row stops
-// downloading automatically (on request, idle, or held for setup), where the
-// lists wait for a new one. It also records that uBO was installed, which
-// BeforeAdd() reads, and turns a removed copy off.
+// downloading automatically (on request, idle, or held for setup), and when
+// the browser starts before setup is finished: the lists wait for a new one.
+// It also records that uBO was installed, which BeforeAdd() reads, and turns
+// a removed copy off.
 class UBlockService : public KeyedService {
  public:
   explicit UBlockService(Profile* profile);
