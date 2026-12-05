@@ -4240,6 +4240,17 @@
 "t": "Browser traffic"
 },
 {
+"b": "both",
+"o": "dubna",
+"a": "Network & security",
+"p": "dubna/patches/hardening",
+"w": "Hardening switches, all off by default, in Privacy settings and on a page of the first-run setup, whose Paranoid mode turns them all on. Every site, and every origin in it, runs in a process of its own. The cache, connections and HTTP sign-ins are kept apart for each site you visit. Sites get no motion sensors, web payments or WebGPU, and the battery always reads full and charging. HSTS applies only to the pages you open, so sites can't use it to recognize you, and certificates must be in the public Certificate Transparency logs. JavaScript runs without JIT, as the default of the \"JavaScript optimization & security\" site setting, where you can allow single sites; a page without JIT can't make new executable memory either (a seccomp rule, as Vanadium has). On Android, memory tagging (MTE) checks every process on devices that have it. Most switches apply after a restart, which the page offers.",
+"s": "off",
+"n": "oganesson enforces Certificate Transparency without the switch",
+"own": 1,
+"t": "Hardening"
+},
+{
 "b": "og",
 "o": "oganesson",
 "a": "Network & security",
@@ -4266,11 +4277,22 @@
 "o": "oganesson",
 "a": "Settings & flags",
 "p": "oganesson/settings/setup-page",
-"w": "oganesson's own setup at chrome://settings/setup opens on a first start: Welcome, Import, Firefox Sync, Browser traffic, Google features, Search, Tabs, Passwords, Privacy extras, Default browser and Done. Every step but Welcome and Browser traffic can be skipped. Google features has switches for Google Lens, page translation, casting and push messages from closed sites, all off, each setting the same pref as Settings. Settings > About runs it again.",
+"w": "oganesson's own setup at chrome://settings/setup opens on a first start: Welcome, Import, Firefox Sync, Browser traffic, Google features, Search, Tabs, Passwords, Privacy extras, Hardening, Default browser and Done. Every step but Welcome and Browser traffic can be skipped. Google features has switches for Google Lens, page translation, casting and push messages from closed sites, all off, each setting the same pref as Settings. Settings > About runs it again.",
 "s": "on",
 "n": "",
 "own": 1,
 "t": "Setup on first start"
+},
+{
+"b": "og",
+"o": "oganesson",
+"a": "Settings & flags",
+"p": "oganesson/settings/hardening-settings",
+"w": "The hardening switches at the end of Settings > Privacy and security, with a restart button while a change waits for one.",
+"s": "off",
+"n": "",
+"own": 1,
+"t": "Hardening settings"
 },
 {
 "b": "og",
@@ -4731,6 +4753,17 @@
 "s": "off",
 "n": "",
 "own": 1
+},
+{
+"b": "ts",
+"o": "tennessine",
+"a": "Settings & flags",
+"p": "tennessine/hardening",
+"w": "Settings > Privacy and security > Hardening, after the JavaScript optimizer row, with Restart now while a change waits for a restart. Setup's last page has the same switches.",
+"s": "off",
+"n": "",
+"own": 1,
+"t": "Hardening settings"
 },
 {
 "b": "ts",
