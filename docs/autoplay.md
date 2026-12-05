@@ -8,7 +8,7 @@ Both browsers have an Autoplay site setting with Firefox's three choices: in oga
 | Block audio | `ASK` | Chromium's own policy: muted video, and media with sound once the user interacted with the site, also on a page opened from it, and on sites with high media engagement. As with Block audio and video, an extension's script or message isn't interaction. |
 | Block audio and video (default) | `BLOCK` | Nothing, muted media included. |
 
-Exceptions for a site are Allow or Block, set on the Autoplay page or in the site's permissions. The setting of the top-level site applies to all its frames. A changed setting applies to the next page loaded, not to pages already open.
+Exceptions for a site are Allow or Block; there is no Block audio exception. In oganesson they are set on the Autoplay page or in the site's permissions, in tennessine on the Autoplay page (below). The setting of the top-level site applies to all its frames. A changed setting applies to the next page loaded, not to pages already open.
 
 ## Block audio and video
 
@@ -18,7 +18,7 @@ A media element, Web Audio (`AudioContext`) and speech synthesis start only afte
 - switching to the tab or focusing it;
 - media engagement (sites where you often play media), and a Sound "Allow" exception.
 
-Media started from browser UI counts as user input: the global media controls, Picture-in-Picture controls, media keys and Android's media notification reach the page as a user activation. An extension's script or message doesn't, even when it carries the activation of a click elsewhere: Chromium lets an extension keep a click's activation for 5 seconds and pass it to the pages it messages or injects script into. uBlock Origin injects its scriptlets into a YouTube tab opened by middle-click while it holds that click's activation, which would otherwise start the video as soon as the tab shows.
+Media started from browser UI counts as user input: the global media controls, Picture-in-Picture controls and media keys reach the page as a user activation. An extension's script or message doesn't, even when it carries the activation of a click elsewhere: Chromium lets an extension keep a click's activation for 5 seconds and pass it to the pages it messages or injects script into. uBlock Origin injects its scriptlets into a YouTube tab opened by middle-click while it holds that click's activation, which would otherwise start the video as soon as the tab shows.
 
 A same-document navigation, as YouTube makes when you click a video in a YouTube tab you already used, keeps the document and so its activation: the next video plays even when it starts after the click's 5-second transient activation has ended.
 
@@ -47,6 +47,6 @@ Limits:
 Paths above are in this repo; both browsers copy `src/` into their tree and apply `patches/autoplay-setting.patch`. Each browser has its own settings page, with Chromium's radio group and exception lists:
 
 - oganesson: `src/chrome/browser/resources/settings/site_settings/autoplay_page.ts` (`patches/oganesson/settings/autoplay-settings.patch`). `tools/e2e/test_autoplay.py` covers the three choices, an exception and the settings page with local pages.
-- tennessine: a tri-state category of Android's site settings (`patches/tennessine/autoplay-settings.patch`), with Allow and Block exceptions on the Autoplay page and in a site's permissions. `tools/autoplay_test.py` covers the three choices, set on the page, and an exception, on the emulator.
+- tennessine: a tri-state category of Android's site settings (`patches/tennessine/autoplay-settings.patch`). "Add site exception" on the Autoplay page adds an Allow exception, or a Block one when the default is Allow; a site with an exception shows it as a switch in its permissions. Android's dialog takes a host or domain, not a port. `tools/autoplay_test.py` covers the three choices, set on the page, tap to play, and an exception, on the emulator.
 
 Real YouTube isn't part of the tests.
