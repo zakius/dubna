@@ -1,0 +1,54 @@
+# A cross-origin referrer is trimmed to its origin, whatever the page's referrer policy, as
+# Firefox's network.http.referer.XOriginTrimmingPolicy 2 does: unsafe-url and
+# no-referrer-when-downgrade no longer send a page's path and query to other sites. Blink's
+# GenerateReferrer() decides a page's requests; net's ComputeReferrerForPolicy() the browser's,
+# and the referrer again at each redirect. URLRequest::StartJob() fails a request whose first
+# referrer differs from what ComputeReferrerForPolicy() gives, so it trims the referrer before
+# that check: a whole one that browser code set (a resumed download, DevTools'
+# Fetch.continueRequest) is trimmed, and the request goes on.
+--- a/net/url_request/url_request.cc
++++ b/net/url_request/url_request.cc
+@@ -757,7 +757,14 @@
+   maybe_sent_cookies_.clear();
+   maybe_stored_cookies_.clear();
+ 
++  // dubna: a referrer to another origin is trimmed to its origin before the
++  // check below, which would fail the request of browser code that set it
++  // whole instead (see ComputeReferrerForPolicy()).
+   GURL referrer_url(referrer_);
++  if (referrer_url.is_valid() && !url::IsSameOriginWith(referrer_url, url())) {
++    referrer_ = url::Origin::Create(referrer_url).GetURL().spec();
++    referrer_url = GURL(referrer_);
++  }
+   bool same_origin_for_metrics;
+ 
+   if (referrer_url !=
+--- a/net/url_request/url_request_job.cc
++++ b/net/url_request/url_request_job.cc
+@@ -339,6 +339,11 @@
+ 
+   bool same_origin = url::IsSameOriginWith(original_referrer, destination);
+ 
++  // dubna: a cross-origin referrer is trimmed to its origin, whatever the
++  // policy, as Firefox's network.http.referer.XOriginTrimmingPolicy 2 does.
++  if (!same_origin)
++    should_strip_to_origin = true;
++
+   if (same_origin_out_for_metrics)
+     *same_origin_out_for_metrics = same_origin;
+ 
+--- a/third_party/blink/renderer/platform/weborigin/security_policy.cc
++++ b/third_party/blink/renderer/platform/weborigin/security_policy.cc
+@@ -135,6 +135,12 @@
+     final_referrer_url = get_referrer_origin();
+   }
+ 
++  // dubna: a cross-origin referrer is trimmed to its origin, whatever the
++  // policy, as net's URLRequestJob::ComputeReferrerForPolicy() does.
++  if (!SecurityOrigin::AreSameOrigin(final_referrer_url, url)) {
++    final_referrer_url = get_referrer_origin();
++  }
++
+   switch (referrer_policy_no_default) {
+     case network::mojom::ReferrerPolicy::kNever:
+       return Referrer(Referrer::NoReferrer(), referrer_policy_no_default);

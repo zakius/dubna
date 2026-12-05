@@ -9,6 +9,7 @@
 #include "base/functional/callback_helpers.h"
 #include "base/one_shot_event.h"
 #include "base/time/time.h"
+#include "base/values.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/browser_traffic/browser_traffic.h"
 #include "components/helium_services/extension_ids.h"
@@ -34,10 +35,29 @@ constexpr auto& kId = helium::kUBlockOriginComponentId;
 
 // uBO's version when it was last loaded, empty if it never was. tennessine's
 // installer of the downloaded copy set it too.
-constexpr char kInstalledVersionPref[] = "tennessine.ublock.installed_version";
+constexpr char kInstalledVersionPref[] = "ublock.installed_version";
 // BeforeAdd() found a copy the user had removed: it is to be turned off once
 // it loads.
-constexpr char kTurnOffPref[] = "tennessine.ublock.turn_off_removed_copy";
+constexpr char kTurnOffPref[] = "ublock.turn_off_removed_copy";
+
+// The prefs' names in tennessine's releases before they were shared: a
+// profile's values move to the names above when it starts, before
+// ComponentLoader adds uBO.
+constexpr std::pair<const char*, const char*> kRenamedPrefs[] = {
+    {"tennessine.ublock.installed_version", kInstalledVersionPref},
+    {"tennessine.ublock.turn_off_removed_copy", kTurnOffPref},
+    {"tennessine.ublock.lists_update_request",
+     extensions::kUBlockListsUpdateRequestPref},
+};
+
+void MoveRenamedPrefs(PrefService& prefs) {
+  for (const auto& [old_name, name] : kRenamedPrefs) {
+    if (const base::Value* value = prefs.GetUserPrefValue(old_name)) {
+      prefs.Set(name, value->Clone());
+      prefs.ClearPref(old_name);
+    }
+  }
+}
 
 bool ListsUpdateAutomatically() {
   const PrefService* local_state = browser_traffic::GetLocalState();
@@ -70,6 +90,7 @@ void BeforeAdd(Profile* profile) {
 }
 
 UBlockService::UBlockService(Profile* profile) : profile_(profile) {
+  MoveRenamedPrefs(*profile->GetPrefs());
   extensions::ExtensionSystem::Get(profile)->ready().Post(
       FROM_HERE, base::BindOnce(&UBlockService::OnExtensionsReady,
                                 weak_factory_.GetWeakPtr()));
@@ -100,6 +121,9 @@ void UBlockService::RegisterProfilePrefs(
   registry->RegisterStringPref(kInstalledVersionPref, std::string());
   registry->RegisterBooleanPref(kTurnOffPref, false);
   registry->RegisterInt64Pref(extensions::kUBlockListsUpdateRequestPref, 0);
+  registry->RegisterStringPref(kRenamedPrefs[0].first, std::string());
+  registry->RegisterBooleanPref(kRenamedPrefs[1].first, false);
+  registry->RegisterInt64Pref(kRenamedPrefs[2].first, 0);
 }
 
 void UBlockService::OnExtensionsReady() {
