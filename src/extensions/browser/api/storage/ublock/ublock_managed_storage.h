@@ -22,7 +22,7 @@ namespace extensions {
 // request to update uBO's lists (chrome/browser/ublock/ublock_service.h), 0
 // for none. uBO updates them once for each new value.
 inline constexpr char kUBlockListsUpdateRequestPref[] =
-    "tennessine.ublock.lists_update_request";
+    "ublock.lists_update_request";
 
 // What uBlock Origin's managed storage holds for a profile with `prefs`, which
 // uBO reads when it starts. Of browser traffic's content-blocker row
