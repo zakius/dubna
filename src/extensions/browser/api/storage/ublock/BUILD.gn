@@ -1,0 +1,22 @@
+# Copyright 2026 The tennessine Authors
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# What uBlock Origin reads of browser traffic from its managed storage
+# (ublock_managed_storage.h). A target of its own, so that the storage API
+# (dubna's ublock-lists.patch adds it to //extensions/browser/api/storage's
+# deps) and //chrome/browser/ublock can both use it.
+source_set("ublock") {
+  sources = [
+    "ublock_managed_storage.cc",
+    "ublock_managed_storage.h",
+  ]
+  deps = [
+    "//base",
+    "//components/browser_traffic",
+    "//components/helium_services",
+    "//components/prefs",
+    "//components/user_prefs",
+    "//content/public/browser",
+    "//url",
+  ]
+}

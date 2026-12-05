@@ -1,0 +1,245 @@
+# uBlock Origin's filter lists, the way browser traffic's content-blocker row routes them, in both
+# browsers. Helium's patches build uBO in as a component; this is around it.
+# - Its managed storage (src/extensions/browser/api/storage/ublock) carries the row: uBO reads it
+#   when it starts, and src/chrome/browser/ublock reloads uBO when the row changes, setup is
+#   finished or the lists are to update.
+# - Direct: uBO refreshes its catalog of lists (assets.json) from GitHub again: the package Helium
+#   ships has no address for it, nor for most lists.
+# - Through the server: the server's catalog; if the server doesn't answer, the bundled catalog
+#   without its remote addresses, so uBO blocks with its bundled lists and nothing goes direct.
+# - On request (Shut in), idle, or waiting for setup: an update that an earlier automatic row
+#   scheduled doesn't run, and until the first request the managed storage holds the lists: a
+#   list uBO doesn't bundle waits (on first start uBO picks AdGuard Mobile, and a regional list
+#   for the browser's language, which only their authors host), and uBO doesn't ask the server
+#   for its catalog.
+# - "Update filter lists now" (Settings and setup): a new request in the managed storage updates
+#   the lists once, as uBO's own Update now does, under Shut in too.
+# - uBO can be turned off, not removed (Helium keeps its components installed): a copy the user
+#   removed while tennessine let them comes back turned off.
+--- a/third_party/ublock/assets/assets.json
++++ b/third_party/ublock/assets/assets.json
+@@ -3,6 +3,7 @@
+ 		"content": "internal",
+ 		"updateAfter": 13,
+ 		"contentURL": [
++			"https://raw.githubusercontent.com/imputnet/uBlock/refs/heads/main/assets/assets.json",
+ 			"assets/assets.json"
+ 		]
+ 	},
+--- a/third_party/ublock/js/assets.js
++++ b/third_party/ublock/js/assets.js
+@@ -526,6 +526,23 @@
+ const assetSourceRegistryKeyFor = location =>
+     `assetSourceRegistry:${location}`;
+ 
++// dubna: the catalog `json` with only the copies uBO bundles.
++function bundledOnly(json) {
++    try {
++        const dict = JSON.parse(json);
++        for ( const entry of Object.values(dict) ) {
++            entry.contentURL = [ entry.contentURL ].flat().filter(url =>
++                typeof url === 'string' && reIsExternalPath.test(url) === false
++            );
++            delete entry.cdnURLs;
++            delete entry.patchURLs;
++        }
++        return JSON.stringify(dict);
++    } catch {
++        return '';
++    }
++}
++
+ function getAssetSourceRegistry() {
+     if ( assetSourceRegistryPromise === undefined ) {
+         const location = µb.assetsBootstrapLocation || µb.assetsJsonPath;
+@@ -542,8 +559,28 @@
+             }
+             // Unkeyed registry of older versions, from any location
+             cacheStorage.remove('assetSourceRegistry');
+-            return assets.fetchText(location).then(details => {
++            // dubna: while browser traffic holds the lists (storage.js),
++            // the server isn't asked either.
++            const held = µb.listsHeld === true &&
++                Boolean(µb.assetsBootstrapLocation);
++            const fetched = held
++                ? Promise.resolve({ content: '' })
++                : assets.fetchText(location);
++            return fetched.then(details => {
+                 if ( details.content !== '' ) { return details; }
++                // dubna: in place of the catalog of a server that browser
++                // traffic set and that didn't answer or is held, the bundled
++                // one, kept apart, with only the lists uBO bundles: nothing
++                // goes direct.
++                if ( µb.assetsBootstrapLocation ) {
++                    assetSourceRegistryKey = assetSourceRegistryKeyFor(
++                        `${µb.assetsJsonPath}#bundled`
++                    );
++                    return assets.fetchText(µb.assetsJsonPath).then(bundled => {
++                        bundled.content = bundledOnly(bundled.content);
++                        return bundled;
++                    });
++                }
+                 assetSourceRegistryKey =
+                     assetSourceRegistryKeyFor(µb.assetsJsonPath);
+                 return assets.fetchText(µb.assetsJsonPath);
+@@ -961,7 +998,15 @@
+ 
+     assetDetails = assetRegistry[assetKey] || {};
+ 
+-    const contentURLs = getContentURLs(assetKey, options);
++    let contentURLs = getContentURLs(assetKey, options);
++    // dubna: while browser traffic holds the lists (on request, idle or
++    // waiting for setup, and no request yet: storage.js), a list uBO doesn't
++    // bundle (on first start it picks AdGuard Mobile, and a regional list for
++    // the browser's language) waits for "Update filter lists now", or the
++    // dashboard's Update now. A list the user adds by address loads.
++    if ( µb.listsHeld === true ) {
++        contentURLs = contentURLs.filter(url => reIsExternalPath.test(url) === false);
++    }
+     if ( contentURLs.length === 0 && reIsExternalPath.test(assetKey) ) {
+         assetDetails.content = 'filters';
+         contentURLs.push(assetKey);
+--- a/third_party/ublock/js/start.js
++++ b/third_party/ublock/js/start.js
+@@ -483,12 +483,29 @@
+         });
+     }
+ 
++    // dubna: browser traffic's "Update filter lists now" reloads uBO with
++    // a new request in its managed storage (storage.js). Each one updates the
++    // lists once, as the dashboard's Update now does, whatever autoUpdate says.
++    if ( µb.listsUpdateRequest !== undefined ) {
++        const bin = await vAPI.storage.get('listsUpdateRequest');
++        if ( bin?.listsUpdateRequest !== µb.listsUpdateRequest ) {
++            vAPI.storage.set({ listsUpdateRequest: µb.listsUpdateRequest });
++            µb.scheduleAssetUpdater({ now: true, fetchDelay: 100, auto: true });
++        }
++    }
++
+     // Process alarm queue
+     while ( µb.alarmQueue.length !== 0 ) {
+         const what = µb.alarmQueue.shift();
+         ubolog(`Processing alarm event from suspended state: '${what}'`);
+         switch ( what ) {
+         case 'assetUpdater':
++            // dubna: an update scheduled while browser traffic's row was
++            // automatic doesn't run once it's on request.
++            if ( µb.userSettings.autoUpdate === false ) {
++                vAPI.alarms.clear('assetUpdater');
++                break;
++            }
+             µb.scheduleAssetUpdater({ auto: true, updateDelay: 2000, fetchDelay : 1000 });
+             break;
+         case 'createSelfie':
+--- a/third_party/ublock/js/storage.js
++++ b/third_party/ublock/js/storage.js
+@@ -1502,6 +1502,15 @@
+         µb.assetsBootstrapLocation = data.assetsBootstrapLocation;
+     }
+ 
++    // dubna: browser traffic's "Update filter lists now" (start.js), and
++    // whether the lists wait for it (assets.js).
++    if ( typeof data.listsUpdateRequest === 'string' ) {
++        µb.listsUpdateRequest = data.listsUpdateRequest;
++    }
++    if ( data.listsHeld === true ) {
++        µb.listsHeld = true;
++    }
++
+     if ( typeof data.userSettings === 'object' ) {
+         const µbus = this.userSettings;
+         const adminus = data.userSettings;
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -758,6 +758,8 @@
+     "//services/metrics/public/cpp:ukm_builders",
+     "//storage/browser",
+     "//third_party/ublock",
++    # dubna: ComponentLoader::AddUBlock().
++    "//chrome/browser/ublock",
+     "//third_party/zlib/google:zip",
+     "//ui/base/accelerators/global_accelerator_listener",
+     "//ui/base/unowned_user_data",
+--- a/chrome/browser/extensions/component_loader.cc
++++ b/chrome/browser/extensions/component_loader.cc
+@@ -33,6 +33,7 @@
+ #include "chrome/browser/extensions/glic_util.h"
+ #include "chrome/browser/extensions/profile_util.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ublock/ublock_service.h"
+ #include "chrome/common/channel_info.h"
+ #include "chrome/common/chrome_features.h"
+ #include "chrome/common/chrome_paths.h"
+@@ -644,6 +645,8 @@
+ }
+ 
+ void ComponentLoader::AddUBlock() {
++  // dubna: a copy the user removed comes back turned off.
++  ublock::BeforeAdd(profile_);
+   Add(IDR_UBLOCK_MANIFEST_JSON, base::FilePath(FILE_PATH_LITERAL("ublock")));
+ 
+   using namespace extension_l10n_util;
+--- a/chrome/browser/profiles/BUILD.gn
++++ b/chrome/browser/profiles/BUILD.gn
+@@ -1113,6 +1113,9 @@
+     ]
+   }
+ 
++  # dubna: around the built-in uBlock Origin.
++  deps += [ "//chrome/browser/ublock" ]
++
+   if (!is_android) {
+     deps += [
+       "//chrome/browser/password_manager/factories:startup_import_factory",
+--- a/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
++++ b/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
+@@ -270,6 +270,7 @@
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/tips/tips_service_factory.h"
+ #include "chrome/browser/translate/translate_ranker_factory.h"
++#include "chrome/browser/ublock/ublock_service.h"
+ #include "chrome/browser/ttc/core/ttc_keyed_service_factory.h"
+ #include "chrome/browser/ui/autofill/autofill_client_provider_factory.h"
+ #include "chrome/browser/ui/find_bar/find_bar_state_factory.h"
+@@ -1550,6 +1551,7 @@
+   unexportable_keys::UnexportableKeyProfileGarbageCollectionServiceFactory::
+       GetInstance();
+ #endif
++  ublock::UBlockServiceFactory::GetInstance();
+   UnifiedConsentServiceFactory::GetInstance();
+   universal_optout::UniversalOptOutServiceFactory::GetInstance();
+   RevokedPermissionsServiceFactory::GetInstance();
+--- a/extensions/browser/api/storage/BUILD.gn
++++ b/extensions/browser/api/storage/BUILD.gn
+@@ -67,4 +67,7 @@
+     "//extensions/common",
+     "//extensions/common/api",
+   ]
++
++  # dubna: what uBlock Origin reads of browser traffic.
++  deps += [ "//extensions/browser/api/storage/ublock" ]
+ }
+--- a/extensions/browser/api/storage/storage_frontend.cc
++++ b/extensions/browser/api/storage/storage_frontend.cc
+@@ -29,6 +29,7 @@
+ #include "extensions/browser/api/storage/local_value_store_cache.h"
+ #include "extensions/browser/api/storage/storage_area_namespace.h"
+ #include "extensions/browser/api/storage/storage_utils.h"
++#include "extensions/browser/api/storage/ublock/ublock_managed_storage.h"
+ #include "extensions/browser/event_router.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_system.h"
+@@ -278,6 +279,13 @@
+ 
+   if (success) {
+     get_result.data = result.PassSettings();
++    // dubna: what uBlock Origin reads of browser traffic.
++    if (storage_area == StorageAreaNamespace::kManaged) {
++      AddUBlockManagedStorage(browser_context_, extension_id,
++                              *get_result.data);
++    } else if (storage_area == StorageAreaNamespace::kLocal) {
++      ForgetUBlockManagedStorageCopy(extension_id, *get_result.data);
++    }
+   }
+ 
+   std::move(callback).Run(std::move(get_result));
