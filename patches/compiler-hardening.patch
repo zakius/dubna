@@ -1,0 +1,57 @@
+# Build-time hardening for every build of both browsers (tennessine#71): the strong stack protector
+# on Linux and Android, where Chromium has the plain one, and stack clash protection on Linux.
+# Clang has stack clash protection on by default for Android, except 32-bit ARM, which has none.
+# On Android's arm64, the shadow call stack that args.gn turns on (enable_shadow_call_stack)
+# applies there only, and keeps the stack protector beside it. Zeroed stack variables and -fwrapv
+# need no patch: Chromium has them on desktop (-ftrivial-auto-var-init=zero; -fno-strict-overflow
+# implies -fwrapv everywhere), and tennessine turns the first on in its args.gn. Windows already
+# has the strong stack protector (clang-cl's default /GS) and stack probes.
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -440,22 +440,19 @@
+     # --------------------------------
+     cflags += [ "-fno-strict-aliasing" ]  # See http://crbug.com/32204
+ 
+-    # Stack protection. ShadowCallStack and Stack protector address the same
+-    # problems. Therefore, we only enable one or the other. Clang advertises SCS
+-    # as a stronger alternative to StackProtector, so we give SCS precedence
+-    # over SP.
+-    if (enable_shadow_call_stack) {
++    # Stack protection. dubna: the shadow call stack on Android's arm64 only,
++    # so args.gn can turn it on for every toolchain of the build, and with the
++    # strong stack protector rather than without it: the shadow stack keeps the
++    # return addresses, the protector also catches an overflow into other
++    # locals.
++    if (enable_shadow_call_stack && is_android && current_cpu == "arm64") {
+       # On Aarch64, SCS requires the x18 register to be unused because it will
+       # hold a pointer to the shadow stack. For Android we know that Clang
+       # doesn't use x18 by default. On other OSs adding "-ffixed-x18" might be
+       # required.
+-      assert(is_android)
+-
+-      scs_parameters = [
+-        "-fsanitize=shadow-call-stack",
+-        "-fno-stack-protector",
+-      ]
++      scs_parameters = [ "-fsanitize=shadow-call-stack" ]
+       cflags += scs_parameters
++      cflags += [ "-fstack-protector-strong" ]
+       ldflags += scs_parameters
+     } else {
+       if (is_apple) {
+@@ -471,7 +468,14 @@
+       } else if (is_posix || is_fuchsia) {
+         if (current_os != "aix") {
+           # Not available on aix.
+-          cflags += [ "-fstack-protector" ]
++          cflags += [ "-fstack-protector-strong" ]
++        }
++
++        # dubna: stack clash protection probes a large stack frame page by
++        # page, so it can't step over the guard page below the stack. Clang
++        # has it on for Android already, and has none for 32-bit ARM.
++        if (is_linux && current_cpu != "arm") {
++          cflags += [ "-fstack-clash-protection" ]
+         }
+       }
+     }
