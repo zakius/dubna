@@ -18,6 +18,8 @@
 #   the lists once, as uBO's own Update now does, under Shut in too.
 # - uBO can be turned off, not removed (Helium keeps its components installed): a copy the user
 #   removed while tennessine let them comes back turned off.
+# - chrome://extensions says it was installed by default, as Chromium says of a built-in
+#   extension, instead of Helium's "Helium component" badge.
 --- a/third_party/ublock/assets/assets.json
 +++ b/third_party/ublock/assets/assets.json
 @@ -3,6 +3,7 @@
@@ -178,6 +180,20 @@
      "//third_party/zlib/google:zip",
      "//ui/base/accelerators/global_accelerator_listener",
      "//ui/base/unowned_user_data",
+--- a/chrome/browser/extensions/api/developer_private/extension_info_generator.cc
++++ b/chrome/browser/extensions/api/developer_private/extension_info_generator.cc
+@@ -799,8 +799,9 @@
+   // Location text.
+   int location_text = -1;
+   if (Manifest::IsUBlockComponent(extension.id())) {
+-    location_text = IDS_EXTENSIONS_INSTALL_LOCATION_HELIUM;
+-    info.location = developer::Location::kHeliumComponent;
++    // dubna: built in, as Chromium says of an extension installed by default,
++    // without Helium's badge.
++    info.location = developer::Location::kInstalledByDefault;
+   } else if (info.location == developer::Location::kUnknown) {
+     location_text = IDS_EXTENSIONS_INSTALL_LOCATION_UNKNOWN;
+   } else if (extension.location() ==
 --- a/chrome/browser/extensions/component_loader.cc
 +++ b/chrome/browser/extensions/component_loader.cc
 @@ -33,6 +33,7 @@
