@@ -26,6 +26,7 @@ constexpr char kServerAnsweredPref[] = "browser_traffic.server_answered";
 constexpr char kServerFailedPref[] = "browser_traffic.server_failed";
 constexpr char kCertificatesUpdatedPref[] =
     "browser_traffic.certificates_updated";
+constexpr char kDrmNeededPref[] = "browser_traffic.drm_needed";
 
 PrefService* g_local_state = nullptr;
 
@@ -162,6 +163,7 @@ void RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
   registry->RegisterTimePref(kServerAnsweredPref, base::Time());
   registry->RegisterTimePref(kServerFailedPref, base::Time());
   registry->RegisterTimePref(kCertificatesUpdatedPref, base::Time());
+  registry->RegisterBooleanPref(kDrmNeededPref, false);
 }
 
 void AddObserver(PrefChangeRegistrar& registrar,
@@ -256,7 +258,16 @@ bool IsIdle(const PrefService& local_state, Row row) {
 
 bool FetchesAutomatically(const PrefService& local_state, Row row) {
   return GetDownload(local_state, row) == Download::kAutomatic &&
-         !IsIdle(local_state, row);
+         !IsIdle(local_state, row) &&
+         (row != Row::kDrm || DrmNeeded(local_state));
+}
+
+void RecordDrmNeeded(PrefService& local_state) {
+  local_state.SetBoolean(kDrmNeededPref, true);
+}
+
+bool DrmNeeded(const PrefService& local_state) {
+  return local_state.GetBoolean(kDrmNeededPref);
 }
 
 Preset GetPreset(const PrefService& local_state, base::span<const Row> rows) {

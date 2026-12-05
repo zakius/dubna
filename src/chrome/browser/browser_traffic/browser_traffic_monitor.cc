@@ -14,8 +14,10 @@
 #include "base/functional/callback_helpers.h"
 #include "base/no_destructor.h"
 #include "base/scoped_observation.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
+#include "base/version.h"
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
@@ -27,6 +29,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/update_client/crx_update_item.h"
 #include "components/update_client/update_client_errors.h"
+#include "content/public/browser/cdm_registry.h"
 #include "net/base/load_flags.h"
 #include "net/http/http_response_headers.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
@@ -37,6 +40,10 @@
 
 #if BUILDFLAG(IS_WIN)
 #include "chrome/install_static/install_util.h"
+#endif
+
+#if BUILDFLAG(IS_LINUX)
+#include "chrome/browser/browser_traffic/platform/drm_restart_notice.h"
 #endif
 
 namespace browser_traffic {
@@ -104,6 +111,20 @@ class Monitor : public component_updater::ServiceObserver,
     if (!row) {
       return;
     }
+#if BUILDFLAG(IS_LINUX)
+    // Linux loads Widevine only at startup: its first install, however it
+    // came, needs a restart. At kUpdated the item already has the new
+    // version, so the events before it tell whether Widevine was missing.
+    if (*row == Row::kDrm && item.component) {
+      if (item.state != update_client::ComponentState::kUpdated) {
+        drm_missing_ =
+            item.component->version.CompareTo(base::Version("0.0.0.0")) <= 0;
+      } else if (drm_missing_) {
+        drm_missing_ = false;
+        ShowDrmRestartNotice();
+      }
+    }
+#endif
     bool fetched;
     switch (item.state) {
       case update_client::ComponentState::kUpToDate:
@@ -184,6 +205,9 @@ class Monitor : public component_updater::ServiceObserver,
     return manager ? manager->GetLoadedProfiles() : std::vector<Profile*>();
   }
 
+#if BUILDFLAG(IS_LINUX)
+  bool drm_missing_ = false;
+#endif
   PrefChangeRegistrar registrar_;
   base::RepeatingTimer health_timer_;
   base::OneShotTimer stale_timer_;
@@ -197,6 +221,63 @@ class Monitor : public component_updater::ServiceObserver,
 std::unique_ptr<Monitor>& TheMonitor() {
   static base::NoDestructor<std::unique_ptr<Monitor>> monitor;
   return *monitor;
+}
+
+#if BUILDFLAG(IS_WIN)
+// The longest pages wait for the Widevine one asked for (Windows): every
+// page's first answer about DRM waits with it.
+constexpr base::TimeDelta kDrmWait = base::Seconds(30);
+
+// Widevine's component is installed: registered with a version.
+bool DrmInstalled() {
+  auto* updater = g_browser_process->component_updater();
+  if (!updater) {
+    return false;
+  }
+  for (const component_updater::ComponentInfo& info :
+       updater->GetComponents()) {
+    if (info.id == ComponentsOf(Row::kDrm)[0]) {
+      return info.version.IsValid() &&
+             info.version.CompareTo(base::Version("0.0.0.0")) > 0;
+    }
+  }
+  return false;
+}
+
+// A new Widevine registers itself with the CDM registry, which ends the wait.
+void OnDrmUpdated(base::RepeatingClosure ready, bool updated) {
+  if (!updated || !DrmInstalled()) {
+    ready.Run();
+  }
+}
+#endif  // BUILDFLAG(IS_WIN)
+
+// The first page that asks for DRM (the EME API, for any key system): the
+// DRM row's Automatic starts now (RecordDrmNeeded()). On the desktop Widevine
+// downloads if it isn't there: Windows loads it as it arrives, so the page
+// waits for it; Linux loads it only at startup, and the monitor asks for a
+// restart. Android's MediaDrm provisions as the page needs it.
+void OnPageAsksForDrm(base::RepeatingClosure ready) {
+  PrefService* local_state = g_browser_process->local_state();
+  if (!local_state) {
+    ready.Run();
+    return;
+  }
+  RecordDrmNeeded(*local_state);
+#if !BUILDFLAG(IS_ANDROID)
+  if (FetchesAutomatically(*local_state, Row::kDrm)) {
+#if BUILDFLAG(IS_WIN)
+    if (!DrmInstalled()) {
+      UpdateComponentsNow(Row::kDrm, base::BindOnce(&OnDrmUpdated, ready));
+      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+          FROM_HERE, ready, kDrmWait);
+      return;
+    }
+#endif
+    UpdateComponentsNow(Row::kDrm);
+  }
+#endif
+  ready.Run();
 }
 
 void OnServerChecked(std::unique_ptr<network::SimpleURLLoader> loader,
@@ -242,6 +323,8 @@ std::vector<Row> ShownRows() {
 
 void StartMonitor() {
   TheMonitor() = std::make_unique<Monitor>();
+  content::CdmRegistry::GetInstance()->WaitBeforeFirstAnswer(
+      base::BindOnce(&OnPageAsksForDrm));
 }
 
 void StopMonitor() {
