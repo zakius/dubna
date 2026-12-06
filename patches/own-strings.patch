@@ -5,7 +5,7 @@
 # string renumbers nothing; its .pak files are packed into the locale .pak files with the rest.
 --- a/chrome/app/BUILD.gn
 +++ b/chrome/app/BUILD.gn
-@@ -107,11 +107,24 @@
+@@ -107,11 +107,28 @@
    output_dir = "$root_gen_dir/chrome"
    outputs = [ "grit/generated_resources.h" ]
  
@@ -24,7 +24,11 @@
 +  source = "oganesson_strings.grd"
 +  defines = chrome_grit_defines
 +  output_dir = "$root_gen_dir/chrome"
-+  outputs = [ "grit/oganesson_strings.h" ]
++  outputs = [
++    "grit/oganesson_strings.h",
++    "grit/oganesson_strings_map.cc",
++    "grit/oganesson_strings_map.h",
++  ]
 +}
 +
  if (is_android) {
