@@ -22,9 +22,9 @@ class PrefRegistrySyncable;
 
 namespace ublock {
 
-// Browser traffic's "Update filter lists now", for Settings and setup: uBlock
-// Origin updates its lists at once, as its own Update now does, the way the
-// content-blocker row routes them. It works whatever the row's Download
+// Browser traffic's "Update uBlock Origin's filter lists", for Settings and
+// setup: uBlock Origin updates its lists at once, as its own Update now does,
+// the way the content-blocker row routes them. It works whatever the row's Download
 // setting, which is how Shut in, and a browser waiting for setup, get fresh
 // lists only when the user asks. A uBO that is turned off updates them when
 // it is turned on.

@@ -14,7 +14,7 @@
 #   list uBO doesn't bundle waits (on first start uBO picks AdGuard Mobile, and a regional list
 #   for the browser's language, which only their authors host), and uBO doesn't ask the server
 #   for its catalog.
-# - "Update filter lists now" (Settings and setup): a new request in the managed storage updates
+# - "Update uBlock Origin's filter lists" (Settings and setup): a new request in the managed storage updates
 #   the lists once, as uBO's own Update now does, under Shut in too.
 # - uBO can be turned off, not removed (Helium keeps its components installed): a copy the user
 #   removed while tennessine let them comes back turned off.
@@ -95,7 +95,7 @@
 +    // dubna: while browser traffic holds the lists (on request, idle or
 +    // waiting for setup, and no request yet: storage.js), a list uBO doesn't
 +    // bundle (on first start it picks AdGuard Mobile, and a regional list for
-+    // the browser's language) waits for "Update filter lists now", or the
++    // the browser's language) waits for "Update uBlock Origin's filter lists", or the
 +    // dashboard's Update now. A list the user adds by address loads.
 +    if ( µb.listsHeld === true ) {
 +        contentURLs = contentURLs.filter(url => reIsExternalPath.test(url) === false);
@@ -125,7 +125,7 @@
          });
      }
  
-+    // dubna: browser traffic's "Update filter lists now" reloads uBO with
++    // dubna: browser traffic's "Update uBlock Origin's filter lists" reloads uBO with
 +    // a new request in its managed storage (storage.js). Each one updates the
 +    // lists once, as the dashboard's Update now does, whatever autoUpdate says.
 +    if ( µb.listsUpdateRequest !== undefined ) {
@@ -157,7 +157,7 @@
          µb.assetsBootstrapLocation = data.assetsBootstrapLocation;
      }
  
-+    // dubna: browser traffic's "Update filter lists now" (start.js), and
++    // dubna: browser traffic's "Update uBlock Origin's filter lists" (start.js), and
 +    // whether the lists wait for it (assets.js).
 +    if ( typeof data.listsUpdateRequest === 'string' ) {
 +        µb.listsUpdateRequest = data.listsUpdateRequest;
