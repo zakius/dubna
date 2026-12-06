@@ -29,7 +29,6 @@
 #include "components/prefs/pref_service.h"
 #include "components/update_client/crx_update_item.h"
 #include "components/update_client/update_client_errors.h"
-#include "content/public/browser/cdm_registry.h"
 #include "net/base/load_flags.h"
 #include "net/http/http_response_headers.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
@@ -40,10 +39,15 @@
 
 #if BUILDFLAG(IS_WIN)
 #include "chrome/install_static/install_util.h"
+#include "content/public/browser/cdm_registry.h"
 #endif
 
 #if BUILDFLAG(IS_LINUX)
 #include "chrome/browser/browser_traffic/platform/drm_restart_notice.h"
+#endif
+
+#if !BUILDFLAG(IS_ANDROID)
+#include "chrome/browser/browser_traffic/platform/drm_prompt.h"
 #endif
 
 namespace browser_traffic {
@@ -236,10 +240,16 @@ std::unique_ptr<Monitor>& TheMonitor() {
   return *monitor;
 }
 
+#if !BUILDFLAG(IS_ANDROID)
 #if BUILDFLAG(IS_WIN)
-// The longest pages wait for the Widevine one asked for (Windows): every
-// page's first answer about DRM waits with it.
+// The longest the CDM registry holds its answers for Widevine's download
+// (Windows).
 constexpr base::TimeDelta kDrmWait = base::Seconds(30);
+#endif
+
+// Whether Widevine's download started this run: it starts once, and again
+// only after it failed.
+bool g_drm_download_started = false;
 
 // Widevine's component is installed: registered with a version.
 bool DrmInstalled() {
@@ -257,41 +267,39 @@ bool DrmInstalled() {
   return false;
 }
 
-// A new Widevine registers itself with the CDM registry, which ends the wait.
-void OnDrmUpdated(base::RepeatingClosure ready, bool updated) {
+// Widevine's download ended. A failed one, as offline, starts again when the
+// next page asks. On Windows a new Widevine registers itself with the CDM
+// registry, which ends the wait; without one, `ready` does.
+void OnDrmDownloaded(base::RepeatingClosure ready, bool updated) {
+  if (!updated) {
+    g_drm_download_started = false;
+  }
   if (!updated || !DrmInstalled()) {
     ready.Run();
   }
 }
-#endif  // BUILDFLAG(IS_WIN)
 
-// The first page that asks for DRM (the EME API, for any key system): the
-// DRM row's Automatic starts now (RecordDrmNeeded()). On the desktop Widevine
-// downloads if it isn't there: Windows loads it as it arrives, so the page
-// waits for it; Linux loads it only at startup, and the monitor asks for a
-// restart. Android's MediaDrm provisions as the page needs it.
-void OnPageAsksForDrm(base::RepeatingClosure ready) {
-  PrefService* local_state = g_browser_process->local_state();
-  if (!local_state) {
-    ready.Run();
+// Downloads Widevine. Windows loads it as it arrives, so the CDM registry
+// holds its answers to pages until then: to those that haven't had one yet,
+// as the renderer keeps the first; a page that asked for another key system
+// before, or one that was answered before On request's Download, needs a
+// reload. Linux loads it only at startup, and the monitor asks for a restart.
+void DownloadDrm() {
+  if (g_drm_download_started) {
     return;
   }
-  RecordDrmNeeded(*local_state);
-#if !BUILDFLAG(IS_ANDROID)
-  if (FetchesAutomatically(*local_state, Row::kDrm)) {
+  g_drm_download_started = true;
 #if BUILDFLAG(IS_WIN)
-    if (!DrmInstalled()) {
-      UpdateComponentsNow(Row::kDrm, base::BindOnce(&OnDrmUpdated, ready));
-      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
-          FROM_HERE, ready, kDrmWait);
-      return;
-    }
+  base::RepeatingClosure ready =
+      content::CdmRegistry::GetInstance()->HoldAnswers();
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE, ready, kDrmWait);
+#else
+  base::RepeatingClosure ready = base::DoNothing();
 #endif
-    UpdateComponentsNow(Row::kDrm);
-  }
-#endif
-  ready.Run();
+  UpdateComponentsNow(Row::kDrm, base::BindOnce(&OnDrmDownloaded, ready));
 }
+#endif  // !BUILDFLAG(IS_ANDROID)
 
 void OnServerChecked(std::unique_ptr<network::SimpleURLLoader> loader,
                      const GURL& server,
@@ -336,8 +344,6 @@ std::vector<Row> ShownRows() {
 
 void StartMonitor() {
   TheMonitor() = std::make_unique<Monitor>();
-  content::CdmRegistry::GetInstance()->WaitBeforeFirstAnswer(
-      base::BindOnce(&OnPageAsksForDrm));
 }
 
 void StopMonitor() {
@@ -386,6 +392,26 @@ void UpdateComponentsNow(Row row, base::OnceCallback<void(bool)> done) {
         std::string(id), component_updater::OnDemandUpdater::Priority::FOREGROUND,
         checked);
   }
+}
+
+void OnPageAsksForWidevine(content::WebContents* page) {
+  PrefService* local_state = g_browser_process->local_state();
+  if (!local_state) {
+    return;
+  }
+  RecordDrmNeeded(*local_state);
+#if !BUILDFLAG(IS_ANDROID)
+  // Android's MediaDrm provisions as the page needs it, and On request asks
+  // first in the page's protected content prompt (tennessine's patch).
+  if (DrmInstalled() || g_drm_download_started) {
+    return;
+  }
+  if (FetchesAutomatically(*local_state, Row::kDrm)) {
+    DownloadDrm();
+  } else if (!IsIdle(*local_state, Row::kDrm)) {
+    ShowDrmPrompt(page, base::BindOnce(&DownloadDrm));
+  }
+#endif
 }
 
 }  // namespace browser_traffic
