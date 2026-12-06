@@ -8,10 +8,12 @@
 # Widevine, one update check per row, each with its row's route, and send no pings. Extensions
 # update by themselves only while their row is Automatic. The monitor
 # (src/chrome/browser/browser_traffic) starts after startup and stops before the component
-# updater. The CDM registry tells it when a page first asks for DRM (the EME API), which starts
-# the DRM row's Automatic, and can hold that page's answer until a Widevine downloaded then
-# registers. Each browser's own patch points the rest of Helium's helpers at browser traffic and
-# wires the rows only it has.
+# updater. A page that asks for a key system (the EME API) tells the browser through
+# blink.mojom.KeySystemRequests (src/third_party/blink/public/mojom/browser_traffic), and its
+# request for Widevine starts the DRM row's Automatic, or on request asks first; on Windows the
+# CDM registry can hold the answers to pages until a Widevine downloaded then registers. Each
+# browser's own patch points the rest of Helium's helpers at browser traffic and wires the rows
+# only it has.
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
 @@ -6893,7 +6893,7 @@
@@ -77,6 +79,26 @@
  
    profile_init_manager_.reset();
  
+--- a/chrome/browser/chrome_browser_interface_binders.cc
++++ b/chrome/browser/chrome_browser_interface_binders.cc
+@@ -16,6 +16,7 @@
+ #include "chrome/browser/actor/actor_script_tool_receiver.h"
+ #include "chrome/browser/buildflags.h"
+ #include "chrome/browser/dom_distiller/dom_distiller_service_factory.h"
++#include "chrome/browser/browser_traffic/key_system_requests.h"
+ #include "chrome/browser/glic/host/glic_page_handler.h"
+ #include "chrome/browser/glic/host/guest_util.h"
+ #include "chrome/browser/glic/public/features.h"
+@@ -504,6 +505,9 @@
+   map->Add<blink::mojom::NoStatePrefetchProcessor>(
+       &BindNoStatePrefetchProcessor);
+ 
++  map->Add<blink::mojom::KeySystemRequests>(
++      &browser_traffic::BindKeySystemRequests);
++
+   auto* pm_registry =
+       performance_manager::PerformanceManagerRegistry::GetInstance();
+   if (pm_registry) {
 --- a/chrome/browser/component_updater/chrome_component_updater_configurator.cc
 +++ b/chrome/browser/component_updater/chrome_component_updater_configurator.cc
 @@ -63,26 +63,6 @@
@@ -520,19 +542,22 @@
        [](base::OnceCallback<void(const std::multimap<std::string, std::string>&,
 --- a/content/browser/media/cdm_registry_impl.cc
 +++ b/content/browser/media/cdm_registry_impl.cc
-@@ -293,9 +293,25 @@ void CdmRegistryImpl::RegisterCdm(const CdmInfo& info) {
+@@ -293,9 +293,28 @@ void CdmRegistryImpl::RegisterCdm(const CdmInfo& info) {
    // browser restart, which is fine in most cases.
    cdms_.push_back(info);
  
-+  // dubna: WaitBeforeFirstAnswer().
++  // dubna: HoldAnswers().
 +  waiting_ = false;
    AttemptToFinalizeKeySystemCapabilities();
  }
  
-+void CdmRegistryImpl::WaitBeforeFirstAnswer(
-+    base::OnceCallback<void(base::RepeatingClosure)> wait) {
++base::RepeatingClosure CdmRegistryImpl::HoldAnswers() {
 +  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
-+  wait_ = std::move(wait);
++  waiting_ = true;
++  // A page that asks now waits too, not with the answer of before.
++  key_system_capabilities_.reset();
++  return base::BindPostTaskToCurrentDefault(base::BindRepeating(
++      &CdmRegistryImpl::EndWait, weak_ptr_factory_.GetWeakPtr()));
 +}
 +
 +void CdmRegistryImpl::EndWait() {
@@ -546,16 +571,11 @@
  void CdmRegistryImpl::SetHardwareSecureCdmStatus(CdmInfo::Status status) {
    DVLOG(2) << __func__;
    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
-@@ -499,6 +515,16 @@ void CdmRegistryImpl::AttemptToFinalizeKeySystemCapabilities() {
+@@ -499,6 +517,11 @@ void CdmRegistryImpl::AttemptToFinalizeKeySystemCapabilities() {
      return;
    }
  
-+  // dubna: WaitBeforeFirstAnswer().
-+  if (wait_) {
-+    waiting_ = true;
-+    std::move(wait_).Run(base::BindPostTaskToCurrentDefault(base::BindRepeating(
-+        &CdmRegistryImpl::EndWait, weak_ptr_factory_.GetWeakPtr())));
-+  }
++  // dubna: HoldAnswers().
 +  if (waiting_) {
 +    return;
 +  }
@@ -565,22 +585,20 @@
    // while iterating through it.
 --- a/content/browser/media/cdm_registry_impl.h
 +++ b/content/browser/media/cdm_registry_impl.h
-@@ -43,6 +43,8 @@ class CONTENT_EXPORT CdmRegistryImpl : public CdmRegistry,
+@@ -43,6 +43,7 @@ class CONTENT_EXPORT CdmRegistryImpl : public CdmRegistry,
    void Init() override;
    void RegisterCdm(const CdmInfo& info) override;
    void SetHardwareSecureCdmStatus(CdmInfo::Status status) override;
-+  void WaitBeforeFirstAnswer(
-+      base::OnceCallback<void(base::RepeatingClosure)> wait) override;
++  base::RepeatingClosure HoldAnswers() override;
  
    // GpuDataManagerObserver implementation.
    void OnGpuInfoUpdate() override;
-@@ -171,6 +173,11 @@ class CONTENT_EXPORT CdmRegistryImpl : public CdmRegistry,
+@@ -171,6 +172,10 @@ class CONTENT_EXPORT CdmRegistryImpl : public CdmRegistry,
    // Whether HW secure capability checking is allowed.
    bool allow_hw_secure_capability_check_ = false;
  
-+  // dubna: WaitBeforeFirstAnswer().
++  // dubna: HoldAnswers().
 +  void EndWait();
-+  base::OnceCallback<void(base::RepeatingClosure)> wait_;
 +  bool waiting_ = false;
 +
    SEQUENCE_CHECKER(sequence_checker_);
@@ -596,17 +614,57 @@
  
  namespace content {
  
-@@ -36,6 +37,13 @@ class CONTENT_EXPORT CdmRegistry {
+@@ -36,6 +37,12 @@ class CONTENT_EXPORT CdmRegistry {
    // secure CDMs.
    // TODO(xhwang): Provide a way to disable a specific `key_system`
    virtual void SetHardwareSecureCdmStatus(CdmInfo::Status status) = 0;
 +
-+  // dubna: browser traffic's DRM row (chrome/browser/browser_traffic). The
-+  // first time a page asks for key systems (the EME API), runs `wait`, and
-+  // holds the answer to pages until a CDM registers or `wait`'s closure runs,
-+  // so a CDM downloaded then can be in it.
-+  virtual void WaitBeforeFirstAnswer(
-+      base::OnceCallback<void(base::RepeatingClosure)> wait) = 0;
++  // dubna: browser traffic's DRM row (chrome/browser/browser_traffic), on
++  // Windows. Holds the answers to pages that ask for key systems (the EME
++  // API) until a CDM registers or the returned closure runs, so a CDM
++  // downloaded meanwhile is in them.
++  virtual base::RepeatingClosure HoldAnswers() = 0;
  };
  
  }  // namespace content
+--- a/third_party/blink/public/mojom/BUILD.gn
++++ b/third_party/blink/public/mojom/BUILD.gn
+@@ -190,6 +190,7 @@
+     "manifest/manifest_observer.mojom",
+     "media/capture_handle_config.mojom",
+     "media/fullscreen_video_element.mojom",
++    "browser_traffic/key_system_requests.mojom",
+     "media/renderer_audio_input_stream_factory.mojom",
+     "media/renderer_audio_output_stream_factory.mojom",
+     "mediastream/aec_dump.mojom",
+--- a/third_party/blink/renderer/modules/encryptedmedia/media_key_system_access_initializer_base.cc
++++ b/third_party/blink/renderer/modules/encryptedmedia/media_key_system_access_initializer_base.cc
+@@ -8,6 +8,9 @@
+ #include "media/base/eme_constants.h"
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "services/metrics/public/cpp/ukm_recorder.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
++#include "third_party/blink/public/mojom/browser_traffic/key_system_requests.mojom-blink.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_media_key_system_media_capability.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+@@ -141,6 +144,18 @@
+   }
+ 
+   GenerateWarningAndReportMetrics();
++
++  // dubna: browser traffic's DRM row counts the pages that ask for Widevine
++  // (chrome/browser/browser_traffic/key_system_requests.h). Not while
++  // prerendering: the browser holds a prerendered page's interfaces until it
++  // is shown, and the call waits for its answer.
++  auto* window = DynamicTo<LocalDOMWindow>(context);
++  if (window && !window->document()->IsPrerendering()) {
++    mojo::Remote<mojom::blink::KeySystemRequests> requests;
++    window->GetBrowserInterfaceBroker().GetInterface(
++        requests.BindNewPipeAndPassReceiver());
++    requests->Requested(key_system);
++  }
+ }
+ 
+ const SecurityOrigin* MediaKeySystemAccessInitializerBase::GetSecurityOrigin()

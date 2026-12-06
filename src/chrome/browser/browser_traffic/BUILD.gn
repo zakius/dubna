@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 
 # Browser traffic's monitor: the server's health check, the certificate data's
-# age, and the profiles' Helium prefs, from the end of startup to shutdown.
+# age, and the profiles' Helium prefs, from the end of startup to shutdown; and
+# the pages' requests for Widevine, which the DRM row waits for.
 source_set("browser_traffic") {
   sources = [
     "browser_traffic_monitor.cc",
     "browser_traffic_monitor.h",
+    "key_system_requests.cc",
+    "key_system_requests.h",
   ]
   public_deps = [ "//components/browser_traffic" ]
   deps = [
@@ -19,16 +22,21 @@ source_set("browser_traffic") {
     "//components/prefs",
     "//components/update_client",
     "//content/public/browser",
+    "//media",
+    "//mojo/public/cpp/bindings",
     "//net",
     "//services/network/public/cpp",
+    "//third_party/blink/public/mojom:mojom_platform",
+    "//third_party/widevine/cdm:headers",
     "//url",
   ]
   if (is_win) {
     deps += [ "//chrome/install_static:install_static_util" ]
   }
-  if (is_linux) {
-    # The desktop browser's restart notice after Widevine's first install
-    # (platform/drm_restart_notice.h).
+  if (!is_android) {
+    # The desktop browser's prompt before Widevine's download
+    # (platform/drm_prompt.h), and on Linux its restart notice after
+    # Widevine's first install (platform/drm_restart_notice.h).
     deps += [ "//chrome/browser/browser_traffic/platform" ]
   }
 }

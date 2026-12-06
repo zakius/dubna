@@ -11,6 +11,10 @@
 
 class GURL;
 
+namespace content {
+class WebContents;
+}  // namespace content
+
 // The browser's side of browser traffic (components/browser_traffic): which
 // rows it shows, the server's health check, and the certificate data's age,
 // which oganesson's app menu badges.
@@ -42,6 +46,11 @@ void CheckServer(const GURL& server, base::OnceCallback<void(bool)> callback);
 // setting. `done` gets whether every component's check succeeded.
 void UpdateComponentsNow(Row row);
 void UpdateComponentsNow(Row row, base::OnceCallback<void(bool)> done);
+
+// `page` asked for Widevine (key_system_requests.h): the DRM row's Automatic
+// starts now (RecordDrmNeeded()). On the desktop, while Widevine is missing,
+// Automatic downloads it, and On request asks the page's tab first.
+void OnPageAsksForWidevine(content::WebContents* page);
 
 }  // namespace browser_traffic
 
