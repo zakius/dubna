@@ -114,6 +114,17 @@ Every update goes out tonight, with no green light needed: try hard. Fix failing
 
 The maintainer may post a question in the thread while a stage runs. Answer it in a few lines, then carry on with the stage in the same turn. A question is not a request to stop, and never end the turn to wait for a reply. Don't ask permission for a step these rules already allow, such as a push or a release tag after the Fable review.
 
+## Landing through a pull request
+
+The maintainer's own threads work in these repos while the nightly runs, so nothing goes straight to a main. Wherever this file or a stage prompt says to push to a main, land the change through a pull request: push the stage's branch, open a PR, and merge it on GitHub.
+
+```sh
+git -C <worktree> push -u origin HEAD && gh pr create -R zakius/<repo> --base main --head <branch> --title "<the change's subject>" --body "<what it is for, the review's findings>"
+git -C <worktree> fetch -q origin main && git -C <worktree> merge-base --is-ancestor origin/main HEAD && gh pr merge <number> -R zakius/<repo> --merge --match-head-commit "$(git -C <worktree> rev-parse HEAD)"
+```
+
+The repos run no checks on pull requests (dubna README, "Releases") and don't allow auto-merge, so the checks are the stage's own: the build, the tests and the review below. Merge once they pass. Merge only a branch that holds main's tip, so main gets the tree you built and tested: if main moved (the `merge-base` check fails), rebase onto it, build and test what the rebase can affect, push the branch again (`--force-with-lease`), and merge then. A shared change lands in dubna first; a browser PR that moves its dubna submodule merges after it. A tag, a push to a climb-* or task-* branch, and an issue comment need no PR.
+
 ## Fable review before the push
 
 Every push to a main (oganesson, tennessine or dubna: an update, a batch, a climb step, a fix, a submodule move, a site or tools change) waits for a review by Fable. A push to a task-* or climb-* branch doesn't.
@@ -176,7 +187,7 @@ Each repo has one standing worktree that every run reuses: `.worktrees/<repo>-up
 
 Each run: git fetch, check out a new branch from origin/main (git checkout -B), then git submodule update --init (it only moves what changed). If the worktree has uncommitted or unpushed work from an earlier run, don't discard it. Report it and stop for the maintainer, or carry it on if it is the same job. Don't commit in the main checkout.
 
-When the release workflow succeeded with every platform, delete only the merged branch (git branch -d). When a stage stopped before the push, keep the branch, and give its name and the worktree's path in the report.
+When the release workflow succeeded with every platform, delete only the merged branch, here and on origin (git branch -d <branch> && git push origin --delete <branch>). When a stage stopped before the push, keep the branch, and give its name and the worktree's path in the report.
 
 ## Long jobs
 
@@ -208,7 +219,7 @@ What needs fixing:
 - Firefox add-ons (dubna `webextensions/README.md`, "Keeping what works"): an oganesson update that is not a zero-day runs the full corpus (oganesson `tools/e2e/corpus.py`) after its build, and every oganesson update, a zero-day one too, runs the ported Firefox tests (`tools/e2e/firefox_tests.py`, a few minutes). An add-on that drops a level, or a Firefox test that passed and fails now (`DOWN`, exit 3), doesn't hold the update back: fix it if the fix is small, otherwise file a `climb` step for the regression. Run them with `--dubna` set to a dubna worktree at origin/main, so they compare with the newest score. A `DOWN` that the update didn't cause (the test fails on main's build before the update too) is a climb regression: handle it as "Releasing" says, and lower the score for it only on a zero-day. Commit the new scores to dubna (on a zero-day, the test score alone) before the release tag, and move oganesson's dubna submodule to that commit: the release run runs all the ported Firefox tests and the full corpus again, and stops on a test that passed in the submodule's score and fails now, or on an add-on that is lower than there.
 - Chromium's extension API tests (oganesson `tools/e2e/chromium_tests.py`): dubna's `webextensions/chromium-tests.json` is the baseline of one Chromium version, and the release run stops while oganesson builds another. An oganesson update that moves Chromium runs `chromium_tests.py --baseline`, with HELIUM_BINARY set to stock Helium of the new release (the helium-linux release that `linux/helium-linux` pins), then the check without `--baseline`. Commit the new baseline to dubna with the scores, before the release tag.
 
-Commit messages follow the repo's own: the version, the policy rule that let it in, whether every patch applies, the fixes made, and anything new upstream worth a line. The push is a fast-forward of main: if main moved, rebase onto it. Push the commit you built and tested as it is: the release then finds the tree prepared and the build done (oganesson compares the inputs, tennessine also takes its versionCode from the commit's time), and compiles nothing again.
+Commit messages follow the repo's own: the version, the policy rule that let it in, whether every patch applies, the fixes made, and anything new upstream worth a line. The PR's branch holds main's tip: if main moved, rebase onto it ("Landing through a pull request"). Land the tree you built and tested as it is: the release then finds the tree prepared and the build done, since oganesson compares the inputs, and compiles nothing again. tennessine takes its versionCode from the commit's time, so its release of the merge commit gets a new versionCode and rebuilds only what depends on it.
 
 ## Next milestone
 
