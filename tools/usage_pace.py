@@ -45,7 +45,8 @@ def nightly_threads():
 
 SESSION_MAX = 50
 # An evening run has cost 8 to 15 points of the week. This counts it lower,
-# so that more rounds start.
+# so that more rounds start. The maintainer set RUN_COST and RESERVE: change
+# them only when asked.
 RUN_COST = 5
 # Kept free for the maintainer's own work, whatever runs.
 RESERVE = 7
