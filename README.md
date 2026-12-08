@@ -45,10 +45,12 @@ Before both browsers move their submodule to a change here, check the change wit
 Each new milestone makes us fit our patches again, in both browsers. Write each patch so that it needs as little of that as possible:
 
 - Put the code in new files in `src/`, and keep the patch to the hooks that call it: an include and a call, a line in a build file, a registration. A hook breaks less often than a larger hunk, and is quicker to fix when it breaks.
+- Reuse Chromium's own UI where it fits: its menus, dialogs, settings rows and strings. New UI means larger patches and new strings to translate.
 - Anchor each hunk on lines that rarely change, such as a function's signature or the first line of a class or block. Don't insert into the middle of lists that Chromium edits every milestone, such as `sources` and `deps` in a `BUILD.gn`, include blocks, pref registrations, and histogram or enum lists. Add our entry at the list's end, or keep a list of our own in our own `BUILD.gn` and add one `deps` line that points to it.
 - Depend on the GN target that owns the header you include, not on Chromium's grouping targets. Chromium 158 no longer has `//chrome/browser:browser_public_dependencies`, which two of our targets used.
 - Before you hook into a class or function, look at it on Chromium's newest beta. If it is marked deprecated, or a TODO says that it will go, use its replacement if the beta has one.
 - While Chromium's beta is on the milestone after `milestone.txt`'s, a new or changed hunk must apply to the beta too. Check it with oganesson's `./oganesson.py check-patches --chromium-version <beta>` (`docs/nightly.md`, "Next milestone"), and find your hunk in its patch's report. If the context differs between the two versions, pick an anchor that both have, with three lines of context on each side, all of them in both versions. oganesson's `tools/regen.py` rewrites a refreshed patch with three lines of context, so a hunk cut to one or two loses its fit at the next refresh. Two cases are exempt: a hunk in a file the report lists after "an upstream patch failed in these files too", whose context the upstream's rebase decides, and a hunk that no anchor fits in both versions. Write those for the current milestone. The next weekly check files them.
+- A local Chromium tree only hints: it can lag the pin and carry old patch states, and `check-patches --keep` keeps only the files the patches touch. Grep it for every header and include path you use instead of writing them from memory. A green `check-patches` isn't a compile.
 
 ## Tools
 
@@ -64,6 +66,8 @@ Each browser takes its upstream's patches as they are, so the upstream does the 
 2. **New milestone: wait until every upstream has it.** Then move both browsers and `milestone.txt` together. While one upstream lags, the other browser stays on the current milestone, at its upstream's newest release in that milestone.
 3. **Exploited in the wild: update now.** When Chromium fixes an exploit that is used in the wild, each browser takes the first upstream release with the fix at once. It does so even into a new milestone, before the other upstream gets there. If its upstream has no such release yet, bump the browser's Chromium version ourselves and fix the upstream patches that fail (Helium's). Those fixes stay ours only until the upstream catches up. In September 2026 both upstreams shipped each zero-day fix within about a day, so the upstream usually comes first.
 4. **Stable ahead for long.** When Chromium stable has been newer than the policy allows for more than 7 days, read the release notes and decide whether to act as in rule 3. Nearly every release has fixes rated High, so severity alone doesn't decide it.
+
+An upstream's prerelease (helium-linux and helium-windows mark some) doesn't count as a release: wait for the full one, unless it carries a zero-day fix (rule 3). `upstream_status.py` skips prereleases, so for a zero-day, check the upstream's prereleases by hand.
 
 `tools/upstream_status.py` applies these rules and prints what is due:
 
