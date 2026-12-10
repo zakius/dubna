@@ -33,10 +33,4 @@ source_set("browser_traffic") {
   if (is_win) {
     deps += [ "//chrome/install_static:install_static_util" ]
   }
-  if (!is_android) {
-    # The desktop browser's prompt before Widevine's download
-    # (platform/drm_prompt.h), and on Linux its restart notice after
-    # Widevine's first install (platform/drm_restart_notice.h).
-    deps += [ "//chrome/browser/browser_traffic/platform" ]
-  }
 }

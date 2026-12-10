@@ -1509,7 +1509,7 @@
    }
  
    if (is_locked_fullscreen) {
-@@ -700,10 +731,18 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -700,11 +731,19 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
    }
  
  #if !BUILDFLAG(IS_ANDROID)
@@ -1517,7 +1517,8 @@
 +  // current one, as in Firefox (firefox_window_activation.h).
 +  FirefoxWindowActivation firefox_activation(extension(), source_window);
    BrowserWindowInterface* new_window =
-       CreateBrowserWindow(std::move(create_params));
+       waap::CreateBrowserWindowAndRecordCreationSource(
+           std::move(create_params), waap::NewWindowCreationSource::kExtension);
    ExtensionFunction::ResponseValue response =
        OnBrowserWindowCreated(new_window);
 +  if (response.success() && firefox_activation.Waits(new_window)) {
@@ -2028,17 +2029,18 @@
  #include "chrome/browser/extensions/tab_helper.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/extensions/reload_page_dialog_controller.h"
-@@ -138,7 +139,10 @@ ExtensionAction::ShowAction ExtensionActionRunner::RunAction(
-     return ExtensionAction::ShowAction::kNone;
-   }
- 
--  if (extension_action->HasPopup(tab_id)) {
-+  // Firefox add-ons (dubna): a middle click fires onClicked, popup or not
-+  // (firefox_action_click.h).
-+  if (extension_action->HasPopup(tab_id) &&
-+      !IsFirefoxMiddleClickRunning(*extension)) {
-     return ExtensionAction::ShowAction::kShowPopup;
-   }
+@@ -135,7 +136,10 @@ ExtensionAction::ShowAction ExtensionActionRunner::RunAction(
+   ExtensionAction::ShowAction show_action = ExtensionAction::ShowAction::kNone;
+   base::OnceClosure dispatch_on_clicked = base::DoNothing();
+   if (extension_action->GetIsVisible(tab_id)) {
+-    if (extension_action->HasPopup(tab_id)) {
++    // Firefox add-ons (dubna): a middle click fires onClicked, popup or not
++    // (firefox_action_click.h).
++    if (extension_action->HasPopup(tab_id) &&
++        !IsFirefoxMiddleClickRunning(*extension)) {
+       show_action = ExtensionAction::ShowAction::kShowPopup;
+     } else {
+       dispatch_on_clicked =
  
 --- a/chrome/browser/extensions/extension_install_prompt.cc
 +++ b/chrome/browser/extensions/extension_install_prompt.cc
@@ -2269,10 +2271,10 @@
 +                      properties);
    properties.Set("editable", params.is_editable);
  
-@@ -793,6 +864,12 @@ void MenuManager::ExecuteCommand(content::BrowserContext* context,
-       WriteToStorage(extension, item->id().extension_key);
+@@ -931,6 +931,12 @@ void MenuManager::DispatchClickEvents(
      }
    }
+ 
 +  // Firefox add-ons (dubna): an item with Firefox's command runs it instead
 +  // of firing onClicked, so that an event page isn't woken. As in Firefox,
 +  // the click has granted activeTab and changed the item's checked state.
@@ -2620,10 +2622,12 @@
    }
    RenderViewContextMenuBase::MenuClosed(source);
  }
-@@ -1548,8 +1557,15 @@ void RenderViewContextMenu::InitMenu() {
+@@ -1596,9 +1596,16 @@ void RenderViewContextMenu::InitMenu() {
+   if (content_type_->SupportsGroup(
            ContextMenuContentType::ITEM_GROUP_ALL_EXTENSION)) {
-     DCHECK(!content_type_->SupportsGroup(
-         ContextMenuContentType::ITEM_GROUP_CURRENT_EXTENSION));
+     CHECK(!content_type_->SupportsGroup(
+               ContextMenuContentType::ITEM_GROUP_CURRENT_EXTENSION),
+           base::NotFatalUntil::M163);
 +    // Firefox add-ons (dubna): see ContextMenuMatcher.
 +    size_t firefox_start = menu_model_.GetItemCount();
      extensions::context_menu_helpers::PopulateExtensionItems(
@@ -7394,18 +7398,19 @@
    GURL validated_url_;
 --- a/chrome/browser/extensions/open_tab_helper.cc
 +++ b/chrome/browser/extensions/open_tab_helper.cc
-@@ -7,6 +7,8 @@
- #include "base/memory/weak_ptr.h"
+@@ -8,6 +8,8 @@
  #include "base/strings/string_number_conversions.h"
+ #include "base/time/time.h"
  #include "base/types/expected_macros.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/browser_window_util.h"
  #include "chrome/browser/extensions/chrome_extension_function_details.h"
-@@ -196,6 +198,14 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
-                                     ? WindowOpenDisposition::kNewForegroundTab
-                                     : WindowOpenDisposition::kNewBackgroundTab;
+@@ -199,6 +201,14 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
+   navigate_params.disposition =
+       active ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
+              : ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
  
 +  // Firefox add-ons (dubna): a discarded tab is inserted as a tab that loads
 +  // its page when it is selected (firefox_discarded_tab.h).
@@ -7645,18 +7650,7 @@
  
 --- a/third_party/blink/renderer/core/frame/web_frame.cc
 +++ b/third_party/blink/renderer/core/frame/web_frame.cc
-@@ -12,8 +12,10 @@
- #include "third_party/blink/public/mojom/scroll/scrollbar_mode.mojom-blink.h"
- #include "third_party/blink/public/mojom/security_context/insecure_request_policy.mojom-blink.h"
- #include "third_party/blink/public/web/web_element.h"
-+#include "third_party/blink/renderer/bindings/core/v8/v8_window.h"
- #include "third_party/blink/renderer/bindings/core/v8/window_proxy_manager.h"
- #include "third_party/blink/renderer/core/dom/increment_load_event_delay_count.h"
-+#include "third_party/blink/renderer/core/frame/dom_window.h"
- #include "third_party/blink/renderer/core/frame/frame_owner.h"
- #include "third_party/blink/renderer/core/frame/frame_swap_scope.h"
- #include "third_party/blink/renderer/core/frame/local_frame.h"
-@@ -146,6 +148,16 @@
+@@ -156,6 +156,16 @@
    return nullptr;
  }
  
