@@ -2159,18 +2159,26 @@
  #include "chrome/browser/extensions/tab_helper.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/extensions/reload_page_dialog_controller.h"
-@@ -134,7 +135,10 @@ ExtensionAction::ShowAction ExtensionActionRunner::RunAction(
+@@ -134,12 +135,16 @@ ExtensionAction::ShowAction ExtensionActionRunner::RunAction(
    ExtensionAction::ShowAction show_action = ExtensionAction::ShowAction::kNone;
    base::OnceClosure dispatch_on_clicked = base::DoNothing();
    if (extension_action->GetIsVisible(tab_id)) {
 -    if (extension_action->HasPopup(tab_id)) {
-+    // Firefox add-ons (dubna): a middle click fires onClicked, popup or not
-+    // (firefox_action_click.h).
++    // Firefox add-ons (dubna): a middle click fires onClicked, popup or not,
++    // and onClicked, which runs once the grant below takes effect, gets the
++    // click (firefox_action_click.h).
 +    if (extension_action->HasPopup(tab_id) &&
 +        !IsFirefoxMiddleClickRunning(*extension)) {
        show_action = ExtensionAction::ShowAction::kShowPopup;
      } else {
-       dispatch_on_clicked =
+-      dispatch_on_clicked =
++      dispatch_on_clicked = WithFirefoxActionClick(
+           base::BindOnce(&ExtensionActionRunner::DispatchExtensionActionClicked,
+-                         weak_factory_.GetWeakPtr(), extension->id());
++                         weak_factory_.GetWeakPtr(), extension->id()));
+     }
+   }
+ 
 --- a/chrome/browser/extensions/extension_context_menu_model.cc
 +++ b/chrome/browser/extensions/extension_context_menu_model.cc
 @@ -23,6 +23,7 @@

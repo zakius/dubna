@@ -5,6 +5,7 @@
 #define CHROME_BROWSER_EXTENSIONS_FIREFOX_ACTION_CLICK_H_
 
 #include "base/auto_reset.h"
+#include "base/functional/callback.h"
 #include "base/values.h"
 #include "extensions/common/extension_id.h"
 
@@ -57,6 +58,11 @@ bool IsFirefoxMiddleClick(const ui::Event& event,
 // Whether `extension`'s action runs for a middle click on its button, which
 // fires onClicked in place of the popup.
 bool IsFirefoxMiddleClickRunning(const Extension& extension);
+
+// `closure`, run with the click that is current now: Chromium dispatches
+// onClicked once activeTab's grant takes effect, after the click's
+// ScopedFirefoxActionClick is gone (ExtensionActionRunner::RunAction()).
+base::OnceClosure WithFirefoxActionClick(base::OnceClosure closure);
 
 // Adds OnClickData to `args`, the arguments of `extension`'s onClicked, for a
 // Firefox add-on on the desktop.
