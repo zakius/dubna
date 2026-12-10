@@ -69,11 +69,7 @@ bool IsValidUrlFilter(std::string_view url_filter) {
     return false;
   }
   for (const std::string& pattern : patterns) {
-    url_matcher::util::FilterComponents components;
-    if (!url_matcher::util::FilterToComponents(
-            pattern, &components.scheme, &components.host,
-            &components.match_subdomains, &components.port, &components.path,
-            &components.query)) {
+    if (!url_matcher::util::FilterToComponents(pattern)) {
       return false;
     }
   }
@@ -127,17 +123,13 @@ TrafficRules::TrafficRules(const base::ListValue& list)
       continue;
     }
     for (const std::string& pattern : Patterns(rule->url_filter)) {
-      url_matcher::util::FilterComponents components;
-      if (!url_matcher::util::FilterToComponents(
-              pattern, &components.scheme, &components.host,
-              &components.match_subdomains, &components.port, &components.path,
-              &components.query)) {
+      std::optional<url_matcher::util::FilterComponents> components =
+          url_matcher::util::FilterToComponents(pattern);
+      if (!components) {
         continue;
       }
       conditions.push_back(url_matcher::util::CreateConditionSet(
-          matcher_.get(), rule_of_pattern_.size(), components.scheme,
-          components.host, components.match_subdomains, components.port,
-          components.path, components.query, /*allow=*/true));
+          matcher_.get(), rule_of_pattern_.size(), *components));
       rule_of_pattern_.push_back(rules_.size());
     }
     rules_.push_back(std::move(*rule));

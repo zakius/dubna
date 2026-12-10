@@ -2734,6 +2734,18 @@
    // If splitWithTabId is specified, determine the relative positioning of the
    // new tab. Defaults to the right of the target tab if index is not specified.
    tabs::TabInterface* split_tab = nullptr;
+@@ -251,7 +261,10 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
+ 
+   MaybeSetPdfNavigateParams(function, navigate_params);
+ 
+-  base::WeakPtr<content::NavigationHandle> handle = Navigate(&navigate_params);
++  // Firefox add-ons (dubna): in cookieStoreId's container
++  // (firefox_container_tab.h).
++  base::WeakPtr<content::NavigationHandle> handle =
++      NavigateInFirefoxContainer(navigate_params, params.container_id);
+   if (handle && params.bookmark_id) {
+     ChromeNavigationUIData* ui_data =
+         static_cast<ChromeNavigationUIData*>(handle->GetNavigationUIData());
 --- a/chrome/browser/extensions/open_tab_helper.h
 +++ b/chrome/browser/extensions/open_tab_helper.h
 @@ -33,6 +33,12 @@ class OpenTabHelper {
@@ -2919,6 +2931,27 @@
    }
  
    if (content_type_->SupportsGroup(
+@@ -4053,7 +4069,7 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+     RenderFrameHost* render_frame_host = GetRenderFrameHost();
+     if (render_frame_host) {
+       extension_items_.ExecuteCommand(id, source_web_contents_,
+-                                      render_frame_host, params_);
++                                      render_frame_host, params_, event_flags);
+     }
+     return;
+   }
+@@ -4690,6 +4706,11 @@ void RenderViewContextMenu::OnProtocolHandlerRegistryChanged() {
+ }
+ 
+ void RenderViewContextMenu::NotifyMenuShown() {
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  // Firefox add-ons (dubna): see ContextMenuMatcher.
++  extension_items_.FirefoxPageMenuShown(source_web_contents_,
++                                        GetRenderFrameHost(), params_);
++#endif  // BUILDFLAG(ENABLE_EXTENSIONS)
+   auto* cb = GetMenuShownCallback();
+   if (!cb->is_null()) {
+     std::move(*cb).Run(this);
 --- a/chrome/browser/resources/extensions/keyboard_shortcuts.html.ts
 +++ b/chrome/browser/resources/extensions/keyboard_shortcuts.html.ts
 @@ -24,6 +24,7 @@ export function getHtml(this: KeyboardShortcutsElement) {
@@ -3090,7 +3123,7 @@
 +            base::BindRepeating([](const extensions::MenuItem* item) {
 +              return item->contexts().Contains(extensions::MenuItem::TAB);
 +            }),
-+            tab_strip_->GetWebContentsAt(index)));
++            context_tab_ptr->GetContents()));
  
 +    // Firefox add-ons (dubna): see ContextMenuMatcher.
 +    size_t firefox_start = GetItemCount();
