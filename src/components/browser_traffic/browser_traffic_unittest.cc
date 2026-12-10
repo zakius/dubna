@@ -203,6 +203,9 @@ TEST_F(BrowserTrafficTest, DrmWaitsForAPage) {
   ApplyPreset(prefs(), Preset::kDirect, kRows);
   EXPECT_EQ(GetPreset(prefs(), kRows), Preset::kDirect);
   EXPECT_TRUE(FetchesAutomatically(prefs(), Row::kDrm));
+  // Withdrawn consent to Widevine (the desktop) forgets it.
+  ForgetDrmNeeded(prefs());
+  EXPECT_FALSE(FetchesAutomatically(prefs(), Row::kDrm));
 }
 
 TEST_F(BrowserTrafficTest, OnlyAutomaticCertificateDataTurnsStale) {

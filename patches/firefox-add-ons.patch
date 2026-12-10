@@ -157,7 +157,8 @@
 # runtime.getDocumentId() is Firefox's, synchronous: the renderer finds the
 # frame of a window (blink's WebFrame::FromWindowOrNullopt()) or frame
 # element and asks the browser for its documentId with a synchronous message
-# (firefox_document_id.h).
+# (firefox_document_id.h). Chromium's own, behind its ApiRuntimeGetDocumentId
+# flag, stays every other extension's.
 # A Firefox add-on gets each documentId in Firefox's form, a UUID, and may
 # send it back in either form: the renderer turns it at the bindings'
 # results, events and requests, and at messaging's sender and options
@@ -265,7 +266,7 @@
 # as in Firefox (firefox_top_level_about_blank.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
-@@ -191,6 +191,7 @@
+@@ -190,6 +190,7 @@
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  #include "chrome/browser/extensions/api/web_navigation/web_navigation_tab_observer.h"
@@ -288,7 +289,7 @@
        web_contents);
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -676,6 +676,7 @@
+@@ -693,6 +693,7 @@
  #endif
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
@@ -296,7 +297,7 @@
  #include "chrome/browser/extensions/chrome_content_browser_client_extensions_part.h"
  #include "chrome/browser/extensions/chrome_extension_cookies.h"
  #include "chrome/browser/extensions/extension_util.h"
-@@ -6893,6 +6894,8 @@ void ChromeContentBrowserClient::
+@@ -6989,6 +6990,8 @@ void ChromeContentBrowserClient::
    if (extension) {
      InitializeFileURLLoaderFactoryForExtension(
          render_process_id, browser_context, extension, factories);
@@ -307,7 +308,7 @@
    // This logic should match
 --- a/chrome/browser/download/chrome_download_manager_delegate.cc
 +++ b/chrome/browser/download/chrome_download_manager_delegate.cc
-@@ -144,6 +144,7 @@
+@@ -145,6 +145,7 @@
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  #include "chrome/browser/extensions/api/downloads/downloads_api.h"
@@ -315,7 +316,7 @@
  #include "extensions/browser/crx_installer.h"
  #include "extensions/browser/extension_util.h"
  #include "extensions/browser/webstore_installer.h"
-@@ -1204,6 +1205,12 @@ bool ChromeDownloadManagerDelegate::ShouldOpenDownload(
+@@ -1205,6 +1206,12 @@ bool ChromeDownloadManagerDelegate::ShouldOpenDownload(
      DownloadItem* item,
      content::DownloadOpenDelayedCallback callback) {
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
@@ -338,7 +339,7 @@
  #include "extensions/browser/webstore_installer.h"
  #include "extensions/common/feature_switch.h"
  #endif
-@@ -387,6 +388,14 @@ DownloadTargetDeterminer::Result
+@@ -388,6 +389,14 @@ DownloadTargetDeterminer::Result
      // a local path.
      base::FilePath generated_filename = GenerateFileName();
      confirmation_reason_ = NeedsConfirmation(generated_filename);
@@ -353,7 +354,7 @@
      base::FilePath target_directory;
      if (confirmation_reason_ != DownloadConfirmationReason::NONE) {
        if (download_prefs_->IsDownloadPathManaged())
-@@ -1281,6 +1290,13 @@ DownloadConfirmationReason DownloadTargetDeterminer::NeedsConfirmation(
+@@ -1284,6 +1293,13 @@ DownloadConfirmationReason DownloadTargetDeterminer::NeedsConfirmation(
    if (download_prefs_->IsDownloadPathManaged() && !isDefaultPathDlpBlocked)
      return DownloadConfirmationReason::NONE;
  
@@ -519,7 +520,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -654,6 +764,15 @@ source_set("extensions") {
+@@ -658,6 +768,15 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -535,7 +536,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -731,6 +850,11 @@ source_set("extensions") {
+@@ -736,6 +855,11 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -549,7 +550,7 @@
        "//chrome/browser/ui/tabs:utils",
 --- a/chrome/browser/extensions/api/BUILD.gn
 +++ b/chrome/browser/extensions/api/BUILD.gn
-@@ -65,6 +65,15 @@ group("api_implementations") {
+@@ -66,6 +66,15 @@ group("api_implementations") {
      public_deps += [ "//chrome/browser/extensions/api/mdns" ]
    }
  
@@ -565,7 +566,7 @@
    if (enable_extensions) {
      # APIs supported on Win/Mac/Linux but NOT desktop Android go here.
      public_deps += [
-@@ -180,6 +189,13 @@ function_registration("api_registration") {
+@@ -173,6 +182,13 @@ function_registration("api_registration") {
      "web_view/chrome_web_view_internal_api.h",
    ]
  
@@ -581,7 +582,7 @@
      # to avoid cyclic dependency chain related to private_membership
 --- a/chrome/browser/extensions/api/api_browser_context_keyed_service_factories.cc
 +++ b/chrome/browser/extensions/api/api_browser_context_keyed_service_factories.cc
-@@ -22,6 +22,9 @@
+@@ -23,6 +23,9 @@
  #include "chrome/browser/extensions/api/tab_capture/tab_capture_registry.h"
  #include "chrome/browser/extensions/api/tab_groups/tab_groups_event_router_factory.h"
  #include "chrome/browser/extensions/api/tabs/tabs_windows_api.h"
@@ -591,7 +592,7 @@
  #include "chrome/browser/extensions/api/web_navigation/web_navigation_api.h"
  #include "chrome/browser/extensions/commands/command_service.h"
  #include "chrome/common/buildflags.h"
-@@ -106,6 +109,12 @@ void EnsureApiBrowserContextKeyedServiceFactoriesBuilt() {
+@@ -107,6 +110,12 @@ void EnsureApiBrowserContextKeyedServiceFactoriesBuilt() {
    extensions::TabCaptureRegistry::GetFactoryInstance();
    extensions::TabGroupsEventRouterFactory::GetInstance();
    extensions::TabsWindowsAPI::GetFactoryInstance();
@@ -704,6 +705,20 @@
      *error = bookmarks_errors::kInvalidIdError;
      return nullptr;
    }
+--- a/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.h
++++ b/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.h
+@@ -35,6 +35,11 @@ class BookmarksFunction : public ExtensionFunction,
+   // Run semantic equivalent called when the bookmarks are ready.
+   virtual ResponseAction RunOnReady() = 0;
+ 
++  // Firefox add-ons (dubna): hides ExtensionFunction::ArgumentList(), so that
++  // what each bookmarks function answers a Firefox add-on has Firefox's nodes
++  // (firefox_bookmark_nodes.h).
++  ResponseValue ArgumentList(base::ListValue results);
++
+   // Helper to get the BookmarkModel.
+   bookmarks::BookmarkModel* GetBookmarkModel();
+ 
 --- a/chrome/browser/extensions/api/browsing_data/BUILD.gn
 +++ b/chrome/browser/extensions/api/browsing_data/BUILD.gn
 @@ -11,6 +11,8 @@ source_set("browsing_data") {
@@ -815,6 +830,19 @@
 +
    return RespondNow(WithArguments(std::move(command_list)));
  }
+--- a/chrome/browser/extensions/api/context_menus/BUILD.gn
++++ b/chrome/browser/extensions/api/context_menus/BUILD.gn
+@@ -11,6 +11,10 @@ source_set("context_menus") {
+   sources = [
+     "context_menus_api.cc",
+     "context_menus_api.h",
++
++    # Firefox add-ons (dubna): Firefox's menus.refresh().
++    "firefox_context_menus_api.cc",
++    "firefox_context_menus_api.h",
+   ]
+ 
+   deps = [
 --- a/chrome/browser/extensions/api/context_menus/context_menus_api.cc
 +++ b/chrome/browser/extensions/api/context_menus/context_menus_api.cc
 @@ -10,11 +10,16 @@
@@ -1134,7 +1162,7 @@
  #include "extensions/common/permissions/api_permission.h"
  #include "extensions/common/permissions/permissions_data.h"
  #include "media/media_buildflags.h"
-@@ -274,11 +277,31 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
+@@ -277,11 +280,31 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
    const std::string& pref_key = args()[0].GetString();
    const base::Value& details = args()[1];
  
@@ -1166,7 +1194,7 @@
    // Check incognito access.
    if (incognito) {
      // Extensions are only allowed to modify incognito preferences if they are
-@@ -315,6 +338,9 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
+@@ -318,6 +341,9 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
    std::string level_of_control =
        extensions::preference_helpers::GetLevelOfControl(
            profile, extension_id(), browser_pref, incognito);
@@ -1176,7 +1204,7 @@
  
    base::DictValue result;
    ProduceGetResult(&result, pref->GetValue(), level_of_control, browser_pref,
-@@ -364,6 +390,17 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -367,6 +393,17 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    const base::Value* value = details.Find(kValue);
    EXTENSION_FUNCTION_VALIDATE(value);
  
@@ -1194,7 +1222,7 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
-@@ -456,6 +493,10 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -463,6 +500,10 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    prefs_helper->SetExtensionControlledPref(extension_id(), browser_pref, scope,
                                             browser_pref_value->Clone());
  
@@ -1205,7 +1233,7 @@
    return RespondNow(NoArguments());
  }
  
-@@ -469,6 +510,17 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
+@@ -476,6 +517,17 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
    std::string pref_key = args()[0].GetString();
    const base::DictValue& details = args()[1].GetDict();
  
@@ -1223,6 +1251,108 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
+--- a/chrome/browser/extensions/api/tabs/tabs_api.cc
++++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
+@@ -19,6 +19,8 @@
+ #include "base/types/optional_util.h"
+ #include "base/unguessable_token.h"
+ #include "chrome/browser/devtools/devtools_window.h"
++#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
++#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
+ #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
+ #include "chrome/browser/extensions/api/tabs/tabs_util.h"
+ #include "chrome/browser/extensions/browser_extension_window_controller.h"
+@@ -67,6 +69,7 @@
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_features.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handlers/incognito_info.h"
+ #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
+@@ -820,6 +823,13 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+     return false;
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's cookieStoreId (firefox_container_tab.h).
++  if (query_info_.cookie_store_id &&
++      !MatchesFirefoxCookieStore(*web_contents,
++                                 *query_info_.cookie_store_id)) {
++    return false;
++  }
++
+   // "title" and "url" properties are considered privileged data and can
+   // only be checked if the extension has access to the tab's data.
+   // Otherwise, this tab is considered not matched.
+@@ -911,6 +921,19 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+   }
+ #endif
+ 
++  // Firefox add-ons (dubna): Firefox's discarded and title
++  // (firefox_discarded_tab.h). A discarded tab opens in the background.
++  if (std::optional<std::string> discarded_error =
++          FirefoxDiscardedTabError(create_properties, validated_url_)) {
++    return RespondNow(Error(std::move(*discarded_error)));
++  }
++  discarded_ = create_properties.discarded.value_or(false);
++  title_ = create_properties.title;
++  cookie_store_id_ = create_properties.cookie_store_id;
++  if (discarded_) {
++    active_ = false;
++  }
++
+   opener_tab_id_ = create_properties.opener_tab_id;
+ 
+   // TODO(jstritar): Add a constant, chrome.tabs.TAB_ID_ACTIVE, that
+@@ -1148,8 +1171,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+                                           content::WebContents* opener_tab) {
+   OpenTabHelper::Params options;
+ 
++  // Firefox add-ons (dubna): cookieStoreId's container, for the window the
++  // tab opens in (firefox_container_tab.h).
++  if (cookie_store_id_) {
++    base::expected<std::string, std::string> container =
++        FirefoxContainerForNewTabs(extension(), *browser.GetProfile(),
++                                   browser.GetProfile()->IsOffTheRecord(),
++                                   *cookie_store_id_);
++    if (!container.has_value()) {
++      Respond(Error(std::move(container.error())));
++      return;
++    }
++    options.container_id = std::move(container.value());
++  }
++
+   options.active = active_;
+   options.pinned = pinned_;
++  options.discarded = discarded_;
++  options.title = title_;
+   options.index = index_;
+   options.split_with_tab_id = split_with_tab_id_;
+ 
+@@ -1828,7 +1867,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
+   if (num_tabs == 0) {
+     return RespondNow(Error("No tabs given."));
+   }
+-  if (num_tabs == 1) {
++  // Firefox add-ons (dubna): Firefox's tabs.move always resolves to an array.
++  if (num_tabs == 1 && !(extension() && IsFirefoxAddOn(*extension()))) {
+     CHECK_EQ(1u, tab_values.size());
+     return RespondNow(WithArguments(std::move(tab_values[0])));
+   }
+--- a/chrome/browser/extensions/api/tabs/tabs_api.h
++++ b/chrome/browser/extensions/api/tabs/tabs_api.h
+@@ -132,6 +132,11 @@ class TabsCreateFunction : public ExtensionFunction {
+   std::optional<bool> pinned_;
+   std::optional<int> index_;
+   std::optional<int> split_with_tab_id_;
++  // Firefox add-ons (dubna): Firefox's discarded and title.
++  bool discarded_ = false;
++  std::optional<std::string> title_;
++  // Firefox add-ons (dubna): Firefox's cookieStoreId.
++  std::optional<std::string> cookie_store_id_;
+ 
+   // The validated URL to open.
+   GURL validated_url_;
 --- a/chrome/browser/extensions/api/tabs/tabs_event_router.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_event_router.cc
 @@ -10,7 +10,9 @@
@@ -1451,7 +1581,7 @@
    // `active` indicates if the tab is active in its tab strip.
 --- a/chrome/browser/extensions/api/tabs/windows_api.cc
 +++ b/chrome/browser/extensions/api/tabs/windows_api.cc
-@@ -18,6 +18,9 @@
+@@ -19,6 +19,9 @@
  #include "base/types/expected.h"
  #include "base/types/optional_util.h"
  #include "chrome/browser/devtools/devtools_window.h"
@@ -1461,7 +1591,7 @@
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/api/tabs/tabs_util.h"
  #include "chrome/browser/extensions/api/tabs/windows_util.h"
-@@ -544,6 +547,13 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -546,6 +549,13 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
    }
  #endif
  
@@ -1475,7 +1605,7 @@
    // Decide whether we are opening a normal window or an incognito window.
    Profile* calling_profile = Profile::FromBrowserContext(browser_context());
    windows_util::IncognitoResult incognito_result =
-@@ -582,12 +592,33 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -584,12 +594,33 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
        return RespondNow(Error(std::move(error)));
      }
  
@@ -1509,7 +1639,7 @@
    }
  
    if (is_locked_fullscreen) {
-@@ -700,10 +731,18 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -702,11 +733,19 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
    }
  
  #if !BUILDFLAG(IS_ANDROID)
@@ -1517,7 +1647,8 @@
 +  // current one, as in Firefox (firefox_window_activation.h).
 +  FirefoxWindowActivation firefox_activation(extension(), source_window);
    BrowserWindowInterface* new_window =
-       CreateBrowserWindow(std::move(create_params));
+       waap::CreateBrowserWindowAndRecordCreationSource(
+           std::move(create_params), waap::NewWindowCreationSource::kExtension);
    ExtensionFunction::ResponseValue response =
        OnBrowserWindowCreated(new_window);
 +  if (response.success() && firefox_activation.Waits(new_window)) {
@@ -1528,7 +1659,7 @@
    return RespondNow(std::move(response));
  #else
  
-@@ -822,7 +861,9 @@ ExtensionFunction::ResponseValue WindowsCreateFunction::OnBrowserWindowCreated(
+@@ -827,7 +866,9 @@ ExtensionFunction::ResponseValue WindowsCreateFunction::OnBrowserWindowCreated(
      for (const GURL& url : urls_) {
        NavigateParams navigate_params = create_nav_params(url, is_first_nav);
        is_first_nav = false;
@@ -1572,7 +1703,7 @@
  }
 --- a/chrome/browser/extensions/chrome_extensions_browser_client.cc
 +++ b/chrome/browser/extensions/chrome_extensions_browser_client.cc
-@@ -32,6 +32,7 @@
+@@ -33,6 +33,7 @@
  #include "chrome/browser/extensions/api/chrome_extensions_api_client.h"
  #include "chrome/browser/extensions/api/preference/autofill_settings_transformer.h"
  #include "chrome/browser/extensions/api/preference/cookie_controls_mode_transformer.h"
@@ -1580,7 +1711,7 @@
  #include "chrome/browser/extensions/api/preference/network_prediction_transformer.h"
  #include "chrome/browser/extensions/api/preference/privacy_sandbox_transformer.h"
  #include "chrome/browser/extensions/api/preference/protected_content_enabled_transformer.h"
-@@ -270,6 +271,10 @@ bool RegisterTransformers() {
+@@ -271,6 +272,10 @@ bool RegisterTransformers() {
    pref_mapping->RegisterPrefTransformer(
        prefs::kPrivacySandboxM1AdMeasurementEnabled,
        std::make_unique<PrivacySandboxTransformer>());
@@ -1625,7 +1756,7 @@
  void CommandService::UpdateExtensionSuggestedCommandPrefs(
 --- a/chrome/browser/extensions/context_menu_helpers.cc
 +++ b/chrome/browser/extensions/context_menu_helpers.cc
-@@ -154,6 +154,13 @@
+@@ -154,6 +154,13 @@ MenuItem::ContextList GetContexts(
          // Not available for <webview>.
          contexts.Add(MenuItem::TAB);
          break;
@@ -1639,7 +1770,7 @@
        case api::context_menus::ContextType::kNone:
          NOTREACHED();
      }
-@@ -239,6 +246,11 @@
+@@ -239,6 +246,11 @@ bool MenuItemMatchesParams(const content::ContextMenuParams& params,
                             const MenuItem* item) {
    bool match = ExtensionContextAndPatternMatch(params, item->contexts(),
                                                 item->target_url_patterns());
@@ -2020,7 +2151,7 @@
  }  // namespace extensions
 --- a/chrome/browser/extensions/extension_action_runner.cc
 +++ b/chrome/browser/extensions/extension_action_runner.cc
-@@ -18,6 +18,7 @@
+@@ -19,6 +19,7 @@
  #include "chrome/browser/extensions/api/side_panel/side_panel_service.h"
  #include "chrome/browser/extensions/extension_action_dispatcher.h"
  #include "chrome/browser/extensions/extension_tab_util.h"
@@ -2028,18 +2159,136 @@
  #include "chrome/browser/extensions/tab_helper.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/extensions/reload_page_dialog_controller.h"
-@@ -138,7 +139,10 @@ ExtensionAction::ShowAction ExtensionActionRunner::RunAction(
-     return ExtensionAction::ShowAction::kNone;
+@@ -134,12 +135,16 @@ ExtensionAction::ShowAction ExtensionActionRunner::RunAction(
+   ExtensionAction::ShowAction show_action = ExtensionAction::ShowAction::kNone;
+   base::OnceClosure dispatch_on_clicked = base::DoNothing();
+   if (extension_action->GetIsVisible(tab_id)) {
+-    if (extension_action->HasPopup(tab_id)) {
++    // Firefox add-ons (dubna): a middle click fires onClicked, popup or not,
++    // and onClicked, which runs once the grant below takes effect, gets the
++    // click (firefox_action_click.h).
++    if (extension_action->HasPopup(tab_id) &&
++        !IsFirefoxMiddleClickRunning(*extension)) {
+       show_action = ExtensionAction::ShowAction::kShowPopup;
+     } else {
+-      dispatch_on_clicked =
++      dispatch_on_clicked = WithFirefoxActionClick(
+           base::BindOnce(&ExtensionActionRunner::DispatchExtensionActionClicked,
+-                         weak_factory_.GetWeakPtr(), extension->id());
++                         weak_factory_.GetWeakPtr(), extension->id()));
+     }
    }
  
--  if (extension_action->HasPopup(tab_id)) {
-+  // Firefox add-ons (dubna): a middle click fires onClicked, popup or not
-+  // (firefox_action_click.h).
-+  if (extension_action->HasPopup(tab_id) &&
-+      !IsFirefoxMiddleClickRunning(*extension)) {
-     return ExtensionAction::ShowAction::kShowPopup;
+--- a/chrome/browser/extensions/extension_context_menu_model.cc
++++ b/chrome/browser/extensions/extension_context_menu_model.cc
+@@ -23,6 +23,7 @@
+ #include "chrome/browser/extensions/extension_ui_util.h"
+ #include "chrome/browser/extensions/extension_uninstall_dialog.h"
+ #include "chrome/browser/extensions/extension_util.h"
++#include "chrome/browser/extensions/firefox_tab_menus.h"
+ #include "chrome/browser/extensions/menu_manager.h"
+ #include "chrome/browser/extensions/permissions_url_constants.h"
+ #include "chrome/browser/policy/developer_tools_policy_checker.h"
+@@ -535,7 +536,8 @@ void ExtensionContextMenuModel::ExecuteCommand(int command_id,
+   if (ContextMenuMatcher::IsExtensionsCustomCommandId(command_id)) {
+     CHECK(extension_items_, base::NotFatalUntil::M161);
+     extension_items_->ExecuteCommand(command_id, GetActiveWebContents(),
+-                                     nullptr, content::ContextMenuParams());
++                                     nullptr, content::ContextMenuParams(),
++                                     event_flags);
+     action_taken_ = ContextMenuAction::kCustomCommand;
+     return;
    }
+@@ -697,9 +699,20 @@ void ExtensionContextMenuModel::ExecuteCommand(int command_id,
  
+ void ExtensionContextMenuModel::OnMenuWillShow(ui::SimpleMenuModel* menu) {
+   action_taken_ = ContextMenuAction::kNoAction;
++  // Firefox add-ons (dubna): see ContextMenuMatcher.
++  const Extension* extension = GetExtension();
++  if (menu == this && extension && extension_items_) {
++    ScopedFirefoxMenuAction scoped_action(extension_action_);
++    extension_items_->FirefoxActionMenuShown(*extension,
++                                             GetActiveWebContents());
++  }
+ }
+ 
+ void ExtensionContextMenuModel::MenuClosed(ui::SimpleMenuModel* menu) {
++  // Firefox add-ons (dubna): see ContextMenuMatcher.
++  if (menu == this && extension_items_) {
++    extension_items_->FirefoxMenuHidden();
++  }
+   // `action_taken_` can be deleted when the extensions toggle menu is closed.
+   if (action_taken_) {
+     ContextMenuAction action = *action_taken_;
+@@ -752,16 +765,20 @@ void ExtensionContextMenuModel::InitMenuWithFeature(
+         base::NotFatalUntil::M161);
+   CHECK(extension, base::NotFatalUntil::M161);
+ 
+-  extension_action_ =
+-      ExtensionActionManager::Get(profile_)->GetExtensionAction(*extension);
++  // Firefox add-ons (dubna): see ScopedFirefoxMenuAction.
++  extension_action_ = FirefoxMenuAction(
++      ExtensionActionManager::Get(profile_)->GetExtensionAction(*extension));
+   std::optional<ActionInfo::Type> action_type =
+       extension_action_
+           ? std::optional<ActionInfo::Type>(extension_action_->action_type())
+           : std::nullopt;
+ 
++  // Firefox add-ons (dubna): see WithFirefoxDocumentUrl().
+   extension_items_ = std::make_unique<ContextMenuMatcher>(
+       profile_, this, this,
+-      base::BindRepeating(MenuItemMatchesAction, action_type));
++      WithFirefoxDocumentUrl(
++          base::BindRepeating(MenuItemMatchesAction, action_type),
++          GetActiveWebContents()));
+ 
+   // Home page section.
+   std::string extension_name = extension->name();
+@@ -771,7 +788,11 @@ void ExtensionContextMenuModel::InitMenuWithFeature(
+   AddItem(HOME_PAGE, base::UTF8ToUTF16(extension_name));
+   SetElementIdentifierAt(GetIndexOfCommandId(HOME_PAGE).value(),
+                          kHomePageMenuItem);
++  // Firefox add-ons (dubna): see ContextMenuMatcher.
++  size_t firefox_start = GetItemCount();
+   AppendExtensionItems();
++  extension_items_->FirefoxItemsAppended(firefox_start, std::u16string(),
++                                         /*is_action_menu=*/true);
+ 
+   // Site permissions section.
+   bool is_required_by_policy = IsExtensionRequiredByPolicy(extension, profile_);
+@@ -961,21 +982,29 @@ void ExtensionContextMenuModel::InitMenu(const Extension* extension,
+   CHECK(extension, base::NotFatalUntil::M161);
+ 
+   std::optional<ActionInfo::Type> action_type;
+-  extension_action_ =
+-      ExtensionActionManager::Get(profile_)->GetExtensionAction(*extension);
++  // Firefox add-ons (dubna): see ScopedFirefoxMenuAction.
++  extension_action_ = FirefoxMenuAction(
++      ExtensionActionManager::Get(profile_)->GetExtensionAction(*extension));
+   if (extension_action_)
+     action_type = extension_action_->action_type();
+ 
++  // Firefox add-ons (dubna): see WithFirefoxDocumentUrl().
+   extension_items_ = std::make_unique<ContextMenuMatcher>(
+       profile_, this, this,
+-      base::BindRepeating(MenuItemMatchesAction, action_type));
++      WithFirefoxDocumentUrl(
++          base::BindRepeating(MenuItemMatchesAction, action_type),
++          GetActiveWebContents()));
+ 
+   std::string extension_name = extension->name();
+   // Ampersands need to be escaped to avoid being treated like
+   // mnemonics in the menu.
+   base::ReplaceChars(extension_name, "&", "&&", &extension_name);
+   AddItem(HOME_PAGE, base::UTF8ToUTF16(extension_name));
++  // Firefox add-ons (dubna): see ContextMenuMatcher.
++  size_t firefox_start = GetItemCount();
+   AppendExtensionItems();
++  extension_items_->FirefoxItemsAppended(firefox_start, std::u16string(),
++                                         /*is_action_menu=*/true);
+   AddSeparator(ui::NORMAL_SEPARATOR);
+ 
+   // Add page access items if active web contents exist and the extension
 --- a/chrome/browser/extensions/extension_install_prompt.cc
 +++ b/chrome/browser/extensions/extension_install_prompt.cc
 @@ -12,6 +12,7 @@
@@ -2083,7 +2332,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/options_page_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -434,15 +437,28 @@
+@@ -434,15 +437,28 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
                        tab_lifecycle_unit_external->GetTabState() ==
                            ::mojom::LifecycleUnitState::FROZEN;
  #endif  // BUILDFLAG(IS_ANDROID)
@@ -2135,7 +2384,7 @@
  
 --- a/chrome/browser/extensions/menu_manager.cc
 +++ b/chrome/browser/extensions/menu_manager.cc
-@@ -20,6 +20,9 @@
+@@ -21,6 +21,9 @@
  #include "base/values.h"
  #include "chrome/browser/extensions/extension_menu_icon_loader.h"
  #include "chrome/browser/extensions/extension_tab_util.h"
@@ -2145,7 +2394,7 @@
  #include "chrome/browser/extensions/menu_manager_factory.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/common/extensions/api/context_menus.h"
-@@ -36,6 +39,7 @@
+@@ -39,6 +42,7 @@
  #include "extensions/browser/state_store.h"
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension.h"
@@ -2153,7 +2402,7 @@
  #include "extensions/common/manifest_handlers/background_info.h"
  #include "extensions/common/mojom/context_type.mojom.h"
  #include "extensions/common/mojom/event_dispatcher.mojom.h"
-@@ -74,6 +78,14 @@ const char kTargetURLPatternsKey[] = "target_url_patterns";
+@@ -77,6 +81,14 @@ const char kTargetURLPatternsKey[] = "target_url_patterns";
  const char kTitleKey[] = "title";
  const char kMenuManagerTypeKey[] = "type";
  const char kVisibleKey[] = "visible";
@@ -2168,7 +2417,7 @@
  
  // The time by which to delay writing updated menu items to storage.
  constexpr int kWriteDelayInSeconds = 1;
-@@ -277,6 +289,29 @@ base::DictValue MenuItem::ToValue() const {
+@@ -280,6 +292,29 @@ base::DictValue MenuItem::ToValue() const {
    }
    value.Set(kDocumentURLPatternsKey, document_url_patterns_.ToValue());
    value.Set(kTargetURLPatternsKey, target_url_patterns_.ToValue());
@@ -2198,7 +2447,7 @@
    return value;
  }
  
-@@ -347,6 +382,33 @@ std::unique_ptr<MenuItem> MenuItem::Populate(const std::string& extension_id,
+@@ -350,6 +385,33 @@ std::unique_ptr<MenuItem> MenuItem::Populate(const std::string& extension_id,
      return nullptr;
    }
  
@@ -2232,7 +2481,7 @@
    // parent_id is filled in from the value, but it might not be valid. It's left
    // to be validated upon being added (via AddChildItem) to the menu manager.
    std::unique_ptr<Id> parent_id = std::make_unique<Id>(
-@@ -436,6 +498,8 @@ bool MenuManager::AddContextItem(const Extension* extension,
+@@ -439,6 +501,8 @@ bool MenuManager::AddContextItem(const Extension* extension,
  
    const std::string& extension_id = extension ? extension->id() : "";
    CHECK_EQ(extension_id, key.extension_id, base::NotFatalUntil::M161);
@@ -2241,7 +2490,7 @@
  
    bool first_item = !context_items_.contains(key);
    context_items_[key].push_back(std::move(item));
-@@ -465,6 +529,8 @@ bool MenuManager::AddChildItem(const MenuItem::Id& parent_id,
+@@ -468,6 +532,8 @@ bool MenuManager::AddChildItem(const MenuItem::Id& parent_id,
        items_by_id_.contains(child->id())) {
      return false;
    }
@@ -2250,7 +2499,7 @@
    MenuItem* child_ptr = child.get();
    parent->AddChild(std::move(child));
    items_by_id_[child_ptr->id()] = child_ptr;
-@@ -691,7 +757,8 @@ void MenuManager::ExecuteCommand(content::BrowserContext* context,
+@@ -694,7 +760,8 @@ void MenuManager::ExecuteCommand(content::BrowserContext* context,
                                   WebContents* web_contents,
                                   content::RenderFrameHost* render_frame_host,
                                   const content::ContextMenuParams& params,
@@ -2260,7 +2509,8 @@
    EventRouter* event_router = EventRouter::Get(context);
    if (!event_router)
      return;
-@@ -734,4 +801,8 @@ void MenuManager::ExecuteCommand(content::BrowserContext* context,
+@@ -736,6 +803,10 @@ void MenuManager::ExecuteCommand(content::BrowserContext* context,
+   if (params.selection_text.length() > 0)
      properties.Set("selectionText", params.selection_text);
  
 +  // Firefox add-ons (dubna): Firefox's modifiers, button, linkText and
@@ -2269,10 +2519,11 @@
 +                      properties);
    properties.Set("editable", params.is_editable);
  
-@@ -793,6 +864,12 @@ void MenuManager::ExecuteCommand(content::BrowserContext* context,
-       WriteToStorage(extension, item->id().extension_key);
+   // No tab info in a platform app.
+@@ -862,6 +933,12 @@ void MenuManager::DispatchClickEvents(
      }
    }
+ 
 +  // Firefox add-ons (dubna): an item with Firefox's command runs it instead
 +  // of firing onClicked, so that an event page isn't woken. As in Firefox,
 +  // the click has granted activeTab and changed the item's checked state.
@@ -2282,7 +2533,7 @@
    {
      // Dispatch to menu item's .onclick handler (this is the legacy API, from
      // before chrome.contextMenus.onClicked existed).
-@@ -868,9 +945,11 @@ void MenuManager::SanitizeRadioListsInMenu(
+@@ -937,9 +1014,11 @@ void MenuManager::SanitizeRadioListsInMenu(
        }
      }
  
@@ -2295,7 +2546,7 @@
        (*i)->SetChecked(true);
  
      i = radio_run_iter;
-@@ -910,7 +989,9 @@ void MenuManager::WriteToStorage(const Extension* extension,
+@@ -979,7 +1058,9 @@ void MenuManager::WriteToStorage(const Extension* extension,
    // |webview_instance_id| to be an invalid ID. It's possible for |extension| to
    // be null in the case that |webview_instance_id| is valid.
    CHECK(extension, base::NotFatalUntil::M161);
@@ -2306,7 +2557,7 @@
      return;
    }
  
-@@ -938,6 +1019,11 @@ void MenuManager::WriteToStorageInternal(
+@@ -1007,6 +1088,11 @@ void MenuManager::WriteToStorageInternal(
    for (TestObserver& observer : observers_)
      observer.WillWriteToStorage(extension_key.extension_id);
  
@@ -2318,7 +2569,7 @@
    if (store_) {
      store_->SetExtensionValue(
          extension_key.extension_id, kContextMenusKey,
-@@ -974,6 +1060,8 @@ void MenuManager::ReadFromStorage(const std::string& extension_id,
+@@ -1043,6 +1129,8 @@ void MenuManager::ReadFromStorage(const std::string& extension_id,
        AddContextItem(extension, std::move(item));
      }
    }
@@ -2327,7 +2578,7 @@
  
    for (TestObserver& observer : observers_)
      observer.DidReadFromStorage(extension_id);
-@@ -981,6 +1069,12 @@ void MenuManager::ReadFromStorage(const std::string& extension_id,
+@@ -1050,6 +1138,12 @@ void MenuManager::ReadFromStorage(const std::string& extension_id,
  
  void MenuManager::OnExtensionLoaded(content::BrowserContext* browser_context,
                                      const Extension* extension) {
@@ -2340,7 +2591,7 @@
    if (store_ && BackgroundInfo::HasLazyContext(extension)) {
      store_->GetExtensionValue(
          extension->id(), kContextMenusKey,
-@@ -993,6 +1087,12 @@ void MenuManager::OnExtensionUnloaded(content::BrowserContext* browser_context,
+@@ -1062,6 +1156,12 @@ void MenuManager::OnExtensionUnloaded(content::BrowserContext* browser_context,
                                        const Extension* extension,
                                        UnloadedExtensionReason reason) {
    MenuItem::ExtensionKey extension_key(extension->id());
@@ -2466,6 +2717,59 @@
  
    // This returns a image of width/height kFaviconSize, loaded through the
    // MenuIconLoader associated with the `extension_key`.
+--- a/chrome/browser/extensions/open_tab_helper.cc
++++ b/chrome/browser/extensions/open_tab_helper.cc
+@@ -8,6 +8,8 @@
+ #include "base/strings/string_number_conversions.h"
+ #include "base/time/time.h"
+ #include "base/types/expected_macros.h"
++#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
++#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
+ #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
+ #include "chrome/browser/extensions/browser_window_util.h"
+ #include "chrome/browser/extensions/chrome_extension_function_details.h"
+@@ -200,6 +202,14 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
+       active ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
+              : ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
+ 
++  // Firefox add-ons (dubna): a discarded tab is inserted as a tab that loads
++  // its page when it is selected (firefox_discarded_tab.h).
++  if (params.discarded) {
++    navigate_params.contents_to_insert = CreateFirefoxDiscardedTab(
++        *browser.GetProfile(), validated_url, params.title,
++        params.container_id);
++  }
++
+   // If splitWithTabId is specified, determine the relative positioning of the
+   // new tab. Defaults to the right of the target tab if index is not specified.
+   tabs::TabInterface* split_tab = nullptr;
+@@ -251,7 +261,10 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
+ 
+   MaybeSetPdfNavigateParams(function, navigate_params);
+ 
+-  base::WeakPtr<content::NavigationHandle> handle = Navigate(&navigate_params);
++  // Firefox add-ons (dubna): in cookieStoreId's container
++  // (firefox_container_tab.h).
++  base::WeakPtr<content::NavigationHandle> handle =
++      NavigateInFirefoxContainer(navigate_params, params.container_id);
+   if (handle && params.bookmark_id) {
+     ChromeNavigationUIData* ui_data =
+         static_cast<ChromeNavigationUIData*>(handle->GetNavigationUIData());
+--- a/chrome/browser/extensions/open_tab_helper.h
++++ b/chrome/browser/extensions/open_tab_helper.h
+@@ -33,6 +33,12 @@ class OpenTabHelper {
+     std::optional<int> index;
+     std::optional<int> bookmark_id;
+     std::optional<int> split_with_tab_id;
++    // Firefox add-ons (dubna): Firefox's discarded tab and its title.
++    bool discarded = false;
++    std::optional<std::string> title;
++    // Firefox add-ons (dubna): the container of cookieStoreId, or empty
++    // (firefox_container_tab.h).
++    std::string container_id;
+   };
+ 
+ #if !BUILDFLAG(IS_ANDROID)
 --- a/chrome/browser/extensions/pref_mapping.cc
 +++ b/chrome/browser/extensions/pref_mapping.cc
 @@ -10,6 +10,7 @@
@@ -2508,7 +2812,7 @@
    // The Android bookmark manager is native UI, not web UI, so this event router
 --- a/chrome/browser/net/BUILD.gn
 +++ b/chrome/browser/net/BUILD.gn
-@@ -300,6 +300,9 @@ source_set("impl") {
+@@ -298,6 +298,9 @@ source_set("impl") {
  
    if (enable_extensions_core) {
      deps += [ "//extensions/browser/api/proxy:proxy_api" ]
@@ -2578,7 +2882,7 @@
  }
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
-@@ -258,6 +258,7 @@
+@@ -262,6 +262,7 @@
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  #include "chrome/browser/extensions/activity_log/activity_log.h"
@@ -2586,7 +2890,7 @@
  #include "chrome/browser/extensions/commands/command_service.h"
  #include "chrome/browser/extensions/component_loader_prefs.h"
  #include "chrome/browser/extensions/extension_url_overrides.h"
-@@ -2241,6 +2242,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+@@ -2304,6 +2305,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
    // Register[Profile]Prefs() name.
    extensions::RegisterSettingsOverriddenUiPrefs(registry);
    ExtensionSettingsOverriddenDialog::RegisterProfilePrefs(registry);
@@ -2597,7 +2901,7 @@
  
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-@@ -1158,6 +1158,11 @@ RenderViewContextMenu::RenderViewContextMenu(
+@@ -1190,6 +1190,11 @@ RenderViewContextMenu::RenderViewContextMenu(
    }
    set_content_type(
        ContextMenuContentTypeFactory::Create(&render_frame_host, params));
@@ -2609,7 +2913,7 @@
  
  #if BUILDFLAG(IS_CHROMEOS)
    web_app::AppBrowserController* app_controller =
-@@ -1185,6 +1190,10 @@ void RenderViewContextMenu::MenuClosed(ui::SimpleMenuModel* source) {
+@@ -1218,6 +1223,10 @@ void RenderViewContextMenu::MenuClosed(ui::SimpleMenuModel* source) {
      glic_item_executed_ = false;
      glic_share_image_item_shown_ = false;
      glic_share_image_item_executed_ = false;
@@ -2620,10 +2924,10 @@
    }
    RenderViewContextMenuBase::MenuClosed(source);
  }
-@@ -1548,8 +1557,15 @@ void RenderViewContextMenu::InitMenu() {
-           ContextMenuContentType::ITEM_GROUP_ALL_EXTENSION)) {
-     DCHECK(!content_type_->SupportsGroup(
-         ContextMenuContentType::ITEM_GROUP_CURRENT_EXTENSION));
+@@ -1588,8 +1597,15 @@ void RenderViewContextMenu::InitMenu() {
+     CHECK(!content_type_->SupportsGroup(
+               ContextMenuContentType::ITEM_GROUP_CURRENT_EXTENSION),
+           base::NotFatalUntil::M163);
 +    // Firefox add-ons (dubna): see ContextMenuMatcher.
 +    size_t firefox_start = menu_model_.GetItemCount();
      extensions::context_menu_helpers::PopulateExtensionItems(
@@ -2636,7 +2940,7 @@
    }
  
    if (content_type_->SupportsGroup(
-@@ -3963,7 +3979,7 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+@@ -4053,7 +4069,7 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
      RenderFrameHost* render_frame_host = GetRenderFrameHost();
      if (render_frame_host) {
        extension_items_.ExecuteCommand(id, source_web_contents_,
@@ -2645,7 +2949,7 @@
      }
      return;
    }
-@@ -4591,6 +4607,11 @@ void RenderViewContextMenu::OnProtocolHandlerRegistryChanged() {
+@@ -4690,6 +4706,11 @@ void RenderViewContextMenu::OnProtocolHandlerRegistryChanged() {
  }
  
  void RenderViewContextMenu::NotifyMenuShown() {
@@ -2669,7 +2973,7 @@
                        item.name)}"
 --- a/chrome/browser/ui/extensions/BUILD.gn
 +++ b/chrome/browser/ui/extensions/BUILD.gn
-@@ -254,11 +254,15 @@ source_set("impl") {
+@@ -255,11 +255,15 @@ source_set("impl") {
      sources += [
        "extension_dialog_utils_android.cc",
        "extension_install_ui_android.cc",
@@ -2725,16 +3029,20 @@
  #include "extensions/common/extension.h"
  #include "third_party/skia/include/core/SkBitmap.h"
  #include "ui/base/models/dialog_model.h"
-@@ -98,2 +100,8 @@ content::WebContents* GetWebContentsForProfile(Profile* profile) {
+@@ -97,6 +99,12 @@ content::WebContents* GetWebContentsForProfile(Profile* profile) {
+     }
    }
-+
+ 
 +  // Firefox add-ons (dubna): the tab the user sees, not the first tab
 +  // (install_failure_message_android.h).
 +  if (content::WebContents* visible = extensions::GetVisibleTab(profile)) {
 +    return visible;
 +  }
- 
-@@ -158,6 +166,12 @@ void ExtensionInstallUIAndroid::OnInstallSuccess(
++
+   content::WebContents* found_web_contents = nullptr;
+   TabModelList::ForEach(profile, [&](TabModel* tab_model) {
+     int tab_count = tab_model->GetTabCount();
+@@ -157,6 +165,12 @@ void ExtensionInstallUIAndroid::OnInstallSuccess(
  
  void ExtensionInstallUIAndroid::OnInstallFailure(
      const extensions::CrxInstallError& error) {
@@ -2775,7 +3083,7 @@
  }  // namespace
 --- a/chrome/browser/ui/tabs/tab_features.cc
 +++ b/chrome/browser/ui/tabs/tab_features.cc
-@@ -353,6 +353,7 @@
+@@ -360,6 +360,7 @@
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  #include "chrome/browser/extensions/api/web_navigation/web_navigation_tab_observer.h"
@@ -2783,7 +3091,7 @@
  #include "chrome/browser/extensions/navigation_extension_enabler.h"
  #include "chrome/browser/extensions/tab_helper.h"
  #include "extensions/browser/view_type_utils.h"
-@@ -1150,6 +1151,8 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
+@@ -1192,6 +1193,8 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
    }
    extensions::WebNavigationTabObserver::CreateForWebContents(tab.GetContents());
    extensions::TabHelper::CreateForWebContents(tab.GetContents());
@@ -2792,7 +3100,7 @@
    navigation_extension_enabler_ =
        std::make_unique<extensions::NavigationExtensionEnabler>(
            tab.GetContents());
-@@ -1845,6 +1848,7 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
+@@ -1872,6 +1875,7 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
    }
    extensions::WebNavigationTabObserver::CreateForWebContents(new_contents);
    extensions::TabHelper::CreateForWebContents(new_contents);
@@ -2800,6 +3108,59 @@
    navigation_extension_enabler_ =
        std::make_unique<extensions::NavigationExtensionEnabler>(new_contents);
  #endif
+--- a/chrome/browser/ui/tabs/tab_menu_model.cc
++++ b/chrome/browser/ui/tabs/tab_menu_model.cc
+@@ -72,6 +72,7 @@
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+ #include "chrome/browser/extensions/context_menu_matcher.h"
++#include "chrome/browser/extensions/firefox_tab_menus.h"
+ #include "chrome/browser/extensions/menu_manager.h"
+ #include "extensions/common/extension_features.h"
+ #endif
+@@ -678,21 +679,29 @@ void TabMenuModel::Build(tabs::TabHandle context_tab) {
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   if (base::FeatureList::IsEnabled(
+           extensions_features::kExtensionTabContextMenu)) {
++    // Firefox add-ons (dubna): see WithFirefoxDocumentUrl().
+     extension_items_ = std::make_unique<extensions::ContextMenuMatcher>(
+         tab_strip_->profile(), delegate(), this,
+-        base::BindRepeating([](const extensions::MenuItem* item) {
+-          return item->contexts().Contains(extensions::MenuItem::TAB);
+-        }));
++        extensions::WithFirefoxDocumentUrl(
++            base::BindRepeating([](const extensions::MenuItem* item) {
++              return item->contexts().Contains(extensions::MenuItem::TAB);
++            }),
++            context_tab_ptr->GetContents()));
+ 
++    // Firefox add-ons (dubna): see ContextMenuMatcher.
++    size_t firefox_start = GetItemCount();
+     int extension_index = 0;
+     // Iterate over all extensions that have menu items loaded in the
+     // MenuManager.
++    // Firefox add-ons (dubna): see FirefoxTabMenuExtensions().
+     for (const auto& key :
+-         extensions::MenuManager::Get(tab_strip_->profile())->ExtensionIds()) {
++         extensions::FirefoxTabMenuExtensions(tab_strip_->profile())) {
+       extension_items_->AppendExtensionItems(key, std::u16string(),
+                                              &extension_index,
+                                              /*is_action_menu=*/false);
+     }
++    extension_items_->FirefoxItemsAppended(firefox_start, std::u16string(),
++                                           /*is_action_menu=*/false);
+   }
+ #endif
+ 
+@@ -803,7 +812,7 @@ void TabMenuModel::ActivatedAt(size_t index, int event_flags) {
+       content::ContextMenuParams params;
+       params.page_url = web_contents->GetLastCommittedURL();
+       matcher->ExecuteCommand(GetCommandIdAt(index), web_contents, nullptr,
+-                              params);
++                              params, event_flags);
+     }
+     return;
+   }
 --- a/chrome/browser/ui/toolbar/toolbar_actions_model.cc
 +++ b/chrome/browser/ui/toolbar/toolbar_actions_model.cc
 @@ -21,6 +21,7 @@
@@ -2888,6 +3249,56 @@
  }
  
  RenderViewContextMenuViews::~RenderViewContextMenuViews() = default;
+--- a/chrome/browser/ui/views/tabs/tab/tab_context_menu_controller.cc
++++ b/chrome/browser/ui/views/tabs/tab/tab_context_menu_controller.cc
+@@ -108,7 +108,7 @@ void TabContextMenuController::ExecuteCommand(int command_id, int event_flags) {
+         content::ContextMenuParams params;
+         params.page_url = web_contents->GetLastCommittedURL();
+         tab_menu_model_->extension_items()->ExecuteCommand(
+-            command_id, web_contents, nullptr, params);
++            command_id, web_contents, nullptr, params, event_flags);
+       }
+     }
+     return;
+@@ -121,6 +121,26 @@ void TabContextMenuController::ExecuteCommand(int command_id, int event_flags) {
+   }
+ }
+ 
++void TabContextMenuController::OnMenuWillShow(ui::SimpleMenuModel* source) {
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++  tabs::TabInterface* tab = tab_handle_.Get();
++  if (source == model_.get() && tab && tab_menu_model_ &&
++      tab_menu_model_->extension_items()) {
++    tab_menu_model_->extension_items()->FirefoxTabMenuShown(
++        tab->GetContents());
++  }
++#endif
++}
++
++void TabContextMenuController::MenuClosed(ui::SimpleMenuModel* source) {
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++  if (source == model_.get() && tab_menu_model_ &&
++      tab_menu_model_->extension_items()) {
++    tab_menu_model_->extension_items()->FirefoxMenuHidden();
++  }
++#endif
++}
++
+ bool TabContextMenuController::GetAcceleratorForCommandId(
+     int command_id,
+     ui::Accelerator* accelerator) const {
+--- a/chrome/browser/ui/views/tabs/tab/tab_context_menu_controller.h
++++ b/chrome/browser/ui/views/tabs/tab/tab_context_menu_controller.h
+@@ -81,6 +81,9 @@ class TabContextMenuController : public ui::SimpleMenuModel::Delegate {
+   bool IsCommandIdVisible(int command_id) const override;
+   bool IsCommandIdAlerted(int command_id) const override;
+   void ExecuteCommand(int command_id, int event_flags) override;
++  // Firefox add-ons (dubna): see ContextMenuMatcher.
++  void OnMenuWillShow(ui::SimpleMenuModel* source) override;
++  void MenuClosed(ui::SimpleMenuModel* source) override;
+   bool GetAcceleratorForCommandId(int command_id,
+                                   ui::Accelerator* accelerator) const override;
+ 
 --- a/chrome/browser/ui/views/toolbar/toolbar_action_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_action_view.cc
 @@ -11,6 +11,7 @@
@@ -2948,7 +3359,7 @@
      "tts.json",
 --- a/chrome/common/extensions/api/_api_features.json
 +++ b/chrome/common/extensions/api/_api_features.json
-@@ -199,6 +199,20 @@
+@@ -198,6 +198,20 @@
      "dependencies": ["permission:browsingData"],
      "contexts": ["privileged_extension"]
    },
@@ -2969,7 +3380,7 @@
    "chromeosInfoPrivate": [{
      "dependencies": ["permission:chromeosInfoPrivate"],
      "contexts": ["privileged_extension"]
-@@ -271,6 +285,28 @@
+@@ -270,6 +284,28 @@
      "dependencies": ["manifest:commands"],
      "contexts": ["privileged_extension"]
    },
@@ -2998,7 +3409,7 @@
    "contentSettings": {
      "dependencies": ["permission:contentSettings"],
      "contexts": [
-@@ -280,9 +316,17 @@
+@@ -279,9 +315,17 @@
    "contentSettings.clipboard": {
      "feature_flag": "ApiContentSettingsClipboard"
    },
@@ -3017,7 +3428,7 @@
    },
    "crashReportPrivate": [{
      "dependencies": ["permission:crashReportPrivate"],
-@@ -695,6 +739,13 @@
+@@ -625,6 +669,13 @@
      "dependencies": ["permission:mdns"],
      "contexts": ["privileged_extension"]
    },
@@ -3031,7 +3442,7 @@
    "notifications": {
      "dependencies": ["permission:notifications"],
      "contexts": ["privileged_extension"]
-@@ -703,10 +754,18 @@
+@@ -633,10 +684,18 @@
      "dependencies": ["manifest:omnibox"],
      "contexts": ["privileged_extension"]
    },
@@ -3055,7 +3466,7 @@
      "contexts": ["privileged_extension"]
 --- a/chrome/common/extensions/api/_permission_features.json
 +++ b/chrome/common/extensions/api/_permission_features.json
-@@ -94,6 +94,23 @@
+@@ -85,6 +85,23 @@
      "channel": "stable",
      "extension_types": ["extension", "legacy_packaged_app"]
    },
@@ -3079,7 +3490,7 @@
    "chromePrivate": {
      "channel": "stable",
      "extension_types": ["extension", "legacy_packaged_app"],
-@@ -873,10 +890,10 @@
+@@ -751,10 +768,10 @@
        "08455FA7CB8734168378F731B00B354CEEE0088F"   // Chrome Reporting Ext. Beta
      ]
    },
@@ -3220,7 +3631,7 @@
        "name": "onUserSettingsChanged",
 --- a/chrome/common/extensions/api/api_sources.gni
 +++ b/chrome/common/extensions/api/api_sources.gni
-@@ -63,7 +63,20 @@ uncompiled_sources_ = [
+@@ -64,7 +64,20 @@ uncompiled_sources_ = [
    "browsing_data.json",
    "commands.json",
    "extension.json",
@@ -3241,6 +3652,34 @@
  ]
  
  # Some APIs rely on types and headers from other APIs.
+--- a/chrome/common/extensions/api/bookmarks.json
++++ b/chrome/common/extensions/api/bookmarks.json
+@@ -106,6 +106,12 @@
+             "type": "boolean",
+             "description": "Whether this node is synced with the user's remote account storage by the browser. This can be used to distinguish between account and local-only versions of the same $(ref:FolderType). The value of this property may change for an existing node, for example as a result of user action.<p>Note: this reflects whether the node is saved to the browser's built-in account provider. It is possible that a node could be synced via a third-party, even if this value is false.</p><p>For managed nodes (nodes where <code>unmodifiable</code> is set to <code>true</code>), this property will always be <code>false</code>.</p>"
+           },
++          "type": {
++            "firefox_only": true,
++            "type": "string",
++            "optional": true,
++            "description": "Firefox add-ons (dubna): the type of this node, given to Firefox add-ons only."
++          },
+           "children": {
+             "type": "array",
+             "optional": true,
+@@ -136,6 +142,12 @@
+           "url": {
+             "type": "string",
+             "optional": true
++          },
++          "type": {
++            "firefox_only": true,
++            "type": "string",
++            "optional": true,
++            "description": "Firefox add-ons (dubna): the type of the node to create. A folder has no URL, and a bookmark needs one."
+           }
+         }
+       }
 --- a/chrome/common/extensions/api/browser_action.json
 +++ b/chrome/common/extensions/api/browser_action.json
 @@ -7,13 +7,14 @@
@@ -3991,7 +4430,7 @@
      {APIPermissionID::kProcesses, "processes",
       APIPermissionInfo::kFlagRequiresManagementUIWarning},
      {APIPermissionID::kReadingList, "readingList"},
-@@ -225,7 +229,9 @@ base::span<const APIPermissionInfo::InitInfo> GetPermissionInfos() {
+@@ -223,7 +227,9 @@ base::span<const APIPermissionInfo::InitInfo> GetPermissionInfos() {
  base::span<const Alias> GetPermissionAliases() {
    // In alias constructor, first value is the alias name; second value is the
    // real name. See also alias.h.
@@ -4162,7 +4601,7 @@
    // Weak. Owned by menu_runner_;
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
-@@ -4940,6 +4940,16 @@ UrlInfo NavigationRequest::GetUrlInfo() {
+@@ -5025,6 +5025,16 @@ UrlInfo NavigationRequest::GetUrlInfo() {
      CHECK(!url_info_init.origin().has_value());
    }
  
@@ -4181,7 +4620,7 @@
    // throughout the navigation.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -300,6 +300,15 @@
+@@ -303,6 +303,15 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -4541,7 +4980,7 @@
      "runtime_api_delegate.cc",
 --- a/extensions/browser/api/runtime/runtime_api.cc
 +++ b/extensions/browser/api/runtime/runtime_api.cc
-@@ -251,6 +251,7 @@ void RuntimeAPI::RegisterPrefs(PrefRegistrySimple* registry) {
+@@ -278,6 +278,7 @@ void RuntimeAPI::RegisterPrefs(PrefRegistrySimple* registry) {
    registry->RegisterBooleanPref(kPrefLastRestartWasDueToDelayedRestartApi,
                                  false);
    registry->RegisterDoublePref(kPrefLastRestartAfterDelayTime, 0.0);
@@ -4549,7 +4988,7 @@
  }
  
  template <>
-@@ -1185,12 +1186,15 @@ RuntimeGetContextsFunction::GetFrameContexts() {
+@@ -1224,12 +1225,15 @@ RuntimeGetContextsFunction::GetFrameContexts() {
        case mojom::ViewType::kAppWindow:
        case mojom::ViewType::kBackgroundContents:
        case mojom::ViewType::kComponent:
@@ -4568,7 +5007,7 @@
        case mojom::ViewType::kTabContents:
 --- a/extensions/browser/api/runtime/runtime_api.h
 +++ b/extensions/browser/api/runtime/runtime_api.h
-@@ -428,4 +428,7 @@ class RuntimeMarkListenerRegistrationCompleteFunction
+@@ -434,4 +434,7 @@ class RuntimeMarkListenerRegistrationCompleteFunction
  
  }  // namespace extensions
  
@@ -4634,9 +5073,101 @@
  
    std::string error;
    bool removal_triggered = scripting::RemoveScripts(
+--- a/extensions/browser/api/storage/BUILD.gn
++++ b/extensions/browser/api/storage/BUILD.gn
+@@ -28,6 +28,10 @@ source_set("storage") {
+   sources = [
+     "backend_task_runner.cc",
+     "backend_task_runner.h",
++
++    # Firefox add-ons (dubna): Firefox's sizes in storage.session.
++    "firefox_session_size.cc",
++    "firefox_session_size.h",
+     "local_value_store_cache.cc",
+     "local_value_store_cache.h",
+     "session_storage_manager.cc",
+--- a/extensions/browser/api/storage/session_storage_manager.cc
++++ b/extensions/browser/api/storage/session_storage_manager.cc
+@@ -8,9 +8,12 @@
+ #include "base/trace_event/memory_usage_estimator.h"
+ #include "components/keyed_service/content/browser_context_dependency_manager.h"
+ #include "components/keyed_service/content/browser_context_keyed_service_factory.h"
++#include "extensions/browser/api/storage/firefox_session_size.h"
+ #include "extensions/browser/extension_registry_factory.h"
+ #include "extensions/browser/extensions_browser_client.h"
+ #include "extensions/common/api/storage.h"
++#include "extensions/common/extension.h"
++#include "extensions/common/firefox_add_on.h"
+ 
+ using base::trace_event::EstimateMemoryUsage;
+ 
+@@ -84,8 +87,9 @@ SessionStorageManager::ValueChange::~ValueChange() = default;
+ SessionStorageManager::ValueChange::ValueChange(ValueChange&& other) = default;
+ 
+ // Implementation of ExtensionStorage.
+-SessionStorageManager::ExtensionStorage::ExtensionStorage(size_t quota_bytes)
+-    : quota_bytes_(quota_bytes) {}
++SessionStorageManager::ExtensionStorage::ExtensionStorage(size_t quota_bytes,
++                                                          bool firefox_add_on)
++    : quota_bytes_(quota_bytes), firefox_add_on_(firefox_add_on) {}
+ 
+ SessionStorageManager::ExtensionStorage::~ExtensionStorage() = default;
+ 
+@@ -96,8 +100,11 @@ size_t SessionStorageManager::ExtensionStorage::CalculateUsage(
+   size_t updated_used_total = used_total_;
+ 
+   for (auto& input_it : input_values) {
+-    size_t input_size = EstimateMemoryUsage(input_it.first) +
+-                        EstimateMemoryUsage(input_it.second);
++    size_t input_size =
++        firefox_add_on_
++            ? FirefoxSessionItemSize(input_it.first, input_it.second)
++            : EstimateMemoryUsage(input_it.first) +
++                  EstimateMemoryUsage(input_it.second);
+     updated_used_total += input_size;
+ 
+     // Remove session value size of existent key from total used bytes.
+@@ -310,8 +317,13 @@ bool SessionStorageManager::Set(const ExtensionId& extension_id,
+   auto& storage = extensions_storage_[extension_id];
+ 
+   // Initialize the extension storage, if it doesn't already exist.
+-  if (!storage)
+-    storage = std::make_unique<ExtensionStorage>(quota_bytes_per_extension_);
++  if (!storage) {
++    const Extension* extension =
++        extension_registry_observation_.GetSource()->GetInstalledExtension(
++            extension_id);
++    storage = std::make_unique<ExtensionStorage>(
++        quota_bytes_per_extension_, extension && IsFirefoxAddOn(*extension));
++  }
+ 
+   return storage->Set(std::move(input_values), changes, error);
+ }
+--- a/extensions/browser/api/storage/session_storage_manager.h
++++ b/extensions/browser/api/storage/session_storage_manager.h
+@@ -134,7 +134,9 @@ class SessionStorageManager : public KeyedService,
+ 
+   class ExtensionStorage {
+    public:
+-    explicit ExtensionStorage(size_t quota_bytes);
++    // Firefox add-ons (dubna): a Firefox add-on's storage counts Firefox's
++    // sizes (firefox_session_size.h).
++    ExtensionStorage(size_t quota_bytes, bool firefox_add_on);
+     ~ExtensionStorage();
+ 
+     // Returns a vector with keys found in storage.
+@@ -178,6 +180,8 @@ class SessionStorageManager : public KeyedService,
+     // The total quota in bytes.
+     size_t quota_bytes_;
+ 
++    bool firefox_add_on_;
++
+     // Total bytes stored in session by the extension. Includes both keys and
+     // values.
+     size_t used_total_ = 0;
 --- a/extensions/browser/crx_installer.cc
 +++ b/extensions/browser/crx_installer.cc
-@@ -1139,6 +1139,17 @@
+@@ -1139,6 +1139,17 @@ void CrxInstaller::ReportSuccessFromUIThread() {
      return;
    }
  
@@ -4656,7 +5187,7 @@
    if (!update_from_settings_page_) {
 --- a/extensions/browser/crx_installer.h
 +++ b/extensions/browser/crx_installer.h
-@@ -280,6 +280,15 @@
+@@ -280,6 +280,15 @@ class CrxInstaller : public SandboxedUnpackerClient {
    void set_expectations_verified_callback(
        ExpectationsVerifiedCallback callback);
  
@@ -4672,7 +5203,7 @@
    bool did_handle_successfully() const { return did_handle_successfully_; }
  
    content::BrowserContext* browser_context() { return browser_context_; }
-@@ -596,6 +605,9 @@
+@@ -596,6 +605,9 @@ class CrxInstaller : public SandboxedUnpackerClient {
    // after unpack success.
    ExpectationsVerifiedCallback expectations_verified_callback_;
  
@@ -4828,9 +5359,42 @@
  }
  
  std::optional<crypto::keypair::PrivateKey> ExtensionCreator::ReadInputKey(
+--- a/extensions/browser/extension_frame_host.cc
++++ b/extensions/browser/extension_frame_host.cc
+@@ -19,6 +19,7 @@
+ #include "extensions/browser/extension_host.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_web_contents_observer.h"
++#include "extensions/browser/firefox_document_id.h"
+ #include "extensions/browser/message_service_api.h"
+ #include "extensions/browser/process_manager.h"
+ #include "extensions/buildflags/buildflags.h"
+@@ -303,4 +304,10 @@ void ExtensionFrameHost::OpenChannelToTab(
+       channel_type, channel_name, std::move(port), std::move(port_host));
+ }
+ 
++void ExtensionFrameHost::GetDocumentId(const blink::FrameToken& frame_token,
++                                       GetDocumentIdCallback callback) {
++  std::move(callback).Run(
++      FirefoxDocumentId(receivers_.CurrentTargetFrame(), frame_token));
++}
++
+ }  // namespace extensions
+--- a/extensions/browser/extension_frame_host.h
++++ b/extensions/browser/extension_frame_host.h
+@@ -96,6 +96,9 @@ class ExtensionFrameHost : public mojom::LocalFrameHost {
+       mojo::PendingAssociatedRemote<extensions::mojom::MessagePort> port,
+       mojo::PendingAssociatedReceiver<extensions::mojom::MessagePortHost>
+           port_host) override;
++  // Firefox add-ons (dubna): see firefox_document_id.h.
++  void GetDocumentId(const blink::FrameToken& frame_token,
++                     GetDocumentIdCallback callback) override;
+ 
+  protected:
+ 
 --- a/extensions/browser/extension_protocols.cc
 +++ b/extensions/browser/extension_protocols.cc
-@@ -76,6 +76,7 @@
+@@ -77,6 +77,7 @@
  #include "extensions/common/extension_resource.h"
  #include "extensions/common/extension_urls.h"
  #include "extensions/common/file_util.h"
@@ -4838,7 +5402,7 @@
  #include "extensions/common/manifest_handlers/background_info.h"
  #include "extensions/common/manifest_handlers/cross_origin_isolation_info.h"
  #include "extensions/common/manifest_handlers/csp_info.h"
-@@ -149,8 +150,14 @@ void GenerateBackgroundPageContents(const Extension* extension,
+@@ -155,8 +156,14 @@ void GenerateBackgroundPageContents(const Extension* extension,
    *mime_type = "text/html";
    *charset = "utf-8";
    *data = "<!DOCTYPE html>\n<body>\n";
@@ -4854,7 +5418,7 @@
      *data += script.relative_path().AsUTF8Unsafe();
      *data += "\"></script>\n";
    }
-@@ -934,6 +941,12 @@ class ExtensionURLLoader : public network::mojom::URLLoader {
+@@ -975,6 +982,12 @@ class ExtensionURLLoader : public network::mojom::URLLoader {
          BuildHttpHeaders(content_security_policy, cross_origin_embedder_policy,
                           cross_origin_opener_policy, origin_trial_tokens,
                           send_cors_header, include_allow_service_worker_header);
@@ -5117,6 +5681,68 @@
    if (allow_file_access_.has_value()) {
      allow_file_access = *allow_file_access_;
    } else if (prefs->HasAllowFileAccessSetting(id)) {
+--- a/extensions/browser/user_script_loader.cc
++++ b/extensions/browser/user_script_loader.cc
+@@ -25,6 +25,7 @@
+ #include "content/public/browser/render_process_host.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_content_script_stores.h"
+ #include "extensions/browser/renderer_startup_helper.h"
+ #include "extensions/browser/script_injection_tracker.h"
+ #include "extensions/common/mojom/run_location.mojom-shared.h"
+@@ -641,6 +642,19 @@ UserScriptLoader::SendUpdateResult UserScriptLoader::SendUpdate(
+   }
+ #endif
+ 
++  // Firefox add-ons (dubna): a process gets only the contentScripts.register()
++  // scripts of its cookie store (firefox_content_script_stores.h).
++  if (!use_custom_region && !loaded_scripts_ &&
++      firefox_content_scripts::HoldBackWhileLoading(browser_context_,
++                                                    host_id())) {
++    return SendUpdateResult::kNoActionTaken;
++  }
++  if (!use_custom_region && loaded_scripts_ &&
++      firefox_content_scripts::ScriptsForProcess(*process, *loaded_scripts_,
++                                                 region_for_process)) {
++    use_custom_region = true;
++  }
++
+   if (!use_custom_region) {
+     region_for_process = shared_memory.Duplicate();
+   }
+--- a/extensions/browser/zipfile_installer.cc
++++ b/extensions/browser/zipfile_installer.cc
+@@ -192,7 +192,11 @@ void ZipFileInstaller::ManifestRead(
+       [](bool is_theme, const base::FilePath& file_path) -> bool {
+         // Note that we ignore the manifest as it has already been extracted and
+         // would cause the unzipping to fail.
+-        return ZipFileInstaller::ShouldExtractFile(is_theme, file_path) &&
++        // Firefox add-ons (dubna): a theme's META-INF/ too, which has the
++        // AMO signature that firefox_xpi_signature.cc checks.
++        return (ZipFileInstaller::ShouldExtractFile(is_theme, file_path) ||
++                (is_theme && file_path.GetComponents().front() ==
++                                 FILE_PATH_LITERAL("META-INF"))) &&
+                !ZipFileInstaller::IsManifestFile(file_path);
+       },
+       manifest_type == Manifest::Type::kTheme);
+--- a/extensions/browser/zipfile_installer.h
++++ b/extensions/browser/zipfile_installer.h
+@@ -95,10 +95,14 @@ class ZipFileInstaller : public base::RefCountedThreadSafe<ZipFileInstaller> {
+   // Callback invoked when unzipping has finished.
+   DoneCallback done_callback_;
+ 
++  // Firefox add-ons (dubna): public for the AMO signature check, to which a
++  // file of the .xpi left out here isn't missing (firefox_xpi_signature.cc).
++ public:
+   // Whether a file should be extracted as part of installing an
+   // extension/theme. Protects against unused or potentially hamrful files.
+   static bool ShouldExtractFile(bool is_theme, const base::FilePath& file_path);
+ 
++ private:
+   // Returns true if `file_path` points to an extension manifest.
+   static bool IsManifestFile(const base::FilePath& file_path);
+ 
 --- a/extensions/common/BUILD.gn
 +++ b/extensions/common/BUILD.gn
 @@ -402,6 +402,35 @@ static_library("common") {
@@ -5170,13 +5796,23 @@
    deps = [
 --- a/extensions/common/api/_api_features.json
 +++ b/extensions/common/api/_api_features.json
-@@ -700,6 +700,17 @@
-     "dependencies": ["permission:nativeMessaging"],
+@@ -703,7 +703,7 @@
+     "min_manifest_version": 3,
      "contexts": ["privileged_extension"]
    },
-+  // Firefox add-ons (dubna): Firefox has runtime.getDocumentId in content
-+  // scripts and extension pages.
-+  "runtime.getDocumentId": {
+-  "runtime.getDocumentId": {
++  "runtime.getDocumentId": [{
+     "contexts": [
+       "privileged_extension",
+       "offscreen_extension",
+@@ -712,7 +712,17 @@
+     ],
+     "disallow_for_service_workers": true,
+     "feature_flag": "ApiRuntimeGetDocumentId"
+-  },
++  }, {
++    // Firefox add-ons (dubna): Firefox has runtime.getDocumentId in content
++    // scripts and extension pages.
 +    "requires_delegated_availability_check": true,
 +    "contexts": [
 +      "privileged_extension",
@@ -5184,11 +5820,11 @@
 +      "unprivileged_extension",
 +      "content_script"
 +    ]
-+  },
-   "runtime.getContexts": {
-     "min_manifest_version": 3,
-     "contexts": ["privileged_extension"]
-@@ -805,10 +816,19 @@
++  }],
+   "runtime.getURL": {
+     "contexts": [
+       "privileged_extension",
+@@ -814,10 +824,19 @@
      "dependencies": ["permission:nativeMessaging"],
      "contexts": ["privileged_extension"]
    },
@@ -5211,7 +5847,7 @@
    "scripting.globalParams": {
      "channel": "trunk",
      "dependencies": ["permission:scripting"],
-@@ -872,9 +892,15 @@
+@@ -881,9 +900,15 @@
        "content_script"
      ]
    },
@@ -5471,11 +6107,20 @@
    }
 --- a/extensions/common/api/runtime.json
 +++ b/extensions/common/api/runtime.json
-@@ -645,6 +645,39 @@
-           ]
+@@ -428,6 +428,9 @@
+           {
+             "name": "target",
+             "type": "any",
++            // Firefox add-ons (dubna): optional, so that null reaches the hook,
++            // which throws Firefox's error for it (firefox_document_id.h).
++            "optional": true, "chromium": {"optional": null},
+             "description": "A WindowProxy or frame element (iframe, frame, embed, or object) for the target frame."
+           }
+         ],
+@@ -664,6 +667,28 @@
          }
        },
-+      {
+       {
 +        "name": "getBrowserInfo",
 +        "firefox_only": true,
 +        "type": "function",
@@ -5498,19 +6143,9 @@
 +        }
 +      },
 +      {
-+        "name": "getDocumentId",
-+        "firefox_only": true,
-+        "type": "function",
-+        "nocompile": true,
-+        "description": "Firefox's: the documentId of a window's or a frame element's document. See firefox_document_id.h.",
-+        // Optional, so that null reaches the hook, which throws Firefox's error
-+        // for it.
-+        "parameters": [{"name": "target", "type": "any", "optional": true}],
-+        "returns": {"type": "string"}
-+      },
-       {
          "name": "getPackageDirectoryEntry",
          "type": "function",
+         "description": "Returns a DirectoryEntry for the package directory.",
 --- a/extensions/common/command.cc
 +++ b/extensions/common/command.cc
 @@ -105,7 +105,8 @@ Command::Command(std::string_view command_name,
@@ -5759,7 +6394,7 @@
          locale_path, locale, GzippedMessagesPermission::kDisallow,
 --- a/extensions/common/extension_l10n_util.h
 +++ b/extensions/common/extension_l10n_util.h
-@@ -118,9 +118,12 @@ extensions::MessageBundle* LoadMessageCatalogs(
+@@ -124,9 +124,12 @@ extensions::MessageBundle* LoadComponentMessageCatalogs(
  
  // Loads message catalogs for all locales to check for validity. Used for
  // validating unpacked extensions.
@@ -5773,6 +6408,25 @@
  
  // Returns true if directory has "." in the name (for .svn) or if it doesn't
  // belong to Chrome locales.
+--- a/extensions/common/file_util.cc
++++ b/extensions/common/file_util.cc
+@@ -664,12 +664,11 @@ MessageBundle* LoadMessageBundle(
+     return nullptr;
+   }
+ 
+-  std::set<std::string> chrome_locales;
+-  extension_l10n_util::GetAllLocales(&chrome_locales);
+-
+   base::FilePath default_locale_path = locale_path.AppendASCII(default_locale);
+-  if (default_locale.empty() || !chrome_locales.contains(default_locale) ||
+-      !base::PathExists(default_locale_path)) {
++  // Firefox add-ons (dubna): Firefox takes a locale folder of any name, such
++  // as "jp", where Chromium takes only ICU's locales. For other extensions,
++  // DefaultLocaleHandler::Validate still refuses such a default_locale.
++  if (default_locale.empty() || !base::PathExists(default_locale_path)) {
+     *error = l10n_util::GetStringUTF8(
+         IDS_EXTENSION_LOCALES_NO_DEFAULT_LOCALE_SPECIFIED);
+     return nullptr;
 --- a/extensions/common/manifest.cc
 +++ b/extensions/common/manifest.cc
 @@ -19,6 +19,8 @@
@@ -5875,6 +6529,28 @@
  
    if (!has_background_page()) {
      *error = errors::kInvalidBackgroundPersistentNoPage;
+--- a/extensions/common/manifest_handlers/default_locale_handler.cc
++++ b/extensions/common/manifest_handlers/default_locale_handler.cc
+@@ -16,6 +16,7 @@
+ #include "base/values.h"
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension_l10n_util.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/strings/grit/extensions_strings.h"
+@@ -85,6 +86,11 @@ bool DefaultLocaleHandler::Validate(
+ 
+   std::set<std::string> all_locales;
+   extension_l10n_util::GetAllLocales(&all_locales);
++  // Firefox add-ons (dubna): Firefox takes a locale folder of any name, such
++  // as "jp", so the default locale's folder counts whatever its name.
++  if (IsFirefoxAddOn(extension)) {
++    all_locales.insert(default_locale);
++  }
+   const base::FilePath default_locale_path = path.AppendASCII(default_locale);
+   bool has_default_locale_message_file = false;
+ 
 --- a/extensions/common/manifest_handlers/extension_action_handler.cc
 +++ b/extensions/common/manifest_handlers/extension_action_handler.cc
 @@ -13,6 +13,7 @@
@@ -5930,6 +6606,42 @@
    if (!manifest_url->url_.is_valid() ||
        !manifest_url->url_.SchemeIsHTTPOrHTTPS()) {
      *error = ErrorUtils::FormatErrorMessageUTF16(errors::kInvalidHomepageURL,
+--- a/extensions/common/manifest_handlers/permissions_parser.cc
++++ b/extensions/common/manifest_handlers/permissions_parser.cc
+@@ -19,6 +19,7 @@
+ #include "extensions/common/extensions_client.h"
+ #include "extensions/common/features/feature.h"
+ #include "extensions/common/features/feature_provider.h"
++#include "extensions/common/firefox_host_permissions.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handler.h"
+@@ -190,6 +191,12 @@ void ParseHostPermissions(Extension* extension,
+       continue;
+     }
+ 
++    // Firefox add-ons (dubna): an about: pattern goes without a warning, as
++    // in Firefox (firefox_host_permissions.h).
++    if (IsQuietFirefoxHostPattern(*extension, permission_str)) {
++      continue;
++    }
++
+     // It's probably an unknown API permission. Do not throw an error so
+     // extensions can retain backwards compatibility (http://crbug.com/42742).
+     extension->AddInstallWarning(
+@@ -285,6 +292,12 @@ bool ParseHelper(Extension* extension,
+     ParseHostPermissions(extension, key, host_data, *api_permissions,
+                          host_permissions);
+   } else {
++    // Firefox add-ons (dubna): a Firefox add-on's host patterns in
++    // optional_permissions are host permissions in Manifest V3 too
++    // (firefox_host_permissions.h).
++    ParseHostPermissions(extension, key,
++                         TakeFirefoxHostPatterns(*extension, key, &host_data),
++                         *api_permissions, host_permissions);
+     // Iterate through unhandled permissions (in |host_data|) and add an install
+     // warning for each.
+     for (const auto& permission_str : host_data) {
 --- a/extensions/common/message_bundle.cc
 +++ b/extensions/common/message_bundle.cc
 @@ -17,6 +17,7 @@
@@ -5940,7 +6652,7 @@
  #include "extensions/common/manifest_constants.h"
  
  namespace extensions {
-@@ -44,16 +45,6 @@
+@@ -44,16 +45,6 @@ const char MessageBundle::kExtensionIdKey[] = "@@extension_id";
  const char MessageBundle::kBidiLeftEdgeValue[] = "left";
  const char MessageBundle::kBidiRightEdgeValue[] = "right";
  
@@ -5957,7 +6669,7 @@
  // static
  MessageBundle* MessageBundle::Create(const CatalogVector& locale_catalogs,
                                       std::string* error) {
-@@ -72,9 +63,8 @@
+@@ -72,9 +63,8 @@ bool MessageBundle::Init(const CatalogVector& locale_catalogs,
    for (const auto& catalog : std::views::reverse(locale_catalogs)) {
      for (auto message_it : catalog) {
        std::string key(base::ToLowerASCII(message_it.first));
@@ -5969,7 +6681,7 @@
        std::string value;
        if (!GetMessageValue(message_it.first, message_it.second, &value,
                             error)) {
-@@ -172,31 +162,16 @@
+@@ -172,31 +162,16 @@ bool MessageBundle::GetPlaceholders(const base::DictValue& name_tree,
  
    const base::DictValue* placeholders_tree =
        name_tree.FindDict(kPlaceholdersKey);
@@ -6007,7 +6719,7 @@
    }
  
    return true;
-@@ -259,16 +234,14 @@
+@@ -259,16 +234,14 @@ bool MessageBundle::ReplaceVariables(const SubstitutionMap& variables,
        continue;
      }
      auto it = variables.find(base::ToLowerASCII(var_name));
@@ -6059,6 +6771,41 @@
  };
  
  struct DispatchEventParams {
+--- a/extensions/common/mojom/frame.mojom
++++ b/extensions/common/mojom/frame.mojom
+@@ -21,6 +21,7 @@ import "mojo/public/mojom/base/values.mojom";
+ import "ui/gfx/geometry/mojom/geometry.mojom";
+ import "url/mojom/url.mojom";
+ import "third_party/blink/public/mojom/devtools/console_message.mojom";
++import "third_party/blink/public/mojom/tokens/tokens.mojom";
+ 
+ // Allows an extension to execute code in a tab.
+ struct ExecuteCodeParams {
+@@ -234,4 +235,11 @@ interface LocalFrameHost {
+     string channel_name, extensions.mojom.PortId port_id,
+     pending_associated_remote<extensions.mojom.MessagePort> port,
+     pending_associated_receiver<extensions.mojom.MessagePortHost> port_host);
++
++  // Firefox add-ons (dubna): the documentId of the document in the frame that
++  // `frame_token` names in this renderer, a frame or a placeholder of one, for
++  // runtime.getDocumentId, which Firefox has synchronous. Empty when there is
++  // no such frame. See extensions/browser/firefox_document_id.h.
++  [Sync]
++  GetDocumentId(blink.mojom.FrameToken frame_token) => (string document_id);
+ };
+--- a/extensions/common/mojom/frame_mojom_unittest.cc
++++ b/extensions/common/mojom/frame_mojom_unittest.cc
+@@ -120,6 +120,10 @@ class TestFrameImpl : public mojom::LocalFrame, public mojom::LocalFrameHost {
+                         mojo::PendingAssociatedRemote<mojom::MessagePort> port,
+                         mojo::PendingAssociatedReceiver<mojom::MessagePortHost>
+                             port_host) override {}
++  void GetDocumentId(const blink::FrameToken& frame_token,
++                     GetDocumentIdCallback callback) override {
++    std::move(callback).Run(std::string());
++  }
+ 
+  private:
+   mojo::Receiver<mojom::LocalFrame> local_frame_receiver_;
 --- a/extensions/common/utils/content_script_utils.cc
 +++ b/extensions/common/utils/content_script_utils.cc
 @@ -463,6 +463,11 @@ bool ValidateFileSources(const UserScriptList& scripts,
@@ -6129,7 +6876,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -246,6 +277,33 @@ source_set("renderer") {
+@@ -244,6 +275,33 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -6188,6 +6935,51 @@
  }
  
  }  // namespace extensions
+--- a/extensions/renderer/api/i18n_hooks_delegate.cc
++++ b/extensions/renderer/api/i18n_hooks_delegate.cc
+@@ -14,7 +14,9 @@
+ #include "content/public/renderer/render_thread.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/message_bundle.h"
++#include "extensions/renderer/api/firefox_i18n_substitutions.h"
+ #include "extensions/renderer/bindings/api_binding_types.h"
+ #include "extensions/renderer/bindings/js_runner.h"
+ #include "extensions/renderer/extension_frame_helper.h"
+@@ -153,7 +155,8 @@ v8::Local<v8::Value> GetI18nMessage(const std::string& message_name,
+                                     v8::Local<v8::Value> v8_substitutions,
+                                     v8::Local<v8::Value> v8_options,
+                                     SharedL10nMap::IPCTarget* ipc_target,
+-                                    v8::Local<v8::Context> context) {
++                                    v8::Local<v8::Context> context,
++                                    bool firefox_add_on) {
+   v8::Isolate* isolate = v8::Isolate::GetCurrent();
+ 
+   std::string message = SharedL10nMap::GetInstance().GetMessage(
+@@ -163,6 +166,12 @@ v8::Local<v8::Value> GetI18nMessage(const std::string& message_name,
+   // For now, we just suppress all errors, but that's really not the best.
+   // See https://crbug.com/40560789.
+   v8::TryCatch try_catch(isolate);
++  // Firefox add-ons (dubna): Firefox's substitutions
++  // (firefox_i18n_substitutions.h).
++  if (firefox_add_on) {
++    return gin::StringToV8(
++        isolate, FirefoxI18nSubstitutions(message, v8_substitutions, context));
++  }
+   if (v8_substitutions->IsArray()) {
+     // chrome.i18n.getMessage("message_name", ["more", "params"]);
+     v8::Local<v8::Array> placeholders = v8_substitutions.As<v8::Array>();
+@@ -299,7 +308,8 @@ RequestResult I18nHooksDelegate::HandleGetMessage(
+   v8::Local<v8::Value> message =
+       GetI18nMessage(gin::V8ToString(script_context->isolate(), arguments[0]),
+                      script_context->extension()->id(), arguments[1],
+-                     arguments[2], ipc_target, script_context->v8_context());
++                     arguments[2], ipc_target, script_context->v8_context(),
++                     IsFirefoxAddOn(*script_context->extension()));
+ 
+   RequestResult result(RequestResult::HANDLED);
+   result.return_value = message;
 --- a/extensions/renderer/api/messaging/messaging_util.cc
 +++ b/extensions/renderer/api/messaging/messaging_util.cc
 @@ -23,6 +23,8 @@
@@ -6222,7 +7014,7 @@
      // goes.
 --- a/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
 +++ b/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
-@@ -29,6 +29,7 @@
+@@ -31,6 +31,7 @@
  #include "extensions/renderer/api/messaging/messaging_util.h"
  #include "extensions/renderer/api_activity_logger.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -6230,7 +7022,7 @@
  #include "extensions/renderer/bindings/get_per_context_data.h"
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/get_script_context.h"
-@@ -651,7 +652,9 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -690,7 +691,9 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
      sender_builder.Set("frameId", source.frame_id);
    }
    if (!source.document_id.empty()) {
@@ -6241,6 +7033,36 @@
    }
    if (!source.document_lifecycle.empty()) {
      sender_builder.Set("documentLifecycle", source.document_lifecycle);
+--- a/extensions/renderer/api/runtime_hooks_delegate.cc
++++ b/extensions/renderer/api/runtime_hooks_delegate.cc
+@@ -28,10 +28,12 @@
+ #include "extensions/common/manifest_handlers/externally_connectable.h"
+ #include "extensions/common/manifest_handlers/web_accessible_resources_info.h"
+ #include "extensions/common/mojom/message_port.mojom-shared.h"
++#include "extensions/renderer/api/firefox_document_id.h"
+ #include "extensions/renderer/api/messaging/message_target.h"
+ #include "extensions/renderer/api/messaging/messaging_util.h"
+ #include "extensions/renderer/api/messaging/native_renderer_messaging_service.h"
+ #include "extensions/renderer/bindings/api_binding_types.h"
++#include "extensions/renderer/bindings/firefox_schema_view.h"
+ #include "extensions/renderer/bindings/js_runner.h"
+ #include "extensions/renderer/extension_frame_helper.h"
+ #include "extensions/renderer/get_script_context.h"
+@@ -438,6 +440,14 @@ RequestResult RuntimeHooksDelegate::HandleRequest(
+ 
+   ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
+ 
++  // Firefox add-ons (dubna): runtime.getDocumentId, Firefox's
++  // (firefox_document_id.h). Every other extension gets Chromium's.
++  if (method_name == "runtime.getDocumentId" &&
++      firefox_schema_view::IsFirefoxContext(context)) {
++    return HandleFirefoxGetDocumentId(script_context, signature, *arguments,
++                                      refs);
++  }
++
+   Handler handler = nullptr;
+   for (const auto& handler_entry : kHandlers) {
+     if (handler_entry.method == method_name) {
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
 @@ -607,6 +607,9 @@ void APIBinding::HandleCall(const std::string& name,
@@ -6253,6 +7075,59 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
+--- a/extensions/renderer/bindings/api_event_handler.cc
++++ b/extensions/renderer/bindings/api_event_handler.cc
+@@ -22,6 +22,8 @@
+ #include "extensions/renderer/bindings/api_binding_util.h"
+ #include "extensions/renderer/bindings/api_response_validator.h"
+ #include "extensions/renderer/bindings/event_emitter.h"
++#include "extensions/renderer/bindings/firefox_menu_shown_tab.h"
++#include "extensions/renderer/bindings/firefox_schema_view.h"
+ #include "extensions/renderer/bindings/get_per_context_data.h"
+ #include "extensions/renderer/bindings/js_runner.h"
+ #include "gin/converter.h"
+@@ -297,6 +299,9 @@ void APIEventHandler::FireEventInContext(const std::string& event_name,
+   for (const auto& arg : args) {
+     v8_args.push_back(converter->ToV8Value(arg, context));
+   }
++  // Firefox add-ons (dubna): onShown's tab, undefined without one
++  // (firefox_menu_shown_tab.h).
++  AddFirefoxMenuShownTab(event_name, v8_args);
+ 
+   FireEventInContext(event_name, context, &v8_args, std::move(filter),
+                      /*on_dispatched_callback=*/v8::Local<v8::Function>(),
+@@ -318,6 +323,10 @@ void APIEventHandler::FireEventInContext(
+ 
+   v8::Isolate* isolate = v8::Isolate::GetCurrent();
+ 
++  // Firefox add-ons (dubna): firefox_schema_view.h.
++  firefox_schema_view::FilterResults(context, event_name, /*is_event=*/true,
++                                     *arguments);
++
+   // An event dispatcher handler takes over the entire dispatch for this event:
+   // it matches and invokes the context's listeners itself. Hand it the raw
+   // arguments and bypass the emitter (which, for such events, only carries
+--- a/extensions/renderer/bindings/api_last_error.cc
++++ b/extensions/renderer/bindings/api_last_error.cc
+@@ -267,6 +267,18 @@ void APILastError::SetErrorOnPrimaryParent(v8::Local<v8::Context> context,
+   // optionally throw it if one exists.
+   if (!parent->Get(context, key).ToLocal(&v8_error))
+     return;
++  // Firefox add-ons (dubna): a Firefox add-on's runtime has a null lastError
++  // under it without an error (extensions/renderer/firefox_last_error.h).
++  if (v8_error->IsNull()) {
++    // HasOwnProperty() can run script, so V8 checks that it runs in a
++    // microtasks scope.
++    v8::MicrotasksScope microtasks_scope(
++        isolate, context->GetMicrotaskQueue(),
++        v8::MicrotasksScope::kDoNotRunMicrotasks);
++    if (!parent->HasOwnProperty(context, key).FromMaybe(true)) {
++      v8_error = v8::Undefined(isolate);
++    }
++  }
+ 
+   if (!v8_error->IsUndefined()) {
+     // There may be an existing last error to overwrite.
 --- a/extensions/renderer/bindings/api_request_handler.cc
 +++ b/extensions/renderer/bindings/api_request_handler.cc
 @@ -13,6 +13,8 @@
@@ -6581,7 +7456,7 @@
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/isolated_world_manager.h"
  #include "extensions/renderer/module_system.h"
-@@ -443,6 +445,10 @@ void Dispatcher::DidCreateScriptContext(
+@@ -442,6 +444,10 @@ void Dispatcher::DidCreateScriptContext(
    RequireGuestViewModules(context);
  #endif
  
@@ -6592,7 +7467,7 @@
    const base::TimeDelta elapsed = base::TimeTicks::Now() - start_time;
    switch (context->context_type()) {
      case mojom::ContextType::kUnspecified:
-@@ -865,6 +871,9 @@ void Dispatcher::DidCreateDocumentElement(blink::WebLocalFrame* frame) {
+@@ -864,6 +870,9 @@ void Dispatcher::DidCreateDocumentElement(blink::WebLocalFrame* frame) {
              IDR_EXTENSION_CSS);
      frame->GetDocument().InsertStyleSheet(WebString::FromUtf8(extension_css));
    }
@@ -6730,7 +7605,7 @@
    if (is_chromeos) {
 --- a/extensions/renderer/resources/context_menus_handlers.js
 +++ b/extensions/renderer/resources/context_menus_handlers.js
-@@ -53,6 +53,21 @@
+@@ -53,6 +53,21 @@ function createContextMenusHandlers(webViewNamespace) {
      return INSTANCEID_NON_WEBVIEW;
    }
  
@@ -6752,7 +7627,7 @@
    var contextMenus = { __proto__: null };
    contextMenus.handlers = { __proto__: null };
  
-@@ -94,6 +109,9 @@
+@@ -94,6 +109,9 @@ function createContextMenusHandlers(webViewNamespace) {
  
        var id = info.menuItemId;
        var onclick = contextMenus.handlersForId(instanceId, id)[id];
@@ -6762,7 +7637,7 @@
        if (onclick) {
          $Function.apply(onclick, null, arguments);
        }
-@@ -108,6 +126,7 @@
+@@ -108,6 +126,7 @@ function createContextMenusHandlers(webViewNamespace) {
        contextMenus.ensureListenerSetup();
        contextMenus.handlersForId(instanceId, id)[id] = onclick;
      }
@@ -6770,7 +7645,7 @@
    }
  
    requestHandlers.create = function() {
-@@ -139,6 +158,7 @@
+@@ -139,6 +158,7 @@ function createContextMenusHandlers(webViewNamespace) {
  
    function removeCallback(instanceId, id) {
      delete contextMenus.handlersForId(instanceId, id)[id];
@@ -6778,7 +7653,7 @@
    }
  
    requestHandlers.remove = function() {
-@@ -167,9 +187,11 @@
+@@ -167,9 +187,11 @@ function createContextMenusHandlers(webViewNamespace) {
      if (onclick) {
        contextMenus.ensureListenerSetup();
        contextMenus.handlersForId(instanceId, id)[id] = onclick;
@@ -6790,7 +7665,7 @@
      }
    }
  
-@@ -181,6 +203,11 @@
+@@ -181,6 +203,11 @@ function createContextMenusHandlers(webViewNamespace) {
      var successCallback = args[2];
      var failureCallback = args[3];
      var onclick = updateProperties.onclick;
@@ -6802,7 +7677,7 @@
      var optArgs = {
        __proto__: null,
        customCallback: getCallback(
-@@ -200,6 +227,8 @@
+@@ -200,6 +227,8 @@ function createContextMenusHandlers(webViewNamespace) {
  
    function removeAllCallback(instanceId) {
      delete contextMenus.handlers[instanceId];
@@ -7083,6 +7958,90 @@
  
    return &l10n_messages;
  }
+--- a/extensions/renderer/storage_area.cc
++++ b/extensions/renderer/storage_area.cc
+@@ -13,6 +13,7 @@
+ #include "extensions/renderer/bindings/api_signature.h"
+ #include "extensions/renderer/bindings/api_type_reference_map.h"
+ #include "extensions/renderer/bindings/binding_access_checker.h"
++#include "extensions/renderer/firefox_storage.h"
+ #include "gin/arguments.h"
+ #include "gin/handle.h"
+ #include "gin/object_template_builder.h"
+@@ -338,13 +339,21 @@ void StorageArea::HandleFunctionCall(const std::string& method_name,
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): get() reads a key whose default is undefined
++  // (firefox_storage.h).
++  binding::ResultModifierFunction result_modifier;
++  if (method_name == "get") {
++    result_modifier = FirefoxStorageGetDefaults(
++        context, argument_list, (*parse_result.arguments_list)[0]);
++  }
++
+   parse_result.arguments_list->Insert(parse_result.arguments_list->begin(),
+                                       base::Value(name_));
+ 
+   v8::Local<v8::Promise> promise = request_handler_->StartRequest(
+       context, full_method_name, std::move(*parse_result.arguments_list),
+       parse_result.async_type, parse_result.callback, v8::Local<v8::Function>(),
+-      binding::ResultModifierFunction());
++      std::move(result_modifier));
+ 
+   if (!promise.IsEmpty())
+     arguments->Return(promise);
+--- a/third_party/blink/common/context_menu_data/context_menu_mojom_traits.cc
++++ b/third_party/blink/common/context_menu_data/context_menu_mojom_traits.cc
+@@ -17,6 +17,8 @@ bool StructTraits<blink::mojom::UntrustworthyContextMenuParamsDataView,
+     Read(blink::mojom::UntrustworthyContextMenuParamsDataView data,
+          blink::UntrustworthyContextMenuParams* out) {
+   if (!data.ReadMediaType(&out->media_type) ||
++      !data.ReadInvalidLinkUrl(&out->invalid_link_url) ||
++      !data.ReadFirefoxSelectionText(&out->firefox_selection_text) ||
+       !data.ReadLinkUrl(&out->link_url) ||
+       !data.ReadLinkText(&out->link_text) ||
+       !data.ReadUnfilteredLinkUrl(&out->unfiltered_link_url) ||
+@@ -44,6 +46,8 @@ bool StructTraits<blink::mojom::UntrustworthyContextMenuParamsDataView,
+ 
+   out->x = data.x();
+   out->y = data.y();
++  // Firefox add-ons (dubna): see firefox_target_element_id.
++  out->firefox_target_element_id = data.firefox_target_element_id();
+   out->has_image_contents = data.has_image_contents();
+   out->is_image_media_plugin_document = data.is_image_media_plugin_document();
+   out->media_flags = data.media_flags();
+--- a/third_party/blink/common/context_menu_data/context_menu_params_builder.cc
++++ b/third_party/blink/common/context_menu_data/context_menu_params_builder.cc
+@@ -54,12 +54,16 @@ UntrustworthyContextMenuParams ContextMenuParamsBuilder::Build(
+   params.y = data.mouse_position.y();
+   params.link_url = data.link_url;
+   params.unfiltered_link_url = data.link_url;
++  params.invalid_link_url = data.invalid_link_url;
+   params.src_url = data.src_url;
+   params.has_image_contents = data.has_image_contents;
+   params.image_replacement_frame_token = data.image_replacement_frame_token;
+   params.is_image_media_plugin_document = data.is_image_media_plugin_document;
+   params.media_flags = data.media_flags;
+   params.selection_text = base::UTF8ToUTF16(data.selected_text);
++  params.firefox_selection_text =
++      base::UTF8ToUTF16(data.firefox_selection_text);
++  params.firefox_target_element_id = data.firefox_target_element_id;
+   params.selection_start_offset = data.selection_start_offset;
+   params.title_text = base::UTF8ToUTF16(data.title_text);
+   params.alt_text = base::UTF8ToUTF16(data.alt_text);
+--- a/third_party/blink/common/context_menu_data/untrustworthy_context_menu_params.cc
++++ b/third_party/blink/common/context_menu_data/untrustworthy_context_menu_params.cc
+@@ -46,6 +46,9 @@ UntrustworthyContextMenuParams& UntrustworthyContextMenuParams::operator=(
+ void UntrustworthyContextMenuParams::Assign(
+     const UntrustworthyContextMenuParams& other) {
+   media_type = other.media_type;
++  invalid_link_url = other.invalid_link_url;
++  firefox_selection_text = other.firefox_selection_text;
++  firefox_target_element_id = other.firefox_target_element_id;
+   x = other.x;
+   y = other.y;
+   link_url = other.link_url;
 --- a/third_party/blink/common/peerconnection/webrtc_ip_handling_policy.cc
 +++ b/third_party/blink/common/peerconnection/webrtc_ip_handling_policy.cc
 @@ -30,6 +30,12 @@ blink::mojom::WebRtcIpHandlingPolicy ToWebRTCIPHandlingPolicy(
@@ -7098,6 +8057,166 @@
    return blink::mojom::WebRtcIpHandlingPolicy::kDefault;
  }
  
+--- a/third_party/blink/public/common/context_menu_data/context_menu_data.h
++++ b/third_party/blink/public/common/context_menu_data/context_menu_data.h
+@@ -110,9 +110,22 @@ struct ContextMenuData {
+   // The text of the link that is in the context.
+   std::string link_text;
+ 
++  // Firefox add-ons (dubna): the URL of the link as the page wrote it, when it
++  // isn't a valid URL (UntrustworthyContextMenuParams::invalid_link_url).
++  std::string invalid_link_url;
++
+   // The raw text of the selection in context.
+   std::string selected_text;
+ 
++  // Firefox add-ons (dubna): the text selected in the frame, wherever the
++  // menu opens in it (UntrustworthyContextMenuParams::firefox_selection_text).
++  std::string firefox_selection_text;
++
++  // Firefox add-ons (dubna): the menus.getTargetElement ID of the element
++  // that the menu opens on
++  // (UntrustworthyContextMenuParams::firefox_target_element_id).
++  int firefox_target_element_id = 0;
++
+   // Title attribute of the selection in context.
+   std::string title_text;
+ 
+--- a/third_party/blink/public/common/context_menu_data/context_menu_mojom_traits.h
++++ b/third_party/blink/public/common/context_menu_data/context_menu_mojom_traits.h
+@@ -48,6 +48,11 @@ struct BLINK_COMMON_EXPORT
+     return r.unfiltered_link_url;
+   }
+ 
++  static const std::string& invalid_link_url(
++      const blink::UntrustworthyContextMenuParams& r) {
++    return r.invalid_link_url;
++  }
++
+   static const GURL& src_url(const blink::UntrustworthyContextMenuParams& r) {
+     return r.src_url;
+   }
+@@ -81,6 +86,16 @@ struct BLINK_COMMON_EXPORT
+     return r.selection_text;
+   }
+ 
++  static const std::u16string& firefox_selection_text(
++      const blink::UntrustworthyContextMenuParams& r) {
++    return r.firefox_selection_text;
++  }
++
++  static int32_t firefox_target_element_id(
++      const blink::UntrustworthyContextMenuParams& r) {
++    return r.firefox_target_element_id;
++  }
++
+   static const std::u16string& title_text(
+       const blink::UntrustworthyContextMenuParams& r) {
+     return r.title_text;
+--- a/third_party/blink/public/common/context_menu_data/untrustworthy_context_menu_params.h
++++ b/third_party/blink/public/common/context_menu_data/untrustworthy_context_menu_params.h
+@@ -57,6 +57,11 @@ struct BLINK_COMMON_EXPORT UntrustworthyContextMenuParams {
+   // this field in the frontend process.
+   GURL unfiltered_link_url;
+ 
++  // Firefox add-ons (dubna): the URL of the link as the page wrote it, when it
++  // isn't a valid URL, which link_url can't carry. Firefox's menus see such a
++  // link as a link.
++  std::string invalid_link_url;
++
+   // This is the source URL for the element that the context menu was
+   // invoked on. Example of elements with source URLs are img, audio, and
+   // video.
+@@ -87,6 +92,16 @@ struct BLINK_COMMON_EXPORT UntrustworthyContextMenuParams {
+   // This is the text of the selection that the context menu was invoked on.
+   std::u16string selection_text;
+ 
++  // Firefox add-ons (dubna): the text selected in the frame, wherever the
++  // menu opens in it, as Firefox's menus give it to add-ons
++  // (firefox_selected_text.h). Chromium's own items read selection_text.
++  std::u16string firefox_selection_text;
++
++  // Firefox add-ons (dubna): the ID of the element that the menu opens on,
++  // which menus.getTargetElement takes in its frame (firefox_menu_target.h),
++  // and Firefox's menus give add-ons as targetElementId. 0 for none.
++  int firefox_target_element_id = 0;
++
+   // This is the title text of the selection that the context menu was
+   // invoked on.
+   std::u16string title_text;
+--- a/third_party/blink/public/mojom/context_menu/context_menu.mojom
++++ b/third_party/blink/public/mojom/context_menu/context_menu.mojom
+@@ -100,6 +100,10 @@ struct UntrustworthyContextMenuParams {
+   // this field in the frontend process.
+   url.mojom.Url unfiltered_link_url;
+ 
++  // Firefox add-ons (dubna): the URL of the link as the page wrote it, when it
++  // isn't a valid URL, which link_url can't carry.
++  string invalid_link_url;
++
+   // This is the source URL for the element that the context menu was
+   // invoked on. Example of elements with source URLs are img, audio, and
+   // video.
+@@ -130,6 +134,14 @@ struct UntrustworthyContextMenuParams {
+   // This is the text of the selection that the context menu was invoked on.
+   mojo_base.mojom.BigString16 selection_text;
+ 
++  // Firefox add-ons (dubna): the text selected in the frame, wherever the
++  // menu opens in it, as Firefox's menus give it.
++  mojo_base.mojom.BigString16 firefox_selection_text;
++
++  // Firefox add-ons (dubna): the ID of the element that the menu opens on,
++  // for menus.getTargetElement. 0 for none.
++  int32 firefox_target_element_id;
++
+   // This is the title text of the selection that the context menu was
+   // invoked on.
+   mojo_base.mojom.BigString16 title_text;
+--- a/third_party/blink/public/web/web_element.h
++++ b/third_party/blink/public/web/web_element.h
+@@ -56,6 +56,7 @@ class Element;
+ class Image;
+ class LayoutBox;
+ class WebLabelElement;
++class WebLocalFrame;
+ 
+ enum class WebElementInteractionDisallowedReason {
+   kDisabled,
+@@ -78,6 +79,9 @@ class BLINK_EXPORT WebElement : public WebNode {
+   // Returns the empty WebElement if the argument doesn't represent an Element.
+   static WebElement FromV8Value(v8::Isolate*, v8::Local<v8::Value>);
+ 
++  // Firefox add-ons (dubna): menus.getTargetElement (firefox_menu_target.h).
++  static WebElement FirefoxMenuTarget(WebLocalFrame& frame, int id);
++
+   WebElement& operator=(const WebElement& e) {
+     WebNode::Assign(e);
+     return *this;
+--- a/third_party/blink/public/web/web_frame.h
++++ b/third_party/blink/public/web/web_frame.h
+@@ -31,6 +31,8 @@
+ #ifndef THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_FRAME_H_
+ #define THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_FRAME_H_
+ 
++#include <optional>
++
+ #include "base/unguessable_token.h"
+ #include "third_party/blink/public/common/tokens/tokens.h"
+ #include "third_party/blink/public/mojom/frame/frame.mojom-shared.h"
+@@ -182,6 +184,13 @@ class BLINK_EXPORT WebFrame {
+   // the given node is not a frame, iframe or if the frame is empty.
+   static WebFrame* FromFrameOwnerElement(const WebNode&);
+ 
++  // Firefox add-ons (dubna): the frame of `value` when it is a window, local
++  // or remote, of any world: null when the window's frame is gone, and
++  // nullopt when `value` is no window.
++  static std::optional<WebFrame*> FromWindowOrNullopt(
++      v8::Isolate*,
++      v8::Local<v8::Value> value);
++
+   // Returns the frame associated with a window or window proxy object. Returns
+   // nullptr if the given value is not a window or if the frame has detached.
+   static WebFrame* FromWindow(v8::Isolate* isolate, v8::Local<v8::Value> value);
 --- a/third_party/blink/renderer/core/css/style_sheet_collection.cc
 +++ b/third_party/blink/renderer/core/css/style_sheet_collection.cc
 @@ -28,6 +28,7 @@
@@ -7108,7 +8227,7 @@
  #include "third_party/blink/renderer/bindings/core/v8/v8_observable_array_css_style_sheet.h"
  #include "third_party/blink/renderer/core/css/active_style_sheets.h"
  #include "third_party/blink/renderer/core/css/css_style_sheet.h"
-@@ -164,6 +165,10 @@ void StyleSheetCollection::PrepareUpdateActiveStyleSheets() {
+@@ -165,6 +166,10 @@ void StyleSheetCollection::PrepareUpdateActiveStyleSheets() {
    if (!is_shadow_tree_) {
      for (auto& sheet :
           GetDocument().GetStyleEngine().InjectedAuthorStyleSheets()) {
@@ -7119,7 +8238,7 @@
        new_active_style_sheets.push_back(std::pair(sheet.second, nullptr));
      }
    }
-@@ -192,6 +197,17 @@ void StyleSheetCollection::PrepareUpdateActiveStyleSheets() {
+@@ -193,6 +198,17 @@ void StyleSheetCollection::PrepareUpdateActiveStyleSheets() {
      }
    }
  
@@ -7137,6 +8256,72 @@
    if (!is_shadow_tree_) {
      for (CSSStyleSheet* inspector_sheet :
           GetDocument().GetStyleEngine().InspectorStyleSheets()) {
+--- a/third_party/blink/renderer/core/frame/web_frame.cc
++++ b/third_party/blink/renderer/core/frame/web_frame.cc
+@@ -156,6 +156,16 @@ WebFrame* WebFrame::FromWindow(v8::Isolate* isolate,
+   return nullptr;
+ }
+ 
++std::optional<WebFrame*> WebFrame::FromWindowOrNullopt(
++    v8::Isolate* isolate,
++    v8::Local<v8::Value> value) {
++  DOMWindow* window = V8Window::ToWrappable(isolate, value);
++  if (!window) {
++    return std::nullopt;
++  }
++  return FromCoreFrame(window->GetFrame());
++}
++
+ bool WebFrame::IsLoading() const {
+   if (Frame* frame = ToCoreFrame(*this))
+     return frame->IsLoading();
+--- a/third_party/blink/renderer/core/page/build.gni
++++ b/third_party/blink/renderer/core/page/build.gni
+@@ -24,6 +24,10 @@ blink_core_sources_page = [
+   "drag_image.cc",
+   "drag_image.h",
+   "drag_state.h",
++  "firefox_menu_target.cc",
++  "firefox_menu_target.h",
++  "firefox_selected_text.cc",
++  "firefox_selected_text.h",
+   "event_with_hit_test_results.h",
+   "focus_changed_observer.cc",
+   "focus_changed_observer.h",
+--- a/third_party/blink/renderer/core/page/context_menu_controller.cc
++++ b/third_party/blink/renderer/core/page/context_menu_controller.cc
+@@ -93,6 +93,8 @@
+ #include "third_party/blink/renderer/core/loader/document_loader.h"
+ #include "third_party/blink/renderer/core/mathml/mathml_anchor_element.h"
+ #include "third_party/blink/renderer/core/page/context_menu_provider.h"
++#include "third_party/blink/renderer/core/page/firefox_menu_target.h"
++#include "third_party/blink/renderer/core/page/firefox_selected_text.h"
+ #include "third_party/blink/renderer/core/page/focus_controller.h"
+ #include "third_party/blink/renderer/core/page/page.h"
+ #include "third_party/blink/renderer/core/paint/paint_layer.h"
+@@ -810,6 +812,10 @@ bool ContextMenuController::ShowContextMenu(
+       annotation_container->OpenedContextMenuOverSelection();
+     }
+   }
++  // Firefox add-ons (dubna): see ContextMenuData::firefox_selection_text.
++  data.firefox_selection_text = FirefoxSelectedText(*selected_frame).Utf8();
++  // Firefox add-ons (dubna): see ContextMenuData::firefox_target_element_id.
++  data.firefox_target_element_id = SetFirefoxMenuTarget(result.InnerNode());
+ 
+   // If there is a text fragment at the same location as the click indicate that
+   // the context menu is being opened from an existing highlight.
+@@ -887,6 +893,11 @@ bool ContextMenuController::ShowContextMenu(
+   if (auto* anchor = DynamicTo<HTMLAnchorElement>(result.URLElement())) {
+     PopulateAnchorContextMenuData(anchor, html_names::kDownloadAttr,
+                                   selected_frame, data);
++    // Firefox add-ons (dubna): see ContextMenuData::invalid_link_url.
++    if (!data.link_url.is_valid()) {
++      data.invalid_link_url =
++          anchor->FastGetAttribute(html_names::kHrefAttr).Utf8();
++    }
+   } else if (auto* svg_anchor = DynamicTo<SVGAElement>(result.URLElement())) {
+     PopulateAnchorContextMenuData(svg_anchor, svg_names::kDownloadAttr,
+                                   selected_frame, data);
 --- a/ui/base/BUILD.gn
 +++ b/ui/base/BUILD.gn
 @@ -133,6 +133,8 @@ component("base") {
@@ -7200,7 +8385,7 @@
      return accelerator.IsCtrlDown() || accelerator.IsAltDown() ||
             accelerator.IsCmdDown();
    }
-@@ -201,7 +205,10 @@ std::string Command::AcceleratorToString(const ui::Accelerator& accelerator) {
+@@ -200,7 +204,10 @@ std::string Command::AcceleratorToString(const ui::Accelerator& accelerator) {
          shortcut += ui::kKeyMediaStop;
          break;
        default:
@@ -7212,7 +8397,7 @@
      }
    }
    return shortcut;
-@@ -237,7 +244,9 @@ ui::Accelerator Command::ParseImpl(std::string_view accelerator,
+@@ -236,7 +243,9 @@ ui::Accelerator Command::ParseImpl(std::string_view accelerator,
    int modifiers = ui::EF_NONE;
    ui::KeyboardCode key = ui::VKEY_UNKNOWN;
    for (std::string_view token : tokens) {
@@ -7223,7 +8408,7 @@
        modifiers |= ui::EF_CONTROL_DOWN;
      } else if (token == ui::kKeyCommand) {
        if (platform_key == ui::kKeybindingPlatformMac) {
-@@ -282,7 +291,8 @@ ui::Accelerator Command::ParseImpl(std::string_view accelerator,
+@@ -281,7 +290,8 @@ ui::Accelerator Command::ParseImpl(std::string_view accelerator,
                 token == ui::kKeySpace || token == ui::kKeyTab ||
                 token == ui::kKeyMediaNextTrack ||
                 token == ui::kKeyMediaPlayPause ||
@@ -7233,7 +8418,7 @@
        if (key != ui::VKEY_UNKNOWN) {
          // Multiple key assignments.
          key = ui::VKEY_UNKNOWN;
-@@ -325,6 +335,8 @@ ui::Accelerator Command::ParseImpl(std::string_view accelerator,
+@@ -324,6 +334,8 @@ ui::Accelerator Command::ParseImpl(std::string_view accelerator,
          key = ui::VKEY_MEDIA_PREV_TRACK;
        } else if (token == ui::kKeyMediaStop && should_parse_media_keys) {
          key = ui::VKEY_MEDIA_STOP;
@@ -7290,1163 +8475,3 @@
    switch (getModifierPolicy(e.keyCode)) {
      case ModifierPolicy.REQUIRED:
        return hasModifier(e, false);
---- a/chrome/browser/extensions/api/tabs/tabs_api.cc
-+++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
-@@ -18,6 +18,8 @@
- #include "base/types/optional_util.h"
- #include "base/unguessable_token.h"
- #include "chrome/browser/devtools/devtools_window.h"
-+#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
-+#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
- #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
- #include "chrome/browser/extensions/api/tabs/tabs_util.h"
- #include "chrome/browser/extensions/browser_extension_window_controller.h"
-@@ -65,6 +67,7 @@
- #include "extensions/buildflags/buildflags.h"
- #include "extensions/common/extension.h"
- #include "extensions/common/extension_features.h"
-+#include "extensions/common/firefox_add_on.h"
- #include "extensions/common/manifest_constants.h"
- #include "extensions/common/manifest_handlers/incognito_info.h"
- #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -803,6 +806,13 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
-     return false;
-   }
- 
-+  // Firefox add-ons (dubna): Firefox's cookieStoreId (firefox_container_tab.h).
-+  if (query_info_.cookie_store_id &&
-+      !MatchesFirefoxCookieStore(*web_contents,
-+                                 *query_info_.cookie_store_id)) {
-+    return false;
-+  }
-+
-   // "title" and "url" properties are considered privileged data and can
-   // only be checked if the extension has access to the tab's data.
-   // Otherwise, this tab is considered not matched.
-@@ -894,6 +904,19 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
-   }
- #endif
- 
-+  // Firefox add-ons (dubna): Firefox's discarded and title
-+  // (firefox_discarded_tab.h). A discarded tab opens in the background.
-+  if (std::optional<std::string> discarded_error =
-+          FirefoxDiscardedTabError(create_properties, validated_url_)) {
-+    return RespondNow(Error(std::move(*discarded_error)));
-+  }
-+  discarded_ = create_properties.discarded.value_or(false);
-+  title_ = create_properties.title;
-+  cookie_store_id_ = create_properties.cookie_store_id;
-+  if (discarded_) {
-+    active_ = false;
-+  }
-+
-   opener_tab_id_ = create_properties.opener_tab_id;
- 
-   // TODO(jstritar): Add a constant, chrome.tabs.TAB_ID_ACTIVE, that
-@@ -1122,8 +1145,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
-                                           content::WebContents* opener_tab) {
-   OpenTabHelper::Params options;
- 
-+  // Firefox add-ons (dubna): cookieStoreId's container, for the window the
-+  // tab opens in (firefox_container_tab.h).
-+  if (cookie_store_id_) {
-+    base::expected<std::string, std::string> container =
-+        FirefoxContainerForNewTabs(extension(), *browser.GetProfile(),
-+                                   browser.GetProfile()->IsOffTheRecord(),
-+                                   *cookie_store_id_);
-+    if (!container.has_value()) {
-+      Respond(Error(std::move(container.error())));
-+      return;
-+    }
-+    options.container_id = std::move(container.value());
-+  }
-+
-   options.active = active_;
-   options.pinned = pinned_;
-+  options.discarded = discarded_;
-+  options.title = title_;
-   options.index = index_;
-   options.split_with_tab_id = split_with_tab_id_;
- 
-@@ -1788,7 +1827,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
-   if (num_tabs == 0) {
-     return RespondNow(Error("No tabs given."));
-   }
--  if (num_tabs == 1) {
-+  // Firefox add-ons (dubna): Firefox's tabs.move always resolves to an array.
-+  if (num_tabs == 1 && !(extension() && IsFirefoxAddOn(*extension()))) {
-     CHECK_EQ(1u, tab_values.size());
-     return RespondNow(WithArguments(std::move(tab_values[0])));
-   }
---- a/chrome/browser/extensions/api/tabs/tabs_api.h
-+++ b/chrome/browser/extensions/api/tabs/tabs_api.h
-@@ -130,6 +130,11 @@ class TabsCreateFunction : public ExtensionFunction {
-   std::optional<bool> pinned_;
-   std::optional<int> index_;
-   std::optional<int> split_with_tab_id_;
-+  // Firefox add-ons (dubna): Firefox's discarded and title.
-+  bool discarded_ = false;
-+  std::optional<std::string> title_;
-+  // Firefox add-ons (dubna): Firefox's cookieStoreId.
-+  std::optional<std::string> cookie_store_id_;
- 
-   // The validated URL to open.
-   GURL validated_url_;
---- a/chrome/browser/extensions/open_tab_helper.cc
-+++ b/chrome/browser/extensions/open_tab_helper.cc
-@@ -7,6 +7,8 @@
- #include "base/memory/weak_ptr.h"
- #include "base/strings/string_number_conversions.h"
- #include "base/types/expected_macros.h"
-+#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
-+#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
- #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
- #include "chrome/browser/extensions/browser_window_util.h"
- #include "chrome/browser/extensions/chrome_extension_function_details.h"
-@@ -196,6 +198,14 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
-                                     ? WindowOpenDisposition::kNewForegroundTab
-                                     : WindowOpenDisposition::kNewBackgroundTab;
- 
-+  // Firefox add-ons (dubna): a discarded tab is inserted as a tab that loads
-+  // its page when it is selected (firefox_discarded_tab.h).
-+  if (params.discarded) {
-+    navigate_params.contents_to_insert = CreateFirefoxDiscardedTab(
-+        *browser.GetProfile(), validated_url, params.title,
-+        params.container_id);
-+  }
-+
-   // If splitWithTabId is specified, determine the relative positioning of the
-   // new tab. Defaults to the right of the target tab if index is not specified.
-   tabs::TabInterface* split_tab = nullptr;
-@@ -247,7 +257,10 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
- 
-   MaybeSetPdfNavigateParams(function, navigate_params);
- 
--  base::WeakPtr<content::NavigationHandle> handle = Navigate(&navigate_params);
-+  // Firefox add-ons (dubna): in cookieStoreId's container
-+  // (firefox_container_tab.h).
-+  base::WeakPtr<content::NavigationHandle> handle =
-+      NavigateInFirefoxContainer(navigate_params, params.container_id);
-   if (handle && params.bookmark_id) {
-     ChromeNavigationUIData* ui_data =
-         static_cast<ChromeNavigationUIData*>(handle->GetNavigationUIData());
---- a/chrome/browser/extensions/open_tab_helper.h
-+++ b/chrome/browser/extensions/open_tab_helper.h
-@@ -33,6 +33,12 @@ class OpenTabHelper {
-     std::optional<int> index;
-     std::optional<int> bookmark_id;
-     std::optional<int> split_with_tab_id;
-+    // Firefox add-ons (dubna): Firefox's discarded tab and its title.
-+    bool discarded = false;
-+    std::optional<std::string> title;
-+    // Firefox add-ons (dubna): the container of cookieStoreId, or empty
-+    // (firefox_container_tab.h).
-+    std::string container_id;
-   };
- 
- #if !BUILDFLAG(IS_ANDROID)
---- a/extensions/common/file_util.cc
-+++ b/extensions/common/file_util.cc
-@@ -664,12 +664,11 @@
-     return nullptr;
-   }
- 
--  std::set<std::string> chrome_locales;
--  extension_l10n_util::GetAllLocales(&chrome_locales);
--
-   base::FilePath default_locale_path = locale_path.AppendASCII(default_locale);
--  if (default_locale.empty() || !chrome_locales.contains(default_locale) ||
--      !base::PathExists(default_locale_path)) {
-+  // Firefox add-ons (dubna): Firefox takes a locale folder of any name, such
-+  // as "jp", where Chromium takes only ICU's locales. For other extensions,
-+  // DefaultLocaleHandler::Validate still refuses such a default_locale.
-+  if (default_locale.empty() || !base::PathExists(default_locale_path)) {
-     *error = l10n_util::GetStringUTF8(
-         IDS_EXTENSION_LOCALES_NO_DEFAULT_LOCALE_SPECIFIED);
-     return nullptr;
---- a/extensions/common/manifest_handlers/default_locale_handler.cc
-+++ b/extensions/common/manifest_handlers/default_locale_handler.cc
-@@ -16,6 +16,7 @@
- #include "base/values.h"
- #include "extensions/common/constants.h"
- #include "extensions/common/extension_l10n_util.h"
-+#include "extensions/common/firefox_add_on.h"
- #include "extensions/common/manifest.h"
- #include "extensions/common/manifest_constants.h"
- #include "extensions/strings/grit/extensions_strings.h"
-@@ -85,6 +86,11 @@
- 
-   std::set<std::string> all_locales;
-   extension_l10n_util::GetAllLocales(&all_locales);
-+  // Firefox add-ons (dubna): Firefox takes a locale folder of any name, such
-+  // as "jp", so the default locale's folder counts whatever its name.
-+  if (IsFirefoxAddOn(extension)) {
-+    all_locales.insert(default_locale);
-+  }
-   const base::FilePath default_locale_path = path.AppendASCII(default_locale);
-   bool has_default_locale_message_file = false;
- 
---- a/extensions/renderer/api/i18n_hooks_delegate.cc
-+++ b/extensions/renderer/api/i18n_hooks_delegate.cc
-@@ -14,7 +14,9 @@
- #include "content/public/renderer/render_thread.h"
- #include "extensions/common/extension.h"
- #include "extensions/common/extension_id.h"
-+#include "extensions/common/firefox_add_on.h"
- #include "extensions/common/message_bundle.h"
-+#include "extensions/renderer/api/firefox_i18n_substitutions.h"
- #include "extensions/renderer/bindings/api_binding_types.h"
- #include "extensions/renderer/bindings/js_runner.h"
- #include "extensions/renderer/extension_frame_helper.h"
-@@ -153,7 +155,8 @@
-                                     v8::Local<v8::Value> v8_substitutions,
-                                     v8::Local<v8::Value> v8_options,
-                                     SharedL10nMap::IPCTarget* ipc_target,
--                                    v8::Local<v8::Context> context) {
-+                                    v8::Local<v8::Context> context,
-+                                    bool firefox_add_on) {
-   v8::Isolate* isolate = v8::Isolate::GetCurrent();
- 
-   std::string message = SharedL10nMap::GetInstance().GetMessage(
-@@ -163,6 +166,12 @@
-   // For now, we just suppress all errors, but that's really not the best.
-   // See https://crbug.com/40560789.
-   v8::TryCatch try_catch(isolate);
-+  // Firefox add-ons (dubna): Firefox's substitutions
-+  // (firefox_i18n_substitutions.h).
-+  if (firefox_add_on) {
-+    return gin::StringToV8(
-+        isolate, FirefoxI18nSubstitutions(message, v8_substitutions, context));
-+  }
-   if (v8_substitutions->IsArray()) {
-     // chrome.i18n.getMessage("message_name", ["more", "params"]);
-     v8::Local<v8::Array> placeholders = v8_substitutions.As<v8::Array>();
-@@ -299,7 +308,8 @@
-   v8::Local<v8::Value> message =
-       GetI18nMessage(gin::V8ToString(script_context->isolate(), arguments[0]),
-                      script_context->extension()->id(), arguments[1],
--                     arguments[2], ipc_target, script_context->v8_context());
-+                     arguments[2], ipc_target, script_context->v8_context(),
-+                     IsFirefoxAddOn(*script_context->extension()));
- 
-   RequestResult result(RequestResult::HANDLED);
-   result.return_value = message;
---- a/extensions/browser/extension_frame_host.cc
-+++ b/extensions/browser/extension_frame_host.cc
-@@ -19,6 +19,7 @@
- #include "extensions/browser/extension_host.h"
- #include "extensions/browser/extension_registry.h"
- #include "extensions/browser/extension_web_contents_observer.h"
-+#include "extensions/browser/firefox_document_id.h"
- #include "extensions/browser/message_service_api.h"
- #include "extensions/browser/process_manager.h"
- #include "extensions/buildflags/buildflags.h"
-@@ -303,4 +304,10 @@
-       channel_type, channel_name, std::move(port), std::move(port_host));
- }
- 
-+void ExtensionFrameHost::GetDocumentId(const blink::FrameToken& frame_token,
-+                                       GetDocumentIdCallback callback) {
-+  std::move(callback).Run(
-+      FirefoxDocumentId(receivers_.CurrentTargetFrame(), frame_token));
-+}
-+
- }  // namespace extensions
---- a/extensions/browser/extension_frame_host.h
-+++ b/extensions/browser/extension_frame_host.h
-@@ -96,6 +96,9 @@
-       mojo::PendingAssociatedRemote<extensions::mojom::MessagePort> port,
-       mojo::PendingAssociatedReceiver<extensions::mojom::MessagePortHost>
-           port_host) override;
-+  // Firefox add-ons (dubna): see firefox_document_id.h.
-+  void GetDocumentId(const blink::FrameToken& frame_token,
-+                     GetDocumentIdCallback callback) override;
- 
-  protected:
- 
---- a/extensions/common/mojom/frame.mojom
-+++ b/extensions/common/mojom/frame.mojom
-@@ -21,6 +21,7 @@
- import "ui/gfx/geometry/mojom/geometry.mojom";
- import "url/mojom/url.mojom";
- import "third_party/blink/public/mojom/devtools/console_message.mojom";
-+import "third_party/blink/public/mojom/tokens/tokens.mojom";
- 
- // Allows an extension to execute code in a tab.
- struct ExecuteCodeParams {
-@@ -234,4 +235,11 @@
-     string channel_name, extensions.mojom.PortId port_id,
-     pending_associated_remote<extensions.mojom.MessagePort> port,
-     pending_associated_receiver<extensions.mojom.MessagePortHost> port_host);
-+
-+  // Firefox add-ons (dubna): the documentId of the document in the frame that
-+  // `frame_token` names in this renderer, a frame or a placeholder of one, for
-+  // runtime.getDocumentId, which Firefox has synchronous. Empty when there is
-+  // no such frame. See extensions/browser/firefox_document_id.h.
-+  [Sync]
-+  GetDocumentId(blink.mojom.FrameToken frame_token) => (string document_id);
- };
---- a/extensions/common/mojom/frame_mojom_unittest.cc
-+++ b/extensions/common/mojom/frame_mojom_unittest.cc
-@@ -120,6 +120,10 @@
-                         mojo::PendingAssociatedRemote<mojom::MessagePort> port,
-                         mojo::PendingAssociatedReceiver<mojom::MessagePortHost>
-                             port_host) override {}
-+  void GetDocumentId(const blink::FrameToken& frame_token,
-+                     GetDocumentIdCallback callback) override {
-+    std::move(callback).Run(std::string());
-+  }
- 
-  private:
-   mojo::Receiver<mojom::LocalFrame> local_frame_receiver_;
---- a/extensions/renderer/api/runtime_hooks_delegate.cc
-+++ b/extensions/renderer/api/runtime_hooks_delegate.cc
-@@ -28,6 +28,7 @@
- #include "extensions/common/manifest_handlers/externally_connectable.h"
- #include "extensions/common/manifest_handlers/web_accessible_resources_info.h"
- #include "extensions/common/mojom/message_port.mojom-shared.h"
-+#include "extensions/renderer/api/firefox_document_id.h"
- #include "extensions/renderer/api/messaging/message_target.h"
- #include "extensions/renderer/api/messaging/messaging_util.h"
- #include "extensions/renderer/api/messaging/native_renderer_messaging_service.h"
-@@ -432,6 +433,12 @@
- 
-   ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
- 
-+  // Firefox add-ons (dubna): runtime.getDocumentId (firefox_document_id.h).
-+  if (method_name == "runtime.getDocumentId") {
-+    return HandleFirefoxGetDocumentId(script_context, signature, *arguments,
-+                                      refs);
-+  }
-+
-   Handler handler = nullptr;
-   for (const auto& handler_entry : kHandlers) {
-     if (handler_entry.method == method_name) {
---- a/third_party/blink/public/web/web_frame.h
-+++ b/third_party/blink/public/web/web_frame.h
-@@ -31,6 +31,8 @@
- #ifndef THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_FRAME_H_
- #define THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_FRAME_H_
- 
-+#include <optional>
-+
- #include "base/unguessable_token.h"
- #include "third_party/blink/public/common/tokens/tokens.h"
- #include "third_party/blink/public/mojom/frame/frame.mojom-shared.h"
-@@ -190,2 +192,9 @@
-   static WebFrame* FromFrameOwnerElement(const WebNode&);
-+
-+  // Firefox add-ons (dubna): the frame of `value` when it is a window, local
-+  // or remote, of any world: null when the window's frame is gone, and
-+  // nullopt when `value` is no window.
-+  static std::optional<WebFrame*> FromWindowOrNullopt(
-+      v8::Isolate*,
-+      v8::Local<v8::Value> value);
- 
---- a/third_party/blink/renderer/core/frame/web_frame.cc
-+++ b/third_party/blink/renderer/core/frame/web_frame.cc
-@@ -12,8 +12,10 @@
- #include "third_party/blink/public/mojom/scroll/scrollbar_mode.mojom-blink.h"
- #include "third_party/blink/public/mojom/security_context/insecure_request_policy.mojom-blink.h"
- #include "third_party/blink/public/web/web_element.h"
-+#include "third_party/blink/renderer/bindings/core/v8/v8_window.h"
- #include "third_party/blink/renderer/bindings/core/v8/window_proxy_manager.h"
- #include "third_party/blink/renderer/core/dom/increment_load_event_delay_count.h"
-+#include "third_party/blink/renderer/core/frame/dom_window.h"
- #include "third_party/blink/renderer/core/frame/frame_owner.h"
- #include "third_party/blink/renderer/core/frame/frame_swap_scope.h"
- #include "third_party/blink/renderer/core/frame/local_frame.h"
-@@ -146,6 +148,16 @@
-   return nullptr;
- }
- 
-+std::optional<WebFrame*> WebFrame::FromWindowOrNullopt(
-+    v8::Isolate* isolate,
-+    v8::Local<v8::Value> value) {
-+  DOMWindow* window = V8Window::ToWrappable(isolate, value);
-+  if (!window) {
-+    return std::nullopt;
-+  }
-+  return FromCoreFrame(window->GetFrame());
-+}
-+
- bool WebFrame::IsLoading() const {
-   if (Frame* frame = ToCoreFrame(*this))
-     return frame->IsLoading();
---- a/extensions/browser/user_script_loader.cc
-+++ b/extensions/browser/user_script_loader.cc
-@@ -25,6 +25,7 @@
- #include "content/public/browser/render_process_host.h"
- #include "extensions/browser/extension_registry.h"
- #include "extensions/browser/extensions_browser_client.h"
-+#include "extensions/browser/firefox_content_script_stores.h"
- #include "extensions/browser/renderer_startup_helper.h"
- #include "extensions/browser/script_injection_tracker.h"
- #include "extensions/common/mojom/run_location.mojom-shared.h"
-@@ -641,6 +642,19 @@
-   }
- #endif
- 
-+  // Firefox add-ons (dubna): a process gets only the contentScripts.register()
-+  // scripts of its cookie store (firefox_content_script_stores.h).
-+  if (!use_custom_region && !loaded_scripts_ &&
-+      firefox_content_scripts::HoldBackWhileLoading(browser_context_,
-+                                                    host_id())) {
-+    return SendUpdateResult::kNoActionTaken;
-+  }
-+  if (!use_custom_region && loaded_scripts_ &&
-+      firefox_content_scripts::ScriptsForProcess(*process, *loaded_scripts_,
-+                                                 region_for_process)) {
-+    use_custom_region = true;
-+  }
-+
-   if (!use_custom_region) {
-     region_for_process = shared_memory.Duplicate();
-   }
---- a/third_party/blink/common/context_menu_data/context_menu_mojom_traits.cc
-+++ b/third_party/blink/common/context_menu_data/context_menu_mojom_traits.cc
-@@ -17,6 +17,8 @@ bool StructTraits<blink::mojom::UntrustworthyContextMenuParamsDataView,
-     Read(blink::mojom::UntrustworthyContextMenuParamsDataView data,
-          blink::UntrustworthyContextMenuParams* out) {
-   if (!data.ReadMediaType(&out->media_type) ||
-+      !data.ReadInvalidLinkUrl(&out->invalid_link_url) ||
-+      !data.ReadFirefoxSelectionText(&out->firefox_selection_text) ||
-       !data.ReadLinkUrl(&out->link_url) ||
-       !data.ReadLinkText(&out->link_text) ||
-       !data.ReadUnfilteredLinkUrl(&out->unfiltered_link_url) ||
-@@ -43,6 +45,8 @@ bool StructTraits<blink::mojom::UntrustworthyContextMenuParamsDataView,
- 
-   out->x = data.x();
-   out->y = data.y();
-+  // Firefox add-ons (dubna): see firefox_target_element_id.
-+  out->firefox_target_element_id = data.firefox_target_element_id();
-   out->has_image_contents = data.has_image_contents();
-   out->is_image_media_plugin_document = data.is_image_media_plugin_document();
-   out->media_flags = data.media_flags();
---- a/third_party/blink/common/context_menu_data/context_menu_params_builder.cc
-+++ b/third_party/blink/common/context_menu_data/context_menu_params_builder.cc
-@@ -54,12 +54,16 @@ UntrustworthyContextMenuParams ContextMenuParamsBuilder::Build(
-   params.y = data.mouse_position.y();
-   params.link_url = data.link_url;
-   params.unfiltered_link_url = data.link_url;
-+  params.invalid_link_url = data.invalid_link_url;
-   params.src_url = data.src_url;
-   params.has_image_contents = data.has_image_contents;
-   params.image_replacement_frame_token = data.image_replacement_frame_token;
-   params.is_image_media_plugin_document = data.is_image_media_plugin_document;
-   params.media_flags = data.media_flags;
-   params.selection_text = base::UTF8ToUTF16(data.selected_text);
-+  params.firefox_selection_text =
-+      base::UTF8ToUTF16(data.firefox_selection_text);
-+  params.firefox_target_element_id = data.firefox_target_element_id;
-   params.selection_start_offset = data.selection_start_offset;
-   params.title_text = base::UTF8ToUTF16(data.title_text);
-   params.alt_text = base::UTF8ToUTF16(data.alt_text);
---- a/third_party/blink/common/context_menu_data/untrustworthy_context_menu_params.cc
-+++ b/third_party/blink/common/context_menu_data/untrustworthy_context_menu_params.cc
-@@ -46,6 +46,9 @@ UntrustworthyContextMenuParams& UntrustworthyContextMenuParams::operator=(
- void UntrustworthyContextMenuParams::Assign(
-     const UntrustworthyContextMenuParams& other) {
-   media_type = other.media_type;
-+  invalid_link_url = other.invalid_link_url;
-+  firefox_selection_text = other.firefox_selection_text;
-+  firefox_target_element_id = other.firefox_target_element_id;
-   x = other.x;
-   y = other.y;
-   link_url = other.link_url;
---- a/third_party/blink/public/common/context_menu_data/context_menu_data.h
-+++ b/third_party/blink/public/common/context_menu_data/context_menu_data.h
-@@ -107,9 +107,22 @@ struct ContextMenuData {
-   // The text of the link that is in the context.
-   std::string link_text;
- 
-+  // Firefox add-ons (dubna): the URL of the link as the page wrote it, when it
-+  // isn't a valid URL (UntrustworthyContextMenuParams::invalid_link_url).
-+  std::string invalid_link_url;
-+
-   // The raw text of the selection in context.
-   std::string selected_text;
- 
-+  // Firefox add-ons (dubna): the text selected in the frame, wherever the
-+  // menu opens in it (UntrustworthyContextMenuParams::firefox_selection_text).
-+  std::string firefox_selection_text;
-+
-+  // Firefox add-ons (dubna): the menus.getTargetElement ID of the element
-+  // that the menu opens on
-+  // (UntrustworthyContextMenuParams::firefox_target_element_id).
-+  int firefox_target_element_id = 0;
-+
-   // Title attribute of the selection in context.
-   std::string title_text;
- 
---- a/third_party/blink/public/common/context_menu_data/context_menu_mojom_traits.h
-+++ b/third_party/blink/public/common/context_menu_data/context_menu_mojom_traits.h
-@@ -48,6 +48,11 @@ struct BLINK_COMMON_EXPORT
-     return r.unfiltered_link_url;
-   }
- 
-+  static const std::string& invalid_link_url(
-+      const blink::UntrustworthyContextMenuParams& r) {
-+    return r.invalid_link_url;
-+  }
-+
-   static const GURL& src_url(const blink::UntrustworthyContextMenuParams& r) {
-     return r.src_url;
-   }
-@@ -76,6 +81,16 @@ struct BLINK_COMMON_EXPORT
-     return r.selection_text;
-   }
- 
-+  static const std::u16string& firefox_selection_text(
-+      const blink::UntrustworthyContextMenuParams& r) {
-+    return r.firefox_selection_text;
-+  }
-+
-+  static int32_t firefox_target_element_id(
-+      const blink::UntrustworthyContextMenuParams& r) {
-+    return r.firefox_target_element_id;
-+  }
-+
-   static const std::u16string& title_text(
-       const blink::UntrustworthyContextMenuParams& r) {
-     return r.title_text;
---- a/third_party/blink/public/common/context_menu_data/untrustworthy_context_menu_params.h
-+++ b/third_party/blink/public/common/context_menu_data/untrustworthy_context_menu_params.h
-@@ -57,6 +57,11 @@ struct BLINK_COMMON_EXPORT UntrustworthyContextMenuParams {
-   // this field in the frontend process.
-   GURL unfiltered_link_url;
- 
-+  // Firefox add-ons (dubna): the URL of the link as the page wrote it, when it
-+  // isn't a valid URL, which link_url can't carry. Firefox's menus see such a
-+  // link as a link.
-+  std::string invalid_link_url;
-+
-   // This is the source URL for the element that the context menu was
-   // invoked on. Example of elements with source URLs are img, audio, and
-   // video.
-@@ -82,6 +87,16 @@ struct BLINK_COMMON_EXPORT UntrustworthyContextMenuParams {
-   // This is the text of the selection that the context menu was invoked on.
-   std::u16string selection_text;
- 
-+  // Firefox add-ons (dubna): the text selected in the frame, wherever the
-+  // menu opens in it, as Firefox's menus give it to add-ons
-+  // (firefox_selected_text.h). Chromium's own items read selection_text.
-+  std::u16string firefox_selection_text;
-+
-+  // Firefox add-ons (dubna): the ID of the element that the menu opens on,
-+  // which menus.getTargetElement takes in its frame (firefox_menu_target.h),
-+  // and Firefox's menus give add-ons as targetElementId. 0 for none.
-+  int firefox_target_element_id = 0;
-+
-   // This is the title text of the selection that the context menu was
-   // invoked on.
-   std::u16string title_text;
---- a/third_party/blink/public/mojom/context_menu/context_menu.mojom
-+++ b/third_party/blink/public/mojom/context_menu/context_menu.mojom
-@@ -100,6 +100,10 @@ struct UntrustworthyContextMenuParams {
-   // this field in the frontend process.
-   url.mojom.Url unfiltered_link_url;
- 
-+  // Firefox add-ons (dubna): the URL of the link as the page wrote it, when it
-+  // isn't a valid URL, which link_url can't carry.
-+  string invalid_link_url;
-+
-   // This is the source URL for the element that the context menu was
-   // invoked on. Example of elements with source URLs are img, audio, and
-   // video.
-@@ -125,6 +129,14 @@ struct UntrustworthyContextMenuParams {
-   // This is the text of the selection that the context menu was invoked on.
-   mojo_base.mojom.BigString16 selection_text;
- 
-+  // Firefox add-ons (dubna): the text selected in the frame, wherever the
-+  // menu opens in it, as Firefox's menus give it.
-+  mojo_base.mojom.BigString16 firefox_selection_text;
-+
-+  // Firefox add-ons (dubna): the ID of the element that the menu opens on,
-+  // for menus.getTargetElement. 0 for none.
-+  int32 firefox_target_element_id;
-+
-   // This is the title text of the selection that the context menu was
-   // invoked on.
-   mojo_base.mojom.BigString16 title_text;
---- a/third_party/blink/renderer/core/page/context_menu_controller.cc
-+++ b/third_party/blink/renderer/core/page/context_menu_controller.cc
-@@ -93,6 +93,8 @@
- #include "third_party/blink/renderer/core/loader/document_loader.h"
- #include "third_party/blink/renderer/core/mathml/mathml_anchor_element.h"
- #include "third_party/blink/renderer/core/page/context_menu_provider.h"
-+#include "third_party/blink/renderer/core/page/firefox_menu_target.h"
-+#include "third_party/blink/renderer/core/page/firefox_selected_text.h"
- #include "third_party/blink/renderer/core/page/focus_controller.h"
- #include "third_party/blink/renderer/core/page/page.h"
- #include "third_party/blink/renderer/core/paint/paint_layer.h"
-@@ -789,6 +791,10 @@ bool ContextMenuController::ShowContextMenu(
-       annotation_container->OpenedContextMenuOverSelection();
-     }
-   }
-+  // Firefox add-ons (dubna): see ContextMenuData::firefox_selection_text.
-+  data.firefox_selection_text = FirefoxSelectedText(*selected_frame).Utf8();
-+  // Firefox add-ons (dubna): see ContextMenuData::firefox_target_element_id.
-+  data.firefox_target_element_id = SetFirefoxMenuTarget(result.InnerNode());
- 
-   // If there is a text fragment at the same location as the click indicate that
-   // the context menu is being opened from an existing highlight.
-@@ -866,6 +872,11 @@ bool ContextMenuController::ShowContextMenu(
-   if (auto* anchor = DynamicTo<HTMLAnchorElement>(result.URLElement())) {
-     PopulateAnchorContextMenuData(anchor, html_names::kDownloadAttr,
-                                   selected_frame, data);
-+    // Firefox add-ons (dubna): see ContextMenuData::invalid_link_url.
-+    if (!data.link_url.is_valid()) {
-+      data.invalid_link_url =
-+          anchor->FastGetAttribute(html_names::kHrefAttr).Utf8();
-+    }
-   } else if (auto* svg_anchor = DynamicTo<SVGAElement>(result.URLElement())) {
-     PopulateAnchorContextMenuData(svg_anchor, svg_names::kDownloadAttr,
-                                   selected_frame, data);
---- a/third_party/blink/renderer/core/page/build.gni
-+++ b/third_party/blink/renderer/core/page/build.gni
-@@ -24,6 +24,10 @@ blink_core_sources_page = [
-   "drag_image.cc",
-   "drag_image.h",
-   "drag_state.h",
-+  "firefox_menu_target.cc",
-+  "firefox_menu_target.h",
-+  "firefox_selected_text.cc",
-+  "firefox_selected_text.h",
-   "event_with_hit_test_results.h",
-   "focus_changed_observer.cc",
-   "focus_changed_observer.h",
---- a/extensions/browser/zipfile_installer.h
-+++ b/extensions/browser/zipfile_installer.h
-@@ -95,10 +95,14 @@
-   // Callback invoked when unzipping has finished.
-   DoneCallback done_callback_;
- 
-+  // Firefox add-ons (dubna): public for the AMO signature check, to which a
-+  // file of the .xpi left out here isn't missing (firefox_xpi_signature.cc).
-+ public:
-   // Whether a file should be extracted as part of installing an
-   // extension/theme. Protects against unused or potentially hamrful files.
-   static bool ShouldExtractFile(bool is_theme, const base::FilePath& file_path);
- 
-+ private:
-   // Returns true if `file_path` points to an extension manifest.
-   static bool IsManifestFile(const base::FilePath& file_path);
- 
---- a/extensions/browser/zipfile_installer.cc
-+++ b/extensions/browser/zipfile_installer.cc
-@@ -192,7 +192,11 @@
-       [](bool is_theme, const base::FilePath& file_path) -> bool {
-         // Note that we ignore the manifest as it has already been extracted and
-         // would cause the unzipping to fail.
--        return ZipFileInstaller::ShouldExtractFile(is_theme, file_path) &&
-+        // Firefox add-ons (dubna): a theme's META-INF/ too, which has the
-+        // AMO signature that firefox_xpi_signature.cc checks.
-+        return (ZipFileInstaller::ShouldExtractFile(is_theme, file_path) ||
-+                (is_theme && file_path.GetComponents().front() ==
-+                                 FILE_PATH_LITERAL("META-INF"))) &&
-                !ZipFileInstaller::IsManifestFile(file_path);
-       },
-       manifest_type == Manifest::Type::kTheme);
---- a/chrome/browser/extensions/api/context_menus/BUILD.gn
-+++ b/chrome/browser/extensions/api/context_menus/BUILD.gn
-@@ -11,6 +11,10 @@
-   sources = [
-     "context_menus_api.cc",
-     "context_menus_api.h",
-+
-+    # Firefox add-ons (dubna): Firefox's menus.refresh().
-+    "firefox_context_menus_api.cc",
-+    "firefox_context_menus_api.h",
-   ]
- 
-   deps = [
---- a/chrome/browser/extensions/extension_context_menu_model.cc
-+++ b/chrome/browser/extensions/extension_context_menu_model.cc
-@@ -23,6 +23,7 @@
- #include "chrome/browser/extensions/extension_ui_util.h"
- #include "chrome/browser/extensions/extension_uninstall_dialog.h"
- #include "chrome/browser/extensions/extension_util.h"
-+#include "chrome/browser/extensions/firefox_tab_menus.h"
- #include "chrome/browser/extensions/menu_manager.h"
- #include "chrome/browser/extensions/permissions_url_constants.h"
- #include "chrome/browser/policy/developer_tools_policy_checker.h"
-@@ -535,7 +536,8 @@ void ExtensionContextMenuModel::ExecuteCommand(int command_id,
-   if (ContextMenuMatcher::IsExtensionsCustomCommandId(command_id)) {
-     CHECK(extension_items_, base::NotFatalUntil::M161);
-     extension_items_->ExecuteCommand(command_id, GetActiveWebContents(),
--                                     nullptr, content::ContextMenuParams());
-+                                     nullptr, content::ContextMenuParams(),
-+                                     event_flags);
-     action_taken_ = ContextMenuAction::kCustomCommand;
-     return;
-   }
-@@ -697,9 +699,20 @@ void ExtensionContextMenuModel::ExecuteCommand(int command_id,
- 
- void ExtensionContextMenuModel::OnMenuWillShow(ui::SimpleMenuModel* menu) {
-   action_taken_ = ContextMenuAction::kNoAction;
-+  // Firefox add-ons (dubna): see ContextMenuMatcher.
-+  const Extension* extension = GetExtension();
-+  if (menu == this && extension && extension_items_) {
-+    ScopedFirefoxMenuAction scoped_action(extension_action_);
-+    extension_items_->FirefoxActionMenuShown(*extension,
-+                                             GetActiveWebContents());
-+  }
- }
- 
- void ExtensionContextMenuModel::MenuClosed(ui::SimpleMenuModel* menu) {
-+  // Firefox add-ons (dubna): see ContextMenuMatcher.
-+  if (menu == this && extension_items_) {
-+    extension_items_->FirefoxMenuHidden();
-+  }
-   // `action_taken_` can be deleted when the extensions toggle menu is closed.
-   if (action_taken_) {
-     ContextMenuAction action = *action_taken_;
-@@ -752,16 +765,20 @@ void ExtensionContextMenuModel::InitMenuWithFeature(
-         base::NotFatalUntil::M161);
-   CHECK(extension, base::NotFatalUntil::M161);
- 
--  extension_action_ =
--      ExtensionActionManager::Get(profile_)->GetExtensionAction(*extension);
-+  // Firefox add-ons (dubna): see ScopedFirefoxMenuAction.
-+  extension_action_ = FirefoxMenuAction(
-+      ExtensionActionManager::Get(profile_)->GetExtensionAction(*extension));
-   std::optional<ActionInfo::Type> action_type =
-       extension_action_
-           ? std::optional<ActionInfo::Type>(extension_action_->action_type())
-           : std::nullopt;
- 
-+  // Firefox add-ons (dubna): see WithFirefoxDocumentUrl().
-   extension_items_ = std::make_unique<ContextMenuMatcher>(
-       profile_, this, this,
--      base::BindRepeating(MenuItemMatchesAction, action_type));
-+      WithFirefoxDocumentUrl(
-+          base::BindRepeating(MenuItemMatchesAction, action_type),
-+          GetActiveWebContents()));
- 
-   // Home page section.
-   std::string extension_name = extension->name();
-@@ -771,7 +788,11 @@ void ExtensionContextMenuModel::InitMenuWithFeature(
-   AddItem(HOME_PAGE, base::UTF8ToUTF16(extension_name));
-   SetElementIdentifierAt(GetIndexOfCommandId(HOME_PAGE).value(),
-                          kHomePageMenuItem);
-+  // Firefox add-ons (dubna): see ContextMenuMatcher.
-+  size_t firefox_start = GetItemCount();
-   AppendExtensionItems();
-+  extension_items_->FirefoxItemsAppended(firefox_start, std::u16string(),
-+                                         /*is_action_menu=*/true);
- 
-   // Site permissions section.
-   bool is_required_by_policy = IsExtensionRequiredByPolicy(extension, profile_);
-@@ -961,21 +982,29 @@ void ExtensionContextMenuModel::InitMenu(const Extension* extension,
-   CHECK(extension, base::NotFatalUntil::M161);
- 
-   std::optional<ActionInfo::Type> action_type;
--  extension_action_ =
--      ExtensionActionManager::Get(profile_)->GetExtensionAction(*extension);
-+  // Firefox add-ons (dubna): see ScopedFirefoxMenuAction.
-+  extension_action_ = FirefoxMenuAction(
-+      ExtensionActionManager::Get(profile_)->GetExtensionAction(*extension));
-   if (extension_action_)
-     action_type = extension_action_->action_type();
- 
-+  // Firefox add-ons (dubna): see WithFirefoxDocumentUrl().
-   extension_items_ = std::make_unique<ContextMenuMatcher>(
-       profile_, this, this,
--      base::BindRepeating(MenuItemMatchesAction, action_type));
-+      WithFirefoxDocumentUrl(
-+          base::BindRepeating(MenuItemMatchesAction, action_type),
-+          GetActiveWebContents()));
- 
-   std::string extension_name = extension->name();
-   // Ampersands need to be escaped to avoid being treated like
-   // mnemonics in the menu.
-   base::ReplaceChars(extension_name, "&", "&&", &extension_name);
-   AddItem(HOME_PAGE, base::UTF8ToUTF16(extension_name));
-+  // Firefox add-ons (dubna): see ContextMenuMatcher.
-+  size_t firefox_start = GetItemCount();
-   AppendExtensionItems();
-+  extension_items_->FirefoxItemsAppended(firefox_start, std::u16string(),
-+                                         /*is_action_menu=*/true);
-   AddSeparator(ui::NORMAL_SEPARATOR);
- 
-   // Add page access items if active web contents exist and the extension
---- a/chrome/browser/ui/tabs/tab_menu_model.cc
-+++ b/chrome/browser/ui/tabs/tab_menu_model.cc
-@@ -72,6 +72,7 @@
- 
- #if BUILDFLAG(ENABLE_EXTENSIONS)
- #include "chrome/browser/extensions/context_menu_matcher.h"
-+#include "chrome/browser/extensions/firefox_tab_menus.h"
- #include "chrome/browser/extensions/menu_manager.h"
- #include "extensions/common/extension_features.h"
- #endif
-@@ -676,21 +677,29 @@ void TabMenuModel::Build(int index) {
- #if BUILDFLAG(ENABLE_EXTENSIONS)
-   if (base::FeatureList::IsEnabled(
-           extensions_features::kExtensionTabContextMenu)) {
-+    // Firefox add-ons (dubna): see WithFirefoxDocumentUrl().
-     extension_items_ = std::make_unique<extensions::ContextMenuMatcher>(
-         tab_strip_->profile(), delegate(), this,
--        base::BindRepeating([](const extensions::MenuItem* item) {
--          return item->contexts().Contains(extensions::MenuItem::TAB);
--        }));
-+        extensions::WithFirefoxDocumentUrl(
-+            base::BindRepeating([](const extensions::MenuItem* item) {
-+              return item->contexts().Contains(extensions::MenuItem::TAB);
-+            }),
-+            tab_strip_->GetWebContentsAt(index)));
- 
-+    // Firefox add-ons (dubna): see ContextMenuMatcher.
-+    size_t firefox_start = GetItemCount();
-     int extension_index = 0;
-     // Iterate over all extensions that have menu items loaded in the
-     // MenuManager.
-+    // Firefox add-ons (dubna): see FirefoxTabMenuExtensions().
-     for (const auto& key :
--         extensions::MenuManager::Get(tab_strip_->profile())->ExtensionIds()) {
-+         extensions::FirefoxTabMenuExtensions(tab_strip_->profile())) {
-       extension_items_->AppendExtensionItems(key, std::u16string(),
-                                              &extension_index,
-                                              /*is_action_menu=*/false);
-     }
-+    extension_items_->FirefoxItemsAppended(firefox_start, std::u16string(),
-+                                           /*is_action_menu=*/false);
-   }
- #endif
- 
-@@ -801,7 +810,7 @@ void TabMenuModel::ActivatedAt(size_t index, int event_flags) {
-       content::ContextMenuParams params;
-       params.page_url = web_contents->GetLastCommittedURL();
-       matcher->ExecuteCommand(GetCommandIdAt(index), web_contents, nullptr,
--                              params);
-+                              params, event_flags);
-     }
-     return;
-   }
---- a/chrome/browser/ui/views/tabs/tab/tab_context_menu_controller.cc
-+++ b/chrome/browser/ui/views/tabs/tab/tab_context_menu_controller.cc
-@@ -108,7 +108,7 @@
-         content::ContextMenuParams params;
-         params.page_url = web_contents->GetLastCommittedURL();
-         tab_menu_model_->extension_items()->ExecuteCommand(
--            command_id, web_contents, nullptr, params);
-+            command_id, web_contents, nullptr, params, event_flags);
-       }
-     }
-     return;
-@@ -121,6 +121,26 @@
-   }
- }
- 
-+void TabContextMenuController::OnMenuWillShow(ui::SimpleMenuModel* source) {
-+#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
-+  tabs::TabInterface* tab = tab_handle_.Get();
-+  if (source == model_.get() && tab && tab_menu_model_ &&
-+      tab_menu_model_->extension_items()) {
-+    tab_menu_model_->extension_items()->FirefoxTabMenuShown(
-+        tab->GetContents());
-+  }
-+#endif
-+}
-+
-+void TabContextMenuController::MenuClosed(ui::SimpleMenuModel* source) {
-+#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
-+  if (source == model_.get() && tab_menu_model_ &&
-+      tab_menu_model_->extension_items()) {
-+    tab_menu_model_->extension_items()->FirefoxMenuHidden();
-+  }
-+#endif
-+}
-+
- bool TabContextMenuController::GetAcceleratorForCommandId(
-     int command_id,
-     ui::Accelerator* accelerator) const {
---- a/chrome/browser/ui/views/tabs/tab/tab_context_menu_controller.h
-+++ b/chrome/browser/ui/views/tabs/tab/tab_context_menu_controller.h
-@@ -81,6 +81,9 @@
-   bool IsCommandIdVisible(int command_id) const override;
-   bool IsCommandIdAlerted(int command_id) const override;
-   void ExecuteCommand(int command_id, int event_flags) override;
-+  // Firefox add-ons (dubna): see ContextMenuMatcher.
-+  void OnMenuWillShow(ui::SimpleMenuModel* source) override;
-+  void MenuClosed(ui::SimpleMenuModel* source) override;
-   bool GetAcceleratorForCommandId(int command_id,
-                                   ui::Accelerator* accelerator) const override;
- 
---- a/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.h
-+++ b/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.h
-@@ -35,6 +35,11 @@ class BookmarksFunction : public ExtensionFunction,
-   // Run semantic equivalent called when the bookmarks are ready.
-   virtual ResponseAction RunOnReady() = 0;
- 
-+  // Firefox add-ons (dubna): hides ExtensionFunction::ArgumentList(), so that
-+  // what each bookmarks function answers a Firefox add-on has Firefox's nodes
-+  // (firefox_bookmark_nodes.h).
-+  ResponseValue ArgumentList(base::ListValue results);
-+
-   // Helper to get the BookmarkModel.
-   bookmarks::BookmarkModel* GetBookmarkModel();
- 
---- a/chrome/common/extensions/api/bookmarks.json
-+++ b/chrome/common/extensions/api/bookmarks.json
-@@ -106,6 +106,12 @@
-             "type": "boolean",
-             "description": "Whether this node is synced with the user's remote account storage by the browser. This can be used to distinguish between account and local-only versions of the same $(ref:FolderType). The value of this property may change for an existing node, for example as a result of user action.<p>Note: this reflects whether the node is saved to the browser's built-in account provider. It is possible that a node could be synced via a third-party, even if this value is false.</p><p>For managed nodes (nodes where <code>unmodifiable</code> is set to <code>true</code>), this property will always be <code>false</code>.</p>"
-           },
-+          "type": {
-+            "firefox_only": true,
-+            "type": "string",
-+            "optional": true,
-+            "description": "Firefox add-ons (dubna): the type of this node, given to Firefox add-ons only."
-+          },
-           "children": {
-             "type": "array",
-             "optional": true,
-@@ -136,6 +142,12 @@
-           "url": {
-             "type": "string",
-             "optional": true
-+          },
-+          "type": {
-+            "firefox_only": true,
-+            "type": "string",
-+            "optional": true,
-+            "description": "Firefox add-ons (dubna): the type of the node to create. A folder has no URL, and a bookmark needs one."
-           }
-         }
-       }
---- a/extensions/browser/api/storage/BUILD.gn
-+++ b/extensions/browser/api/storage/BUILD.gn
-@@ -28,6 +28,10 @@ source_set("storage") {
-   sources = [
-     "backend_task_runner.cc",
-     "backend_task_runner.h",
-+
-+    # Firefox add-ons (dubna): Firefox's sizes in storage.session.
-+    "firefox_session_size.cc",
-+    "firefox_session_size.h",
-     "local_value_store_cache.cc",
-     "local_value_store_cache.h",
-     "session_storage_manager.cc",
---- a/extensions/browser/api/storage/session_storage_manager.cc
-+++ b/extensions/browser/api/storage/session_storage_manager.cc
-@@ -8,9 +8,12 @@
- #include "base/trace_event/memory_usage_estimator.h"
- #include "components/keyed_service/content/browser_context_dependency_manager.h"
- #include "components/keyed_service/content/browser_context_keyed_service_factory.h"
-+#include "extensions/browser/api/storage/firefox_session_size.h"
- #include "extensions/browser/extension_registry_factory.h"
- #include "extensions/browser/extensions_browser_client.h"
- #include "extensions/common/api/storage.h"
-+#include "extensions/common/extension.h"
-+#include "extensions/common/firefox_add_on.h"
- 
- using base::trace_event::EstimateMemoryUsage;
- 
-@@ -84,8 +87,9 @@ SessionStorageManager::ValueChange::~ValueChange() = default;
- SessionStorageManager::ValueChange::ValueChange(ValueChange&& other) = default;
- 
- // Implementation of ExtensionStorage.
--SessionStorageManager::ExtensionStorage::ExtensionStorage(size_t quota_bytes)
--    : quota_bytes_(quota_bytes) {}
-+SessionStorageManager::ExtensionStorage::ExtensionStorage(size_t quota_bytes,
-+                                                          bool firefox_add_on)
-+    : quota_bytes_(quota_bytes), firefox_add_on_(firefox_add_on) {}
- 
- SessionStorageManager::ExtensionStorage::~ExtensionStorage() = default;
- 
-@@ -96,8 +100,11 @@ size_t SessionStorageManager::ExtensionStorage::CalculateUsage(
-   size_t updated_used_total = used_total_;
- 
-   for (auto& input_it : input_values) {
--    size_t input_size = EstimateMemoryUsage(input_it.first) +
--                        EstimateMemoryUsage(input_it.second);
-+    size_t input_size =
-+        firefox_add_on_
-+            ? FirefoxSessionItemSize(input_it.first, input_it.second)
-+            : EstimateMemoryUsage(input_it.first) +
-+                  EstimateMemoryUsage(input_it.second);
-     updated_used_total += input_size;
- 
-     // Remove session value size of existent key from total used bytes.
-@@ -310,8 +317,13 @@ bool SessionStorageManager::Set(const ExtensionId& extension_id,
-   auto& storage = extensions_storage_[extension_id];
- 
-   // Initialize the extension storage, if it doesn't already exist.
--  if (!storage)
--    storage = std::make_unique<ExtensionStorage>(quota_bytes_per_extension_);
-+  if (!storage) {
-+    const Extension* extension =
-+        extension_registry_observation_.GetSource()->GetInstalledExtension(
-+            extension_id);
-+    storage = std::make_unique<ExtensionStorage>(
-+        quota_bytes_per_extension_, extension && IsFirefoxAddOn(*extension));
-+  }
- 
-   return storage->Set(std::move(input_values), changes, error);
- }
---- a/extensions/browser/api/storage/session_storage_manager.h
-+++ b/extensions/browser/api/storage/session_storage_manager.h
-@@ -134,7 +134,9 @@ class SessionStorageManager : public KeyedService,
- 
-   class ExtensionStorage {
-    public:
--    explicit ExtensionStorage(size_t quota_bytes);
-+    // Firefox add-ons (dubna): a Firefox add-on's storage counts Firefox's
-+    // sizes (firefox_session_size.h).
-+    ExtensionStorage(size_t quota_bytes, bool firefox_add_on);
-     ~ExtensionStorage();
- 
-     // Returns a vector with keys found in storage.
-@@ -178,6 +180,8 @@ class SessionStorageManager : public KeyedService,
-     // The total quota in bytes.
-     size_t quota_bytes_;
- 
-+    bool firefox_add_on_;
-+
-     // Total bytes stored in session by the extension. Includes both keys and
-     // values.
-     size_t used_total_ = 0;
---- a/extensions/renderer/storage_area.cc
-+++ b/extensions/renderer/storage_area.cc
-@@ -13,6 +13,7 @@
- #include "extensions/renderer/bindings/api_signature.h"
- #include "extensions/renderer/bindings/api_type_reference_map.h"
- #include "extensions/renderer/bindings/binding_access_checker.h"
-+#include "extensions/renderer/firefox_storage.h"
- #include "gin/arguments.h"
- #include "gin/handle.h"
- #include "gin/object_template_builder.h"
-@@ -338,13 +339,21 @@ void StorageArea::HandleFunctionCall(const std::string& method_name,
-     return;
-   }
- 
-+  // Firefox add-ons (dubna): get() reads a key whose default is undefined
-+  // (firefox_storage.h).
-+  binding::ResultModifierFunction result_modifier;
-+  if (method_name == "get") {
-+    result_modifier = FirefoxStorageGetDefaults(
-+        context, argument_list, (*parse_result.arguments_list)[0]);
-+  }
-+
-   parse_result.arguments_list->Insert(parse_result.arguments_list->begin(),
-                                       base::Value(name_));
- 
-   v8::Local<v8::Promise> promise = request_handler_->StartRequest(
-       context, full_method_name, std::move(*parse_result.arguments_list),
-       parse_result.async_type, parse_result.callback, v8::Local<v8::Function>(),
--      binding::ResultModifierFunction());
-+      std::move(result_modifier));
- 
-   if (!promise.IsEmpty())
-     arguments->Return(promise);
---- a/extensions/renderer/bindings/api_event_handler.cc
-+++ b/extensions/renderer/bindings/api_event_handler.cc
-@@ -22,6 +22,8 @@
- #include "extensions/renderer/bindings/api_binding_util.h"
- #include "extensions/renderer/bindings/api_response_validator.h"
- #include "extensions/renderer/bindings/event_emitter.h"
-+#include "extensions/renderer/bindings/firefox_menu_shown_tab.h"
-+#include "extensions/renderer/bindings/firefox_schema_view.h"
- #include "extensions/renderer/bindings/get_per_context_data.h"
- #include "extensions/renderer/bindings/js_runner.h"
- #include "gin/converter.h"
-@@ -297,6 +299,9 @@ void APIEventHandler::FireEventInContext(const std::string& event_name,
-   for (const auto& arg : args) {
-     v8_args.push_back(converter->ToV8Value(arg, context));
-   }
-+  // Firefox add-ons (dubna): onShown's tab, undefined without one
-+  // (firefox_menu_shown_tab.h).
-+  AddFirefoxMenuShownTab(event_name, v8_args);
- 
-   FireEventInContext(event_name, context, &v8_args, std::move(filter),
-                      /*on_dispatched_callback=*/v8::Local<v8::Function>(),
-@@ -318,6 +323,10 @@ void APIEventHandler::FireEventInContext(
- 
-   v8::Isolate* isolate = v8::Isolate::GetCurrent();
- 
-+  // Firefox add-ons (dubna): firefox_schema_view.h.
-+  firefox_schema_view::FilterResults(context, event_name, /*is_event=*/true,
-+                                     *arguments);
-+
-   // An event dispatcher handler takes over the entire dispatch for this event:
-   // it matches and invokes the context's listeners itself. Hand it the raw
-   // arguments and bypass the emitter (which, for such events, only carries
---- a/extensions/common/manifest_handlers/permissions_parser.cc
-+++ b/extensions/common/manifest_handlers/permissions_parser.cc
-@@ -19,6 +19,7 @@
- #include "extensions/common/extensions_client.h"
- #include "extensions/common/features/feature.h"
- #include "extensions/common/features/feature_provider.h"
-+#include "extensions/common/firefox_host_permissions.h"
- #include "extensions/common/manifest.h"
- #include "extensions/common/manifest_constants.h"
- #include "extensions/common/manifest_handler.h"
-@@ -190,6 +191,12 @@ void ParseHostPermissions(Extension* extension,
-       continue;
-     }
- 
-+    // Firefox add-ons (dubna): an about: pattern goes without a warning, as
-+    // in Firefox (firefox_host_permissions.h).
-+    if (IsQuietFirefoxHostPattern(*extension, permission_str)) {
-+      continue;
-+    }
-+
-     // It's probably an unknown API permission. Do not throw an error so
-     // extensions can retain backwards compatibility (http://crbug.com/42742).
-     extension->AddInstallWarning(
-@@ -285,6 +292,12 @@ bool ParseHelper(Extension* extension,
-     ParseHostPermissions(extension, key, host_data, *api_permissions,
-                          host_permissions);
-   } else {
-+    // Firefox add-ons (dubna): a Firefox add-on's host patterns in
-+    // optional_permissions are host permissions in Manifest V3 too
-+    // (firefox_host_permissions.h).
-+    ParseHostPermissions(extension, key,
-+                         TakeFirefoxHostPatterns(*extension, key, &host_data),
-+                         *api_permissions, host_permissions);
-     // Iterate through unhandled permissions (in |host_data|) and add an install
-     // warning for each.
-     for (const auto& permission_str : host_data) {
---- a/third_party/blink/public/web/web_element.h
-+++ b/third_party/blink/public/web/web_element.h
-@@ -56,6 +56,7 @@ class Element;
- class Image;
- class LayoutBox;
- class WebLabelElement;
-+class WebLocalFrame;
- 
- enum class WebElementInteractionDisallowedReason {
-   kDisabled,
-@@ -78,6 +79,9 @@ class BLINK_EXPORT WebElement : public WebNode {
-   // Returns the empty WebElement if the argument doesn't represent an Element.
-   static WebElement FromV8Value(v8::Isolate*, v8::Local<v8::Value>);
- 
-+  // Firefox add-ons (dubna): menus.getTargetElement (firefox_menu_target.h).
-+  static WebElement FirefoxMenuTarget(WebLocalFrame& frame, int id);
-+
-   WebElement& operator=(const WebElement& e) {
-     WebNode::Assign(e);
-     return *this;
---- a/extensions/renderer/bindings/api_last_error.cc
-+++ b/extensions/renderer/bindings/api_last_error.cc
-@@ -267,6 +267,18 @@ void APILastError::SetErrorOnPrimaryParent(v8::Local<v8::Context> context,
-   // optionally throw it if one exists.
-   if (!parent->Get(context, key).ToLocal(&v8_error))
-     return;
-+  // Firefox add-ons (dubna): a Firefox add-on's runtime has a null lastError
-+  // under it without an error (extensions/renderer/firefox_last_error.h).
-+  if (v8_error->IsNull()) {
-+    // HasOwnProperty() can run script, so V8 checks that it runs in a
-+    // microtasks scope.
-+    v8::MicrotasksScope microtasks_scope(
-+        isolate, context->GetMicrotaskQueue(),
-+        v8::MicrotasksScope::kDoNotRunMicrotasks);
-+    if (!parent->HasOwnProperty(context, key).FromMaybe(true)) {
-+      v8_error = v8::Undefined(isolate);
-+    }
-+  }
- 
-   if (!v8_error->IsUndefined()) {
-     // There may be an existing last error to overwrite.

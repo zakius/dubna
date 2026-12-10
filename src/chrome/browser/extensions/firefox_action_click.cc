@@ -5,6 +5,7 @@
 
 #include <utility>
 
+#include "base/functional/bind.h"
 #include "build/build_config.h"
 #include "components/sessions/content/session_tab_helper.h"
 #include "content/public/browser/web_contents.h"
@@ -23,6 +24,12 @@ namespace {
 // The click that the action runs for, while a ScopedFirefoxActionClick lives.
 int g_button = 0;
 int g_event_flags = 0;
+
+void RunWithClick(int button, int event_flags, base::OnceClosure closure) {
+  base::AutoReset<int> button_scope(&g_button, button);
+  base::AutoReset<int> event_flags_scope(&g_event_flags, event_flags);
+  std::move(closure).Run();
+}
 
 bool IsMiddleButton(const ui::Event& event) {
   return event.IsMouseEvent() && (event.AsMouseEvent()->changed_button_flags() &
@@ -57,6 +64,11 @@ bool IsFirefoxMiddleClick(const ui::Event& event,
           ->GetExtensionAction(*extension);
   return action && action->GetIsVisible(
                        sessions::SessionTabHelper::IdForTab(web_contents).id());
+}
+
+base::OnceClosure WithFirefoxActionClick(base::OnceClosure closure) {
+  return base::BindOnce(&RunWithClick, g_button, g_event_flags,
+                        std::move(closure));
 }
 
 bool IsFirefoxMiddleClickRunning(const Extension& extension) {

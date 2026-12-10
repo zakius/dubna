@@ -14,10 +14,8 @@
 #include "base/functional/callback_helpers.h"
 #include "base/no_destructor.h"
 #include "base/scoped_observation.h"
-#include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
-#include "base/version.h"
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
@@ -39,15 +37,6 @@
 
 #if BUILDFLAG(IS_WIN)
 #include "chrome/install_static/install_util.h"
-#include "content/public/browser/cdm_registry.h"
-#endif
-
-#if BUILDFLAG(IS_LINUX)
-#include "chrome/browser/browser_traffic/platform/drm_restart_notice.h"
-#endif
-
-#if !BUILDFLAG(IS_ANDROID)
-#include "chrome/browser/browser_traffic/platform/drm_prompt.h"
 #endif
 
 namespace browser_traffic {
@@ -99,6 +88,25 @@ class Monitor : public component_updater::ServiceObserver,
                                     base::Unretained(this)),
                 base::BindRepeating(&Monitor::OnResultsChanged,
                                     base::Unretained(this)));
+#if !BUILDFLAG(IS_ANDROID)
+    // browser_traffic.drm_needed follows Helium's Widevine consent, so
+    // Automatic keeps Widevine current once the user allowed it.
+    constexpr char kHeliumWidevineConsentPref[] = "helium.widevine_consent";
+    if (LocalState().FindPreference(kHeliumWidevineConsentPref)) {
+      // Before Chromium 159 a page's first ask set drm_needed, and Automatic
+      // then downloaded Widevine with no prompt. Helium's install deletes a
+      // Widevine it has no consent for when it registers the component,
+      // after this, so that earlier need counts as the consent.
+      if (DrmNeeded(LocalState()) &&
+          !LocalState().GetBoolean(kHeliumWidevineConsentPref)) {
+        LocalState().SetBoolean(kHeliumWidevineConsentPref, true);
+      }
+      registrar_.Add(kHeliumWidevineConsentPref,
+                     base::BindRepeating(&Monitor::OnWidevineConsentChanged,
+                                         base::Unretained(this)));
+      OnWidevineConsentChanged();
+    }
+#endif
     if (auto* updater = g_browser_process->component_updater()) {
       updater_observation_.Observe(updater);
     }
@@ -117,20 +125,6 @@ class Monitor : public component_updater::ServiceObserver,
     if (!row) {
       return;
     }
-#if BUILDFLAG(IS_LINUX)
-    // Linux loads Widevine only at startup: its first install, however it
-    // came, needs a restart. At kUpdated the item already has the new
-    // version, so the events before it tell whether Widevine was missing.
-    if (*row == Row::kDrm && item.component) {
-      if (item.state != update_client::ComponentState::kUpdated) {
-        drm_missing_ =
-            item.component->version.CompareTo(base::Version("0.0.0.0")) <= 0;
-      } else if (drm_missing_) {
-        drm_missing_ = false;
-        ShowDrmRestartNotice();
-      }
-    }
-#endif
     bool fetched;
     switch (item.state) {
       case update_client::ComponentState::kUpToDate:
@@ -216,14 +210,21 @@ class Monitor : public component_updater::ServiceObserver,
     }
   }
 
+#if !BUILDFLAG(IS_ANDROID)
+  void OnWidevineConsentChanged() {
+    if (LocalState().GetBoolean("helium.widevine_consent")) {
+      RecordDrmNeeded(LocalState());
+    } else {
+      ForgetDrmNeeded(LocalState());
+    }
+  }
+#endif
+
   static std::vector<Profile*> LoadedProfiles() {
     ProfileManager* manager = g_browser_process->profile_manager();
     return manager ? manager->GetLoadedProfiles() : std::vector<Profile*>();
   }
 
-#if BUILDFLAG(IS_LINUX)
-  bool drm_missing_ = false;
-#endif
   bool certificates_automatic_ = false;
   PrefChangeRegistrar registrar_;
   base::RepeatingTimer health_timer_;
@@ -239,67 +240,6 @@ std::unique_ptr<Monitor>& TheMonitor() {
   static base::NoDestructor<std::unique_ptr<Monitor>> monitor;
   return *monitor;
 }
-
-#if !BUILDFLAG(IS_ANDROID)
-#if BUILDFLAG(IS_WIN)
-// The longest the CDM registry holds its answers for Widevine's download
-// (Windows).
-constexpr base::TimeDelta kDrmWait = base::Seconds(30);
-#endif
-
-// Whether Widevine's download started this run: it starts once, and again
-// only after it failed.
-bool g_drm_download_started = false;
-
-// Widevine's component is installed: registered with a version.
-bool DrmInstalled() {
-  auto* updater = g_browser_process->component_updater();
-  if (!updater) {
-    return false;
-  }
-  for (const component_updater::ComponentInfo& info :
-       updater->GetComponents()) {
-    if (info.id == ComponentsOf(Row::kDrm)[0]) {
-      return info.version.IsValid() &&
-             info.version.CompareTo(base::Version("0.0.0.0")) > 0;
-    }
-  }
-  return false;
-}
-
-// Widevine's download ended. A failed one, as offline, starts again when the
-// next page asks. On Windows a new Widevine registers itself with the CDM
-// registry, which ends the wait; without one, `ready` does.
-void OnDrmDownloaded(base::RepeatingClosure ready, bool updated) {
-  if (!updated) {
-    g_drm_download_started = false;
-  }
-  if (!updated || !DrmInstalled()) {
-    ready.Run();
-  }
-}
-
-// Downloads Widevine. Windows loads it as it arrives, so the CDM registry
-// holds its answers to pages until then: to those that haven't had one yet,
-// as the renderer keeps the first; a page that asked for another key system
-// before, or one that was answered before On request's Download, needs a
-// reload. Linux loads it only at startup, and the monitor asks for a restart.
-void DownloadDrm() {
-  if (g_drm_download_started) {
-    return;
-  }
-  g_drm_download_started = true;
-#if BUILDFLAG(IS_WIN)
-  base::RepeatingClosure ready =
-      content::CdmRegistry::GetInstance()->HoldAnswers();
-  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
-      FROM_HERE, ready, kDrmWait);
-#else
-  base::RepeatingClosure ready = base::DoNothing();
-#endif
-  UpdateComponentsNow(Row::kDrm, base::BindOnce(&OnDrmDownloaded, ready));
-}
-#endif  // !BUILDFLAG(IS_ANDROID)
 
 void OnServerChecked(std::unique_ptr<network::SimpleURLLoader> loader,
                      const GURL& server,
@@ -395,22 +335,15 @@ void UpdateComponentsNow(Row row, base::OnceCallback<void(bool)> done) {
 }
 
 void OnPageAsksForWidevine(content::WebContents* page) {
+#if !BUILDFLAG(IS_ANDROID)
+  // On the desktop, the consent records the need (Monitor).
+  return;
+#else
   PrefService* local_state = g_browser_process->local_state();
   if (!local_state) {
     return;
   }
   RecordDrmNeeded(*local_state);
-#if !BUILDFLAG(IS_ANDROID)
-  // Android's MediaDrm provisions as the page needs it, and On request asks
-  // first in the page's protected content prompt (tennessine's patch).
-  if (DrmInstalled() || g_drm_download_started) {
-    return;
-  }
-  if (FetchesAutomatically(*local_state, Row::kDrm)) {
-    DownloadDrm();
-  } else if (!IsIdle(*local_state, Row::kDrm)) {
-    ShowDrmPrompt(page, base::BindOnce(&DownloadDrm));
-  }
 #endif
 }
 

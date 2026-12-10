@@ -118,10 +118,14 @@ bool IsIdle(const PrefService& local_state, Row row);
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
 bool FetchesAutomatically(const PrefService& local_state, Row row);
 
-// A page asked for DRM (the EME API), whatever the DRM row's settings. Kept for
-// good: once a page needed DRM, Automatic keeps it ready.
+// The browser needs DRM: on Android a page asked for it (the EME API), on the
+// desktop the user allowed Helium's Widevine prompt. From then on Automatic
+// keeps Widevine ready, whatever the DRM row's settings were then.
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
 void RecordDrmNeeded(PrefService& local_state);
+// On the desktop, the user withdrew the consent to Widevine.
+COMPONENT_EXPORT(BROWSER_TRAFFIC)
+void ForgetDrmNeeded(PrefService& local_state);
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
 bool DrmNeeded(const PrefService& local_state);
 

@@ -9,9 +9,8 @@
 # update by themselves only while their row is Automatic. The monitor
 # (src/chrome/browser/browser_traffic) starts after startup and stops before the component
 # updater. A page that asks for a key system (the EME API) tells the browser through
-# blink.mojom.KeySystemRequests (src/third_party/blink/public/mojom/browser_traffic), and its
-# request for Widevine starts the DRM row's Automatic, or on request asks first; on Windows the
-# CDM registry can hold the answers to pages until a Widevine downloaded then registers. Each
+# blink.mojom.KeySystemRequests (src/third_party/blink/public/mojom/browser_traffic), and on
+# Android its request for Widevine starts the DRM row's Automatic or on request asks first. Each
 # browser's own patch points the rest of Helium's helpers at browser traffic and wires the rows
 # only it has.
 --- a/chrome/app/generated_resources.grd
@@ -81,10 +80,9 @@
  
 --- a/chrome/browser/chrome_browser_interface_binders.cc
 +++ b/chrome/browser/chrome_browser_interface_binders.cc
-@@ -16,6 +16,7 @@
+@@ -16,5 +16,6 @@
  #include "chrome/browser/actor/actor_script_tool_receiver.h"
  #include "chrome/browser/buildflags.h"
- #include "chrome/browser/dom_distiller/dom_distiller_service_factory.h"
 +#include "chrome/browser/browser_traffic/key_system_requests.h"
  #include "chrome/browser/glic/host/glic_page_handler.h"
  #include "chrome/browser/glic/host/guest_util.h"
@@ -398,16 +396,16 @@
  namespace ash {
  class SmartDimComponentIntegrationTest;
  }
-@@ -247,6 +252,9 @@
-   friend class PlatformRuntimeComponentInstallerPolicy;
-   friend void UpdateAIEmbeddingsComponentOnDemand(Priority priority,
-                                                   Callback callback);
+@@ -240,6 +245,9 @@
+   virtual ~OnDemandUpdater() = default;
+ 
+  private:
 +  // dubna: browser traffic's Update now.
 +  friend void ::browser_traffic::UpdateComponentsNow(
 +      browser_traffic::Row row, base::OnceCallback<void(bool)> done);
- 
-   // Triggers an update check for a component. |id| is a value
-   // returned by GetCrxComponentID(). If an update for this component is already
+   friend class OnDemandTester;
+   friend class policy::ComponentUpdaterPolicyTest;
+   friend class ::ComponentsHandler;
 --- a/components/helium_services/BUILD.gn
 +++ b/components/helium_services/BUILD.gn
 @@ -14,6 +14,7 @@
@@ -540,98 +538,11 @@
  
    context->config->GetCrxCache()->ListHashesByAppId(base::BindOnce(
        [](base::OnceCallback<void(const std::multimap<std::string, std::string>&,
---- a/content/browser/media/cdm_registry_impl.cc
-+++ b/content/browser/media/cdm_registry_impl.cc
-@@ -293,9 +293,28 @@ void CdmRegistryImpl::RegisterCdm(const CdmInfo& info) {
-   // browser restart, which is fine in most cases.
-   cdms_.push_back(info);
- 
-+  // dubna: HoldAnswers().
-+  waiting_ = false;
-   AttemptToFinalizeKeySystemCapabilities();
- }
- 
-+base::RepeatingClosure CdmRegistryImpl::HoldAnswers() {
-+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
-+  waiting_ = true;
-+  // A page that asks now waits too, not with the answer of before.
-+  key_system_capabilities_.reset();
-+  return base::BindPostTaskToCurrentDefault(base::BindRepeating(
-+      &CdmRegistryImpl::EndWait, weak_ptr_factory_.GetWeakPtr()));
-+}
-+
-+void CdmRegistryImpl::EndWait() {
-+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
-+  if (waiting_) {
-+    waiting_ = false;
-+    AttemptToFinalizeKeySystemCapabilities();
-+  }
-+}
-+
- void CdmRegistryImpl::SetHardwareSecureCdmStatus(CdmInfo::Status status) {
-   DVLOG(2) << __func__;
-   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
-@@ -499,6 +517,11 @@ void CdmRegistryImpl::AttemptToFinalizeKeySystemCapabilities() {
-     return;
-   }
- 
-+  // dubna: HoldAnswers().
-+  if (waiting_) {
-+    return;
-+  }
-+
-   // Get the set of supported key systems in case two CDMs are registered with
-   // the same key system and robustness; this also avoids updating `cdms_`
-   // while iterating through it.
---- a/content/browser/media/cdm_registry_impl.h
-+++ b/content/browser/media/cdm_registry_impl.h
-@@ -43,6 +43,7 @@ class CONTENT_EXPORT CdmRegistryImpl : public CdmRegistry,
-   void Init() override;
-   void RegisterCdm(const CdmInfo& info) override;
-   void SetHardwareSecureCdmStatus(CdmInfo::Status status) override;
-+  base::RepeatingClosure HoldAnswers() override;
- 
-   // GpuDataManagerObserver implementation.
-   void OnGpuInfoUpdate() override;
-@@ -171,6 +172,10 @@ class CONTENT_EXPORT CdmRegistryImpl : public CdmRegistry,
-   // Whether HW secure capability checking is allowed.
-   bool allow_hw_secure_capability_check_ = false;
- 
-+  // dubna: HoldAnswers().
-+  void EndWait();
-+  bool waiting_ = false;
-+
-   SEQUENCE_CHECKER(sequence_checker_);
- 
-   base::WeakPtrFactory<CdmRegistryImpl> weak_ptr_factory_{this};
---- a/content/public/browser/cdm_registry.h
-+++ b/content/public/browser/cdm_registry.h
-@@ -7,6 +7,7 @@
- 
- #include "content/common/content_export.h"
- #include "content/public/common/cdm_info.h"
-+#include "base/functional/callback_forward.h"
- 
- namespace content {
- 
-@@ -36,6 +37,12 @@ class CONTENT_EXPORT CdmRegistry {
-   // secure CDMs.
-   // TODO(xhwang): Provide a way to disable a specific `key_system`
-   virtual void SetHardwareSecureCdmStatus(CdmInfo::Status status) = 0;
-+
-+  // dubna: browser traffic's DRM row (chrome/browser/browser_traffic), on
-+  // Windows. Holds the answers to pages that ask for key systems (the EME
-+  // API) until a CDM registers or the returned closure runs, so a CDM
-+  // downloaded meanwhile is in them.
-+  virtual base::RepeatingClosure HoldAnswers() = 0;
- };
- 
- }  // namespace content
 --- a/third_party/blink/public/mojom/BUILD.gn
 +++ b/third_party/blink/public/mojom/BUILD.gn
-@@ -190,6 +190,7 @@
+@@ -180,6 +180,7 @@
+     "manifest/manifest_migration_behavior.mojom",
      "manifest/manifest_observer.mojom",
-     "media/capture_handle_config.mojom",
      "media/fullscreen_video_element.mojom",
 +    "browser_traffic/key_system_requests.mojom",
      "media/renderer_audio_input_stream_factory.mojom",

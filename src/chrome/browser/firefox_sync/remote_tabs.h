@@ -15,7 +15,7 @@
 class Profile;
 
 namespace sync_sessions {
-struct SyncedSession;
+class SyncedSession;
 }
 
 namespace firefox_sync {
