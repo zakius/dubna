@@ -20,6 +20,114 @@
 #   removed while tennessine let them comes back turned off.
 # - chrome://extensions says it was installed by default, as Chromium says of a built-in
 #   extension, instead of Helium's "Helium component" badge.
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -650,6 +650,8 @@ source_set("extensions") {
+     "//services/metrics/public/cpp:ukm_builders",
+     "//storage/browser",
+     "//third_party/ublock",
++    # dubna: ComponentLoader::AddUBlock().
++    "//chrome/browser/ublock",
+     "//third_party/zlib/google:zip",
+     "//ui/base/accelerators/global_accelerator_listener",
+     "//ui/base/unowned_user_data",
+--- a/chrome/browser/extensions/api/developer_private/extension_info_generator.cc
++++ b/chrome/browser/extensions/api/developer_private/extension_info_generator.cc
+@@ -797,8 +797,9 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
+   // Location text.
+   int location_text = -1;
+   if (Manifest::IsUBlockComponent(extension.id())) {
+-    location_text = IDS_EXTENSIONS_INSTALL_LOCATION_HELIUM;
+-    info.location = developer::Location::kHeliumComponent;
++    // dubna: built in, as Chromium says of an extension installed by default,
++    // without Helium's badge.
++    info.location = developer::Location::kInstalledByDefault;
+   } else if (info.location == developer::Location::kUnknown) {
+     location_text = IDS_EXTENSIONS_INSTALL_LOCATION_UNKNOWN;
+   } else if (extension.location() ==
+--- a/chrome/browser/extensions/component_loader.cc
++++ b/chrome/browser/extensions/component_loader.cc
+@@ -33,6 +33,7 @@
+ #include "chrome/browser/extensions/glic_util.h"
+ #include "chrome/browser/extensions/profile_util.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ublock/ublock_service.h"
+ #include "chrome/common/channel_info.h"
+ #include "chrome/common/chrome_features.h"
+ #include "chrome/common/chrome_paths.h"
+@@ -646,6 +647,8 @@ void ComponentLoader::AddWebStoreApp() {
+ }
+ 
+ void ComponentLoader::AddUBlock() {
++  // dubna: a copy the user removed comes back turned off.
++  ublock::BeforeAdd(profile_);
+   Add(IDR_UBLOCK_MANIFEST_JSON, base::FilePath(FILE_PATH_LITERAL("ublock")));
+ 
+   using namespace extension_l10n_util;
+--- a/chrome/browser/profiles/BUILD.gn
++++ b/chrome/browser/profiles/BUILD.gn
+@@ -1115,6 +1115,9 @@ source_set("profiles_extra_parts_impl") {
+     ]
+   }
+ 
++  # dubna: around the built-in uBlock Origin.
++  deps += [ "//chrome/browser/ublock" ]
++
+   if (!is_android) {
+     deps += [
+       "//chrome/browser/password_manager/factories:startup_import_factory",
+--- a/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
++++ b/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
+@@ -269,6 +269,7 @@
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/tips/tips_service_factory.h"
+ #include "chrome/browser/translate/translate_ranker_factory.h"
++#include "chrome/browser/ublock/ublock_service.h"
+ #include "chrome/browser/ttc/core/ttc_keyed_service_factory.h"
+ #include "chrome/browser/ui/autofill/autofill_client_provider_factory.h"
+ #include "chrome/browser/ui/find_bar/find_bar_state_factory.h"
+@@ -1552,6 +1553,7 @@ void ChromeBrowserMainExtraPartsProfiles::
+   unexportable_keys::UnexportableKeyProfileGarbageCollectionServiceFactory::
+       GetInstance();
+ #endif
++  ublock::UBlockServiceFactory::GetInstance();
+   UnifiedConsentServiceFactory::GetInstance();
+   universal_optout::UniversalOptOutServiceFactory::GetInstance();
+   RevokedPermissionsServiceFactory::GetInstance();
+--- a/extensions/browser/api/storage/BUILD.gn
++++ b/extensions/browser/api/storage/BUILD.gn
+@@ -63,4 +63,7 @@ source_set("storage") {
+     "//extensions/common",
+     "//extensions/common/api",
+   ]
++
++  # dubna: what uBlock Origin reads of browser traffic.
++  deps += [ "//extensions/browser/api/storage/ublock" ]
+ }
+--- a/extensions/browser/api/storage/storage_frontend.cc
++++ b/extensions/browser/api/storage/storage_frontend.cc
+@@ -31,6 +31,7 @@
+ #include "extensions/browser/api/storage/local_value_store_cache.h"
+ #include "extensions/browser/api/storage/storage_area_namespace.h"
+ #include "extensions/browser/api/storage/storage_utils.h"
++#include "extensions/browser/api/storage/ublock/ublock_managed_storage.h"
+ #include "extensions/browser/event_router.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_system.h"
+@@ -280,6 +281,13 @@ void StorageFrontend::OnReadFinished(
+ 
+   if (success) {
+     get_result.data = result.PassSettings();
++    // dubna: what uBlock Origin reads of browser traffic.
++    if (storage_area == StorageAreaNamespace::kManaged) {
++      AddUBlockManagedStorage(browser_context_, extension_id,
++                              *get_result.data);
++    } else if (storage_area == StorageAreaNamespace::kLocal) {
++      ForgetUBlockManagedStorageCopy(extension_id, *get_result.data);
++    }
+   }
+ 
+   std::move(callback).Run(std::move(get_result));
 --- a/third_party/ublock/assets/assets.json
 +++ b/third_party/ublock/assets/assets.json
 @@ -3,6 +3,7 @@
@@ -32,7 +140,7 @@
  	},
 --- a/third_party/ublock/js/assets.js
 +++ b/third_party/ublock/js/assets.js
-@@ -526,6 +526,23 @@
+@@ -526,6 +526,23 @@ let assetSourceRegistryKey;
  const assetSourceRegistryKeyFor = location =>
      `assetSourceRegistry:${location}`;
  
@@ -56,7 +164,7 @@
  function getAssetSourceRegistry() {
      if ( assetSourceRegistryPromise === undefined ) {
          const location = µb.assetsBootstrapLocation || µb.assetsJsonPath;
-@@ -542,8 +559,28 @@
+@@ -542,8 +559,28 @@ function getAssetSourceRegistry() {
              }
              // Unkeyed registry of older versions, from any location
              cacheStorage.remove('assetSourceRegistry');
@@ -86,7 +194,7 @@
                  assetSourceRegistryKey =
                      assetSourceRegistryKeyFor(µb.assetsJsonPath);
                  return assets.fetchText(µb.assetsJsonPath);
-@@ -961,7 +998,15 @@
+@@ -961,7 +998,15 @@ assets.get = async function(assetKey, options = {}) {
  
      assetDetails = assetRegistry[assetKey] || {};
  
@@ -103,7 +211,7 @@
      if ( contentURLs.length === 0 && reIsExternalPath.test(assetKey) ) {
          assetDetails.content = 'filters';
          contentURLs.push(assetKey);
-@@ -1418,7 +1463,14 @@
+@@ -1418,7 +1463,14 @@ async function updateNext() {
      remoteServerFriendly = updaterAuto;
  
      let result;
@@ -121,7 +229,7 @@
          result = await assets.fetchText(µb.assetsJsonPath);
 --- a/third_party/ublock/js/start.js
 +++ b/third_party/ublock/js/start.js
-@@ -483,12 +483,29 @@
+@@ -483,12 +483,29 @@ const createDefaultProps = ( ) => {
          });
      }
  
@@ -153,7 +261,7 @@
          case 'createSelfie':
 --- a/third_party/ublock/js/storage.js
 +++ b/third_party/ublock/js/storage.js
-@@ -1502,6 +1502,15 @@
+@@ -1502,6 +1502,15 @@ onBroadcast(msg => {
          µb.assetsBootstrapLocation = data.assetsBootstrapLocation;
      }
  
@@ -169,111 +277,3 @@
      if ( typeof data.userSettings === 'object' ) {
          const µbus = this.userSettings;
          const adminus = data.userSettings;
---- a/chrome/browser/extensions/BUILD.gn
-+++ b/chrome/browser/extensions/BUILD.gn
-@@ -758,6 +758,8 @@
-     "//services/metrics/public/cpp:ukm_builders",
-     "//storage/browser",
-     "//third_party/ublock",
-+    # dubna: ComponentLoader::AddUBlock().
-+    "//chrome/browser/ublock",
-     "//third_party/zlib/google:zip",
-     "//ui/base/accelerators/global_accelerator_listener",
-     "//ui/base/unowned_user_data",
---- a/chrome/browser/extensions/api/developer_private/extension_info_generator.cc
-+++ b/chrome/browser/extensions/api/developer_private/extension_info_generator.cc
-@@ -799,8 +799,9 @@
-   // Location text.
-   int location_text = -1;
-   if (Manifest::IsUBlockComponent(extension.id())) {
--    location_text = IDS_EXTENSIONS_INSTALL_LOCATION_HELIUM;
--    info.location = developer::Location::kHeliumComponent;
-+    // dubna: built in, as Chromium says of an extension installed by default,
-+    // without Helium's badge.
-+    info.location = developer::Location::kInstalledByDefault;
-   } else if (info.location == developer::Location::kUnknown) {
-     location_text = IDS_EXTENSIONS_INSTALL_LOCATION_UNKNOWN;
-   } else if (extension.location() ==
---- a/chrome/browser/extensions/component_loader.cc
-+++ b/chrome/browser/extensions/component_loader.cc
-@@ -33,6 +33,7 @@
- #include "chrome/browser/extensions/glic_util.h"
- #include "chrome/browser/extensions/profile_util.h"
- #include "chrome/browser/profiles/profile.h"
-+#include "chrome/browser/ublock/ublock_service.h"
- #include "chrome/common/channel_info.h"
- #include "chrome/common/chrome_features.h"
- #include "chrome/common/chrome_paths.h"
-@@ -644,6 +645,8 @@
- }
- 
- void ComponentLoader::AddUBlock() {
-+  // dubna: a copy the user removed comes back turned off.
-+  ublock::BeforeAdd(profile_);
-   Add(IDR_UBLOCK_MANIFEST_JSON, base::FilePath(FILE_PATH_LITERAL("ublock")));
- 
-   using namespace extension_l10n_util;
---- a/chrome/browser/profiles/BUILD.gn
-+++ b/chrome/browser/profiles/BUILD.gn
-@@ -1113,6 +1113,9 @@
-     ]
-   }
- 
-+  # dubna: around the built-in uBlock Origin.
-+  deps += [ "//chrome/browser/ublock" ]
-+
-   if (!is_android) {
-     deps += [
-       "//chrome/browser/password_manager/factories:startup_import_factory",
---- a/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
-+++ b/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
-@@ -270,6 +270,7 @@
- #include "chrome/browser/themes/theme_service_factory.h"
- #include "chrome/browser/tips/tips_service_factory.h"
- #include "chrome/browser/translate/translate_ranker_factory.h"
-+#include "chrome/browser/ublock/ublock_service.h"
- #include "chrome/browser/ttc/core/ttc_keyed_service_factory.h"
- #include "chrome/browser/ui/autofill/autofill_client_provider_factory.h"
- #include "chrome/browser/ui/find_bar/find_bar_state_factory.h"
-@@ -1550,6 +1551,7 @@
-   unexportable_keys::UnexportableKeyProfileGarbageCollectionServiceFactory::
-       GetInstance();
- #endif
-+  ublock::UBlockServiceFactory::GetInstance();
-   UnifiedConsentServiceFactory::GetInstance();
-   universal_optout::UniversalOptOutServiceFactory::GetInstance();
-   RevokedPermissionsServiceFactory::GetInstance();
---- a/extensions/browser/api/storage/BUILD.gn
-+++ b/extensions/browser/api/storage/BUILD.gn
-@@ -67,4 +67,7 @@
-     "//extensions/common",
-     "//extensions/common/api",
-   ]
-+
-+  # dubna: what uBlock Origin reads of browser traffic.
-+  deps += [ "//extensions/browser/api/storage/ublock" ]
- }
---- a/extensions/browser/api/storage/storage_frontend.cc
-+++ b/extensions/browser/api/storage/storage_frontend.cc
-@@ -29,6 +29,7 @@
- #include "extensions/browser/api/storage/local_value_store_cache.h"
- #include "extensions/browser/api/storage/storage_area_namespace.h"
- #include "extensions/browser/api/storage/storage_utils.h"
-+#include "extensions/browser/api/storage/ublock/ublock_managed_storage.h"
- #include "extensions/browser/event_router.h"
- #include "extensions/browser/extension_registry.h"
- #include "extensions/browser/extension_system.h"
-@@ -278,6 +279,13 @@
- 
-   if (success) {
-     get_result.data = result.PassSettings();
-+    // dubna: what uBlock Origin reads of browser traffic.
-+    if (storage_area == StorageAreaNamespace::kManaged) {
-+      AddUBlockManagedStorage(browser_context_, extension_id,
-+                              *get_result.data);
-+    } else if (storage_area == StorageAreaNamespace::kLocal) {
-+      ForgetUBlockManagedStorageCopy(extension_id, *get_result.data);
-+    }
-   }
- 
-   std::move(callback).Run(std::move(get_result));
