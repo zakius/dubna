@@ -89,10 +89,18 @@ class Monitor : public component_updater::ServiceObserver,
                 base::BindRepeating(&Monitor::OnResultsChanged,
                                     base::Unretained(this)));
 #if !BUILDFLAG(IS_ANDROID)
-    // Keep browser_traffic.drm_needed in sync with Helium's Widevine consent so
-    // automatic updates run for Widevine once consent is granted.
+    // browser_traffic.drm_needed follows Helium's Widevine consent, so
+    // Automatic keeps Widevine current once the user allowed it.
     constexpr char kHeliumWidevineConsentPref[] = "helium.widevine_consent";
     if (LocalState().FindPreference(kHeliumWidevineConsentPref)) {
+      // Before Chromium 159 a page's first ask set drm_needed, and Automatic
+      // then downloaded Widevine with no prompt. Helium's install deletes a
+      // Widevine it has no consent for when it registers the component,
+      // after this, so that earlier need counts as the consent.
+      if (DrmNeeded(LocalState()) &&
+          !LocalState().GetBoolean(kHeliumWidevineConsentPref)) {
+        LocalState().SetBoolean(kHeliumWidevineConsentPref, true);
+      }
       registrar_.Add(kHeliumWidevineConsentPref,
                      base::BindRepeating(&Monitor::OnWidevineConsentChanged,
                                          base::Unretained(this)));
@@ -206,6 +214,8 @@ class Monitor : public component_updater::ServiceObserver,
   void OnWidevineConsentChanged() {
     if (LocalState().GetBoolean("helium.widevine_consent")) {
       RecordDrmNeeded(LocalState());
+    } else {
+      ForgetDrmNeeded(LocalState());
     }
   }
 #endif
@@ -325,11 +335,16 @@ void UpdateComponentsNow(Row row, base::OnceCallback<void(bool)> done) {
 }
 
 void OnPageAsksForWidevine(content::WebContents* page) {
+#if !BUILDFLAG(IS_ANDROID)
+  // On the desktop, the consent records the need (Monitor).
+  return;
+#else
   PrefService* local_state = g_browser_process->local_state();
   if (!local_state) {
     return;
   }
   RecordDrmNeeded(*local_state);
+#endif
 }
 
 }  // namespace browser_traffic

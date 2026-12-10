@@ -47,9 +47,9 @@ void CheckServer(const GURL& server, base::OnceCallback<void(bool)> callback);
 void UpdateComponentsNow(Row row);
 void UpdateComponentsNow(Row row, base::OnceCallback<void(bool)> done);
 
-// `page` asked for Widevine (key_system_requests.h): records that the browser
-// has needed DRM (RecordDrmNeeded()). On desktop, Helium's Widevine prompt
-// handles installation and consent.
+// `page` asked for Widevine (key_system_requests.h): on Android, records that
+// the browser has needed DRM (RecordDrmNeeded()). On the desktop, Helium's
+// Widevine prompt handles installation and consent, which records it.
 void OnPageAsksForWidevine(content::WebContents* page);
 
 }  // namespace browser_traffic

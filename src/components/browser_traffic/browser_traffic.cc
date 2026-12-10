@@ -291,6 +291,10 @@ void RecordDrmNeeded(PrefService& local_state) {
   local_state.SetBoolean(kDrmNeededPref, true);
 }
 
+void ForgetDrmNeeded(PrefService& local_state) {
+  local_state.ClearPref(kDrmNeededPref);
+}
+
 bool DrmNeeded(const PrefService& local_state) {
   return local_state.GetBoolean(kDrmNeededPref);
 }
