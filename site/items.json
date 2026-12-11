@@ -10,24 +10,6 @@
 },
 {
 "b": "og",
-"o": "Chromium fixes",
-"a": "Build & plumbing",
-"p": "upstream-fixes/wasm-interpreter-trustedcast-raw",
-"w": "Build fix from V8 for its WebAssembly interpreter (DrumBrake), which hadn't followed a change to TrustedCast and raw(). oganesson doesn't build that interpreter, so nothing changes.",
-"s": "on",
-"n": ""
-},
-{
-"b": "og",
-"o": "Chromium fixes",
-"a": "Build & plumbing",
-"p": "upstream-fixes/wasm-interpreter-sharedfunctioninfo",
-"w": "Build fix from V8 for its WebAssembly interpreter (DrumBrake), which hadn't followed the move of SharedFunctionInfo's flags. oganesson doesn't build that interpreter, so nothing changes.",
-"s": "on",
-"n": ""
-},
-{
-"b": "og",
 "o": "Inox",
 "a": "Build & plumbing",
 "p": "inox-patchset/fix-building-without-safebrowsing",
@@ -241,15 +223,6 @@
 "a": "De-Googling & telemetry",
 "p": "ungoogled-chromium/block-requests",
 "w": "Blocks background requests: the Google bar, backgrounds and promos on the new tab page, spellcheck dictionary and component update checks, password affiliation lookups and DevTools CSS data. Helium turns component update checks back on.",
-"s": "on",
-"n": ""
-},
-{
-"b": "og",
-"o": "ungoogled-chromium",
-"a": "De-Googling & telemetry",
-"p": "ungoogled-chromium/disable-privacy-sandbox",
-"w": "Removes the Privacy Sandbox attestations list, which Chromium would otherwise ship and load.",
 "s": "on",
 "n": ""
 },
@@ -821,7 +794,7 @@
 "b": "og",
 "o": "Brave",
 "a": "Tabs & windows",
-"p": "brave/containers/vendor · brave/containers/adapt-sources · brave/containers/core · brave/containers/sessions · brave/containers/command-line · brave/containers/pinned-tabs",
+"p": "helium/chromium/brave/ · brave/containers/core · brave/containers/sessions · brave/containers/command-line · brave/containers/pinned-tabs",
 "w": "Brave's containers, which Helium imports behind a chrome://flags switch, off by default. They do nothing while that switch is off. oganesson carries them only because Helium's persistent pins build on them, and leaves out the switch: it has its own containers, shared with tennessine and synced with Firefox.",
 "s": "off",
 "n": "",
@@ -880,8 +853,8 @@
 "o": "Helium",
 "a": "Build & plumbing",
 "p": "helium/core/fix-building-without-safebrowsing",
-"w": "Helium's build fix that always builds Safe Browsing's file-type data, even when Safe Browsing is removed. oganesson leaves it out; it builds without Safe Browsing with the Inox and ungoogled-chromium fixes instead.",
-"s": "dropped",
+"w": "Helium's build fix for building without Safe Browsing: it removes a function that Chromium 159 leaves unused, which the build would refuse, and always builds Safe Browsing's file-type data. oganesson left it out before Chromium 159 and carries it again since.",
+"s": "on",
 "n": ""
 },
 {
@@ -1062,7 +1035,7 @@
 "b": "og",
 "o": "Helium",
 "a": "Build & plumbing",
-"p": "helium/core/sync/vault-format",
+"p": "helium/chromium/components/sync/engine/sync_vault/sync_vault_format.cc",
 "w": "Defines how Helium's encrypted sync data is laid out and checked. New code only; you see nothing.",
 "s": "off",
 "n": "inert: Helium's own sync vault, which Firefox Sync replaces",
@@ -1072,7 +1045,7 @@
 "b": "og",
 "o": "Helium",
 "a": "Build & plumbing",
-"p": "helium/core/sync/vault-encryption",
+"p": "helium/chromium/components/sync/engine/sync_vault/sync_vault_cryptographer.cc",
 "w": "Adds the encryption used for Helium's encrypted sync data. Groundwork; nothing visible on its own.",
 "s": "off",
 "n": "inert: Helium's own sync vault, which Firefox Sync replaces",
@@ -1082,7 +1055,7 @@
 "b": "og",
 "o": "Helium",
 "a": "Build & plumbing",
-"p": "helium/core/sync/vault-transport",
+"p": "helium/chromium/components/sync/engine/sync_vault/sync_vault_transport.h",
 "w": "Defines what a storage provider must be able to do for Helium's encrypted sync data. Groundwork; nothing visible on its own.",
 "s": "off",
 "n": "inert: Helium's own sync vault, which Firefox Sync replaces",
@@ -1152,7 +1125,7 @@
 "b": "og",
 "o": "Helium",
 "a": "Build & plumbing",
-"p": "helium/core/sync/provider/service",
+"p": "helium/chromium/chrome/browser/extensions/api/sync_vault_provider/",
 "w": "Browser-side code that talks to a sync-storage extension: requests, setup and time limits. Groundwork; it does nothing yet.",
 "s": "off",
 "n": "inert: Helium's own sync vault, which Firefox Sync replaces",
@@ -1182,7 +1155,7 @@
 "b": "og",
 "o": "Helium",
 "a": "Build & plumbing",
-"p": "helium/core/sync/provider/host",
+"p": "helium/chromium/chrome/browser/sync/private_sync/",
 "w": "Defines what the browser expects from a sync-storage provider, which on desktop is an extension: its kinds and its errors. Groundwork; nothing visible on its own.",
 "s": "off",
 "n": "inert: Helium's own sync vault, which Firefox Sync replaces",
@@ -1698,7 +1671,7 @@
 "b": "og",
 "o": "Helium",
 "a": "Network & security",
-"p": "helium/core/network/quic-v2-flag",
+"p": "helium/chromium/chrome/browser/helium_flag_entries.h",
 "w": "Flag \"Use only QUIC v2 for HTTP/3\", for networks that block QUIC v1. Off by default.",
 "s": "flag",
 "n": "",
@@ -1728,7 +1701,7 @@
 "b": "og",
 "o": "Helium",
 "a": "Network & security",
-"p": "helium/core/network/ignore-system-proxy-server-flag",
+"p": "helium/chromium/chrome/browser/helium_flag_entries.h",
 "w": "Flag \"Ignore system proxy\" (always connect directly). Off by default.",
 "s": "flag",
 "n": "",
@@ -1739,7 +1712,27 @@
 "o": "Helium",
 "a": "Fingerprinting",
 "p": "helium/core/reduce-accept-language-headers",
-"w": "Turns on \"Reduce Accept-Language\" by default (it was off). Sites get fewer details about your languages, which makes you harder to fingerprint.",
+"w": "Turned on Chromium's \"Reduce Accept-Language\" by default. Chromium 159 removed that code, so the patch turns on nothing now.",
+"s": "off",
+"n": "inert since Chromium 159: dubna's accept-language does its job"
+},
+{
+"b": "both",
+"o": "dubna",
+"a": "Fingerprinting",
+"p": "dubna/patches/accept-language",
+"w": "The Accept-Language header and navigator.languages name only the first of your languages, with its base language (\"pl-PL,pl\"), so sites learn less about you. Helium's reduce-accept-language-headers did this until Chromium 159 removed the code it turned on.",
+"s": "on",
+"n": "",
+"own": 1,
+"t": "Only your first language"
+},
+{
+"b": "both",
+"o": "Helium",
+"a": "De-Googling & telemetry",
+"p": "helium/core/disable-google-features",
+"w": "Turns Google features off by default: Gemini in Chrome (Glic), the Lens overlay, Compose, Autofill's AI and its server lookups, optimization hints, the AI Mode button, the address bar's URL scoring model, preconnecting to the search engine, Topics, attribution reporting, ad tagging, fenced frames, the navigation predictor and the PDF viewer's Save to Drive.",
 "s": "on",
 "n": ""
 },
@@ -1747,8 +1740,17 @@
 "b": "both",
 "o": "Helium",
 "a": "De-Googling & telemetry",
-"p": "helium/core/disable-ad-topics-and-etc",
-"w": "Turns off Google's Privacy Sandbox ad features: Topics, and the Protected Audience (FLEDGE) ad-interest feature.",
+"p": "helium/core/remove-dead-web-apis",
+"w": "Pages no longer see web APIs that need Google's servers or models: Protected Audience, Topics, attribution reporting, Private State Tokens, the built-in AI APIs (Prompt, Summarizer, Translator, Language Detector) and Web Speech's speech recognition. Translating a page in the browser still works.",
+"s": "on",
+"n": "tennessine keeps speech recognition, which uses Android's own recognizer"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Network & security",
+"p": "helium/core/disable-payment-apis",
+"w": "Web payments are off: payment handlers, Secure Payment Confirmation and with them the Payment Request API, so a page can't open a payment sheet.",
 "s": "on",
 "n": ""
 },
@@ -1854,9 +1856,55 @@
 {
 "b": "og",
 "o": "Helium",
+"a": "Extensions & uBlock",
+"p": "helium/core/ublock-selector-tokens",
+"w": "Blink hands uBlock Origin each element's class and id names, so its cosmetic filters no longer scan the page for them. Faster blocking; nothing else changes.",
+"s": "on",
+"n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Look & layout",
+"p": "helium/core/disable-top-chrome-webui-preload",
+"w": "Tab search and the toolbar's other bubbles that are built as web pages are no longer loaded ahead of time. That saves memory, and each takes a moment longer the first time it opens.",
+"s": "on",
+"n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Build & plumbing",
+"p": "helium/core/disable-depot-tools-telemetry",
+"w": "Build fix: Chromium's build tools treat every builder as outside Google, so they never collect build telemetry. Nothing in the browser changes.",
+"s": "on",
+"n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Media",
+"p": "helium/core/drm-consent · helium/ui/drm-permission-prompt · helium/settings/drm-settings · helium/ui/drm-page-info",
+"w": "Widevine, Google's DRM, isn't installed until a site asks for it and you allow it in a prompt, which can also block it on other sites. Allowing downloads it the way Browser traffic's DRM row says, never from Helium's server; while that row has no server to use, the prompt opens Browser traffic instead. On Linux, a relaunch finishes the install. Site settings > Protected content turns DRM off for every site, which deletes Widevine, and lists the sites allowed or blocked.",
+"s": "on",
+"n": "",
+"t": "Widevine on request"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Media",
+"p": "helium/core/widevine-vmp",
+"w": "Widevine's host verification (VMP) follows the build's setting for it. It needs binaries signed with Widevine's certificates, which only Helium's own builds have, so oganesson keeps it off, on Windows too. Protected media plays as before.",
+"s": "on",
+"n": ""
+},
+{
+"b": "og",
+"o": "Helium",
 "a": "Network & security",
-"p": "upstream-fixes/crlset-compact-serials · helium/core/enable-crlset-compact-serials",
-"w": "A Chromium change, turned on: the certificate revocation list (CRLSet) keeps its revoked serial numbers in a compact sorted form. With today's list that uses about 25 MB less memory and checks a certificate much faster. The file is the same, so what is revoked doesn't change.",
+"p": "helium/core/enable-crlset-compact-serials",
+"w": "Turns on a change that is part of Chromium since 159: the certificate revocation list (CRLSet) keeps its revoked serial numbers in a compact sorted form. With today's list that uses about 25 MB less memory and checks a certificate much faster. The file is the same, so what is revoked doesn't change.",
 "s": "on",
 "n": "",
 "t": "Compact CRLSet serials"
@@ -1874,10 +1922,11 @@
 "b": "og",
 "o": "Helium",
 "a": "Extensions & uBlock",
-"p": "helium/core/fixups-chrome-webstore-script",
+"p": "helium/chromium/components/extstore_fixups/",
 "w": "Adds scripts to chromewebstore.google.com that remove the \"Switch to Chrome\" banners and pop-ups, stop the store from checking whether you use Chrome, and rename \"Add to Chrome\" to \"Add to Helium\".",
 "s": "on",
-"n": ""
+"n": "",
+"t": "Chrome Web Store fixups"
 },
 {
 "b": "og",
@@ -1980,7 +2029,7 @@
 "b": "og",
 "o": "Helium",
 "a": "Tabs & windows",
-"p": "helium/core/pins/migrate-legacy-pins",
+"p": "helium/chromium/chrome/browser/ui/tabs/helium_pins_service.cc",
 "w": "Merges the pinned tabs each window had before into the one shared list of persistent pinned tabs.",
 "s": "off",
 "n": "oganesson's pinned tabs belong to their window and close, as in Firefox, until Settings > Appearance > \"Keep pinned tabs across windows and sessions\" turns this on",
@@ -2739,10 +2788,11 @@
 "b": "og",
 "o": "Helium",
 "a": "Build & plumbing",
-"p": "helium/ui/frame-radius-helper",
+"p": "helium/chromium/chrome/browser/ui/views/helium/",
 "w": "Groundwork only; nothing visible on its own. Adds helper code for Helium's window corner sizes, which later patches use.",
 "s": "on",
-"n": ""
+"n": "",
+"t": "Frame radius helper"
 },
 {
 "b": "og",
@@ -2816,6 +2866,25 @@
 "w": "Hides the \"Autofill settings\" and \"Manage your Google Account\" buttons in the profile menu.",
 "s": "on",
 "n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Look & layout",
+"p": "helium/ui/compact-profile-menu",
+"w": "The profile menu shows your picture beside your name instead of above it, so the menu is shorter.",
+"s": "on",
+"n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Build & plumbing",
+"p": "helium/ui/rounded-frame-complex-occluder · helium/ui/rounded-frame-merge-scrollbars · helium/ui/rounded-frame-split-corner-quads",
+"w": "Compositor changes for Helium's rounded window corners: the parts of a page that are covered are still skipped, and layers such as scrollbars still merge into the page's, while the corners are rounded. They save drawing work; nothing looks different.",
+"s": "on",
+"n": "",
+"t": "Rounded frame: drawing"
 },
 {
 "b": "og",
@@ -3119,10 +3188,11 @@
 "b": "og",
 "o": "Helium",
 "a": "Build & plumbing",
-"p": "helium/ui/licenses-in-credits",
+"p": "helium/chromium/third_party/helium/ · helium/chromium/third_party/instrument-sans/ · helium/chromium/third_party/tabler-icons/",
 "w": "Adds license entries for Helium itself (GPL-3.0), the Instrument Sans font and Tabler Icons to the chrome://credits page. Licensing only.",
 "s": "on",
-"n": ""
+"n": "",
+"t": "Licenses in credits"
 },
 {
 "b": "og",
@@ -4247,7 +4317,7 @@
 "p": "dubna/patches/hardening",
 "w": "Hardening opt-ins, all off by default: every site and origin in its own process, network state kept per site, no payments, WebGPU, motion sensors or battery status, stricter HTTPS (HSTS for top-level navigations only, Certificate Transparency), and no JIT, the JavaScript optimizer setting's default. A renderer without JIT can't make new executable memory. On Android, memory tagging in every process where the device has MTE. Most take effect after a restart.",
 "s": "off",
-"n": "switches in setup and in Settings > Privacy and security",
+"n": "switches in setup and in Settings > Privacy and security; oganesson has payments off without it",
 "own": 1,
 "t": "Hardening if you want it"
 },
@@ -4256,7 +4326,7 @@
 "o": "oganesson",
 "a": "Network & security",
 "p": "oganesson/core/browser-traffic",
-"w": "Browser traffic's rows for the desktop's own downloads: spellcheck dictionaries, the !bang list and, on Windows, browser updates, each direct or through your own server, automatically or only when you ask. Each row has Update now, and the app menu flags certificate data over a day old. On Linux, Widevine, downloaded once a site first asks for it, plays after a restart, which the browser offers.",
+"w": "Browser traffic's rows for the desktop's own downloads: spellcheck dictionaries and the !bang list, each direct or through your own server, automatically or only when you ask, and on Windows browser updates, which come only direct. Each row has Update now, and the app menu flags certificate data over a day old.",
 "s": "on",
 "n": "",
 "own": 1,
@@ -4502,7 +4572,7 @@
 "o": "oganesson",
 "a": "De-Googling & telemetry",
 "p": "oganesson/core/translation · oganesson/settings/translation-settings",
-"w": "Page translation is an opt-in: Settings > Languages > Translation gets \"Translate pages\", off by default, and an engine. On this device (the default) translates in the browser after asking to download language packs, so page text stays on the device. Google Translate sends the page text to Google without cookies, through the page's own profile, container and proxy. While off, nothing is sent or downloaded for translation and pages can't use the Translator API.",
+"w": "Page translation is an opt-in: Settings > Languages > Translation gets \"Translate pages\", off by default, and an engine. On this device (the default) translates in the browser after asking to download language packs, so page text stays on the device. Google Translate sends the page text to Google without cookies, through the page's own profile, container and proxy. While off, nothing is sent or downloaded for translation. Pages never get the Translator API.",
 "s": "off",
 "n": "a switch in Settings > Languages > Translation",
 "own": 1,
@@ -4986,6 +5056,46 @@
 "b": "ts",
 "o": "tennessine",
 "a": "Extensions & uBlock",
+"p": "tennessine/extensions-edge-store-get",
+"w": "The Get button on Edge's add-on store installs the extension: on the store's pages, the browser tells the store it is Edge and answers the calls the button makes. The store opens as its desktop site.",
+"s": "on",
+"n": "",
+"own": 1
+},
+{
+"b": "ts",
+"o": "tennessine",
+"a": "Extensions & uBlock",
+"p": "tennessine/extensions-edge-package-warning",
+"w": "Edge's add-on store serves its packages over plain http, so the download gets Chromium's warning about an insecure file, which you can keep, instead of being blocked without a word.",
+"s": "on",
+"n": "",
+"own": 1
+},
+{
+"b": "ts",
+"o": "tennessine",
+"a": "Extensions & uBlock",
+"p": "tennessine/extensions-phone-toolbar-width",
+"w": "Pinned extensions' buttons leave the location bar at least 120dp, or a quarter of the toolbar. Those without room stay in the extensions menu, whose button then shows.",
+"s": "on",
+"n": "",
+"own": 1
+},
+{
+"b": "ts",
+"o": "tennessine",
+"a": "Extensions & uBlock",
+"p": "tennessine/modal-dialog-scrollable-custom-view",
+"w": "Fixes a Chromium bug that hid the extension install prompt's list of permissions, and an unsigned .xpi's warning, at about one start in five.",
+"s": "on",
+"n": "",
+"own": 1
+},
+{
+"b": "ts",
+"o": "tennessine",
+"a": "Extensions & uBlock",
 "p": "tennessine/extensions-incognito",
 "w": "Extensions you allow in incognito run there, and a split mode extension's incognito background page starts with the first incognito tab, as an incognito window starts it on desktop, and closes with the last.",
 "s": "on",
@@ -5098,16 +5208,6 @@
 {
 "b": "ts",
 "o": "tennessine",
-"a": "Address bar & search",
-"p": "tennessine/omnibox-match-icons",
-"w": "Address bar suggestions keep their icons (history, bookmark, search), which the desktop Android build would leave out.",
-"s": "on",
-"n": "",
-"own": 1
-},
-{
-"b": "ts",
-"o": "tennessine",
 "a": "De-Googling & telemetry",
 "p": "tennessine/degoogle-android",
 "w": "No Google sign-in on first run or in Settings, no Google account or services pages, no feed or tips on the new tab page, and no fonts downloaded from Google.",
@@ -5151,7 +5251,7 @@
 "o": "tennessine",
 "a": "Settings & flags",
 "p": "tennessine/browser-traffic",
-"w": "Settings > Privacy and security > Browser traffic, with oganesson's presets: Direct (the default), Through my server and Shut in, a server field with a test, and a row each for certificate security data, DRM, extensions and uBlock Origin's filter lists. DRM is Android's MediaDrm, which gets its certificates from Google directly, and only once a page asks for protected media: set to Automatic, it then also prepares ahead for the next page. The filter lists row has \"Update uBlock Origin's filter lists\".",
+"w": "Settings > Privacy and security > Browser traffic, with oganesson's presets: Direct (the default), Through my server and Shut in, a server field with a test, and a row each for certificate security data, DRM, extensions and uBlock Origin's filter lists. DRM is Android's MediaDrm, which gets its certificates from Google directly, and only once a page asks for protected media: set to Automatic, it then also prepares ahead for the next page. Otherwise, and until setup is finished, the page asks you first. The filter lists row has \"Update uBlock Origin's filter lists\".",
 "s": "on",
 "n": "",
 "own": 1,
@@ -5162,7 +5262,7 @@
 "o": "tennessine",
 "a": "Settings & flags",
 "p": "tennessine/setup",
-"w": "tennessine's own setup opens over the first tab until you finish it, and the browser downloads nothing by itself until then. Welcome offers Use defaults, Paranoid mode (Shut in and every opt-in on) or Next, through Browser traffic, Privacy and Hardening. Privacy has four opt-ins: block third-party cookies (on by default), hide the local address from WebRTC, Do Not Track, and open links from other apps in incognito, custom tabs too. Settings > About runs it again.",
+"w": "tennessine's own setup opens over the first tab until you finish it, and the browser downloads nothing by itself until then. Welcome offers Use defaults, Paranoid mode (Shut in and every opt-in on) or Next, through oganesson's steps: Firefox Sync, Browser traffic, search engine, Appearance, passwords, Privacy, Hardening and default browser. Privacy adds four opt-ins: block third-party cookies (on by default), hide the local address from WebRTC, Do Not Track, and open links from other apps in incognito. Settings > About runs it again.",
 "s": "on",
 "n": "",
 "own": 1,
@@ -5194,8 +5294,8 @@
 "b": "ts",
 "o": "tennessine",
 "a": "Build & plumbing",
-"p": "tennessine/helium-component-updates",
-"w": "Helium's component updates patch, fitted to Android's code.",
+"p": "tennessine/helium-proxy-extension-downloads",
+"w": "Helium's Chrome Web Store download patch, fitted to Android's code.",
 "s": "on",
 "n": "",
 "own": 1
@@ -5204,8 +5304,28 @@
 "b": "ts",
 "o": "tennessine",
 "a": "Build & plumbing",
-"p": "tennessine/helium-proxy-extension-downloads",
-"w": "Helium's Chrome Web Store download patch, fitted to Android's code.",
+"p": "tennessine/helium-google-features-android",
+"w": "Helium's Google features patch, fitted to Android's code. Without the segmentation platform, which it turns off, the new tab page shows its modules in a fixed order.",
+"s": "on",
+"n": "",
+"own": 1
+},
+{
+"b": "ts",
+"o": "tennessine",
+"a": "Media",
+"p": "tennessine/helium-speech-recognition-android",
+"w": "Pages keep the Web Speech API's speech recognition, which Helium hides because desktop Helium has nothing to recognize speech with. On Android it uses the system's recognizer, as before Chromium 159.",
+"s": "on",
+"n": "",
+"own": 1
+},
+{
+"b": "ts",
+"o": "tennessine",
+"a": "Platform & packaging",
+"p": "tennessine/version-code",
+"w": "Each APK gets tennessine's own version code, which Chromium 159 no longer lets the build set, so F-Droid offers every new build as an update.",
 "s": "on",
 "n": "",
 "own": 1
@@ -5220,5 +5340,138 @@
 "n": "",
 "own": 1,
 "t": "Domain substitution"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Platform & packaging",
+"p": "helium/macos/fix-rust-allocator-in-component-builds · helium/macos/move-macos-settings · helium/macos/change-keychain-name · helium/macos/change-product-dir-name · helium/macos/rust-dep · helium/macos/rbe-linux-clang-wrapper · helium/macos/clean-main-menu · helium/macos/updater/sparkle-glue · helium/macos/updater/sparkle2-integration · helium/macos/applescript-tab-select-command · helium/macos/open-shortcuts-settings-action · helium/macos/native-translation-context-option · helium/macos/prevent-reset-on-keychain-unavailability · helium/macos/chromium-signing · helium/macos/respect-swiftshader-buildflag · helium/macos/widevine-helper-entitlements · helium/macos/lockdown-mode-imageio · helium/macos/disable-chromium-immersive-fullscreen · helium/macos/helium-immersive-fullscreen · helium/macos/fix-history-swiper-lifetime · helium/macos/native-frame-materials · ungoogled-chromium/macos/fix-disabling-safebrowsing",
+"w": "Helium's macOS patches: its name, keychain and settings menu, the Sparkle updater, immersive full screen, native window materials, AppleScript and build fixes. They touch only macOS code, so they change nothing in oganesson, which ships for Linux and Windows.",
+"s": "off",
+"n": "inert: macOS only",
+"t": "macOS patches"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Platform & packaging",
+"p": "helium/linux/change-chromium-branding · helium/linux/rename-chrome-binary",
+"w": "Helium's name for the Linux build, its binary and its profile folder, which oganesson's Linux branding then renames to oganesson.",
+"s": "on",
+"n": "",
+"t": "Helium's Linux branding"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Look & layout",
+"p": "helium/linux/use-default-theme",
+"w": "On Linux the browser starts with its own theme instead of following GTK or Qt. Settings > Appearance still offers both.",
+"s": "on",
+"n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Look & layout",
+"p": "helium/linux/disable-tab-strokes",
+"w": "On Linux, tabs have no outline, as on ChromeOS.",
+"s": "on",
+"n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Input & shortcuts",
+"p": "helium/linux/add-middle-click-paste-flag",
+"w": "Flag \"Middle Click Paste\" on Linux: turn it off and a middle click no longer pastes the selected text. On by default, as in Chromium.",
+"s": "flag",
+"n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Platform & packaging",
+"p": "helium/linux/add-error-for-missing-desktop-file",
+"w": "On Linux, Settings says why the browser can't be made the default when its desktop file is in none of the usual folders, instead of failing without a word.",
+"s": "on",
+"n": ""
+},
+{
+"b": "og",
+"o": "ungoogled-chromium",
+"a": "De-Googling & telemetry",
+"p": "ungoogled-chromium/windows/windows-disable-rlz · ungoogled-chromium/windows/windows-disable-machine-id · ungoogled-chromium/windows/windows-disable-event-log",
+"w": "On Windows: no RLZ, Google's promotion tracking, in the installer; no machine ID for metrics or for protecting settings; and no logging to the Windows Event Log.",
+"s": "on",
+"n": "",
+"t": "Windows: no RLZ, machine ID or Event Log"
+},
+{
+"b": "og",
+"o": "ungoogled-chromium",
+"a": "Network & security",
+"p": "ungoogled-chromium/windows/windows-disable-download-warning-prompt",
+"w": "On Windows, no download is marked dangerous, so no warning asks whether to keep a file.",
+"s": "on",
+"n": ""
+},
+{
+"b": "og",
+"o": "ungoogled-chromium",
+"a": "Network & security",
+"p": "ungoogled-chromium/windows/windows-disable-encryption",
+"w": "A --disable-encryption command-line switch on Windows keeps cookies, passwords and other secrets unencrypted instead of encrypting them with Windows' DPAPI. Off unless you start the browser with it; use it only on an encrypted drive.",
+"s": "off",
+"n": "a command-line switch"
+},
+{
+"b": "og",
+"o": "ungoogled-chromium",
+"a": "Build & plumbing",
+"p": "ungoogled-chromium/windows/windows-compile-mini-installer · ungoogled-chromium/windows/windows-disable-reorder-fix-linking · ungoogled-chromium/windows/windows-disable-win-build-output · ungoogled-chromium/windows/windows-fix-building-without-safebrowsing · ungoogled-chromium/windows/windows-fix-command-ids · ungoogled-chromium/windows/windows-fix-missing-includes · ungoogled-chromium/windows/windows-fix-remove-unused-preferences-fields",
+"w": "Build fixes so the Windows browser and its installer compile without Google's prebuilt tools, Safe Browsing or the removed preferences.",
+"s": "on",
+"n": "",
+"t": "Windows build fixes"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Platform & packaging",
+"p": "helium/windows/change-branding · helium/windows/helium-versioning · helium/windows/setup-chromium-version-migration",
+"w": "Helium's name and version numbers for the Windows build, and an installer that updates a build numbered as Chromium to Helium's numbers. oganesson's Windows branding then renames it.",
+"s": "on",
+"n": "",
+"t": "Helium's Windows branding"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Build & plumbing",
+"p": "helium/windows/bundle-elevation-service · helium/windows/bundle-hyphenation-data · helium/windows/honor-swiftshader-buildflag · helium/windows/rbe-linux-workers",
+"w": "Windows packaging: the installer ships the elevation service and the hyphenation data, and leaves out SwiftShader when the build does. Helium's remote build workers can build for Windows on Linux.",
+"s": "on",
+"n": "",
+"t": "Windows packaging"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Platform & packaging",
+"p": "helium/windows/updater/glue · helium/windows/updater/build-wiring · helium/windows/updater/register · helium/windows/updater/update-notifications",
+"w": "Helium's WinSparkle updater for Windows, with the app menu's update notice. oganesson's Windows updater points it at oganesson's own signed feed.",
+"s": "on",
+"n": "",
+"t": "Updater on Windows (Helium)"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Platform & packaging",
+"p": "helium/windows/updater/helper",
+"w": "Helium's elevated updater for installs for all users. It needs an Authenticode signature, which oganesson's packages don't have, so an all-users install updates by hand.",
+"s": "dropped",
+"n": ""
 }
 ]
