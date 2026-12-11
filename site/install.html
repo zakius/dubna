@@ -59,11 +59,12 @@ pre a{color:inherit}
   <div class="steps">
     <div class="ib"><h3>Debian, Ubuntu</h3>
 <pre>curl -fsSL https://packages.zakius.xyz/oganesson.asc | sudo gpg --dearmor -o /usr/share/keyrings/oganesson.gpg
-echo 'deb [signed-by=/usr/share/keyrings/oganesson.gpg] https://packages.zakius.xyz/deb ./' | sudo tee /etc/apt/sources.list.d/oganesson.list
+echo 'deb [signed-by=/usr/share/keyrings/oganesson.gpg] https://packages.zakius.xyz/deb stable main' | sudo tee /etc/apt/sources.list.d/oganesson.list
 sudo apt update &amp;&amp; sudo apt install oganesson</pre>
 <p style="margin-top:12px">The repository key's fingerprint, which <code>gpg --show-keys /usr/share/keyrings/oganesson.gpg</code> prints:</p>
 <pre>B039 7C2A 0CA2 9690 A77E 029D 4314 5B0A 1197 2D6E</pre>
-<p style="margin-top:12px">Check it against <a href="https://github.com/zakius/oganesson#verifying-downloads">oganesson&#x27;s README on GitHub</a> too, so the key doesn&#x27;t rest on this site alone.</p></div>
+<p style="margin-top:12px">Check it against <a href="https://github.com/zakius/oganesson#verifying-downloads">oganesson&#x27;s README on GitHub</a> too, so the key doesn&#x27;t rest on this site alone.</p>
+<p style="margin-top:12px">If you added the repository with a line that ends in <code>/deb ./</code>, it still gets updates, but Discover and GNOME Software list oganesson only from the line above: run the <code>echo</code> line again.</p></div>
     <div class="ib"><h3>Fedora</h3>
 <pre>sudo curl -fsSL -o /etc/yum.repos.d/oganesson.repo https://packages.zakius.xyz/oganesson.repo
 sudo dnf install oganesson</pre>

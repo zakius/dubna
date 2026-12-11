@@ -151,9 +151,10 @@ def check():
 
 def is_patch(path):
     """Whether a site path names a patch in a series (not a source folder or a
-    summary item)."""
+    summary item). helium/chromium/ holds the files Helium wrote itself, which it
+    moved out of its patches in 0.22.7."""
     return not path.endswith('/') and not path.startswith(('src/', 'tools/', 'README',
-                                                           'dubna/README'))
+                                                           'dubna/README', 'helium/chromium/'))
 
 
 # everything.html's areas, in page order, with their blurbs.
