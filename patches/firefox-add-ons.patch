@@ -29,7 +29,8 @@
 # or a key for this platform; the shortcuts page takes them too (function_keys.cc).
 # A Firefox add-on's commands load as Firefox reads them (firefox_commands.h):
 # keys of other platforms (android, ios) are ignored, Command is Ctrl off
-# macOS, and a key with the same modifier twice is refused. Its suggested key
+# macOS, and a key that Firefox refuses ("Shift+Y", "Ctrl+Ctrl+Y", "Alt+F13") is
+# refused with Firefox's error. Its suggested key
 # wins over the browser's own shortcut, and commands.getAll() gives a null
 # description for a command without one.
 # A Manifest V2 event page that asks for webRequest runs as a persistent page.
@@ -148,12 +149,17 @@
 # For every extension, the messages.json of its folder that isn't an object
 # is a load error, where Chromium crashed in TakeDict().
 # A Firefox add-on gets no warning where Firefox gives none: for the older
-# applications key (IsFirefoxAddOn() of its Manifest), and for an about: host pattern,
-# which is dropped (firefox_host_permissions.h).
+# applications key in Manifest V2 (IsFirefoxAddOn() of its Manifest), and for an
+# about: host pattern, which is dropped (firefox_host_permissions.h).
 # It gets Firefox's warnings where Chromium gives none, in Firefox's words: a
 # property Firefox's schema doesn't know in background, an action, page_action,
-# a command or browser_specific_settings' gecko and gecko_android, and a name
-# over 75 characters (firefox_manifest_warnings.h).
+# a command or browser_specific_settings' gecko and gecko_android, a version
+# that isn't Firefox's simple format, a name over 75 characters, and
+# applications or browser_action in Manifest V3 or action in V2, for which
+# Firefox's warning replaces Chromium's (firefox_manifest_warnings.h).
+# Firefox's manifest errors: a shortcut Firefox refuses (firefox_commands.h),
+# and icons or an action's default_icon that aren't paths, which
+# Extension::LoadRequiredFeatures() checks (firefox_file_paths.h).
 # runtime.getDocumentId() is Firefox's, synchronous: the renderer finds the
 # frame of a window (blink's WebFrame::FromWindowOrNullopt()) or frame
 # element and asks the browser for its documentId with a synchronous message
@@ -210,6 +216,10 @@
 # (firefox_bookmark_nodes.h).
 # The bookmarks API gives a Firefox add-on Firefox's folder IDs, such as
 # toolbar_____ and unfiled_____, in its nodes and events (firefox_bookmark_ids.h).
+# A bookmarks function refuses a Firefox add-on in Firefox's words, which
+# BookmarksFunction::Error() puts for Chromium's (firefox_bookmark_errors.h).
+# A Firefox add-on's call whose arguments fit no signature throws Firefox's
+# "Incorrect argument types for <function>." (firefox_invocation_errors.h).
 # The menus items of a Firefox add-on whose background Firefox runs as an event
 # page, Manifest V3's or one with "persistent": false, stay across a restart,
 # a disable and a reinstall of the same version, in its extension prefs, and
@@ -233,6 +243,12 @@
 # its descendant's child, an invalid url pattern (firefox_menu_errors.h). Its
 # runtime.lastError is null without an error, as in Firefox
 # (firefox_last_error.h).
+# Where Firefox and Chromium both refuse a call, a Firefox add-on gets
+# Firefox's text: ExtensionFunction hands a failed function's error to
+# firefox_function_errors.h (a tab or window that isn't one, tabs.executeScript
+# without the host permission, an action's badge colour or popup, a missing
+# user gesture), and ArgumentSpec an integer out of its schema's bounds to
+# firefox_argument_errors.h.
 # A Firefox add-on's host patterns in optional_permissions are optional host
 # permissions in Manifest V3 too, as in Firefox (firefox_host_permissions.h).
 # An unsigned .xpi's install is checked again when it happens, after the
@@ -264,6 +280,15 @@
 # A Firefox add-on whose host permissions match every http and https URL runs
 # tabs.executeScript() with matchAboutBlank in a tab's top-level about:blank,
 # as in Firefox (firefox_top_level_about_blank.h).
+# A Firefox add-on's cookies calls check the cookie store before the host
+# permission, and cookies.set() refuses with Firefox's errors: "Permission
+# denied to set cookie" and the cookie service's reason, which Chromium's
+# CookieInclusionStatus gives (firefox_cookie_errors.h).
+# A Firefox add-on's call whose argument its schema refuses throws Firefox's
+# "Type error for parameter <name> (...)" with Firefox's text for the value,
+# such as 'Unexpected property "x"' (firefox_argument_errors.h), and a write
+# over a storage area's quota rejects with Firefox's "QuotaExceededError: ..."
+# (firefox_storage_errors.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -370,12 +395,15 @@
        DownloadItem::TARGET_DISPOSITION_PROMPT)
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -68,6 +68,12 @@ source_set("extensions") {
+@@ -68,6 +68,15 @@ source_set("extensions") {
      "api/bookmarks/bookmarks_api_watcher.h",
      "api/bookmarks_core/bookmarks_function.cc",
      "api/bookmarks_core/bookmarks_function.h",
 +
-+    # Firefox add-ons (dubna): Firefox's bookmark folder IDs and nodes.
++    # Firefox add-ons (dubna): Firefox's bookmark folder IDs, nodes and
++    # error texts.
++    "api/bookmarks_core/firefox_bookmark_errors.cc",
++    "api/bookmarks_core/firefox_bookmark_errors.h",
 +    "api/bookmarks_core/firefox_bookmark_ids.cc",
 +    "api/bookmarks_core/firefox_bookmark_ids.h",
 +    "api/bookmarks_core/firefox_bookmark_nodes.cc",
@@ -383,7 +411,7 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -175,11 +181,41 @@ source_set("extensions") {
+@@ -175,11 +184,45 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -400,6 +428,10 @@
 +    # cookieStoreId.
 +    "api/tabs/firefox_container_tab.cc",
 +    "api/tabs/firefox_container_tab.h",
++
++    # Firefox add-ons (dubna): activeTab shows the url on every page.
++    "api/tabs/firefox_active_tab_url.cc",
++    "api/tabs/firefox_active_tab_url.h",
 +
 +    # Firefox add-ons (dubna): Firefox's discarded tabs.
 +    "api/tabs/firefox_discarded_tab.cc",
@@ -425,7 +457,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +301,35 @@ source_set("extensions") {
+@@ -265,6 +308,35 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -461,7 +493,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +394,31 @@ source_set("extensions") {
+@@ -329,6 +401,31 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -493,7 +525,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +479,26 @@ source_set("extensions") {
+@@ -389,6 +486,26 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -520,7 +552,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +768,15 @@ source_set("extensions") {
+@@ -658,6 +775,15 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -536,7 +568,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +855,11 @@ source_set("extensions") {
+@@ -736,6 +862,11 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -673,16 +705,17 @@
  
 --- a/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.cc
 +++ b/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.cc
-@@ -13,6 +13,8 @@
+@@ -13,6 +13,9 @@
  #include "chrome/browser/bookmarks/bookmark_model_factory.h"
  #include "chrome/browser/bookmarks/managed_bookmark_service_factory.h"
  #include "chrome/browser/extensions/api/bookmarks/bookmarks_api_watcher.h"
++#include "chrome/browser/extensions/api/bookmarks_core/firefox_bookmark_errors.h"
 +#include "chrome/browser/extensions/api/bookmarks_core/firefox_bookmark_ids.h"
 +#include "chrome/browser/extensions/api/bookmarks_core/firefox_bookmark_nodes.h"
  #include "chrome/browser/extensions/bookmarks/bookmarks_error_constants.h"
  #include "chrome/browser/extensions/bookmarks/bookmarks_features.h"
  #include "chrome/browser/profiles/profile.h"
-@@ -46,6 +48,13 @@ ExtensionFunction::ResponseAction BookmarksFunction::Run() {
+@@ -46,6 +49,18 @@ ExtensionFunction::ResponseAction BookmarksFunction::Run() {
    return RunOnReady();
  }
  
@@ -693,10 +726,15 @@
 +                             std::move(results)));
 +}
 +
++ExtensionFunction::ResponseValue BookmarksFunction::Error(std::string error) {
++  return ExtensionFunction::Error(FirefoxBookmarkError(
++      extension(), *GetBookmarkModel(), name(), args(), std::move(error)));
++}
++
  BookmarkModel* BookmarksFunction::GetBookmarkModel() {
    return BookmarkModelFactory::GetForBrowserContext(GetProfile());
  }
-@@ -58,7 +67,7 @@ const BookmarkNode* BookmarksFunction::GetBookmarkNodeFromId(
+@@ -58,7 +73,7 @@ const BookmarkNode* BookmarksFunction::GetBookmarkNodeFromId(
      const std::string& id_string,
      std::string* error) {
    int64_t id;
@@ -707,7 +745,7 @@
    }
 --- a/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.h
 +++ b/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.h
-@@ -35,6 +35,11 @@ class BookmarksFunction : public ExtensionFunction,
+@@ -35,6 +35,17 @@ class BookmarksFunction : public ExtensionFunction,
    // Run semantic equivalent called when the bookmarks are ready.
    virtual ResponseAction RunOnReady() = 0;
  
@@ -715,6 +753,12 @@
 +  // what each bookmarks function answers a Firefox add-on has Firefox's nodes
 +  // (firefox_bookmark_nodes.h).
 +  ResponseValue ArgumentList(base::ListValue results);
++
++  // Firefox add-ons (dubna): hides ExtensionFunction::Error(std::string), so
++  // that each bookmarks function refuses a Firefox add-on in Firefox's words
++  // (firefox_bookmark_errors.h).
++  using ExtensionFunction::Error;
++  ResponseValue Error(std::string error);
 +
    // Helper to get the BookmarkModel.
    bookmarks::BookmarkModel* GetBookmarkModel();
@@ -2311,10 +2355,11 @@
    }
 --- a/chrome/browser/extensions/extension_tab_util.cc
 +++ b/chrome/browser/extensions/extension_tab_util.cc
-@@ -21,10 +21,12 @@
+@@ -21,10 +21,13 @@
  #include "base/strings/stringprintf.h"
  #include "base/strings/utf_string_conversions.h"
  #include "build/build_config.h"
++#include "chrome/browser/extensions/api/tabs/firefox_active_tab_url.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
  #include "chrome/browser/extensions/browser_extension_window_controller.h"
  #include "chrome/browser/extensions/browser_window_util.h"
@@ -2324,7 +2369,7 @@
  #include "chrome/browser/extensions/window_controller_list.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
-@@ -58,6 +60,7 @@
+@@ -58,6 +61,7 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension.h"
@@ -2332,7 +2377,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/options_page_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -434,15 +437,28 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
+@@ -434,15 +438,28 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
                        tab_lifecycle_unit_external->GetTabState() ==
                            ::mojom::LifecycleUnitState::FROZEN;
  #endif  // BUILDFLAG(IS_ANDROID)
@@ -2361,6 +2406,19 @@
    NavigationEntry* pending_entry = contents->GetController().GetPendingEntry();
    if (pending_entry) {
      tab_object.pending_url = pending_entry->GetVirtualURL().spec();
+@@ -488,6 +505,12 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
+   ScrubTabBehavior behavior;
+   behavior.committed_info = GetScrubTabBehaviorImpl(
+       extension, context, contents->GetLastCommittedURL(), tab_id);
++  // Firefox add-ons (dubna): see firefox_active_tab_url.h. The committed
++  // page only: a pending navigation's url stays scrubbed.
++  if (extension && context != mojom::ContextType::kUntrustedWebUi &&
++      FirefoxActiveTabShowsUrl(*extension, *contents, tab_id)) {
++    behavior.committed_info = ExtensionTabUtil::kDontScrubTab;
++  }
+   NavigationEntry* entry = contents->GetController().GetPendingEntry();
+   GURL pending_url;
+   if (entry) {
 --- a/chrome/browser/extensions/installed_loader.cc
 +++ b/chrome/browser/extensions/installed_loader.cc
 @@ -57,6 +57,7 @@
@@ -4620,7 +4678,7 @@
    // throughout the navigation.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -303,6 +303,15 @@ source_set("browser_sources") {
+@@ -303,6 +303,19 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -4628,28 +4686,34 @@
 +    "firefox_action_values.h",
 +    "firefox_action_window.cc",
 +    "firefox_action_window.h",
++    "firefox_active_tab_document.cc",
++    "firefox_active_tab_document.h",
 +    "firefox_content_script_stores.cc",
 +    "firefox_content_script_stores.h",
 +    "firefox_document_id.cc",
 +    "firefox_document_id.h",
++    "firefox_function_errors.cc",
++    "firefox_function_errors.h",
 +    "firefox_page_action.cc",
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
 --- a/extensions/browser/api/cookies/BUILD.gn
 +++ b/extensions/browser/api/cookies/BUILD.gn
-@@ -14,6 +14,10 @@ source_set("cookies") {
+@@ -14,6 +14,12 @@ source_set("cookies") {
      "cookies_api_delegate.h",
      "cookies_helpers.cc",
      "cookies_helpers.h",
 +
-+    # Firefox add-ons (dubna): Firefox's cookie stores.
++    # Firefox add-ons (dubna): Firefox's cookie stores and errors.
++    "firefox_cookie_errors.cc",
++    "firefox_cookie_errors.h",
 +    "firefox_cookie_stores.cc",
 +    "firefox_cookie_stores.h",
    ]
  
    public_deps = [
-@@ -29,5 +33,9 @@ source_set("cookies") {
+@@ -29,5 +35,9 @@ source_set("cookies") {
      "//url",
    ]
  
@@ -4662,15 +4726,16 @@
  }
 --- a/extensions/browser/api/cookies/cookies_api.cc
 +++ b/extensions/browser/api/cookies/cookies_api.cc
-@@ -21,6 +21,7 @@
+@@ -21,6 +21,8 @@
  #include "content/public/browser/storage_partition.h"
  #include "content/public/browser/web_contents.h"
  #include "extensions/browser/api/cookies/cookies_helpers.h"
++#include "extensions/browser/api/cookies/firefox_cookie_errors.h"
 +#include "extensions/browser/api/cookies/firefox_cookie_stores.h"
  #include "extensions/browser/api/extensions_api_client.h"
  #include "extensions/browser/browser_context_lifetime_tracker.h"
  #include "extensions/browser/event_router.h"
-@@ -33,6 +34,7 @@
+@@ -33,6 +35,7 @@
  #include "extensions/common/error_utils.h"
  #include "extensions/common/event_args.h"
  #include "extensions/common/extension.h"
@@ -4678,7 +4743,7 @@
  #include "extensions/common/permissions/permissions_data.h"
  #include "extensions/common/stack_frame.h"
  #include "mojo/public/cpp/bindings/callback_helpers.h"
-@@ -142,6 +144,13 @@ CookiesEventRouter::CookiesEventRouter(content::BrowserContext* context)
+@@ -142,6 +145,13 @@ CookiesEventRouter::CookiesEventRouter(content::BrowserContext* context)
        browser_context_lifetime_tracker_(
            ExtensionsBrowserClient::Get()->GetBrowserContextLifetimeTracker()) {
    MaybeStartListening();
@@ -4692,7 +4757,7 @@
    if (browser_context_lifetime_tracker_) {
      browser_context_lifetime_tracker_->StartObserving(*browser_context_, *this);
    }
-@@ -154,7 +163,8 @@ CookiesEventRouter::~CookiesEventRouter() {
+@@ -154,7 +164,8 @@ CookiesEventRouter::~CookiesEventRouter() {
  }
  
  void CookiesEventRouter::OnCookieChange(bool otr,
@@ -4702,7 +4767,7 @@
    DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
    // There is no way to represent non-serializable
    // partition keys in JS so return to prevent a crash.
-@@ -220,9 +230,15 @@ void CookiesEventRouter::OnCookieChange(bool otr,
+@@ -220,9 +231,15 @@ void CookiesEventRouter::OnCookieChange(bool otr,
  
    args->data.Append(std::move(dict));
  
@@ -4719,7 +4784,7 @@
  }
  
  void CookiesEventRouter::OnRelatedOffTheRecordBrowserContextCreated(
-@@ -288,7 +304,8 @@ void CookiesEventRouter::DispatchEvent(
+@@ -288,7 +305,8 @@ void CookiesEventRouter::DispatchEvent(
      events::HistogramValue histogram_value,
      const std::string& event_name,
      scoped_refptr<const EventArgs> event_args,
@@ -4729,7 +4794,7 @@
    EventRouter* router = context ? EventRouter::Get(context) : nullptr;
    if (!router) {
      return;
-@@ -296,6 +313,7 @@ void CookiesEventRouter::DispatchEvent(
+@@ -296,6 +314,7 @@ void CookiesEventRouter::DispatchEvent(
    auto event = std::make_unique<Event>(histogram_value, event_name,
                                         std::move(event_args), context);
    event->event_url = cookie_domain;
@@ -4737,7 +4802,15 @@
    router->BroadcastEvent(std::move(event));
  }
  
-@@ -312,10 +330,27 @@ ExtensionFunction::ResponseAction CookiesGetFunction::Run() {
+@@ -308,14 +327,39 @@ ExtensionFunction::ResponseAction CookiesGetFunction::Run() {
+ 
+   // Read/validate input parameters.
+   std::string error;
+-  if (!ParseUrl(extension(), parsed_args_->details.url, &url_, true, &error)) {
++  // Firefox add-ons (dubna): Firefox checks the cookie store first, then the
++  // host permission, so that a store's error wins.
++  if (!ParseUrl(extension(), parsed_args_->details.url, &url_,
++                !IsFirefoxAddOn(*extension()), &error)) {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -4764,10 +4837,15 @@
 +    if (error.empty()) {
 +      return RespondNow(WithArguments(base::Value()));
 +    }
++    return RespondNow(Error(std::move(error)));
++  }
++  // Firefox add-ons (dubna): the host permission, after the store.
++  if (IsFirefoxAddOn(*extension()) &&
++      !CheckHostPermissions(extension(), url_, &error)) {
      return RespondNow(Error(std::move(error)));
    }
  
-@@ -410,10 +445,28 @@ ExtensionFunction::ResponseAction CookiesGetAllFunction::Run() {
+@@ -410,10 +454,28 @@ ExtensionFunction::ResponseAction CookiesGetAllFunction::Run() {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -4798,7 +4876,15 @@
      return RespondNow(Error(std::move(error)));
    }
  
-@@ -514,9 +567,23 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
+@@ -510,16 +572,41 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
+ 
+   // Read/validate input parameters.
+   std::string error;
+-  if (!ParseUrl(extension(), parsed_args_->details.url, &url_, true, &error)) {
++  // Firefox add-ons (dubna): Firefox checks the cookie store first, then the
++  // host permission, so that a store's error wins.
++  if (!ParseUrl(extension(), parsed_args_->details.url, &url_,
++                !IsFirefoxAddOn(*extension()), &error)) {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -4824,7 +4910,56 @@
    if (!cookie_manager) {
      return RespondNow(Error(std::move(error)));
    }
-@@ -696,10 +763,27 @@ ExtensionFunction::ResponseAction CookiesRemoveFunction::Run() {
++  // Firefox add-ons (dubna): Firefox's check of the URL, with its error
++  // (firefox_cookie_errors.h).
++  if (IsFirefoxAddOn(*extension()) &&
++      (!url_.SchemeIsHTTPOrHTTPS() ||
++       !CheckHostPermissions(extension(), url_, nullptr))) {
++    return RespondNow(
++        Error(firefox_cookie_errors::PermissionDenied(args()[0])));
++  }
+ 
+   // cookies.set api allows for an partitionKey with a `top_level_site` present
+   // but no value for `has_cross_site_ancestor`. If that is the case, the
+@@ -600,7 +687,7 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
+           same_site,                                             //
+           net::COOKIE_PRIORITY_DEFAULT,                          //
+           net_partition_key.value(),                             //
+-          /*status=*/nullptr));
++          &set_status_));
+   if (!cc) {
+     // Return error through callbacks so that the proper error message
+     // is generated.
+@@ -639,6 +726,7 @@ void CookiesSetFunction::SetCanonicalCookieCallback(
+   DCHECK_EQ(NO_RESPONSE, state_);
+   state_ = SET_COMPLETED;
+   success_ = set_cookie_result.status.IsInclude();
++  set_status_ = set_cookie_result.status;
+ }
+ 
+ void CookiesSetFunction::GetCookieListCallback(
+@@ -649,6 +737,12 @@ void CookiesSetFunction::GetCookieListCallback(
+   state_ = GET_COMPLETED;
+ 
+   if (!success_) {
++    // Firefox add-ons (dubna): Firefox's reason (firefox_cookie_errors.h).
++    if (IsFirefoxAddOn(*extension())) {
++      Respond(Error(firefox_cookie_errors::Rejected(
++          parsed_args_->details, args()[0], url_, set_status_)));
++      return;
++    }
+     std::string name = parsed_args_->details.name.value_or(std::string());
+     Respond(Error(ErrorUtils::FormatErrorMessage(kCookieSetFailedError, name)));
+     return;
+@@ -692,14 +786,39 @@ ExtensionFunction::ResponseAction CookiesRemoveFunction::Run() {
+ 
+   // Read/validate input parameters.
+   std::string error;
+-  if (!ParseUrl(extension(), parsed_args_->details.url, &url_, true, &error)) {
++  // Firefox add-ons (dubna): Firefox checks the cookie store first, then the
++  // host permission, so that a store's error wins.
++  if (!ParseUrl(extension(), parsed_args_->details.url, &url_,
++                !IsFirefoxAddOn(*extension()), &error)) {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -4851,10 +4986,15 @@
 +    if (error.empty()) {
 +      return RespondNow(WithArguments(base::Value()));
 +    }
++    return RespondNow(Error(std::move(error)));
++  }
++  // Firefox add-ons (dubna): the host permission, after the store.
++  if (IsFirefoxAddOn(*extension()) &&
++      !CheckHostPermissions(extension(), url_, &error)) {
      return RespondNow(Error(std::move(error)));
    }
  
-@@ -862,6 +946,13 @@ ExtensionFunction::ResponseAction CookiesGetPartitionKeyFunction::Run() {
+@@ -862,6 +981,13 @@ ExtensionFunction::ResponseAction CookiesGetPartitionKeyFunction::Run() {
  }
  
  ExtensionFunction::ResponseAction CookiesGetAllCookieStoresFunction::Run() {
@@ -4915,6 +5055,16 @@
  };
  
  // Implements the cookies.get() extension function.
+@@ -182,6 +196,9 @@ class CookiesSetFunction : public ExtensionFunction {
+   enum { NO_RESPONSE, SET_COMPLETED, GET_COMPLETED } state_;
+   GURL url_;
+   bool success_;
++  // Firefox add-ons (dubna): why the cookie was refused, for Firefox's error
++  // (firefox_cookie_errors.h).
++  net::CookieInclusionStatus set_status_;
+   mojo::Remote<network::mojom::CookieManager> store_browser_cookie_manager_;
+   std::optional<api::cookies::Set::Params> parsed_args_;
+ };
 --- a/extensions/browser/api/cookies/cookies_helpers.cc
 +++ b/extensions/browser/api/cookies/cookies_helpers.cc
 @@ -144,6 +144,8 @@ Cookie CreateCookie(const net::CanonicalCookie& canonical_cookie,
@@ -5075,7 +5225,7 @@
    bool removal_triggered = scripting::RemoveScripts(
 --- a/extensions/browser/api/storage/BUILD.gn
 +++ b/extensions/browser/api/storage/BUILD.gn
-@@ -28,6 +28,10 @@ source_set("storage") {
+@@ -28,6 +28,14 @@ source_set("storage") {
    sources = [
      "backend_task_runner.cc",
      "backend_task_runner.h",
@@ -5083,6 +5233,10 @@
 +    # Firefox add-ons (dubna): Firefox's sizes in storage.session.
 +    "firefox_session_size.cc",
 +    "firefox_session_size.h",
++
++    # Firefox add-ons (dubna): Firefox's quota errors.
++    "firefox_storage_errors.cc",
++    "firefox_storage_errors.h",
      "local_value_store_cache.cc",
      "local_value_store_cache.h",
      "session_storage_manager.cc",
@@ -5165,6 +5319,27 @@
      // Total bytes stored in session by the extension. Includes both keys and
      // values.
      size_t used_total_ = 0;
+--- a/extensions/browser/api/storage/storage_api.cc
++++ b/extensions/browser/api/storage/storage_api.cc
+@@ -20,6 +20,7 @@
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_task_traits.h"
+ #include "content/public/browser/browser_thread.h"
++#include "extensions/browser/api/storage/firefox_storage_errors.h"
+ #include "extensions/browser/api/storage/session_storage_manager.h"
+ #include "extensions/browser/api/storage/storage_frontend.h"
+ #include "extensions/browser/api/storage/storage_utils.h"
+@@ -184,7 +185,9 @@ void SettingsFunction::OnWriteOperationFinished(
+ 
+   if (!status.success) {
+     CHECK(status.error.has_value());
+-    Respond(Error(*status.error));
++    // Firefox add-ons (dubna): firefox_storage_errors.h.
++    Respond(Error(
++        FirefoxStorageError(extension(), storage_area(), *status.error)));
+     return;
+   }
+ 
 --- a/extensions/browser/crx_installer.cc
 +++ b/extensions/browser/crx_installer.cc
 @@ -1139,6 +1139,17 @@ void CrxInstaller::ReportSuccessFromUIThread() {
@@ -5392,6 +5567,28 @@
  
   protected:
  
+--- a/extensions/browser/extension_function.cc
++++ b/extensions/browser/extension_function.cc
+@@ -44,6 +44,7 @@
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_util.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_function_errors.h"
+ #include "extensions/browser/renderer_startup_helper.h"
+ #include "extensions/browser/service_worker/service_worker_keepalive.h"
+ #include "extensions/common/constants.h"
+@@ -744,6 +745,11 @@ void ExtensionFunction::SendResponseImpl(bool success) {
+ 
+   ResponseType response =
+       success ? ResponseType::kSucceeded : ResponseType::kFailed;
++  // Firefox add-ons (dubna): Firefox's text (firefox_function_errors.h).
++  if (!success && !bad_message_) {
++    extensions::SetFirefoxFunctionError(extension(), name(),
++                                        args_ ? &*args_ : nullptr, error_);
++  }
+   if (bad_message_) {
+     response = ResponseType::kBadMessage;
+     LOG(ERROR) << "Bad extension message " << name_;
 --- a/extensions/browser/extension_protocols.cc
 +++ b/extensions/browser/extension_protocols.cc
 @@ -77,6 +77,7 @@
@@ -5631,6 +5828,25 @@
    }
  
    auto file_reader = base::MakeRefCounted<FileReader>(
+--- a/extensions/browser/permissions/active_tab_permission_granter.cc
++++ b/extensions/browser/permissions/active_tab_permission_granter.cc
+@@ -21,6 +21,7 @@
+ #include "content/public/common/url_constants.h"
+ #include "extensions/browser/extension_util.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_active_tab_document.h"
+ #include "extensions/browser/network_permissions_updater.h"
+ #include "extensions/browser/permissions_manager.h"
+ #include "extensions/browser/process_manager.h"
+@@ -225,6 +226,8 @@ void ActiveTabPermissionGranter::GrantIfRequested(
+   }
+ 
+   granted_extensions_.Insert(extension);
++  // Firefox add-ons (dubna): see firefox_active_tab_document.h.
++  RecordFirefoxActiveTabDocument(*web_contents(), *extension);
+   PermissionSet new_permissions(std::move(new_apis), ManifestPermissionSet(),
+                                 new_hosts.Clone(), new_hosts.Clone());
+   permissions_data->UpdateTabSpecificPermissions(tab_id_, new_permissions);
 --- a/extensions/browser/sandboxed_unpacker.cc
 +++ b/extensions/browser/sandboxed_unpacker.cc
 @@ -59,6 +59,8 @@
@@ -6245,19 +6461,21 @@
    // We have some legacy data where resources have leading slashes.
    // See: http://crbug.com/40767705
    if (!relative_path.empty() && relative_path[0] == '/') {
-@@ -666,6 +678,11 @@ bool Extension::LoadRequiredFeatures(
+@@ -666,6 +678,13 @@ bool Extension::LoadRequiredFeatures(
    if (!LoadName(error) || !LoadVersion(install_warnings, error)) {
      return false;
    }
-+  // Firefox add-ons (dubna): Firefox refuses an add-on whose
-+  // strict_min_version or strict_max_version leaves out its version.
-+  if (!CheckFirefoxVersionRange(*this, error)) {
++  // Firefox add-ons (dubna): Firefox refuses an add-on whose icon paths
++  // aren't paths (firefox_file_paths.h), or whose strict_min_version or
++  // strict_max_version leaves out its version.
++  if (!CheckFirefoxIconPaths(*this, error) ||
++      !CheckFirefoxVersionRange(*this, error)) {
 +    return false;
 +  }
    return true;
  }
  
-@@ -678,6 +695,8 @@ bool Extension::LoadName(std::u16string* error) {
+@@ -678,6 +697,8 @@ bool Extension::LoadName(std::u16string* error) {
    }
  
    non_localized_name_ = *non_localized_name_ptr;
@@ -6266,7 +6484,7 @@
    std::u16string sanitized_name =
        base::CollapseWhitespace(base::UTF8ToUTF16(non_localized_name_), true);
    base::i18n::SanitizeUserSuppliedString(&sanitized_name);
-@@ -692,6 +711,12 @@ bool Extension::LoadVersion(std::vector<InstallWarning>* install_warnings,
+@@ -692,6 +713,12 @@ bool Extension::LoadVersion(std::vector<InstallWarning>* install_warnings,
      *error = errors::kInvalidVersion;
      return false;
    }
@@ -6861,7 +7079,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +122,14 @@ source_set("renderer") {
+@@ -99,6 +122,19 @@ source_set("renderer") {
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -6873,10 +7091,15 @@
 +    # Firefox add-ons (dubna): the schemas' Chromium view.
 +    "bindings/firefox_schema_view.cc",
 +    "bindings/firefox_schema_view.h",
++
++    # Firefox add-ons (dubna): Firefox's text for arguments that fit no
++    # signature.
++    "bindings/firefox_invocation_errors.cc",
++    "bindings/firefox_invocation_errors.h",
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +275,33 @@ source_set("renderer") {
+@@ -244,6 +280,33 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -6910,6 +7133,19 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
+@@ -289,6 +352,12 @@ source_set("renderer") {
+     ]
+   }
+ 
++  # Firefox add-ons (dubna): Firefox's schema errors in a call.
++  sources += [
++    "bindings/firefox_argument_errors.cc",
++    "bindings/firefox_argument_errors.h",
++  ]
++
+   if (enable_pdf) {
+     deps += [
+       "//components/pdf/common:util",
 --- a/extensions/renderer/api/context_menus_custom_bindings.cc
 +++ b/extensions/renderer/api/context_menus_custom_bindings.cc
 @@ -10,6 +10,7 @@
@@ -7065,7 +7301,15 @@
      if (handler_entry.method == method_name) {
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -607,6 +607,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -24,6 +24,7 @@
+ #include "extensions/renderer/bindings/api_type_reference_map.h"
+ #include "extensions/renderer/bindings/binding_access_checker.h"
+ #include "extensions/renderer/bindings/declarative_event.h"
++#include "extensions/renderer/bindings/firefox_invocation_errors.h"
+ #include "gin/arguments.h"
+ #include "gin/per_context_data.h"
+ #include "gin/public/gin_embedders.h"
+@@ -607,6 +608,9 @@ void APIBinding::HandleCall(const std::string& name,
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -7075,6 +7319,18 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
+@@ -697,8 +701,9 @@ void APIBinding::HandleCall(const std::string& name,
+     }
+   }
+   if (!parse_result.succeeded()) {
+-    arguments->ThrowTypeError(api_errors::InvocationError(
+-        name, signature->GetExpectedSignature(), *parse_result.error));
++    // Firefox add-ons (dubna): firefox_invocation_errors.h.
++    arguments->ThrowTypeError(FirefoxInvocationError(
++        context, name, signature->GetExpectedSignature(), *parse_result.error));
+     return;
+   }
+ 
 --- a/extensions/renderer/bindings/api_event_handler.cc
 +++ b/extensions/renderer/bindings/api_event_handler.cc
 @@ -22,6 +22,8 @@
@@ -7160,15 +7416,26 @@
    if (pending_request.user_gesture_token) {
 --- a/extensions/renderer/bindings/api_signature.cc
 +++ b/extensions/renderer/bindings/api_signature.cc
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,8 @@
  #include "extensions/renderer/bindings/api_binding_util.h"
  #include "extensions/renderer/bindings/api_invocation_errors.h"
  #include "extensions/renderer/bindings/argument_spec.h"
++#include "extensions/renderer/bindings/firefox_argument_errors.h"
 +#include "extensions/renderer/bindings/firefox_schema_view.h"
  
  namespace extensions {
  
-@@ -527,15 +528,27 @@ std::unique_ptr<APISignature> APISignature::CreateFromValues(
+@@ -402,7 +404,8 @@ bool ArgumentParser::ParseArgument(const ArgumentSpec& spec,
+   DCHECK(spec.IsCorrectType(value, *type_refs_, &error_));
+   if (!spec.ParseArgument(context_, value, *type_refs_, GetBaseBuffer(),
+                           GetV8Buffer(), &parse_error_)) {
+-    error_ = api_errors::ArgumentError(spec.name(), parse_error_);
++    // Firefox add-ons (dubna): firefox_argument_errors.h.
++    error_ = FirefoxArgumentError(context_, spec.name(), value, parse_error_);
+     return false;
+   }
+ 
+@@ -527,15 +530,27 @@ std::unique_ptr<APISignature> APISignature::CreateFromValues(
          BuildReturnsAsyncFromValues(returns_async->GetDict());
    }
  
@@ -7199,7 +7466,7 @@
        .ParseArguments();
  }
  
-@@ -543,7 +556,8 @@ APISignature::JSONParseResult APISignature::ParseArgumentsToJSON(
+@@ -543,7 +558,8 @@ APISignature::JSONParseResult APISignature::ParseArgumentsToJSON(
      v8::Local<v8::Context> context,
      const v8::LocalVector<v8::Value>& arguments,
      const APITypeReferenceMap& type_refs) const {
@@ -7209,7 +7476,7 @@
        .ParseArguments();
  }
  
-@@ -619,6 +633,13 @@ bool APISignature::ValidateCall(v8::Local<v8::Context> context,
+@@ -619,6 +635,13 @@ bool APISignature::ValidateCall(v8::Local<v8::Context> context,
        context, arguments, expected_arguments_, type_refs, error);
  }
  

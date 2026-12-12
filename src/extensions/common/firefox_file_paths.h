@@ -30,6 +30,16 @@ struct InstallWarning;
 std::string_view FirefoxResourcePath(const Extension& extension,
                                      std::string_view path);
 
+// Firefox refuses an add-on whose icons, or the default_icon of an action
+// that it reads (browser_action in Manifest V2, action from V3, page_action,
+// and on desktop sidebar_action), aren't paths in the add-on: a value that
+// isn't a string, one of spaces alone, an absolute URL
+// ("http://foo.com/icon.png"), or icons that aren't an object. Chromium
+// refuses most of them with its own error. For such a Firefox add-on, sets
+// `error` to Firefox's ("Reading manifest: Error processing icons.16: ...")
+// and returns false; returns true for any other extension.
+bool CheckFirefoxIconPaths(const Extension& extension, std::u16string* error);
+
 // Called when `handler` refuses `extension` (ManifestHandler::Validate). When
 // the handler checks the files of icons, actions or the side panel and
 // `extension` is a Firefox add-on, moves `error` to `warnings` and returns
