@@ -4,7 +4,9 @@
 #ifndef CHROME_BROWSER_EXTENSIONS_API_TABS_FIREFOX_ACTIVE_TAB_URL_H_
 #define CHROME_BROWSER_EXTENSIONS_API_TABS_FIREFOX_ACTIVE_TAB_URL_H_
 
-class GURL;
+namespace content {
+class WebContents;
+}
 
 namespace extensions {
 
@@ -17,10 +19,12 @@ class Extension;
 // pattern can't name (chrome://newtab, about:blank, an opaque origin), so a
 // popup opened there would get a tab without its url (zakius/oganesson#192).
 // True when `extension` is a Firefox add-on, has activeTab's tab permission
-// on `tab_id`, and `url` is such a page.
+// on `tab_id`, the tab `contents` shows the page that activeTab was granted
+// on (extensions/browser/firefox_active_tab_document.h), and that page is
+// such a page.
 bool FirefoxActiveTabShowsUrl(const Extension& extension,
-                              int tab_id,
-                              const GURL& url);
+                              content::WebContents& contents,
+                              int tab_id);
 
 }  // namespace extensions
 

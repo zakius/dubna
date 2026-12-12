@@ -3,6 +3,8 @@
 
 #include "chrome/browser/extensions/api/tabs/firefox_active_tab_url.h"
 
+#include "content/public/browser/web_contents.h"
+#include "extensions/browser/firefox_active_tab_document.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
@@ -15,13 +17,15 @@
 namespace extensions {
 
 bool FirefoxActiveTabShowsUrl(const Extension& extension,
-                              int tab_id,
-                              const GURL& url) {
+                              content::WebContents& contents,
+                              int tab_id) {
   if (!IsFirefoxAddOn(extension) ||
       !extension.permissions_data()->HasAPIPermissionForTab(
-          tab_id, mojom::APIPermissionID::kTab)) {
+          tab_id, mojom::APIPermissionID::kTab) ||
+      !IsFirefoxActiveTabDocument(contents, extension.id())) {
     return false;
   }
+  const GURL& url = contents.GetLastCommittedURL();
   // As ActiveTabPermissionGranter::GrantIfRequested() decides whether the
   // grant gets the page's origin: where it does, Chromium's check stands.
   if (!url.is_valid() || url::Origin::Create(url).opaque()) {

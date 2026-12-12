@@ -2406,16 +2406,14 @@
    NavigationEntry* pending_entry = contents->GetController().GetPendingEntry();
    if (pending_entry) {
      tab_object.pending_url = pending_entry->GetVirtualURL().spec();
-@@ -488,6 +505,14 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
+@@ -488,6 +505,12 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
    ScrubTabBehavior behavior;
    behavior.committed_info = GetScrubTabBehaviorImpl(
        extension, context, contents->GetLastCommittedURL(), tab_id);
 +  // Firefox add-ons (dubna): see firefox_active_tab_url.h. The committed
-+  // page only, the one the grant was given on: a pending navigation's url
-+  // stays scrubbed.
++  // page only: a pending navigation's url stays scrubbed.
 +  if (extension && context != mojom::ContextType::kUntrustedWebUi &&
-+      FirefoxActiveTabShowsUrl(*extension, tab_id,
-+                               contents->GetLastCommittedURL())) {
++      FirefoxActiveTabShowsUrl(*extension, *contents, tab_id)) {
 +    behavior.committed_info = ExtensionTabUtil::kDontScrubTab;
 +  }
    NavigationEntry* entry = contents->GetController().GetPendingEntry();
@@ -4680,7 +4678,7 @@
    // throughout the navigation.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -303,6 +303,17 @@ source_set("browser_sources") {
+@@ -303,6 +303,19 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -4688,6 +4686,8 @@
 +    "firefox_action_values.h",
 +    "firefox_action_window.cc",
 +    "firefox_action_window.h",
++    "firefox_active_tab_document.cc",
++    "firefox_active_tab_document.h",
 +    "firefox_content_script_stores.cc",
 +    "firefox_content_script_stores.h",
 +    "firefox_document_id.cc",
@@ -5828,6 +5828,25 @@
    }
  
    auto file_reader = base::MakeRefCounted<FileReader>(
+--- a/extensions/browser/permissions/active_tab_permission_granter.cc
++++ b/extensions/browser/permissions/active_tab_permission_granter.cc
+@@ -21,6 +21,7 @@
+ #include "content/public/common/url_constants.h"
+ #include "extensions/browser/extension_util.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_active_tab_document.h"
+ #include "extensions/browser/network_permissions_updater.h"
+ #include "extensions/browser/permissions_manager.h"
+ #include "extensions/browser/process_manager.h"
+@@ -225,6 +226,8 @@ void ActiveTabPermissionGranter::GrantIfRequested(
+   }
+ 
+   granted_extensions_.Insert(extension);
++  // Firefox add-ons (dubna): see firefox_active_tab_document.h.
++  RecordFirefoxActiveTabDocument(*web_contents(), *extension);
+   PermissionSet new_permissions(std::move(new_apis), ManifestPermissionSet(),
+                                 new_hosts.Clone(), new_hosts.Clone());
+   permissions_data->UpdateTabSpecificPermissions(tab_id_, new_permissions);
 --- a/extensions/browser/sandboxed_unpacker.cc
 +++ b/extensions/browser/sandboxed_unpacker.cc
 @@ -59,6 +59,8 @@
