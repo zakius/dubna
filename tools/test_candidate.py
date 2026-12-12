@@ -47,12 +47,16 @@ class CandidateTest(unittest.TestCase):
     def test_seed_after_interruption(self):
         from candidate import seed
         dest = self.root / 'build'
-        (self.root / 'build.partial').mkdir()
+        partial = self.root / '.build.candidate-seed'
+        partial.mkdir()
+        (partial / 'stale').touch()
         # Exercise staging independently of the test runner's filesystem.
         def copy(args, check):
             shutil.copytree(*args[-2:])
         with patch('candidate.subprocess.run', side_effect=copy):
             seed(self.active, dest)
+        self.assertFalse((dest / 'stale').exists())
+        self.assertFalse(partial.exists())
         self.assertTrue((dest / 'previous').exists())
         (dest / 'previous').write_text('private')
         self.assertEqual((self.active / 'previous').read_text(), '')
@@ -64,13 +68,14 @@ class CandidateTest(unittest.TestCase):
             (repo / 'work/helium-linux/build').mkdir(parents=True)
         marker = self.next / 'work/helium-linux/build/.candidate-version'
         marker.write_text('158.0.1.1')
-        with (self.main / 'work/.checkout.lock').open('a') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            result = subprocess.run([sys.executable, TOOL, 'adopt', 'linux', self.next],
-                                    cwd=self.main, capture_output=True, text=True,
-                                    env={**os.environ, 'BUILDS_LOCK': str(self.root / 'lock')})
-            self.assertIn('Checkout busy', result.stderr)
-            self.assertTrue(marker.exists())
+        for tree in (self.main, self.next):
+            with (tree / 'work/.checkout.lock').open('a') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                result = subprocess.run([sys.executable, TOOL, 'adopt', 'linux', self.next],
+                                        cwd=self.main, capture_output=True, text=True,
+                                        env={**os.environ, 'BUILDS_LOCK': str(self.root / 'lock')})
+                self.assertIn('Checkout busy', result.stderr)
+                self.assertTrue(marker.exists())
 
     def test_completion_requires_both_android_architectures(self):
         from types import SimpleNamespace
