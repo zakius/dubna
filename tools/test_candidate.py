@@ -41,3 +41,12 @@ class CandidateTest(unittest.TestCase):
         self.assertTrue((self.active / 'warm').exists())
         self.assertTrue((self.private / 'previous').exists())
         self.assertNotEqual(self.adopt().returncode, 0)
+
+    def test_seed_after_interruption(self):
+        from candidate import seed
+        dest = self.root / 'build'
+        (self.root / 'build.partial').mkdir()
+        seed(self.active, dest)
+        self.assertTrue((dest / 'previous').exists())
+        (dest / 'previous').write_text('private')
+        self.assertEqual((self.active / 'previous').read_text(), '')

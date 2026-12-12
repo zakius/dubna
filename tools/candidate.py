@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 # Keep the paths inside the containers unchanged. Both Android ABIs share one tree.
 TARGETS = {
@@ -25,10 +26,10 @@ def seed(source, dest):
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
     # A failed or interrupted copy must never look like a usable build tree.
-    partial = dest.with_name(dest.name + '.partial')
-    partial.mkdir()
-    subprocess.run(['cp', '-a', '--reflink=always', f'{source}/.', partial], check=True)
-    partial.rename(dest)
+    with tempfile.TemporaryDirectory(prefix=dest.name + '.partial-', dir=dest.parent) as tmp:
+        partial = Path(tmp) / 'tree'
+        subprocess.run(['cp', '-a', '--reflink=always', source, partial], check=True)
+        partial.rename(dest)
 
 
 def version(root):
