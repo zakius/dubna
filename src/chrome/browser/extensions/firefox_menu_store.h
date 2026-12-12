@@ -24,9 +24,10 @@ class Extension;
 // a restart, a disable and enable, and a reinstall of the same version; an
 // update to another version or an uninstall drops them (ExtensionMenus.sys.mjs).
 // Many such add-ons create their items only in runtime.onInstalled. Chromium
-// runs a Manifest V3 background page as a persistent page and keeps none of
-// its items, and keeps an event page's in its state store, which forgets them
-// at every install, as at each start of a --load-extension add-on. So
+// keeps none of a persistent page's items (a Manifest V3 page that asks for
+// webRequest is one, firefox_background.h), and keeps an event page's in its
+// state store, which forgets them at every install, as at each start of a
+// --load-extension add-on. So
 // MenuManager keeps these add-ons' items here instead: in the add-on's
 // extension prefs, which an uninstall removes, with the version that wrote
 // them.
