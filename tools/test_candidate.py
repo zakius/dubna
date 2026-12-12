@@ -1,0 +1,43 @@
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+TOOL = Path(__file__).with_name('candidate.py').resolve()
+
+
+class CandidateTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.main = self.root / 'main'
+        self.next = self.root / 'next'
+        for repo, version in ((self.main, '158.0.1.1'), (self.next, '159.0.2.1')):
+            (repo / 'helium').mkdir(parents=True)
+            (repo / 'helium/chromium_version.txt').write_text(version)
+            (repo / 'tennessine.py').touch()
+        self.active = self.main / 'work/build'
+        self.private = self.next / 'work/build'
+        self.active.mkdir(parents=True)
+        self.private.mkdir(parents=True)
+        (self.active / 'previous').touch()
+        (self.private / '.candidate-version').write_text('159.0.2.1')
+
+    def adopt(self):
+        return subprocess.run([sys.executable, TOOL, 'adopt', 'android', self.next],
+                              cwd=self.main, capture_output=True, text=True,
+                              env={**os.environ, 'BUILDS_LOCK': str(self.root / 'lock')})
+
+    def test_exact_version_once(self):
+        self.assertNotEqual(self.adopt().returncode, 0)
+        self.assertTrue((self.active / 'previous').exists())
+        (self.main / 'helium/chromium_version.txt').write_text('159.0.2.1')
+        (self.private / 'warm').touch()
+        result = self.adopt()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.active / 'warm').exists())
+        self.assertTrue((self.private / 'previous').exists())
+        self.assertNotEqual(self.adopt().returncode, 0)

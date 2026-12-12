@@ -158,6 +158,8 @@ A repo is released when:
 - oganesson or tennessine: main's tip is the commit of the newest `v` release tag (git -C <checkout> describe --tags --match 'v*' origin/main, or gh release list -R zakius/<repo> -L 1).
 - dubna's site: no commit since the newest release-* tag touches site/, and site/site.py check lists no release under "Releases not on the published site yet".
 
+When publication fails, rerun the same Actions run. Its runner can reuse packages after the acceptance gates only when the main commit, repository, run ID and file hashes match an earlier attempt. The last receipt per platform lives under `~/.local/state/superheavy/` on the trusted runner, outside the build trees. A new tag starts fresh.
+
 ## Every platform ships
 
 Each release must carry Linux and Windows for oganesson, and the APK for tennessine.
@@ -221,11 +223,30 @@ What needs fixing:
 
 Commit messages follow the repo's own: the version, the policy rule that let it in, whether every patch applies, the fixes made, and anything new upstream worth a line. The PR's branch holds main's tip: if main moved, rebase onto it ("Landing through a pull request"). Land the tree you built and tested as it is: the release then finds the tree prepared and the build done, since oganesson compares the inputs, and compiles nothing again. tennessine takes its versionCode from the commit's time, so its release of the merge commit gets a new versionCode and rebuilds only what depends on it.
 
+## Candidate builds
+
+When the daily report says `waiting:`, the upstream ahead may already have the exact Chromium version the release will use. After required work, before a climb, the router can use that product's update stage with `start update-<product> candidate <tag>`. Only do this with spare usage headroom, idle build capacity, at least 20% space free, no other active work and no pending security run. Skip a tag already warmed. If a release or security update needs the machine, stop the candidate job as for a climb. This is speculative work and never satisfies a release gate.
+
+For that start line only, work in a standing `.worktrees/<product>-candidate` from origin/main with its **own** work directory. Follow the ordinary upstream pin and patch checks including the next-milestone issues. Keep fixes on a local branch for the update, preserving unfinished work. Never publish, tag, change main or move the shared milestone in this stage. Skip Windows until helium-windows is compatible. Do not warm raw Chromium betas or unreviewed pull requests.
+
+Use the main dubna checkout's `tools/candidate.py` from the candidate checkout. Start detached as in “Long jobs”, one target at a time. The tool takes the builds lock itself, seeds the build directory once by reflink, then uses the normal release flags and profile pins. Android warms both architectures. The result is a cache only. Log the branch, pin and successful targets and end the stage without a release.
+
+```sh
+python3 ~/dev/superheavy/dubna/tools/candidate.py warm android ~/dev/superheavy/tennessine
+# Desktop uses windows or linux, with ~/dev/superheavy/oganesson.
+```
+
+On an actual milestone update, review the candidate fixes against the final pins. **Before the first build**, from the normal update worktree after moving Helium, adopt each matching completed target once. This exchanges only build directories, preserving the previous tree in the candidate checkout. If unavailable, busy or mismatched, continue normally. Run every normal build, test and publication step on the final revision. Never publish a candidate package directly.
+
+```sh
+python3 ~/dev/superheavy/dubna/tools/candidate.py adopt android ~/dev/superheavy/.worktrees/tennessine-candidate
+```
+
 ## Next milestone
 
 The `next-milestone` stage gets our patches ready for the next Chromium milestone while it is still in beta, so the milestone update has less to fix on the day. When Chromium's Linux beta is on the milestone after milestone.txt's, tools/upstream_status.py prints a `next:` line. The router then starts the stage at most once a week, on a night with no update stage. It has no task of its own: the update-oganesson task runs it when its start line is `start next-milestone <beta>` (stage-webhooks.tsv gives `next-milestone` that task's URL). Its end line is `end next-milestone …`.
 
-What it checks: oganesson's series, with dubna's shared patches in it, applied to the beta's Chromium. Helium's and helium-linux's patches are still those of the current milestone, so some of them fail on the beta. The check applies them with fuzz 2, which puts most of their hunks about where the upstream's rebase will. The ones that still fail are listed apart (`UPSTREAM`) and not counted. tennessine's own patches are not checked yet: its series has not been added to the check. The check compiles nothing, so it doesn't find build breaks such as a removed GN target or a changed function. Those still show at the milestone update's first build.
+What it checks: oganesson's series, with dubna's shared patches in it, applied to the beta's Chromium. Helium's and helium-linux's patches are still those of the current milestone, so some of them fail on the beta. The check applies them with fuzz 2, which puts most of their hunks about where the upstream's rebase will. The ones that still fail are listed apart (`UPSTREAM`) and not counted. Also run `./tennessine.py check --chromium-version <beta> work/beta` in the isolated tennessine candidate checkout. Its zero-fuzz report includes Helium failures. Treat dependent failures as provisional and apply steps 3–4 to confirmed Android patch breaks in zakius/tennessine. The beta check compiles nothing. See “Candidate builds” for later upstream releases.
 
 Each check run fetches the files from googlesource again, which takes about 20 minutes, so make as few runs as you can.
 
