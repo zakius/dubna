@@ -411,7 +411,7 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -175,11 +184,41 @@ source_set("extensions") {
+@@ -175,11 +184,45 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -428,6 +428,10 @@
 +    # cookieStoreId.
 +    "api/tabs/firefox_container_tab.cc",
 +    "api/tabs/firefox_container_tab.h",
++
++    # Firefox add-ons (dubna): activeTab shows the url on every page.
++    "api/tabs/firefox_active_tab_url.cc",
++    "api/tabs/firefox_active_tab_url.h",
 +
 +    # Firefox add-ons (dubna): Firefox's discarded tabs.
 +    "api/tabs/firefox_discarded_tab.cc",
@@ -453,7 +457,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +304,35 @@ source_set("extensions") {
+@@ -265,6 +308,35 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -489,7 +493,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +397,31 @@ source_set("extensions") {
+@@ -329,6 +401,31 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -521,7 +525,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +482,26 @@ source_set("extensions") {
+@@ -389,6 +486,26 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -548,7 +552,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +771,15 @@ source_set("extensions") {
+@@ -658,6 +775,15 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -564,7 +568,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +858,11 @@ source_set("extensions") {
+@@ -736,6 +862,11 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -2351,10 +2355,11 @@
    }
 --- a/chrome/browser/extensions/extension_tab_util.cc
 +++ b/chrome/browser/extensions/extension_tab_util.cc
-@@ -21,10 +21,12 @@
+@@ -21,10 +21,13 @@
  #include "base/strings/stringprintf.h"
  #include "base/strings/utf_string_conversions.h"
  #include "build/build_config.h"
++#include "chrome/browser/extensions/api/tabs/firefox_active_tab_url.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
  #include "chrome/browser/extensions/browser_extension_window_controller.h"
  #include "chrome/browser/extensions/browser_window_util.h"
@@ -2364,7 +2369,7 @@
  #include "chrome/browser/extensions/window_controller_list.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
-@@ -58,6 +60,7 @@
+@@ -58,6 +61,7 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension.h"
@@ -2372,7 +2377,18 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/options_page_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -434,15 +437,28 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
+@@ -183,6 +187,10 @@ ExtensionTabUtil::ScrubTabBehaviorType GetScrubTabBehaviorImpl(
+     } else if (permissions->HasHostPermission(url)) {
+       // Explicit host permission allows access.
+       has_permission = true;
++    } else if (tab_id != api::tabs::TAB_ID_NONE &&
++               FirefoxActiveTabShowsUrl(*extension, tab_id, url)) {
++      // Firefox add-ons (dubna): see firefox_active_tab_url.h.
++      has_permission = true;
+     }
+   }
+ 
+@@ -434,15 +442,28 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
                        tab_lifecycle_unit_external->GetTabState() ==
                            ::mojom::LifecycleUnitState::FROZEN;
  #endif  // BUILDFLAG(IS_ANDROID)
