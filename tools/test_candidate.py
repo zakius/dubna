@@ -50,3 +50,18 @@ class CandidateTest(unittest.TestCase):
         self.assertTrue((dest / 'previous').exists())
         (dest / 'previous').write_text('private')
         self.assertEqual((self.active / 'previous').read_text(), '')
+
+    def test_desktop_checkout_in_use(self):
+        import fcntl
+        for repo in (self.main, self.next):
+            (repo / 'oganesson.py').touch()
+            (repo / 'work/helium-linux/build').mkdir(parents=True)
+        marker = self.next / 'work/helium-linux/build/.candidate-version'
+        marker.write_text('158.0.1.1')
+        with (self.main / 'work/.checkout.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            result = subprocess.run([sys.executable, TOOL, 'adopt', 'linux', self.next],
+                                    cwd=self.main, capture_output=True, text=True,
+                                    env={**os.environ, 'BUILDS_LOCK': str(self.root / 'lock')})
+            self.assertIn('Checkout busy', result.stderr)
+            self.assertTrue(marker.exists())

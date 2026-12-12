@@ -5,6 +5,7 @@ Run from the private candidate checkout to warm, from the update checkout
 to adopt. OTHER is the production checkout for warm and the candidate for adopt.
 """
 import argparse
+from contextlib import ExitStack
 import fcntl
 import os
 from pathlib import Path
@@ -55,8 +56,16 @@ def candidate(action, target, other):
             sys.exit('No completed candidate at the update Chromium version')
         # One atomic exchange, leaving the outgoing build intact. Never swap
         # packages, scores, release settings or the checkout lock.
-        subprocess.run(['mv', '-T', '--exchange', source, dest], check=True)
-        (source / marker.name).unlink()
+        with ExitStack() as locks:
+            if driver == 'oganesson.py':
+                for tree in (active, private):
+                    lock = locks.enter_context((tree / '.checkout.lock').open('a'))
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        sys.exit(f'Checkout busy: {tree}')
+            subprocess.run(['mv', '-T', '--exchange', source, dest], check=True)
+            (source / marker.name).unlink()
         return
 
     if int(version(root).split('.')[0]) != int(version(main).split('.')[0]) + 1:
