@@ -2377,18 +2377,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/options_page_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -183,6 +187,10 @@ ExtensionTabUtil::ScrubTabBehaviorType GetScrubTabBehaviorImpl(
-     } else if (permissions->HasHostPermission(url)) {
-       // Explicit host permission allows access.
-       has_permission = true;
-+    } else if (tab_id != api::tabs::TAB_ID_NONE &&
-+               FirefoxActiveTabShowsUrl(*extension, tab_id, url)) {
-+      // Firefox add-ons (dubna): see firefox_active_tab_url.h.
-+      has_permission = true;
-     }
-   }
- 
-@@ -434,15 +442,28 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
+@@ -434,15 +438,28 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
                        tab_lifecycle_unit_external->GetTabState() ==
                            ::mojom::LifecycleUnitState::FROZEN;
  #endif  // BUILDFLAG(IS_ANDROID)
@@ -2417,6 +2406,21 @@
    NavigationEntry* pending_entry = contents->GetController().GetPendingEntry();
    if (pending_entry) {
      tab_object.pending_url = pending_entry->GetVirtualURL().spec();
+@@ -488,6 +505,14 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
+   ScrubTabBehavior behavior;
+   behavior.committed_info = GetScrubTabBehaviorImpl(
+       extension, context, contents->GetLastCommittedURL(), tab_id);
++  // Firefox add-ons (dubna): see firefox_active_tab_url.h. The committed
++  // page only, the one the grant was given on: a pending navigation's url
++  // stays scrubbed.
++  if (extension && context != mojom::ContextType::kUntrustedWebUi &&
++      FirefoxActiveTabShowsUrl(*extension, tab_id,
++                               contents->GetLastCommittedURL())) {
++    behavior.committed_info = ExtensionTabUtil::kDontScrubTab;
++  }
+   NavigationEntry* entry = contents->GetController().GetPendingEntry();
+   GURL pending_url;
+   if (entry) {
 --- a/chrome/browser/extensions/installed_loader.cc
 +++ b/chrome/browser/extensions/installed_loader.cc
 @@ -57,6 +57,7 @@
