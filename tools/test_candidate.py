@@ -1,9 +1,11 @@
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 TOOL = Path(__file__).with_name('candidate.py').resolve()
 
@@ -46,7 +48,11 @@ class CandidateTest(unittest.TestCase):
         from candidate import seed
         dest = self.root / 'build'
         (self.root / 'build.partial').mkdir()
-        seed(self.active, dest)
+        # Exercise staging independently of the test runner's filesystem.
+        def copy(args, check):
+            shutil.copytree(*args[-2:])
+        with patch('candidate.subprocess.run', side_effect=copy):
+            seed(self.active, dest)
         self.assertTrue((dest / 'previous').exists())
         (dest / 'previous').write_text('private')
         self.assertEqual((self.active / 'previous').read_text(), '')
@@ -67,7 +73,6 @@ class CandidateTest(unittest.TestCase):
             self.assertTrue(marker.exists())
 
     def test_completion_requires_both_android_architectures(self):
-        from unittest.mock import patch
         from types import SimpleNamespace
         import candidate
         marker = self.private / '.candidate-version'
