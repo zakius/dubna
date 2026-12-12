@@ -65,3 +65,20 @@ class CandidateTest(unittest.TestCase):
                                     env={**os.environ, 'BUILDS_LOCK': str(self.root / 'lock')})
             self.assertIn('Checkout busy', result.stderr)
             self.assertTrue(marker.exists())
+
+    def test_completion_requires_both_android_architectures(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import candidate
+        marker = self.private / '.candidate-version'
+        with patch.object(Path, 'cwd', return_value=self.next), \
+                patch.object(candidate.shutil, 'disk_usage', return_value=SimpleNamespace(free=50, total=100)), \
+                patch.object(candidate.subprocess, 'run') as command:
+            command.side_effect = [None, subprocess.CalledProcessError(1, 'arm64')]
+            with self.assertRaises(subprocess.CalledProcessError):
+                candidate.candidate('warm', 'android', self.main)
+            self.assertFalse(marker.exists())
+            command.reset_mock(side_effect=True)
+            candidate.candidate('warm', 'android', self.main)
+            self.assertEqual([call.args[0][-1] for call in command.call_args_list], ['x64', '--release'])
+            self.assertEqual(marker.read_text(), '159.0.2.1')
