@@ -1,0 +1,45 @@
+# uBlock Origin's static network filtering engine lost filters when it built itself from its lists:
+# FilterCollection.unshift() and FilterBucket.create() write `filterData[i] = <allocation>`, and
+# JavaScript takes the array to write into before the allocation runs. When that allocation grows
+# filterData, the write lands in the old array and the bucket loses the filter's link. On
+# tennessine's lists, 6 `||host^` filters went missing at each rebuild without a selfie (the first
+# start after a list update), and the selfie then saved the engine without them. Upstream uBO has
+# the same code. The engine's selfie version changes, so a selfie saved before the fix is rebuilt
+# once from the compiled lists, as after a list update.
+--- a/third_party/ublock/js/static-net-filtering.js
++++ b/third_party/ublock/js/static-net-filtering.js
+@@ -2387,7 +2387,10 @@
+     }
+ 
+     static unshift(idata, iunit) {
+-        filterData[idata+1] = filterSequenceAdd(iunit, filterData[idata+1]);
++        // dubna: allocating can replace filterData, and `filterData[i] = alloc()`
++        // indexes the array it held before the call: allocate first.
++        const iseq = filterSequenceAdd(iunit, filterData[idata+1]);
++        filterData[idata+1] = iseq;
+     }
+ 
+     static shift(idata) {
+@@ -2808,8 +2811,10 @@
+ 
+     static create() {
+         const idata = filterDataAllocLen(4);
++        // dubna: allocate before writing, as in FilterCollection.unshift().
++        const icollection = FilterCollection.create();
+         filterData[idata+0] = FilterBucket.fid;             // fid
+-        filterData[idata+1] = FilterCollection.create();    // icollection
++        filterData[idata+1] = icollection;                  // icollection
+         filterData[idata+2] = 0;                            // n
+         filterData[idata+3] = 0;                            // $matchedUnit
+         return idata;
+@@ -4480,7 +4485,9 @@
+ 
+ const StaticNetFilteringEngine = function() {
+     this.compilerVersion = '10';
+-    this.selfieVersion = '10';
++    // dubna: a selfie saved before the fixes above can lack filters the
++    // misplaced writes lost: rebuild once from the compiled lists.
++    this.selfieVersion = '10-dubna1';
+ 
+     this.MAX_TOKEN_LENGTH = MAX_TOKEN_LENGTH;
+     this.optimizeTaskId = undefined;

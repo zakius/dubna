@@ -1,0 +1,31 @@
+# chrome.storage.local writes of an extension with unlimitedStorage check no quota, so they skip
+# counting what the extension stores. Chromium counts it at the first write after the store
+# opens, by reading and serializing every stored value: uBlock Origin keeps its compiled lists
+# and filter cache there (about 70 MB), and writes at each start, so each start spent 0.7 s of
+# CPU on the extensions' storage sequence and held all of uBO's reads behind it, which kept uBO
+# from filtering for that long. getBytesInUse() and a write that checks the quota still count
+# it all then.
+--- a/extensions/browser/api/storage/settings_storage_quota_enforcer.cc
++++ b/extensions/browser/api/storage/settings_storage_quota_enforcer.cc
+@@ -114,6 +114,11 @@
+ 
+ ValueStore::WriteResult SettingsStorageQuotaEnforcer::Set(
+     WriteOptions options, const std::string& key, const base::Value& value) {
++  // dubna: a write with no quota to check doesn't count what is stored first,
++  // which reads and serializes all of it (uBlock Origin's 70 MB, at each start).
++  if ((options & IGNORE_QUOTA) && !usage_calculated_) {
++    return HandleResult(delegate_->Set(options, key, value));
++  }
+   LazyCalculateUsage();
+   size_t new_used_total = used_total_;
+   std::map<std::string, size_t> new_used_per_setting = used_per_setting_;
+@@ -142,6 +147,9 @@
+ ValueStore::WriteResult SettingsStorageQuotaEnforcer::Set(
+     WriteOptions options,
+     const base::DictValue& values) {
++  if ((options & IGNORE_QUOTA) && !usage_calculated_) {
++    return HandleResult(delegate_->Set(options, values));
++  }
+   LazyCalculateUsage();
+   size_t new_used_total = used_total_;
+   std::map<std::string, size_t> new_used_per_setting = used_per_setting_;

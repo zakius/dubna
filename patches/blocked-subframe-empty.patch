@@ -1,0 +1,19 @@
+# A subframe that a content blocker blocked (net::ERR_BLOCKED_BY_CLIENT: uBlock Origin cancels ad
+# iframes) commits an empty page instead of Chromium's error template. The template's HTML, CSS
+# and script cost about 30 M instructions per frame, in the error-page process Chromium starts
+# for them, and uBlock Origin hides blocked frames anyway. The frame still commits, with the
+# error's opaque origin and load event, so pages and uBO see the same frame as before.
+--- a/chrome/renderer/net/net_error_helper_core.cc
++++ b/chrome/renderer/net/net_error_helper_core.cc
+@@ -159,7 +159,10 @@
+     PrepareErrorPageForMainFrame(pending_error_page_info_.get(),
+                                  std::move(alternative_error_page_info),
+                                  error_html);
+-  } else if (error_html) {
++  } else if (error_html && error.reason() != net::ERR_BLOCKED_BY_CLIENT) {
++    // dubna: a subframe that a content blocker blocked gets an empty page, not
++    // the error template, which cost each ~30 M instructions in a process of
++    // its own (uBlock Origin then hides the frame).
+     delegate_->GenerateLocalizedErrorPage(
+         error, is_failed_post,
+         false /* No diagnostics dialogs allowed for subframes. */,
