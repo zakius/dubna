@@ -1,8 +1,8 @@
 {
- "date": "2026-12-11",
+ "date": "2026-12-13",
  "browser": "oganesson 159.0.8154.58 (Chromium 159.0.8154.58)",
- "passing": 55,
- "ported": 121,
+ "passing": 63,
+ "ported": 122,
  "total": 845,
  "tests": {
   "browser/components/extensions/test/browser/browser_ext_browserAction_click_types.js": {
@@ -18,7 +18,7 @@
   "browser/components/extensions/test/browser/browser_ext_browserAction_context.js": {
    "port": "firefox/browser_ext_browserAction_context.py",
    "passed": false,
-   "error": "FAIL: test_01_tab_switch_context (firefox.browser_ext_browserAction_context.BrowserActionContextTest.test_01_tab_switch_context): AssertionError: browser.test: Promise rejected, expecting rejection to match '/Invalid tab ID: 3735928559/', got 'TypeError: Error in invocation of browserAction.enable(o",
+   "error": "FAIL: test_01_tab_switch_context (firefox.browser_ext_browserAction_context.BrowserActionContextTest.test_01_tab_switch_context): AssertionError: browser.test: Promise rejected, expecting rejection to match '/Invalid tab ID: 3735928559/', got 'TypeError: Incorrect argument types for browserAction.en",
    "passing": [
     "test_04_badge_color_persistence",
     "test_08_navigation_clears_data"
@@ -223,10 +223,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_menus_activeTab.js": {
    "port": "firefox/browser_ext_menus_activeTab.py",
-   "passed": false,
-   "error": "FAIL: test_02_no_active_tab_for_current_tab (firefox.browser_ext_menus_activeTab.MenusActiveTabTest.test_02_no_active_tab_for_current_tab): AssertionError: browser.test: Promise rejected, expecting rejection to match '/Missing host permission for the tab/', got 'Error: Cannot access contents of the ",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_active_tab_for_tab_menu"
+    "test_01_active_tab_for_tab_menu",
+    "test_02_no_active_tab_for_current_tab"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_menus_capture_secondary_click.js": {
@@ -385,10 +386,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_pageAction_activeTab.js": {
    "port": "firefox/browser_ext_pageAction_activeTab.py",
-   "passed": false,
-   "error": "FAIL: test_02_middle_click_without_activeTab (firefox.browser_ext_pageAction_activeTab.PageActionActiveTabTest.test_02_middle_click_without_activeTab): AssertionError: browser.test: Promise rejected, expecting rejection to match '\"Missing host permission for the tab\"', got 'Error: Cannot access cont",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_middle_click_with_activeTab"
+    "test_01_middle_click_with_activeTab",
+    "test_02_middle_click_without_activeTab"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_pageAction_click_types.js": {
@@ -404,9 +406,10 @@
   },
   "browser/components/extensions/test/browser/browser_ext_pageAction_context.js": {
    "port": "firefox/browser_ext_pageAction_context.py",
-   "passed": false,
-   "error": "FAIL: test_01_tab_switch_context (firefox.browser_ext_pageAction_context.PageActionContextTest.test_01_tab_switch_context): AssertionError: browser.test: Promise rejected, expecting rejection to match '/Access denied for URL about:addons/', got 'Error: The specified popup path is invalid. Ensure it ",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_tab_switch_context",
     "test_02_multiple_windows",
     "test_03_navigation_clears_data"
    ]
@@ -549,18 +552,20 @@
   },
   "browser/components/extensions/test/browser/browser_ext_windows_create_cookieStoreId.js": {
    "port": "firefox/browser_ext_windows_create_cookieStoreId.py",
-   "passed": false,
-   "error": "FAIL: test_04_valid_cookieStoreId (firefox.browser_ext_windows_create_cookieStoreId.WindowsCreateCookieStoreIdTest.test_04_valid_cookieStoreId): AssertionError: browser.test: expected executeScript result for tab 0 (no explicit URL) - Expected: Missing host permission for the tab, Actual: Cannot acc",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_no_cookies_permission",
     "test_02_invalid_cookieStoreId",
-    "test_03_perma_private_browsing_mode"
+    "test_03_perma_private_browsing_mode",
+    "test_04_valid_cookieStoreId",
+    "test_05_cookieStoreId_and_tabId"
    ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_bookmarks.js": {
    "port": "firefox/test_ext_bookmarks.py",
    "passed": false,
-   "error": "FAIL: test_01_bookmarks (firefox.test_ext_bookmarks.BookmarksTest.test_01_bookmarks): AssertionError: browser.test: Promise rejected, expecting rejection to match '/Invalid value for property 'guid': \"not-a-bookmark-guid\"/', got 'Error: Bookmark id is invalid.': Expected error thrown when trying to ",
+   "error": "FAIL: test_01_bookmarks (firefox.test_ext_bookmarks.BookmarksTest.test_01_bookmarks): AssertionError: browser.test: Folder has the expected title - Expected: Other Bookmarks, Actual: Other bookmarks | Folder returned from getTree has the expected title - Expected: Other Bookmarks, Actual: Other book",
    "passing": [
     "test_02_get_recent_with_tag_and_query",
     "test_03_tree_with_empty_folder",
@@ -569,15 +574,21 @@
   },
   "browser/components/extensions/test/xpcshell/test_ext_manifest.js": {
    "port": "firefox/test_ext_manifest_browser.py",
-   "passed": false,
-   "error": "FAIL: test_01_manifest (firefox.test_ext_manifest_browser.ManifestBrowserTest.test_01_manifest): AssertionError: browser.test: Should have an error for {\"manifest_version\": 3, \"action\": {\"default_icon\": \"\"}}, got Extensions.loadUnpacked: {'code': -32600, 'message': \"Invalid value for 'default_icon'.",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_manifest",
+    "test_02_action_version",
+    "test_03_invalid_extended_function_keys"
+   ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_manifest_commands.js": {
    "port": "firefox/test_ext_manifest_commands.py",
-   "passed": false,
-   "error": "FAIL: test_01_manifest_commands (firefox.test_ext_manifest_commands.ManifestCommandsTest.test_01_manifest_commands): AssertionError: browser.test: The manifest error 'Extensions.loadUnpacked: {\\'code\\': -32600, \\'message\\': \"Invalid value for \\'commands[1].default\\': Shift+Y.\"}' must contain 'Error ",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_manifest_commands"
+   ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_menu_startup.js": {
    "port": "firefox/test_ext_menu_startup.py",
@@ -697,8 +708,10 @@
   "toolkit/components/extensions/test/mochitest/test_ext_pageAction_onClicked.html": {
    "port": "firefox/test_ext_pageAction_onClicked.py",
    "passed": false,
-   "error": "FAIL: test_01_pageAction_onClicked_and_inputHandling (firefox.test_ext_pageAction_onClicked.PageActionOnClickedTest.test_01_pageAction_onClicked_and_inputHandling): AssertionError: browser.test: Expected error when permissions.request rejects - Expected: This function must be called during a user ge",
-   "passing": []
+   "error": "FAIL: test_02_pageAction_onClicked_persistent_event (firefox.test_ext_pageAction_onClicked.PageActionOnClickedTest.test_02_pageAction_onClicked_persistent_event): AssertionError: browser.test: not handling user input by default",
+   "passing": [
+    "test_01_pageAction_onClicked_and_inputHandling"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_script_filenames.html": {
    "port": "firefox/test_ext_script_filenames_tabs.py",
@@ -759,9 +772,10 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentScripts_register.js": {
    "port": "firefox/test_ext_contentScripts_register.py",
-   "passed": false,
-   "error": "FAIL: test_01_contentscripts_register_css (firefox.test_ext_contentScripts_register.ContentScriptsRegisterTest.test_01_contentscripts_register_css): AssertionError: browser.test: Function threw, expecting error to match '/Unexpected property \"unknownParam\"/', got 'TypeError: Error in invocation of c",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_contentscripts_register_css",
     "test_02_contentscripts_unregister_on_context_unload",
     "test_03_contentscripts_register_js",
     "test_04_contentscripts_register_all_options",
@@ -821,7 +835,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://dkbcjgdmjdpiajcdmhcjjhaiohagenmm/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
+   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://dmlbhcohfcmiojabfkjflhmjdflamhjf/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
    "passing": [
     "test_01_setup",
     "test_04_cookies_background",
@@ -851,7 +865,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_validation.js": {
    "port": "firefox/test_ext_cookies_validation.py",
    "passed": false,
-   "error": "FAIL: test_01_do_test_invalid_cookies (firefox.test_ext_cookies_validation.CookiesValidationTest.test_01_do_test_invalid_cookies): AssertionError: browser.test: Unset name and value - correct exception - Expected: Failed to parse or set cookie named \"\"., Actual: Cookie with an empty name and an empt",
+   "error": "FAIL: test_01_do_test_invalid_cookies (firefox.test_ext_cookies_validation.CookiesValidationTest.test_01_do_test_invalid_cookies): AssertionError: browser.test: Invalid url and no domain",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_loadingPrincipal.js": {
@@ -899,12 +913,15 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_manifest.js": {
    "port": "firefox/test_ext_manifest.py",
    "passed": false,
-   "error": "FAIL: test_01_manifest (firefox.test_ext_manifest.ManifestTest.test_01_manifest): AssertionError: browser.test: Should have an error for \"\" - Actual: Extensions.loadUnpacked: {'code': -32600, 'message': \"Invalid value for 'icons'.\"} | Should have an error for \"\" - Actual: Extensions.loadUnpacked: {'",
+   "error": "FAIL: test_07_applications (firefox.test_ext_manifest.ManifestTest.test_07_applications): AssertionError: browser.test: got expected update URL - Expected: https://example.com/updates/, Actual:",
    "passing": [
+    "test_01_manifest",
     "test_02_manifest_warnings_on_unexpected_props",
     "test_03_mv2_scripting_permission_always_enabled",
     "test_04_mv3_scripting_permission_always_enabled",
     "test_05_name_too_long",
+    "test_06_simpler_version_format",
+    "test_08_applications_key_mv3",
     "test_09_bss_gecko_android",
     "test_10_non_gecko_bss_install",
     "test_11_gecko_bss_unrecognized_property",
@@ -1033,6 +1050,14 @@
     "test_07_storage_local_file_get_bytes_in_use"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_storage_quota_exceeded_errors.js": {
+   "port": "firefox/test_ext_storage_quota_exceeded_errors.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_storage_local_set_quota_exceeded_error"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_storage_session.js": {
    "port": "firefox/test_ext_storage_session.py",
    "passed": false,
@@ -1042,6 +1067,8 @@
     "test_03_storage_session_persistance",
     "test_04_storage_session_empty_events",
     "test_05_storage_session_contentscript",
+    "test_06_storage_session_quota_enforced_by_default",
+    "test_07_storage_session_quota_pref_true",
     "test_08_storage_session_getBytesInUse"
    ]
   },
@@ -1062,7 +1089,7 @@
   "toolkit/components/extensions/test/xpcshell/test_proxy_failover.js": {
    "port": "firefox/test_proxy_failover.py",
    "passed": false,
-   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://bgeicjabokjgeanaimknhnagaoka",
+   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://bjlhdhcbmminaljahjmamakodbfb",
    "passing": [
     "test_01_failover_content_direct",
     "test_02_failover_content"
