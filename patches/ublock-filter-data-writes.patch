@@ -4,7 +4,8 @@
 # filterData, the write lands in the old array and the bucket loses the filter's link. On
 # tennessine's lists, 6 `||host^` filters went missing at each rebuild without a selfie (the first
 # start after a list update), and the selfie then saved the engine without them. Upstream uBO has
-# the same code.
+# the same code. The engine's selfie version changes, so a selfie saved before the fix is rebuilt
+# once from the compiled lists, as after a list update.
 --- a/third_party/ublock/js/static-net-filtering.js
 +++ b/third_party/ublock/js/static-net-filtering.js
 @@ -2387,7 +2387,10 @@
@@ -31,3 +32,14 @@
          filterData[idata+2] = 0;                            // n
          filterData[idata+3] = 0;                            // $matchedUnit
          return idata;
+@@ -4480,7 +4485,9 @@
+ 
+ const StaticNetFilteringEngine = function() {
+     this.compilerVersion = '10';
+-    this.selfieVersion = '10';
++    // dubna: a selfie saved before the fixes above can lack filters the
++    // misplaced writes lost: rebuild once from the compiled lists.
++    this.selfieVersion = '10-dubna1';
+ 
+     this.MAX_TOKEN_LENGTH = MAX_TOKEN_LENGTH;
+     this.optimizeTaskId = undefined;
