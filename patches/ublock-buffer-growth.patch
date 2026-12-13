@@ -1,0 +1,42 @@
+# uBlock Origin rebuilds its network filtering engine from the compiled lists when its selfie is
+# gone (the first start after a list update), with its buffers starting small. The pattern trie's
+# buffer (biditrie.js) and the filter data (static-net-filtering.js) grew one page at a time,
+# copying everything each time: ~160 and ~50 growths, 550 and 100 ms before uBO was ready, while
+# it holds the network requests of every page. They now grow by half again; the trie's buffer
+# shrinks back when uBO writes its selfie, the filter data when it optimizes.
+--- a/third_party/ublock/js/static-net-filtering.js
++++ b/third_party/ublock/js/static-net-filtering.js
+@@ -492,7 +492,11 @@
+ let filterDataWritePtr = 2;
+ const filterDataGrow = len => {
+     if ( len <= filterData.length ) { return; }
+-    const newLen = roundToFilterDataPageSize(len);
++    // dubna: by half again, not to the next page, as each growth copies all
++    // of it (~50 times, 100 ms, when uBO rebuilds its engine at start).
++    const newLen = roundToFilterDataPageSize(
++        Math.max(len, filterData.length + (filterData.length >>> 1))
++    );
+     const newBuf = new Int32Array(newLen);
+     newBuf.set(filterData);
+     filterData = newBuf;
+--- a/third_party/ublock/js/biditrie.js
++++ b/third_party/ublock/js/biditrie.js
+@@ -828,11 +828,17 @@
+             this.buf32[CHAR0_SLOT]
+         );
+         const char1 = char0 + this.buf32[CHAR1_SLOT] - this.buf32[CHAR0_SLOT];
+-        const bufLen = Math.max(
++        let bufLen = Math.max(
+             roundToPageSize(char1 + charGrow),
+             this.buf8.length
+         );
+         if ( bufLen > this.buf8.length ) {
++            // dubna: by half again, not by the page needed, as each growth
++            // copies all of it (~160 times, 550 ms, when uBO rebuilds its
++            // engine at start); shrinkBuf() gives the rest back.
++            bufLen = roundToPageSize(
++                Math.max(bufLen, this.buf8.length + (this.buf8.length >>> 1))
++            );
+             this.reallocateBuf(bufLen);
+         }
+         if ( char0 !== this.buf32[CHAR0_SLOT] ) {
