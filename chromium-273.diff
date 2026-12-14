@@ -1,0 +1,27 @@
+--- a/chrome/browser/extensions/api/browsing_data/BUILD.gn
++++ b/chrome/browser/extensions/api/browsing_data/BUILD.gn
+@@ -33,7 +33,7 @@
+     "//services/network/public/mojom",
+     "//skia",
+ 
+-    # Firefox add-ons (dubna): the containers' local storage.
++    # Firefox add-ons (dubna): the containers' storage.
+     "//chrome/browser/containers:core",
+     "//components/prefs",
+   ]
+--- a/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
++++ b/chrome/browser/extensions/api/browsing_data/browsing_data_api.cc
+@@ -364,9 +364,10 @@
+ 
+   CHECK_EQ(pending_tasks_, 0, base::NotFatalUntil::M161);
+   pending_tasks_ = 1;
+-  extensions::RemoveFirefoxLocalStorage(*this, args(), remover, this, mode_,
+-                                       origins_, origin_type_mask_,
+-                                       removal_mask_, pending_tasks_);
++  extensions::RemoveFirefoxStores(*this, args(), remover, this, mode_, origins_,
++                                  firefox_hostnames_, remove_since_,
++                                  origin_type_mask_, removal_mask_,
++                                  pending_tasks_);
+   if (removal_mask_ & content::BrowsingDataRemover::DATA_TYPE_COOKIES &&
+       !firefox_hostnames_.empty()) {
+     pending_tasks_ += 1;
