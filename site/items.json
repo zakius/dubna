@@ -3699,6 +3699,16 @@
 "b": "og",
 "o": "oganesson",
 "a": "Tabs & windows",
+"p": "oganesson/ui/ntp-eager-render",
+"w": "The new tab page opens faster. Its shortcuts render in its first pass, code for parts Helium's page doesn't show loads after it, and the tab strip no longer waits for the page's first frame. Ctrl+T to the page's first paint went from about 85 to 73 ms.",
+"s": "on",
+"n": "",
+"own": 1
+},
+{
+"b": "og",
+"o": "oganesson",
+"a": "Tabs & windows",
 "p": "oganesson/ui/vertical-tab-strip-clicks",
 "w": "Middle-clicking empty space in the vertical tab strip opens a new tab, and clicks at the window edge reach the tabs.",
 "s": "on",
@@ -4479,6 +4489,48 @@
 "n": "",
 "own": 1,
 "t": "uBlock Origin's filter lists"
+},
+{
+"b": "both",
+"o": "dubna",
+"a": "Extensions & uBlock",
+"p": "dubna/patches/ublock-filter-data-writes",
+"w": "Fixes uBlock Origin losing a few filters when it rebuilds its blocking engine from its lists, as on the first start after a list update. It then saved its engine without them, so they stayed missing until the next update. Upstream uBlock Origin has the same bug.",
+"s": "on",
+"n": "",
+"own": 1,
+"t": "uBlock Origin keeps every filter"
+},
+{
+"b": "both",
+"o": "dubna",
+"a": "Extensions & uBlock",
+"p": "dubna/patches/ublock-buffer-growth",
+"w": "uBlock Origin rebuilds its blocking engine faster on the first start after a list update, while it holds back every page's requests. Its buffers now grow by half again at a time instead of a page at a time, and each growth copied all of them: over half a second in all.",
+"s": "on",
+"n": "",
+"own": 1
+},
+{
+"b": "both",
+"o": "dubna",
+"a": "Extensions & uBlock",
+"p": "dubna/patches/unlimited-storage-quota",
+"w": "Extensions with unlimited storage, uBlock Origin among them, no longer make the browser read and count everything they store at their first write after each start. For uBlock Origin's 70 MB that took 0.7 s, and uBlock Origin couldn't filter until it was done. Their storage is still counted when an extension asks how much it uses.",
+"s": "on",
+"n": "",
+"own": 1,
+"t": "uBlock Origin filters sooner at start"
+},
+{
+"b": "both",
+"o": "dubna",
+"a": "Extensions & uBlock",
+"p": "dubna/patches/blocked-subframe-empty",
+"w": "A frame that uBlock Origin or another content blocker blocked, such as an ad, gets an empty page instead of Chromium's error page, which took some 30 million instructions a frame in a process of its own. uBlock Origin hides those frames anyway, and pages see the same blocked frame as before.",
+"s": "on",
+"n": "",
+"own": 1
 },
 {
 "b": "both",
