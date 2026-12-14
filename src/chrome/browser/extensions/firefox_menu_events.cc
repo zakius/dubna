@@ -249,8 +249,9 @@ base::DictValue PageMenuInfo(const Extension& extension,
   return info;
 }
 
-// onShown's info in a menu of a tab or of an add-on's toolbar button, whose
-// only context is the menu's: the tab's page URL with the add-on's access.
+// onShown's info in a menu of a tab, of an add-on's toolbar button, of a
+// bookmark or in the Tools menu, whose only context is the menu's: the tab's
+// page URL with the add-on's access.
 base::DictValue BrowserMenuInfo(const Extension& extension,
                                std::string_view context,
                                content::WebContents* tab) {
@@ -258,7 +259,7 @@ base::DictValue BrowserMenuInfo(const Extension& extension,
   base::ListValue contexts;
   contexts.Append(context);
   // Firefox's "all" is the contexts of a page, and an action's.
-  if (context != "tab") {
+  if (context != "tab" && context != "bookmark" && context != "tools_menu") {
     contexts.Append("all");
   }
   info.Set("contexts", std::move(contexts));
@@ -618,6 +619,41 @@ void ContextMenuMatcher::FirefoxTabMenuShown(content::WebContents* tab) {
   for (const Extension* extension : OnShownListeners(browser_context_)) {
     SendOnShown(state, *extension, BrowserMenuInfo(*extension, "tab", tab),
                 extension_item_map_, tab);
+  }
+  AddAddOnsOfShownItems(state, extension_item_map_);
+}
+
+void ContextMenuMatcher::FirefoxBookmarkMenuShown(
+    const std::string& bookmark_id) {
+  // As in FirefoxPageMenuShown().
+  if (!firefox_menu_) {
+    return;
+  }
+  FirefoxMenuState& state = *firefox_menu_;
+  state.Open(browser_context_);
+  // A bookmark's menu has no tab (firefox_bookmark_menus.h).
+  for (const Extension* extension : OnShownListeners(browser_context_)) {
+    base::DictValue info =
+        BrowserMenuInfo(*extension, "bookmark", /*tab=*/nullptr);
+    info.Set("bookmarkId", bookmark_id);
+    SendOnShown(state, *extension, std::move(info), extension_item_map_,
+                /*tab=*/nullptr);
+  }
+  AddAddOnsOfShownItems(state, extension_item_map_);
+}
+
+void ContextMenuMatcher::FirefoxToolsMenuShown(
+    content::WebContents* active_tab) {
+  // As in FirefoxPageMenuShown().
+  if (!firefox_menu_) {
+    return;
+  }
+  FirefoxMenuState& state = *firefox_menu_;
+  state.Open(browser_context_);
+  for (const Extension* extension : OnShownListeners(browser_context_)) {
+    SendOnShown(state, *extension,
+                BrowserMenuInfo(*extension, "tools_menu", active_tab),
+                extension_item_map_, active_tab);
   }
   AddAddOnsOfShownItems(state, extension_item_map_);
 }

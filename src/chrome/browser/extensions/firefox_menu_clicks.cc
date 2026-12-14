@@ -8,6 +8,7 @@
 #include "chrome/browser/extensions/browser_window_util.h"
 #include "chrome/browser/extensions/context_menu_matcher.h"
 #include "chrome/browser/extensions/firefox_action_click.h"
+#include "chrome/browser/extensions/firefox_bookmark_menus.h"
 #include "chrome/browser/extensions/firefox_page_action_buttons.h"
 #include "chrome/browser/extensions/firefox_menu_view_types.h"
 #include "chrome/browser/extensions/menu_manager.h"
@@ -122,6 +123,11 @@ void AddFirefoxClickData(const Extension* extension,
     properties.Set("targetElementId", params.firefox_target_element_id);
   }
 
+  std::string bookmark_id = FirefoxBookmarkClickId(params);
+  if (!bookmark_id.empty()) {
+    properties.Set("bookmarkId", bookmark_id);
+  }
+
   if (!frame) {
     return;
   }
@@ -130,6 +136,12 @@ void AddFirefoxClickData(const Extension* extension,
   if (const char* view_type = FirefoxMenuViewType(web_contents)) {
     properties.Set("viewType", view_type);
   }
+}
+
+bool FirefoxClickWithoutTab(const Extension* extension,
+                            const base::DictValue& properties) {
+  return extension && IsFirefoxAddOn(*extension) &&
+         properties.FindString("bookmarkId");
 }
 
 bool ContextMenuMatcher::MiddleClickRuns(int command_id) const {

@@ -3,8 +3,10 @@
 # in their namespaces' schemas, builds them and registers their prefs. Firefox's
 # names for Chromium's APIs are aliases: browser.menus and the "menus" permission
 # are contextMenus. A Firefox add-on's Manifest V3 background page (background.scripts
-# or .page) runs as Manifest V2's does; runtime.getContexts() lists such a page as
-# the background. Of a Firefox add-on's backgrounds, the one Firefox picks runs,
+# or .page) runs as a Manifest V2 event page does, or as a persistent page when it
+# asks for webRequest; runtime.getContexts() lists such a page as the background. A
+# Firefox add-on's event page starts when the add-on loads after the browser's start,
+# and at the start when it has no lazy listeners (firefox_event_page.h). Of a Firefox add-on's backgrounds, the one Firefox picks runs,
 # with Firefox's warnings: a page over scripts, and a page or scripts over a
 # service worker unless background.preferred_environment puts "service_worker"
 # first; a background.type other than "classic" or "module" refuses the add-on
@@ -42,7 +44,7 @@
 # reads its result under show() and hide(), which a tab keeps also when it
 # equals the match.
 # menus.create and update take Firefox's icons (not shown) and its password,
-# bookmark and tools_menu contexts (the item shows in its other contexts).
+# bookmark and tools_menu contexts.
 # browserSettings is Firefox's, read-only: each setting is a types.ChromeSetting,
 # and the preference functions hand its key to firefox_browser_settings.cc.
 # So is privacy.network.peerConnectionEnabled, which is always true.
@@ -205,9 +207,15 @@
 # that holds the rest, which Chromium dropped (firefox_menu_items.cc). A click
 # there has the active tab's URL as its pageUrl (firefox_menu_events.cc).
 # menus.create and update take Firefox's icons, which the item shows
-# (firefox_menu_icons.h), and its password, bookmark and tools_menu contexts;
-# a password item shows on a password field, a bookmark or tools_menu one in
-# its other contexts.
+# (firefox_menu_icons.h), and its password, bookmark and tools_menu contexts.
+# A password item shows on a password field. A bookmark item
+# (MenuItem::FIREFOX_BOOKMARK) shows in a bookmark's menu, which builds it with
+# a FirefoxBookmarkMenu, and its click has the bookmarkId and no tab argument
+# (FirefoxClickWithoutTab() in MenuManager::ExecuteCommand();
+# firefox_bookmark_menus.h). A tools_menu item (MenuItem::FIREFOX_TOOLS_MENU)
+# shows in the Tools menu, desktop's app menu's More tools, which
+# ContextMenuMatcher fills and FirefoxToolsMenuShown() opens
+# (firefox_tools_menu.h).
 # menus.create and update take Firefox's viewTypes: a Firefox add-on's item
 # with them shows only in the menus of a page in those views, so in no tab's
 # or toolbar button's menu, and onClicked's info has the page's viewType, as
@@ -280,6 +288,10 @@
 # A Firefox add-on whose host permissions match every http and https URL runs
 # tabs.executeScript() with matchAboutBlank in a tab's top-level about:blank,
 # as in Firefox (firefox_top_level_about_blank.h).
+# An input event's user gesture in a Firefox add-on's background page ends
+# when its listeners return, as Firefox's withHandlingUserInput() does, so an
+# event page's own code after a waking event isn't user input
+# (firefox_event_gesture.h).
 # A Firefox add-on's cookies calls check the cookie store before the host
 # permission, and cookies.set() refuses with Firefox's errors: "Permission
 # denied to set cookie" and the cookie service's reason, which Chromium's
@@ -457,7 +469,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +308,35 @@ source_set("extensions") {
+@@ -265,6 +308,43 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -473,6 +485,14 @@
 +    # Firefox add-ons (dubna): Firefox's tab and action menus.
 +    "firefox_tab_menus.cc",
 +    "firefox_tab_menus.h",
++
++    # Firefox add-ons (dubna): Firefox's bookmark menus.
++    "firefox_bookmark_menus.cc",
++    "firefox_bookmark_menus.h",
++
++    # Firefox add-ons (dubna): Firefox's Tools menu.
++    "firefox_tools_menu.cc",
++    "firefox_tools_menu.h",
 +
 +    # Firefox add-ons (dubna): Firefox's menus viewTypes.
 +    "firefox_menu_view_types.cc",
@@ -493,7 +513,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +401,31 @@ source_set("extensions") {
+@@ -329,6 +409,31 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -525,7 +545,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +486,26 @@ source_set("extensions") {
+@@ -389,6 +494,26 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -552,7 +572,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +775,15 @@ source_set("extensions") {
+@@ -658,6 +783,15 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -568,7 +588,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +862,11 @@ source_set("extensions") {
+@@ -736,6 +870,11 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1800,7 +1820,7 @@
  void CommandService::UpdateExtensionSuggestedCommandPrefs(
 --- a/chrome/browser/extensions/context_menu_helpers.cc
 +++ b/chrome/browser/extensions/context_menu_helpers.cc
-@@ -154,6 +154,13 @@ MenuItem::ContextList GetContexts(
+@@ -154,6 +154,16 @@ MenuItem::ContextList GetContexts(
          // Not available for <webview>.
          contexts.Add(MenuItem::TAB);
          break;
@@ -1809,12 +1829,15 @@
 +        contexts.Add(MenuItem::FIREFOX_PASSWORD);
 +        break;
 +      case api::context_menus::ContextType::kBookmark:
++        contexts.Add(MenuItem::FIREFOX_BOOKMARK);
++        break;
 +      case api::context_menus::ContextType::kToolsMenu:
++        contexts.Add(MenuItem::FIREFOX_TOOLS_MENU);
 +        break;
        case api::context_menus::ContextType::kNone:
          NOTREACHED();
      }
-@@ -239,6 +246,11 @@ bool MenuItemMatchesParams(const content::ContextMenuParams& params,
+@@ -239,6 +249,11 @@ bool MenuItemMatchesParams(const content::ContextMenuParams& params,
                             const MenuItem* item) {
    bool match = ExtensionContextAndPatternMatch(params, item->contexts(),
                                                 item->target_url_patterns());
@@ -2042,7 +2065,7 @@
  
  // This class contains code that is shared between the various places where
  // context menu items added by the extension or app should be shown.
-@@ -70,6 +71,23 @@ class ContextMenuMatcher {
+@@ -70,6 +71,25 @@ class ContextMenuMatcher {
  
    void Clear();
  
@@ -2060,13 +2083,15 @@
 +  void FirefoxActionMenuShown(const Extension& extension,
 +                              content::WebContents* active_tab);
 +  void FirefoxTabMenuShown(content::WebContents* tab);
++  void FirefoxBookmarkMenuShown(const std::string& bookmark_id);
 +  void FirefoxMenuHidden();
 +  void FirefoxRefresh(const ExtensionId& extension_id);
++  void FirefoxToolsMenuShown(content::WebContents* active_tab);
 +
    // This function returns the top level context menu title of an extension
    // based on a printable selection text.
    std::u16string GetTopLevelContextMenuTitle(
-@@ -90,7 +108,24 @@ class ContextMenuMatcher {
+@@ -90,7 +110,24 @@ class ContextMenuMatcher {
    void ExecuteCommand(int command_id,
                        content::WebContents* web_contents,
                        content::RenderFrameHost* render_frame_host,
@@ -2092,7 +2117,7 @@
  
   private:
    friend class ExtensionContextMenuBrowserTest;
-@@ -112,12 +147,37 @@ class ContextMenuMatcher {
+@@ -112,12 +149,37 @@ class ContextMenuMatcher {
                                         int* index,
                                         bool is_action_menu_top_level);
  
@@ -2130,7 +2155,7 @@
    raw_ptr<content::BrowserContext, DanglingUntriaged> browser_context_;
    raw_ptr<ui::SimpleMenuModel, DanglingUntriaged> menu_model_;
    raw_ptr<ui::SimpleMenuModel::Delegate, DanglingUntriaged> delegate_;
-@@ -126,11 +186,20 @@ class ContextMenuMatcher {
+@@ -126,11 +188,20 @@ class ContextMenuMatcher {
  
    bool is_smart_text_selection_enabled_;
  
@@ -2578,7 +2603,14 @@
    properties.Set("editable", params.is_editable);
  
    // No tab info in a platform app.
-@@ -862,6 +933,12 @@ void MenuManager::DispatchClickEvents(
+@@ -857,11 +928,18 @@ void MenuManager::DispatchClickEvents(
+       args->data.Append(ExtensionTabUtil::CreateTabObject(
+                             web_contents, scrub_tab_behavior, extension)
+                             .ToValue());
+-    } else {
++    } else if (!FirefoxClickWithoutTab(extension, args->data[0].GetDict())) {
++      // Firefox add-ons (dubna): see FirefoxClickWithoutTab().
+       args->data.Append(base::Value(base::Value::Type::DICT));
      }
    }
  
@@ -2591,7 +2623,7 @@
    {
      // Dispatch to menu item's .onclick handler (this is the legacy API, from
      // before chrome.contextMenus.onClicked existed).
-@@ -937,9 +1014,11 @@ void MenuManager::SanitizeRadioListsInMenu(
+@@ -937,9 +1015,11 @@ void MenuManager::SanitizeRadioListsInMenu(
        }
      }
  
@@ -2604,7 +2636,7 @@
        (*i)->SetChecked(true);
  
      i = radio_run_iter;
-@@ -979,7 +1058,9 @@ void MenuManager::WriteToStorage(const Extension* extension,
+@@ -979,7 +1059,9 @@ void MenuManager::WriteToStorage(const Extension* extension,
    // |webview_instance_id| to be an invalid ID. It's possible for |extension| to
    // be null in the case that |webview_instance_id| is valid.
    CHECK(extension, base::NotFatalUntil::M161);
@@ -2615,7 +2647,7 @@
      return;
    }
  
-@@ -1007,6 +1088,11 @@ void MenuManager::WriteToStorageInternal(
+@@ -1007,6 +1089,11 @@ void MenuManager::WriteToStorageInternal(
    for (TestObserver& observer : observers_)
      observer.WillWriteToStorage(extension_key.extension_id);
  
@@ -2627,7 +2659,7 @@
    if (store_) {
      store_->SetExtensionValue(
          extension_key.extension_id, kContextMenusKey,
-@@ -1043,6 +1129,8 @@ void MenuManager::ReadFromStorage(const std::string& extension_id,
+@@ -1043,6 +1130,8 @@ void MenuManager::ReadFromStorage(const std::string& extension_id,
        AddContextItem(extension, std::move(item));
      }
    }
@@ -2636,7 +2668,7 @@
  
    for (TestObserver& observer : observers_)
      observer.DidReadFromStorage(extension_id);
-@@ -1050,6 +1138,12 @@ void MenuManager::ReadFromStorage(const std::string& extension_id,
+@@ -1050,6 +1139,12 @@ void MenuManager::ReadFromStorage(const std::string& extension_id,
  
  void MenuManager::OnExtensionLoaded(content::BrowserContext* browser_context,
                                      const Extension* extension) {
@@ -2649,7 +2681,7 @@
    if (store_ && BackgroundInfo::HasLazyContext(extension)) {
      store_->GetExtensionValue(
          extension->id(), kContextMenusKey,
-@@ -1062,6 +1156,12 @@ void MenuManager::OnExtensionUnloaded(content::BrowserContext* browser_context,
+@@ -1062,6 +1157,12 @@ void MenuManager::OnExtensionUnloaded(content::BrowserContext* browser_context,
                                        const Extension* extension,
                                        UnloadedExtensionReason reason) {
    MenuItem::ExtensionKey extension_key(extension->id());
@@ -2672,17 +2704,23 @@
  #include <vector>
  
  #include "base/gtest_prod_util.h"
-@@ -117,6 +118,9 @@ class MenuItem {
+@@ -117,6 +118,15 @@ class MenuItem {
      PAGE_ACTION = 2048,
      ACTION = 4096,
      TAB = 8192,
 +    // Firefox add-ons (dubna): Firefox's password context, a password field
 +    // (firefox_menu_items.h).
 +    FIREFOX_PASSWORD = 16384,
++    // Firefox add-ons (dubna): Firefox's bookmark context, a bookmark's or a
++    // folder's menu (firefox_bookmark_menus.h).
++    FIREFOX_BOOKMARK = 32768,
++    // Firefox add-ons (dubna): Firefox's tools_menu context, the Tools menu
++    // (firefox_tools_menu.h).
++    FIREFOX_TOOLS_MENU = 65536,
    };
  
    // An item can be only one of these types.
-@@ -195,6 +199,10 @@ class MenuItem {
+@@ -195,6 +205,10 @@ class MenuItem {
    const URLPatternSet& target_url_patterns() const {
      return target_url_patterns_;
    }
@@ -2693,7 +2731,7 @@
  
    // Simple mutator methods.
    void set_title(const std::string& new_title) { title_ = new_title; }
-@@ -209,6 +217,42 @@ class MenuItem {
+@@ -209,6 +223,42 @@ class MenuItem {
      target_url_patterns_ = patterns.Clone();
    }
  
@@ -2736,7 +2774,7 @@
    // Returns the title with any instances of %s replaced by `selection`. The
    // result will be no longer than `max_length`.
    std::u16string TitleWithReplacement(const std::u16string& selection,
-@@ -270,6 +314,9 @@ class MenuItem {
+@@ -270,6 +320,9 @@ class MenuItem {
    // In what contexts should the item be shown?
    ContextList contexts_;
  
@@ -2746,7 +2784,7 @@
    // If this item is a child of another item, the unique id of its parent. If
    // this is a top-level item with no parent, this will be NULL.
    std::unique_ptr<Id> parent_id_;
-@@ -284,6 +331,17 @@ class MenuItem {
+@@ -284,6 +337,17 @@ class MenuItem {
  
    // Any children this item may have.
    OwnedList children_;
@@ -2764,7 +2802,7 @@
  };
  
  // This class keeps track of menu items added by extensions.
-@@ -372,7 +430,9 @@ class MenuManager : public ProfileObserver,
+@@ -372,7 +436,9 @@ class MenuManager : public ProfileObserver,
                        content::WebContents* web_contents,
                        content::RenderFrameHost* render_frame_host,
                        const content::ContextMenuParams& params,
@@ -4013,10 +4051,10 @@
              "description": "Applies to the context menu of a tab in the tab strip."
 +          },
 +          // Firefox add-ons (dubna): Firefox's contexts. password is a
-+          // password field (MenuItem::FIREFOX_PASSWORD). This browser doesn't
-+          // offer bookmark (a bookmark) and tools_menu (the Tools menu) yet:
-+          // they are accepted so that the item is created, and it shows in
-+          // its other contexts.
++          // password field (MenuItem::FIREFOX_PASSWORD), bookmark a
++          // bookmark's or a folder's menu (MenuItem::FIREFOX_BOOKMARK) and
++          // tools_menu the Tools menu (MenuItem::FIREFOX_TOOLS_MENU), on
++          // desktop the app menu's More tools.
 +          {
 +            "name": "password",
 +            "firefox_only": true,
@@ -4678,7 +4716,7 @@
    // throughout the navigation.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -303,6 +303,19 @@ source_set("browser_sources") {
+@@ -303,6 +303,21 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -4692,6 +4730,8 @@
 +    "firefox_content_script_stores.h",
 +    "firefox_document_id.cc",
 +    "firefox_document_id.h",
++    "firefox_event_page.cc",
++    "firefox_event_page.h",
 +    "firefox_function_errors.cc",
 +    "firefox_function_errors.h",
 +    "firefox_page_action.cc",
@@ -5847,6 +5887,35 @@
    PermissionSet new_permissions(std::move(new_apis), ManifestPermissionSet(),
                                  new_hosts.Clone(), new_hosts.Clone());
    permissions_data->UpdateTabSpecificPermissions(tab_id_, new_permissions);
+--- a/extensions/browser/process_manager.cc
++++ b/extensions/browser/process_manager.cc
+@@ -44,6 +44,7 @@
+ #include "extensions/browser/extension_system.h"
+ #include "extensions/browser/extension_util.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_event_page.h"
+ #include "extensions/browser/lazy_context_id.h"
+ #include "extensions/browser/lazy_context_task_queue.h"
+ #include "extensions/browser/process_manager_delegate.h"
+@@ -650,6 +651,9 @@ void ProcessManager::OnExtensionLoaded(BrowserContext* browser_context,
+   if (ExtensionSystem::Get(browser_context)->ready().is_signaled()) {
+     // The extension system is ready, so create the background host.
+     CreateBackgroundHostForExtensionLoad(this, extension);
++    // Firefox add-ons (dubna): Firefox starts an event page when the add-on
++    // loads after the browser's start (firefox_event_page.h).
++    StartFirefoxEventPageOnLoad(*this, *extension);
+   }
+ }
+ 
+@@ -668,6 +672,8 @@ void ProcessManager::CreateStartupBackgroundHosts() {
+   for (const scoped_refptr<const Extension>& extension :
+            extension_registry_->enabled_extensions()) {
+     CreateBackgroundHostForExtensionLoad(this, extension.get());
++    // Firefox add-ons (dubna): see firefox_event_page.h.
++    StartFirefoxEventPageAtStartup(*this, *extension);
+     for (auto& observer : observer_list_)
+       observer.OnBackgroundHostStartup(extension.get());
+   }
 --- a/extensions/browser/sandboxed_unpacker.cc
 +++ b/extensions/browser/sandboxed_unpacker.cc
 @@ -59,6 +59,8 @@
@@ -6712,16 +6781,17 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/permissions_parser.h"
  #include "extensions/common/permissions/api_permission_set.h"
-@@ -140,6 +142,19 @@ bool BackgroundInfo::Parse(Extension* extension, std::u16string* error) {
+@@ -140,6 +142,20 @@ bool BackgroundInfo::Parse(Extension* extension, std::u16string* error) {
      return false;
    }
  
-+  // Firefox add-ons (dubna): Firefox runs one of the manifest's backgrounds
-+  // (firefox_background.h). Only a Firefox add-on has a background page in
-+  // Manifest V3.
++  // Firefox add-ons (dubna): Firefox runs one of the manifest's backgrounds,
++  // in Manifest V3 as an event page (firefox_background.h). Only a Firefox
++  // add-on has a background page in Manifest V3.
 +  if (IsFirefoxAddOn(*extension)) {
 +    if (!PickFirefoxBackground(extension, background_url_, background_scripts_,
-+                               background_service_worker_script_url_, error)) {
++                               background_service_worker_script_url_,
++                               is_persistent_, error)) {
 +      return false;
 +    }
 +  } else if (extension->manifest_version() >= 3) {
@@ -6732,7 +6802,7 @@
    int background_solution_sum =
        (background_url_.is_valid() ? 1 : 0) +
        (!background_scripts_.empty() ? 1 : 0) +
-@@ -328,6 +343,14 @@ bool BackgroundInfo::LoadBackgroundPersistent(const Extension* extension,
+@@ -328,6 +344,14 @@ bool BackgroundInfo::LoadBackgroundPersistent(const Extension* extension,
      return false;
    }
    is_persistent_ = background_persistent->GetBool();
@@ -7099,7 +7169,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +280,33 @@ source_set("renderer") {
+@@ -244,6 +280,38 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -7130,10 +7200,15 @@
 +    # Firefox add-ons (dubna): scripts in a top-level about:blank.
 +    "firefox_top_level_about_blank.cc",
 +    "firefox_top_level_about_blank.h",
++
++    # Firefox add-ons (dubna): an input event's user gesture ends with its
++    # listeners.
++    "firefox_event_gesture.cc",
++    "firefox_event_gesture.h",
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +352,12 @@ source_set("renderer") {
+@@ -289,6 +357,12 @@ source_set("renderer") {
      ]
    }
  
@@ -7714,16 +7789,17 @@
  }  // namespace extensions
 --- a/extensions/renderer/dispatcher.cc
 +++ b/extensions/renderer/dispatcher.cc
-@@ -79,6 +79,8 @@
+@@ -79,6 +79,9 @@
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/extensions_renderer_api_provider.h"
  #include "extensions/renderer/extensions_renderer_client.h"
 +#include "extensions/renderer/firefox_browser_style.h"
++#include "extensions/renderer/firefox_event_gesture.h"
 +#include "extensions/renderer/firefox_manifest_svg_icons.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/isolated_world_manager.h"
  #include "extensions/renderer/module_system.h"
-@@ -442,6 +444,10 @@ void Dispatcher::DidCreateScriptContext(
+@@ -442,6 +445,10 @@ void Dispatcher::DidCreateScriptContext(
    RequireGuestViewModules(context);
  #endif
  
@@ -7734,7 +7810,7 @@
    const base::TimeDelta elapsed = base::TimeTicks::Now() - start_time;
    switch (context->context_type()) {
      case mojom::ContextType::kUnspecified:
-@@ -864,6 +870,9 @@ void Dispatcher::DidCreateDocumentElement(blink::WebLocalFrame* frame) {
+@@ -864,6 +871,9 @@ void Dispatcher::DidCreateDocumentElement(blink::WebLocalFrame* frame) {
              IDR_EXTENSION_CSS);
      frame->GetDocument().InsertStyleSheet(WebString::FromUtf8(extension_css));
    }
@@ -7744,6 +7820,16 @@
  }
  
  void Dispatcher::RunScriptsAtDocumentStart(content::RenderFrame* render_frame) {
+@@ -1310,6 +1320,9 @@ void Dispatcher::DispatchEvent(mojom::DispatchEventParamsPtr params,
+   CHECK(event_args);
+   DispatchEventHelper(*params->host_id, params->event_name, event_args->data,
+                       std::move(params->filtering_info));
++  // Firefox add-ons (dubna): the user gesture ends with the listeners
++  // (firefox_event_gesture.h).
++  EndFirefoxEventGesture(*params, event_has_listener_in_background_context);
+   std::move(callback).Run(event_has_listener_in_background_context);
+ }
+ 
 --- a/extensions/renderer/native_extension_bindings_system.cc
 +++ b/extensions/renderer/native_extension_bindings_system.cc
 @@ -45,10 +45,15 @@
