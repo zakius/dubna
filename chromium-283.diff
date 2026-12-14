@@ -1,0 +1,37 @@
+--- a/extensions/renderer/BUILD.gn
++++ b/extensions/renderer/BUILD.gn
+@@ -356,6 +356,11 @@
+   sources += [
+     "bindings/firefox_argument_errors.cc",
+     "bindings/firefox_argument_errors.h",
++
++    # Firefox add-ons (dubna): Firefox's error for an action's tab ID over 32
++    # bits.
++    "bindings/firefox_action_tab_ids.cc",
++    "bindings/firefox_action_tab_ids.h",
+   ]
+ 
+   if (enable_pdf) {
+--- a/extensions/renderer/bindings/api_binding.cc
++++ b/extensions/renderer/bindings/api_binding.cc
+@@ -24,6 +24,7 @@
+ #include "extensions/renderer/bindings/api_type_reference_map.h"
+ #include "extensions/renderer/bindings/binding_access_checker.h"
+ #include "extensions/renderer/bindings/declarative_event.h"
++#include "extensions/renderer/bindings/firefox_action_tab_ids.h"
+ #include "extensions/renderer/bindings/firefox_invocation_errors.h"
+ #include "gin/arguments.h"
+ #include "gin/per_context_data.h"
+@@ -619,6 +620,12 @@
+ 
+   v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
+ 
++  // Firefox add-ons (dubna): firefox_action_tab_ids.h.
++  if (RefuseFirefoxActionTabId(context, name, *signature, argument_list,
++                               *request_handler_, *arguments)) {
++    return;
++  }
++
+   bool invalid_invocation = false;
+   v8::Local<v8::Function> custom_callback;
+   binding::ResultModifierFunction result_modifier;
