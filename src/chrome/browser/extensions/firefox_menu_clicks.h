@@ -43,12 +43,21 @@ bool RunFirefoxMenuCommand(const Extension* extension,
 // or a toolbar button's menu has no frame and no viewType. Its
 // `targetElementId`, for an add-on with Firefox's menus permission, is the
 // ID of the element that a page's menu opened on, which
-// menus.getTargetElement takes (firefox_menu_target.h).
+// menus.getTargetElement takes (firefox_menu_target.h). Its `bookmarkId`, in
+// a bookmark's menu, is the bookmark's (firefox_bookmark_menus.h).
 void AddFirefoxClickData(const Extension* extension,
                          content::RenderFrameHost* frame,
                          const content::ContextMenuParams& params,
                          int event_flags,
                          base::DictValue& properties);
+
+// Whether onClicked gets no tab argument for a click without a tab, where
+// Chromium gives an empty object: a click on a Firefox add-on's item in a
+// bookmark's menu (firefox_bookmark_menus.h), whose listener gets an
+// undefined tab, as in Firefox. `properties` is onClicked's info, with the
+// bookmarkId that AddFirefoxClickData() set.
+bool FirefoxClickWithoutTab(const Extension* extension,
+                            const base::DictValue& properties);
 
 }  // namespace extensions
 

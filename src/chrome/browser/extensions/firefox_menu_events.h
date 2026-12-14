@@ -21,9 +21,10 @@ class ContextMenuMatcher;
 // Firefox add-ons (dubna's webextensions/README.md): menus.onShown,
 // menus.onHidden and menus.refresh(), as Firefox's ext-menus.js has them.
 // Chromium has none of the three. A menu that shows extension items (a
-// page's context menu, an add-on's toolbar button's menu and a tab's menu)
-// tells its ContextMenuMatcher where it put them, when it opens and when it
-// closes (ContextMenuMatcher::FirefoxItemsAppended() and the others).
+// page's context menu, an add-on's toolbar button's menu, a tab's menu, a
+// bookmark's menu and the Tools menu, firefox_tools_menu.h) tells its
+// ContextMenuMatcher where it put them, when it opens and when it closes
+// (ContextMenuMatcher::FirefoxItemsAppended() and the others).
 //
 // As the menu opens, onShown goes to each Firefox add-on that listens to it,
 // or in an action menu to the action's add-on only, with the IDs of its items
