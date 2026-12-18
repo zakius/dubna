@@ -1,18 +1,20 @@
 {
- "date": "2026-12-14",
- "browser": "oganesson 159.0.8154.58 (Chromium 159.0.8154.58)",
- "passing": 63,
- "ported": 122,
- "total": 845,
+ "date": "2026-12-18",
+ "browser": "oganesson 159.0.8154.107 (Chromium 159.0.8154.107)",
+ "passing": 70,
+ "ported": 130,
+ "total": 844,
  "tests": {
   "browser/components/extensions/test/browser/browser_ext_browserAction_click_types.js": {
    "port": "firefox/browser_ext_browserAction_click_types.py",
-   "passed": false,
-   "error": "FAIL: test_03_clickData_MV3 (firefox.browser_ext_browserAction_click_types.BrowserActionClickTypesTest.test_03_clickData_MV3): AssertionError: timed out after 30s waiting for the event page to stop",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_clickData_MV2",
     "test_02_clickData_MV2_eventpage",
-    "test_04_clickData_reset_MV2"
+    "test_03_clickData_MV3",
+    "test_04_clickData_reset_MV2",
+    "test_05_clickData_reset_MV3"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_context.js": {
@@ -110,13 +112,20 @@
   "browser/components/extensions/test/browser/browser_ext_contextMenus.js": {
    "port": "firefox/browser_ext_contextMenus.py",
    "passed": false,
-   "error": "FAIL: test_bookmark_contextmenu (firefox.browser_ext_contextMenus.ContextMenusTest.test_bookmark_contextmenu): AssertionError: 0 != 1 : the menu has the add-on's item",
+   "error": "FAIL: test_bookmark_sidebar_contextmenu (firefox.browser_ext_contextMenus.ContextMenusTest.test_bookmark_sidebar_contextmenu): AssertionError: 'Get bookmark' not found in ['Open in new tab', 'Open in new window', 'Open in split view', 'Open in Incognito window', 'Edit…', 'Move to All Bookmarks', 'De",
    "passing": [
     "test_01",
     "test_02",
     "test_bookmark_context_requires_permission",
+    "test_bookmark_contextmenu",
     "test_remove_all_with_two_extensions"
    ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_contextMenus_bookmarks.js": {
+   "port": "firefox/browser_ext_contextMenus_bookmarks.py",
+   "passed": false,
+   "error": "FAIL: test_bookmark_sidebar_contextmenu (firefox.browser_ext_contextMenus_bookmarks.ContextMenusBookmarksTest.test_bookmark_sidebar_contextmenu): AssertionError: 'Test Context Entry' not found in ['Open in new tab', 'Open in new window', 'Open in Incognito window', 'Open in new tab group'] : Extensi",
+   "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_contextMenus_checkboxes.js": {
    "port": "firefox/browser_ext_contextMenus_checkboxes.py",
@@ -197,14 +206,16 @@
   },
   "browser/components/extensions/test/browser/browser_ext_menus.js": {
    "port": "firefox/browser_ext_menus.py",
-   "passed": false,
-   "error": "FAIL: test_03_bookmark_context_menu (firefox.browser_ext_menus.MenusTest.test_03_bookmark_context_menu): AssertionError: timed out after 30s waiting for the message 'hello'; the add-ons logged: []",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_permissions",
     "test_02_action_context_menus",
+    "test_03_bookmark_context_menu",
     "test_04_tab_context_menu",
     "test_05_onclick_frameid",
-    "test_06_multiple_contexts_init"
+    "test_06_multiple_contexts_init",
+    "test_07_tools_menu"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_menus_accesskey.js": {
@@ -254,7 +265,7 @@
   "browser/components/extensions/test/browser/browser_ext_menus_event_order.js": {
    "port": "firefox/browser_ext_menus_event_order.py",
    "passed": false,
-   "error": "FAIL: test_01_menus_click_event_sequence (firefox.browser_ext_menus_event_order.MenusEventOrderTest.test_01_menus_click_event_sequence): AssertionError: [] is not true : Tools menu item should exist",
+   "error": "FAIL: test_01_menus_click_event_sequence (firefox.browser_ext_menus_event_order.MenusEventOrderTest.test_01_menus_click_event_sequence): AssertionError: browser.test: Expected order of menus events - Expected: ['onShown', 'onclick parameter of page menu item', 'onHidden'], Actual: ['onShown', 'onHid",
    "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_menus_eventpage.js": {
@@ -283,6 +294,7 @@
     "test_07_show_hide_browserAction_popup",
     "test_08_show_hide_browserAction_popup_v3",
     "test_09_show_hide_tab",
+    "test_11_show_hide_tools_menu",
     "test_12_show_hide_page",
     "test_13_show_hide_frame",
     "test_14_show_hide_password",
@@ -295,17 +307,20 @@
   },
   "browser/components/extensions/test/browser/browser_ext_menus_incognito.js": {
    "port": "firefox/browser_ext_menus_incognito.py",
-   "passed": false,
-   "error": "FAIL: test_01_no_show_hide_for_private_window (firefox.browser_ext_menus_incognito.MenusIncognitoTest.test_01_no_show_hide_for_private_window): AssertionError: browser.test: menu exists not_allowed | menu exists spanning_allowed | expected events received for fefhfigkjpgbmnnmlmocjdmpoacmbfji. - Expe",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_no_show_hide_for_private_window"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_menus_refresh.js": {
    "port": "firefox/browser_ext_menus_refresh.py",
-   "passed": false,
-   "error": "FAIL: test_03_refresh_menus_with_tools_menu (firefox.browser_ext_menus_refresh.MenusRefreshTest.test_03_refresh_menus_with_tools_menu): AssertionError: unexpectedly None : expected label: an item labelled 'first'",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_refresh_menus_with_browser_action",
     "test_02_refresh_menus_with_tab",
+    "test_03_refresh_menus_with_tools_menu",
     "test_04_refresh_menus_with_page",
     "test_05_refresh_without_menus_at_onShown",
     "test_06_refresh_without_onShown",
@@ -615,6 +630,14 @@
    "error": "ERROR: test_01_on_updated (firefox.browser_ext_themes_static_onUpdated.ThemesStaticOnUpdatedTest.test_01_on_updated): RuntimeError: Extensions.loadUnpacked: {'code': -32600, 'message': 'Invalid value for theme colors - colors must be integers'}",
    "passing": []
   },
+  "toolkit/components/extensions/test/browser/browser_ext_webNavigation_eventpage.js": {
+   "port": "firefox/browser_ext_webNavigation_eventpage.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webnav_test_eventpage"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_browserAction_getUserSettings.html": {
    "port": "firefox/test_ext_browserAction_getUserSettings.py",
    "passed": true,
@@ -707,10 +730,11 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_pageAction_onClicked.html": {
    "port": "firefox/test_ext_pageAction_onClicked.py",
-   "passed": false,
-   "error": "FAIL: test_02_pageAction_onClicked_persistent_event (firefox.test_ext_pageAction_onClicked.PageActionOnClickedTest.test_02_pageAction_onClicked_persistent_event): AssertionError: browser.test: not handling user input by default",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_pageAction_onClicked_and_inputHandling"
+    "test_01_pageAction_onClicked_and_inputHandling",
+    "test_02_pageAction_onClicked_persistent_event"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_script_filenames.html": {
@@ -835,7 +859,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://kmadflkcfibmbpbpjahjfpnekoblkldg/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
+   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://bolelkbdbdgkhoemikihdagbigfncgjn/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
    "passing": [
     "test_01_setup",
     "test_04_cookies_background",
@@ -884,6 +908,60 @@
    "passing": [
     "test_01_android",
     "test_07_requires_proxy"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_downloads_eventpage.js": {
+   "port": "firefox/test_ext_downloads_eventpage.py",
+   "passed": false,
+   "error": "FAIL: test_02_downloads_event_page (firefox.test_ext_downloads_eventpage.DownloadsEventPageTest.test_02_downloads_event_page): AssertionError: '[\"onChanged\", \"onChanged\"]' != '[]'",
+   "passing": [
+    "test_01_setup"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_eventpage_idle.js": {
+   "port": "firefox/test_ext_eventpage_idle.py",
+   "passed": false,
+   "error": "FAIL: test_01_eventpage_idle (firefox.test_ext_eventpage_idle.EventPageIdleTest.test_01_eventpage_idle): AssertionError: timed out after 30s waiting for the message 'allowPopupsForUserEvents'; the add-ons logged: []",
+   "passing": [
+    "test_02_eventpage_runtime_parentApiCall_resets_timeout",
+    "test_04_persistent_background_reset_idle",
+    "test_05_eventpage_runtime_onSuspend_timeout",
+    "test_06_eventpage_runtime_onSuspend_reject",
+    "test_08_terminateBackground_after_extension_hasShutdown",
+    "test_09_wakeupBackground_after_extension_hasShutdown",
+    "test_10_mv2_suspend_shutdown_race",
+    "test_11_mv3_suspend_shutdown_race",
+    "test_15_reset_idle_while_stopped_is_ignored"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_eventpage_messaging.js": {
+   "port": "firefox/test_ext_eventpage_messaging.py",
+   "passed": false,
+   "error": "FAIL: test_01_runtime_onMessage_cancels_suspend (firefox.test_ext_eventpage_messaging.EventPageMessagingTest.test_01_runtime_onMessage_cancels_suspend): AssertionError: timed out after 30s waiting for the message 'FINAL_SUSPEND'; the add-ons logged: []",
+   "passing": []
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_eventpage_messaging_wakeup.js": {
+   "port": "firefox/test_ext_eventpage_messaging_wakeup.py",
+   "passed": false,
+   "error": "FAIL: test_02_connect_without_onConnect (firefox.test_ext_eventpage_messaging_wakeup.EventPageMessagingWakeupTest.test_02_connect_without_onConnect): AssertionError: browser.test: connect() without onConnect should disconnect port with an error - Expected: Could not establish connection. Receiving e",
+   "passing": [
+    "test_01_sendMessage_without_onMessage"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_eventpage_settings.js": {
+   "port": "firefox/test_ext_eventpage_settings.py",
+   "passed": false,
+   "error": "FAIL: test_02_browser_settings (firefox.test_ext_eventpage_settings.EventPageSettingsTest.test_02_browser_settings): AssertionError: timed out after 30s waiting for the message 'cacheEnabled'; the add-ons logged: []",
+   "passing": [
+    "test_01_setup"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_eventpage_warning.js": {
+   "port": "firefox/test_ext_eventpage_warning.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_eventpages"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_i18n.js": {
@@ -1089,7 +1167,7 @@
   "toolkit/components/extensions/test/xpcshell/test_proxy_failover.js": {
    "port": "firefox/test_proxy_failover.py",
    "passed": false,
-   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://bcjejpmdkleedkgppolhmbbbdeja",
+   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://ednidfpnmkplfoknofhdbehgjnbk",
    "passing": [
     "test_01_failover_content_direct",
     "test_02_failover_content"
