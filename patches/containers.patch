@@ -155,20 +155,22 @@
  ContentPlatformSpecificTabData::~ContentPlatformSpecificTabData() = default;
 --- a/content/browser/browsing_instance.cc
 +++ b/content/browser/browsing_instance.cc
-@@ -78,8 +78,12 @@ scoped_refptr<SiteInstanceImpl> BrowsingInstance::GetSiteInstanceForURL(
-   // Some URLs should leave the SiteInstance's site unassigned, though if
-   // `instance` is for a guest, we should always set the site to ensure that it
-   // carries guest information contained within SiteInfo.
+@@ -87,6 +87,15 @@ scoped_refptr<SiteInstanceImpl> BrowsingInstance::GetSiteInstanceForURL(
+     }
+   }
+ 
 +  // A container's SiteInstance always gets its site too (dubna's
 +  // containers.patch): unassigned, its SiteInfo would have the default
 +  // partition, and a container tab's about:blank, with the next page the tab
-+  // loads, would leave the container.
-   if (SiteInstanceImpl::ShouldAssignSiteForUrlInfo(url_info) ||
--      isolation_context_.is_guest()) {
-+      isolation_context_.is_guest() || is_fixed_storage_partition_) {
-     if (base::FeatureList::IsEnabled(features::kPrecomputeSiteInfo)) {
-       instance->SetSiteInfoAndOriginalUrl(site_info, url_info.url);
-     } else {
++  // loads, would leave the container. Helium's Brave containers, which only
++  // oganesson carries, already assign it above.
++  if (is_fixed_storage_partition_ && !instance->HasSite()) {
++    instance->SetSite(url_info);
++  }
++
+   // Add the new SiteInstance to `group`, if it exists.
+   if (creation_group) {
+     creation_group->AddSiteInstance(instance.get());
 --- a/content/browser/notifications/notification_event_dispatcher_impl.cc
 +++ b/content/browser/notifications/notification_event_dispatcher_impl.cc
 @@ -18,6 +18,7 @@
