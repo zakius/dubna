@@ -6,12 +6,14 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/base64.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/memory/weak_ptr.h"
@@ -32,8 +34,10 @@
 #include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_registrar.h"
 #include "extensions/browser/extension_registry.h"
+#include "extensions/browser/extensions_browser_client.h"
 #include "extensions/browser/install/crx_install_error.h"
 #include "extensions/browser/install_prompt_data.h"
+#include "extensions/browser/install_tracker.h"
 #include "extensions/browser/load_error_reporter.h"
 #include "extensions/browser/zipfile_installer.h"
 #include "extensions/common/constants.h"
@@ -199,8 +203,29 @@ std::optional<std::u16string> UnsignedOverVerified(
   return l10n_util::GetStringUTF16(IDS_FIREFOX_XPI_UNSIGNED_OVER_VERIFIED);
 }
 
+// Counts as an install in progress until the returned runner goes away.
+// ExtensionGarbageCollector, 30 seconds after the profile's extensions are
+// ready, deletes every folder next to the unpacked add-ons that isn't an
+// installed one's, except while an install is in progress, and CrxInstaller
+// reports one only once the .xpi is unzipped there.
+base::ScopedClosureRunner HoldGarbageCollection(Profile* profile) {
+  ExtensionsBrowserClient::Get()->GetInstallTracker(profile)->OnBeginCrxInstall(
+      ExtensionId());
+  return base::ScopedClosureRunner(base::BindOnce(
+      [](base::WeakPtr<Profile> profile) {
+        if (profile) {
+          ExtensionsBrowserClient::Get()
+              ->GetInstallTracker(profile.get())
+              ->OnFinishCrxInstall(base::FilePath(), ExtensionId(),
+                                   /*extension=*/nullptr, /*success=*/false);
+        }
+      },
+      profile->GetWeakPtr()));
+}
+
 void InstallUnzipped(scoped_refptr<CrxInstaller> installer,
                      base::WeakPtr<Profile> profile,
+                     base::ScopedClosureRunner hold_garbage_collection,
                      const base::FilePath& xpi,
                      const base::FilePath& unzip_dir,
                      base::expected<CheckedXpi, std::u16string> checked) {
@@ -245,6 +270,7 @@ void InstallUnzipped(scoped_refptr<CrxInstaller> installer,
 
 void OnUnzipped(scoped_refptr<CrxInstaller> installer,
                 base::WeakPtr<Profile> profile,
+                base::ScopedClosureRunner hold_garbage_collection,
                 const base::FilePath& xpi,
                 const base::FilePath& unzip_dir,
                 const std::string& error) {
@@ -257,7 +283,8 @@ void OnUnzipped(scoped_refptr<CrxInstaller> installer,
   }
   GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(
       FROM_HERE, base::BindOnce(&CheckXpi, unzip_dir),
-      base::BindOnce(&InstallUnzipped, installer, profile, xpi, unzip_dir));
+      base::BindOnce(&InstallUnzipped, installer, profile,
+                     std::move(hold_garbage_collection), xpi, unzip_dir));
 }
 
 // As for a .crx: not a file the user chose to save ("Save link as"). And only
@@ -317,7 +344,8 @@ bool InstallXpiDownload(Profile* profile, const download::DownloadItem& item) {
   // install moves it into the install directory.
   ZipFileInstaller::Create(
       GetExtensionFileTaskRunner(),
-      base::BindOnce(&OnUnzipped, installer, profile->GetWeakPtr()))
+      base::BindOnce(&OnUnzipped, installer, profile->GetWeakPtr(),
+                     HoldGarbageCollection(profile)))
       ->InstallZipFileToUnpackedExtensionsDir(
           item.GetFullPath(),
           ExtensionRegistrar::Get(profile)->unpacked_install_directory());
