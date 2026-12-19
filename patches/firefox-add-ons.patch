@@ -302,6 +302,8 @@
 # such as 'Unexpected property "x"' (firefox_argument_errors.h), and a write
 # over a storage area's quota rejects with Firefox's "QuotaExceededError: ..."
 # (firefox_storage_errors.h).
+# A Firefox add-on's action call with a tab ID over 32 bits gets Firefox's
+# "Invalid tab ID: <id>" from the renderer (firefox_action_tab_ids.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -7112,7 +7114,7 @@
                                               ContentScriptType::kCss, error)) {
 --- a/extensions/renderer/BUILD.gn
 +++ b/extensions/renderer/BUILD.gn
-@@ -17,6 +17,10 @@ source_set("renderer") {
+@@ -17,6 +17,10 @@
      "activity_log_converter_strategy.h",
      "api/context_menus_custom_bindings.cc",
      "api/context_menus_custom_bindings.h",
@@ -7123,7 +7125,7 @@
      "api/core_extensions_renderer_api_provider.cc",
      "api/core_extensions_renderer_api_provider.h",
      "api/declarative_content_hooks_delegate.cc",
-@@ -27,8 +31,27 @@ source_set("renderer") {
+@@ -27,8 +31,27 @@
      "api/feedback_private_hooks_delegate.h",
      "api/file_system_natives.cc",
      "api/file_system_natives.h",
@@ -7151,7 +7153,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +122,19 @@ source_set("renderer") {
+@@ -99,6 +122,19 @@
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -7171,7 +7173,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +280,38 @@ source_set("renderer") {
+@@ -244,6 +280,38 @@
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -7210,7 +7212,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +357,12 @@ source_set("renderer") {
+@@ -289,6 +357,17 @@
      ]
    }
  
@@ -7218,6 +7220,11 @@
 +  sources += [
 +    "bindings/firefox_argument_errors.cc",
 +    "bindings/firefox_argument_errors.h",
++
++    # Firefox add-ons (dubna): Firefox's error for an action's tab ID over 32
++    # bits.
++    "bindings/firefox_action_tab_ids.cc",
++    "bindings/firefox_action_tab_ids.h",
 +  ]
 +
    if (enable_pdf) {
@@ -7378,15 +7385,16 @@
      if (handler_entry.method == method_name) {
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -24,6 +24,7 @@
+@@ -24,6 +24,8 @@
  #include "extensions/renderer/bindings/api_type_reference_map.h"
  #include "extensions/renderer/bindings/binding_access_checker.h"
  #include "extensions/renderer/bindings/declarative_event.h"
++#include "extensions/renderer/bindings/firefox_action_tab_ids.h"
 +#include "extensions/renderer/bindings/firefox_invocation_errors.h"
  #include "gin/arguments.h"
  #include "gin/per_context_data.h"
  #include "gin/public/gin_embedders.h"
-@@ -607,6 +608,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -607,6 +609,9 @@
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -7396,7 +7404,20 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
-@@ -697,8 +701,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -615,6 +620,12 @@
+ 
+   v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
+ 
++  // Firefox add-ons (dubna): firefox_action_tab_ids.h.
++  if (RefuseFirefoxActionTabId(context, name, *signature, argument_list,
++                               *request_handler_, *arguments)) {
++    return;
++  }
++
+   bool invalid_invocation = false;
+   v8::Local<v8::Function> custom_callback;
+   binding::ResultModifierFunction result_modifier;
+@@ -697,8 +708,9 @@
      }
    }
    if (!parse_result.succeeded()) {
