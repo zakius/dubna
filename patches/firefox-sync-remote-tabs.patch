@@ -32,11 +32,11 @@
  
    [[nodiscard]] base::CallbackListSubscription
    SubscribeToForeignSessionsChanged(const base::RepeatingClosure& cb) override;
-@@ -48,6 +52,7 @@ class SessionSyncServiceImpl : public SessionSyncService {
+@@ -44,6 +48,7 @@ class SessionSyncServiceImpl : public SessionSyncService {
+   void NotifyForeignSessionUpdated();
+ 
+   std::unique_ptr<SyncSessionsClient> sessions_client_;
++  raw_ptr<OpenTabsUIDelegate> external_open_tabs_ui_delegate_ = nullptr;
+ 
    std::unique_ptr<SessionSyncBridge> bridge_;
  
-   base::RepeatingClosureList foreign_sessions_changed_closure_list_;
-+  raw_ptr<OpenTabsUIDelegate> external_open_tabs_ui_delegate_ = nullptr;
- };
- 
- }  // namespace sync_sessions

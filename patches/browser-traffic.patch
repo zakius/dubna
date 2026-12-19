@@ -37,14 +37,14 @@
      ":bad_message",
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
-@@ -33,6 +33,7 @@
+@@ -32,6 +32,7 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/active_use_util.h"
  #include "chrome/browser/after_startup_task_utils.h"
++#include "chrome/browser/browser_traffic/browser_traffic_monitor.h"
  #include "chrome/browser/browser_features.h"
  #include "chrome/browser/browser_process.h"
-+#include "chrome/browser/browser_traffic/browser_traffic_monitor.h"
  #include "chrome/browser/browser_process_impl.h"
- #include "chrome/browser/chrome_browser_main_extra_parts.h"
- #include "chrome/browser/component_updater/registration.h"
 @@ -1293,6 +1294,7 @@
  #endif
  
@@ -540,14 +540,14 @@
        [](base::OnceCallback<void(const std::multimap<std::string, std::string>&,
 --- a/third_party/blink/public/mojom/BUILD.gn
 +++ b/third_party/blink/public/mojom/BUILD.gn
-@@ -180,6 +180,7 @@
-     "manifest/manifest_migration_behavior.mojom",
-     "manifest/manifest_observer.mojom",
-     "media/fullscreen_video_element.mojom",
+@@ -76,6 +76,7 @@
+     "background_sync/background_sync.mojom",
+     "badging/badging.mojom",
+     "browser_interface_broker.mojom",
 +    "browser_traffic/key_system_requests.mojom",
-     "media/renderer_audio_input_stream_factory.mojom",
-     "media/renderer_audio_output_stream_factory.mojom",
-     "mediastream/aec_dump.mojom",
+     "cache_storage/cache_storage.mojom",
+     "call_stack_generator/call_stack_generator.mojom",
+     "choosers/color_chooser.mojom",
 --- a/third_party/blink/renderer/modules/encryptedmedia/media_key_system_access_initializer_base.cc
 +++ b/third_party/blink/renderer/modules/encryptedmedia/media_key_system_access_initializer_base.cc
 @@ -8,6 +8,9 @@

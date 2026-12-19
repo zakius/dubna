@@ -7547,15 +7547,15 @@
  #include "extensions/renderer/bindings/js_runner.h"
  #include "gin/arguments.h"
  #include "gin/converter.h"
-@@ -453,6 +455,8 @@ v8::Local<v8::Promise> APIRequestHandler::StartRequest(
-     v8::Local<v8::Function> callback,
-     v8::Local<v8::Function> custom_callback,
-     binding::ResultModifierFunction result_modifier) {
-+  // Firefox add-ons (dubna): firefox_document_ids.h.
-+  TakeFirefoxDocumentIds(context, method, arguments_list);
+@@ -456,6 +458,8 @@ v8::Local<v8::Promise> APIRequestHandler::StartRequest(
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
  
    v8::Local<v8::Promise> promise;
++  // Firefox add-ons (dubna): firefox_document_ids.h.
++  TakeFirefoxDocumentIds(context, method, arguments_list);
+   std::unique_ptr<AsyncResultHandler> async_handler =
+       GetAsyncResultHandler(context, async_type, callback, custom_callback,
+                             std::move(result_modifier), &promise);
 @@ -633,6 +637,9 @@ void APIRequestHandler::CompleteRequestImpl(int request_id,
  
    const v8::LocalVector<v8::Value>& response_args =
@@ -8219,17 +8219,17 @@
  }
 --- a/extensions/renderer/script_injection_manager.cc
 +++ b/extensions/renderer/script_injection_manager.cc
-@@ -82,6 +82,10 @@ class ScriptInjectionManager::RFOHelper : public content::RenderFrameObserver {
+@@ -81,6 +81,10 @@ class ScriptInjectionManager::RFOHelper : public content::RenderFrameObserver {
+   void DidCreateNewDocument() override;
    void DidCreateDocumentElement() override;
    void DidFailProvisionalLoad() override;
-   void DidDispatchDOMContentLoadedEvent() override;
 +  // Firefox add-ons (dubna): firefox_document_idle.cc.
 +  void DidHandleOnloadEvents() override;
 +  void RunIdleBeforeLoad();
 +  void RunIdleTimeout();
+   void DidDispatchDOMContentLoadedEvent() override;
    void WillDetach(blink::DetachReason detach_reason) override;
    void OnDestruct() override;
-   void OnStop() override;
 @@ -188,16 +192,40 @@ void ScriptInjectionManager::RFOHelper::DidDispatchDOMContentLoadedEvent() {
        ->GetTaskRunner(blink::TaskType::kInternalDefault)
        ->PostDelayedTask(
