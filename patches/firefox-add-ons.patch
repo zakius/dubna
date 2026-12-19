@@ -312,6 +312,8 @@
 # A Firefox add-on's runtime.Port has Firefox's error (firefox_port_error.h).
 # A Firefox add-on's downloads.onChanged reports only Firefox's properties, and
 # doesn't fire when none of them changed (firefox_download_changes.h).
+# A Firefox add-on's blocking webRequest listener may answer with a promise, as
+# Chromium allows the extensions that policy installs.
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -9137,3 +9139,22 @@
  };
  
  interface ProxyResolver {
+--- a/extensions/renderer/api/web_request_natives.cc
++++ b/extensions/renderer/api/web_request_natives.cc
+@@ -19,6 +19,7 @@
+ #include "extensions/common/api/web_request/web_request_resource_type.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_features.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/renderer/api/web_request_event_handling_tracker.h"
+ #include "extensions/renderer/native_extension_bindings_system.h"
+@@ -109,6 +110,8 @@
+       extension && extension->manifest_version() >= 3 &&
+       Manifest::IsPolicyLocation(extension->location());
+   always_allowed_async_handlers |= IsBundledUBlock(extension);
++  // Firefox add-ons (dubna): a blocking listener may answer with a promise.
++  always_allowed_async_handlers |= extension && IsFirefoxAddOn(*extension);
+ 
+   args.GetReturnValue().Set(always_allowed_async_handlers);
+ }
