@@ -66,16 +66,16 @@
    using namespace extension_l10n_util;
 --- a/chrome/browser/profiles/BUILD.gn
 +++ b/chrome/browser/profiles/BUILD.gn
-@@ -1115,6 +1115,9 @@ source_set("profiles_extra_parts_impl") {
+@@ -1122,6 +1122,9 @@ source_set("profiles_extra_parts_impl") {
+       "//components/commerce/core:coupon_db_content_proto",
      ]
    }
- 
++
 +  # dubna: around the built-in uBlock Origin.
 +  deps += [ "//chrome/browser/ublock" ]
-+
-   if (!is_android) {
-     deps += [
-       "//chrome/browser/password_manager/factories:startup_import_factory",
+ 
+   if (enable_offline_pages) {
+     deps += [ "//chrome/browser/offline_pages" ]
 --- a/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
 +++ b/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
 @@ -269,6 +269,7 @@
