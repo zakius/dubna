@@ -24,6 +24,7 @@
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/firefox_cookie_store.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
+#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
 #include "net/cookies/canonical_cookie.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 
@@ -36,16 +37,18 @@ constexpr char kLocalStorageSinceError[] =
     "Firefox does not support clearing localStorage with 'since'.";
 constexpr char kCookieStoreIdTypeError[] =
     "Firefox does not support clearing * with 'cookieStoreId'.";
-// Firefox clears cookies and indexedDB by store too; here only local storage.
-constexpr char kCookieStoreIdNotYetError[] =
-    "Clearing * with 'cookieStoreId' isn't supported yet.";
 // The data types Firefox clears by store (doRemoval() in ext-browsingData.js).
 constexpr std::string_view kFirefoxStoreTypes[] = {"cookies", "indexedDB",
                                                    "localStorage"};
 constexpr char kInvalidCookieStoreIdError[] = "Invalid cookieStoreId: *";
 
+constexpr uint64_t kCookies = content::BrowsingDataRemover::DATA_TYPE_COOKIES;
 constexpr uint64_t kLocalStorage =
     content::BrowsingDataRemover::DATA_TYPE_LOCAL_STORAGE;
+// kFirefoxStoreTypes, as the remover's data types.
+constexpr uint64_t kStoreTypes =
+    kCookies | content::BrowsingDataRemover::DATA_TYPE_INDEXED_DB |
+    kLocalStorage;
 
 bool IsFirefoxAddOnFunction(const ExtensionFunction& function) {
   return function.extension() && IsFirefoxAddOn(*function.extension());
@@ -79,12 +82,17 @@ std::vector<std::string> RemovedDataTypes(const ExtensionFunction& function,
   return types;
 }
 
-network::mojom::CookieManager* CookieManager(Profile* profile) {
-  return profile->GetDefaultStoragePartition()
+// The cookie manager of `profile`'s storage partition `config`: the default
+// one's of the regular or the private profile, or a container's.
+network::mojom::CookieManager* CookieManager(
+    Profile* profile,
+    const content::StoragePartitionConfig& config) {
+  return profile->GetStoragePartition(config)
       ->GetCookieManagerForBrowserProcess();
 }
 
 void DeleteHostCookies(base::WeakPtr<Profile> profile,
+                       content::StoragePartitionConfig config,
                        std::vector<std::string> hostnames,
                        base::Time since,
                        base::OnceClosure done,
@@ -109,7 +117,7 @@ void DeleteHostCookies(base::WeakPtr<Profile> profile,
   for (const net::CanonicalCookie* cookie : matching) {
     // A cookie pipe that drops still counts the cookie, so that the call
     // answers.
-    CookieManager(profile.get())
+    CookieManager(profile.get(), config)
         ->DeleteCanonicalCookie(
             *cookie, mojo::WrapCallbackWithDefaultInvokeIfNotRun(
                          base::BindOnce([](base::RepeatingClosure deleted,
@@ -117,6 +125,58 @@ void DeleteHostCookies(base::WeakPtr<Profile> profile,
                                         deleted),
                          false));
   }
+}
+
+void GetHostCookies(Profile* profile,
+                    const content::StoragePartitionConfig& config,
+                    const std::vector<std::string>& hostnames,
+                    base::Time since,
+                    base::OnceClosure done) {
+  // With no answer, as when the network service or the profile goes, no
+  // cookies are deleted and the call still answers.
+  CookieManager(profile, config)
+      ->GetAllCookies(mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+          base::BindOnce(&DeleteHostCookies, profile->GetWeakPtr(), config,
+                         hostnames, since, std::move(done)),
+          std::vector<net::CanonicalCookie>()));
+}
+
+// Removes the cookies of `profile`'s storage partition `config` that a
+// Firefox add-on's removal takes, as the default store's go: those of
+// `hostnames`, or else of Chromium's `origins` in `mode`, each by its
+// registrable domain, created since `since`. Runs `done` once they are gone.
+void RemoveStoreCookies(Profile* profile,
+                        const content::StoragePartitionConfig& config,
+                        content::BrowsingDataFilterBuilder::Mode mode,
+                        const std::vector<url::Origin>& origins,
+                        const std::vector<std::string>& hostnames,
+                        base::Time since,
+                        base::OnceClosure done) {
+  if (!hostnames.empty()) {
+    GetHostCookies(profile, config, hostnames, since, std::move(done));
+    return;
+  }
+  auto filter_builder = content::BrowsingDataFilterBuilder::Create(mode);
+  for (const url::Origin& origin : origins) {
+    std::string domain = net::registry_controlled_domains::GetDomainAndRegistry(
+        origin, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
+    // An IP address or an internal hostname has none.
+    filter_builder->AddRegisterableDomain(domain.empty() ? origin.host()
+                                                         : domain);
+  }
+  network::mojom::CookieDeletionFilterPtr filter =
+      filter_builder->BuildCookieDeletionFilter();
+  if (!since.is_null()) {
+    filter->created_after_time = since;
+  }
+  CookieManager(profile, config)
+      ->DeleteCookies(
+          std::move(filter),
+          mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+              base::BindOnce([](base::OnceClosure done,
+                                uint32_t) { std::move(done).Run(); },
+                             std::move(done)),
+              0u));
 }
 
 }  // namespace
@@ -151,13 +211,9 @@ void RemoveFirefoxHostCookies(Profile* profile,
                               const std::vector<std::string>& hostnames,
                               base::Time since,
                               base::OnceClosure done) {
-  // With no answer, as when the network service or the profile goes, no
-  // cookies are deleted and the call still answers.
-  CookieManager(profile)->GetAllCookies(
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          base::BindOnce(&DeleteHostCookies, profile->GetWeakPtr(), hostnames,
-                         since, std::move(done)),
-          std::vector<net::CanonicalCookie>()));
+  GetHostCookies(profile,
+                 content::StoragePartitionConfig::CreateDefault(profile),
+                 hostnames, since, std::move(done));
 }
 
 std::string FirefoxRemovalError(const ExtensionFunction& function,
@@ -185,12 +241,6 @@ std::string FirefoxRemovalError(const ExtensionFunction& function,
       return ErrorUtils::FormatErrorMessage(kInvalidCookieStoreIdError,
                                             *store_id);
     }
-    for (const std::string& type : types) {
-      if (type != "localStorage") {
-        return ErrorUtils::FormatErrorMessage(kCookieStoreIdNotYetError,
-                                              type);
-      }
-    }
   }
   if (removal_mask & kLocalStorage && !since.is_null()) {
     return kLocalStorageSinceError;
@@ -198,56 +248,93 @@ std::string FirefoxRemovalError(const ExtensionFunction& function,
   return std::string();
 }
 
-void RemoveFirefoxLocalStorage(
-    const ExtensionFunction& function,
-    const base::ListValue& args,
-    content::BrowsingDataRemover* remover,
-    content::BrowsingDataRemover::Observer* observer,
-    content::BrowsingDataFilterBuilder::Mode mode,
-    const std::vector<url::Origin>& origins,
-    uint64_t origin_type_mask,
-    uint64_t& removal_mask,
-    int& pending_tasks) {
-  if (!(removal_mask & kLocalStorage) || !IsFirefoxAddOnFunction(function)) {
+void RemoveFirefoxStores(const ExtensionFunction& function,
+                         const base::ListValue& args,
+                         content::BrowsingDataRemover* remover,
+                         content::BrowsingDataRemover::Observer* observer,
+                         content::BrowsingDataFilterBuilder::Mode mode,
+                         const std::vector<url::Origin>& origins,
+                         const std::vector<std::string>& hostnames,
+                         base::Time since,
+                         uint64_t origin_type_mask,
+                         uint64_t& removal_mask,
+                         int& pending_tasks) {
+  uint64_t types = removal_mask & kStoreTypes;
+  if (!types || !IsFirefoxAddOnFunction(function)) {
     return;
   }
-  // The one container to clear, or none for all of them.
-  std::optional<std::string> only;
-  if (const std::string* store_id = CookieStoreId(args)) {
-    if (*store_id == kFirefoxDefaultCookieStore) {
-      return;
-    }
-    removal_mask &= ~kLocalStorage;
-    only = ContainerOfFirefoxCookieStore(*store_id);
-    if (!only) {
-      return;
-    }
+  const std::string* store_id = CookieStoreId(args);
+  if (store_id && *store_id == kFirefoxDefaultCookieStore) {
+    return;
   }
-  // Only the containers whose storage may be on disk: a removal loads the
-  // partition, and creates it if it isn't. Not a container the user deleted,
-  // whose storage ContainersManager deletes, unloaded.
+  if (store_id) {
+    removal_mask &= ~kStoreTypes;
+  }
+  // A removal that isn't the remover's tells `observer` too, as the remover
+  // does: it counts the removals that the function waits for.
+  base::RepeatingClosure removed = base::BindRepeating(
+      [](content::BrowsingDataRemover::Observer* observer) {
+        observer->OnBrowsingDataRemoverDone(/*failed_data_types=*/0);
+      },
+      base::Unretained(observer));
   Profile* profile = Profile::FromBrowserContext(function.browser_context());
+
+  // The private store's cookies, which Firefox clears for any add-on, also
+  // one not allowed in private windows; none of the store's other data.
+  // Without the private profile, the store has no cookies.
+  bool is_private = store_id && *store_id == kFirefoxPrivateCookieStore;
+  Profile* original = profile->GetOriginalProfile();
+  if ((!store_id || is_private) && types & kCookies &&
+      original->HasPrimaryOTRProfile()) {
+    Profile* off_the_record =
+        original->GetPrimaryOTRProfile(/*create_if_needed=*/false);
+    pending_tasks += 1;
+    RemoveStoreCookies(
+        off_the_record,
+        content::StoragePartitionConfig::CreateDefault(off_the_record), mode,
+        origins, hostnames, since, removed);
+  }
+  if (is_private) {
+    return;
+  }
+
+  // The container to clear, or nullopt for all of them. Only the containers
+  // whose storage may be on disk: a removal loads the partition, and creates
+  // it if it isn't. Not a container the user deleted, whose storage
+  // ContainersManager deletes, unloaded.
+  std::optional<std::string> only;
+  if (store_id) {
+    only = ContainerOfFirefoxCookieStore(*store_id);
+  }
   std::vector<std::string> containers;
   for (auto [id, value] :
        profile->GetPrefs()->GetDict(containers::kContainersUsed)) {
-    if ((!only || id == *only) &&
+    if ((!store_id || only == id) &&
         firefox_content_scripts::HasContainer(profile, id)) {
       containers.push_back(id);
     }
   }
   for (const std::string& id : containers) {
-    auto filter_builder = content::BrowsingDataFilterBuilder::Create(mode);
-    for (const url::Origin& origin : origins) {
-      filter_builder->AddOrigin(origin);
-    }
-    filter_builder->SetStoragePartitionConfig(
+    content::StoragePartitionConfig config =
         content::StoragePartitionConfig::Create(
             profile, content::kContainersPartitionDomain, id,
-            /*in_memory=*/false));
-    pending_tasks += 1;
-    remover->RemoveWithFilterAndReply(base::Time(), base::Time::Max(),
-                                      kLocalStorage, origin_type_mask,
-                                      std::move(filter_builder), observer);
+            /*in_memory=*/false);
+    if (types & kCookies) {
+      pending_tasks += 1;
+      RemoveStoreCookies(profile, config, mode, origins, hostnames, since,
+                         removed);
+    }
+    if (uint64_t site_data = types & ~kCookies) {
+      auto filter_builder = content::BrowsingDataFilterBuilder::Create(mode);
+      for (const url::Origin& origin : origins) {
+        filter_builder->AddOrigin(origin);
+      }
+      filter_builder->SetStoragePartitionConfig(config);
+      pending_tasks += 1;
+      remover->RemoveWithFilterAndReply(since, base::Time::Max(), site_data,
+                                        origin_type_mask,
+                                        std::move(filter_builder), observer);
+    }
   }
 }
 

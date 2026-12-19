@@ -138,9 +138,10 @@
 # A Firefox add-on's windows.create() with a tabId and no incognito makes a
 # window of the tab's private mode, and an incognito that differs gets
 # Firefox's error (firefox_moved_tab_window.h).
-# browsingData clears a Firefox add-on's local storage in the containers too,
-# or only in the store of Firefox's cookieStoreId, and refuses since for it,
-# as Firefox does (firefox_browsing_data.h).
+# browsingData clears a Firefox add-on's cookies, indexedDB and local storage in
+# the containers too, with the private store's cookies, or only in the store of
+# Firefox's cookieStoreId, and refuses since for local storage, as Firefox does
+# (firefox_browsing_data.h).
 # before it localizes it. A Firefox add-on's default_locale folder can have
 # any name ("jp"), placeholders that Chromium refused load as Firefox reads
 # them (firefox_locale_files.h), and i18n.getMessage() puts in substitutions
@@ -785,7 +786,7 @@
  
 --- a/chrome/browser/extensions/api/browsing_data/BUILD.gn
 +++ b/chrome/browser/extensions/api/browsing_data/BUILD.gn
-@@ -11,6 +11,8 @@ source_set("browsing_data") {
+@@ -11,6 +11,8 @@
    sources = [
      "browsing_data_api.cc",
      "browsing_data_api.h",
@@ -794,14 +795,14 @@
    ]
  
    deps = [
-@@ -28,6 +30,11 @@ source_set("browsing_data") {
+@@ -28,6 +30,11 @@
      "//extensions/browser",
      "//extensions/common",
      "//net",
 +    "//services/network/public/mojom",
      "//skia",
 +
-+    # Firefox add-ons (dubna): the containers' local storage.
++    # Firefox add-ons (dubna): the containers' storage.
 +    "//chrome/browser/containers:core",
 +    "//components/prefs",
    ]
@@ -816,7 +817,7 @@
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/signin/identity_manager_factory.h"
  #include "chrome/browser/sync/sync_ui_util.h"
-@@ -277,9 +278,24 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
+@@ -277,9 +278,24 @@
      return RespondNow(
          Error(extension_browsing_data_api_constants::kDeprecatedDataTypeError));
    }
@@ -841,13 +842,14 @@
    const base::ListValue* exclude_origins = options.FindList(
        extension_browsing_data_api_constants::kExcludeOriginsKey);
  
-@@ -348,6 +364,18 @@ void BrowsingDataRemoverFunction::StartRemoving() {
+@@ -348,6 +364,19 @@
  
    CHECK_EQ(pending_tasks_, 0, base::NotFatalUntil::M161);
    pending_tasks_ = 1;
-+  extensions::RemoveFirefoxLocalStorage(*this, args(), remover, this, mode_,
-+                                       origins_, origin_type_mask_,
-+                                       removal_mask_, pending_tasks_);
++  extensions::RemoveFirefoxStores(*this, args(), remover, this, mode_, origins_,
++                                  firefox_hostnames_, remove_since_,
++                                  origin_type_mask_, removal_mask_,
++                                  pending_tasks_);
 +  if (removal_mask_ & content::BrowsingDataRemover::DATA_TYPE_COOKIES &&
 +      !firefox_hostnames_.empty()) {
 +    pending_tasks_ += 1;
