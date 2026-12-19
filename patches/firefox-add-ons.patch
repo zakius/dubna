@@ -82,6 +82,9 @@
 # add-on listens, ProxyConfigMonitor's settings are a PAC script that
 # ChromeMojoProxyResolverFactory answers by asking the add-on
 # (firefox_proxy_config.h); proxy_custom_bindings.js reports its answer.
+# An answer's proxyAuthorizationHeader goes to its proxy alone: the proxy's
+# ProxyChain carries a number for it, and proxy_resolver.mojom the header
+# (net/base/firefox_proxy_authorization.h).
 # setIcon rejects on the browser's error for a Firefox add-on, as in Firefox
 # (set_icon.js); other extensions keep Chromium's promise, which resolves.
 # A same-document navigation to about:blank has its document's origin in its
@@ -138,9 +141,10 @@
 # A Firefox add-on's windows.create() with a tabId and no incognito makes a
 # window of the tab's private mode, and an incognito that differs gets
 # Firefox's error (firefox_moved_tab_window.h).
-# browsingData clears a Firefox add-on's local storage in the containers too,
-# or only in the store of Firefox's cookieStoreId, and refuses since for it,
-# as Firefox does (firefox_browsing_data.h).
+# browsingData clears a Firefox add-on's cookies, indexedDB and local storage in
+# the containers too, with the private store's cookies, or only in the store of
+# Firefox's cookieStoreId, and refuses since for local storage, as Firefox does
+# (firefox_browsing_data.h).
 # before it localizes it. A Firefox add-on's default_locale folder can have
 # any name ("jp"), placeholders that Chromium refused load as Firefox reads
 # them (firefox_locale_files.h), and i18n.getMessage() puts in substitutions
@@ -301,6 +305,15 @@
 # such as 'Unexpected property "x"' (firefox_argument_errors.h), and a write
 # over a storage area's quota rejects with Firefox's "QuotaExceededError: ..."
 # (firefox_storage_errors.h).
+# A Firefox add-on's action call with a tab ID over 32 bits gets Firefox's
+# "Invalid tab ID: <id>" from the renderer (firefox_action_tab_ids.h).
+# A Firefox add-on's pages, workers and content scripts have Gecko's global
+# dump(), which writes to the verbose log alone (firefox_dump.h).
+# A Firefox add-on's runtime.Port has Firefox's error (firefox_port_error.h).
+# A Firefox add-on's downloads.onChanged reports only Firefox's properties, and
+# doesn't fire when none of them changed (firefox_download_changes.h).
+# A Firefox add-on's blocking webRequest listener may answer with a promise, as
+# Chromium allows the extensions that policy installs.
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -407,7 +420,7 @@
        DownloadItem::TARGET_DISPOSITION_PROMPT)
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -68,6 +68,15 @@ source_set("extensions") {
+@@ -68,6 +68,15 @@
      "api/bookmarks/bookmarks_api_watcher.h",
      "api/bookmarks_core/bookmarks_function.cc",
      "api/bookmarks_core/bookmarks_function.h",
@@ -423,7 +436,18 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -175,11 +184,45 @@ source_set("extensions") {
+@@ -105,6 +114,10 @@
+     "api/downloads/download_extension_errors.h",
+     "api/downloads/downloads_api.cc",
+     "api/downloads/downloads_api.h",
++
++    # Firefox add-ons (dubna): Firefox's downloads.onChanged.
++    "api/downloads/firefox_download_changes.cc",
++    "api/downloads/firefox_download_changes.h",
+     "api/identity/extension_token_key.cc",
+     "api/identity/extension_token_key.h",
+     "api/identity/gaia_remote_consent_flow.cc",
+@@ -175,11 +188,45 @@
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -469,7 +493,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +308,43 @@ source_set("extensions") {
+@@ -265,6 +312,43 @@
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -513,7 +537,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +409,31 @@ source_set("extensions") {
+@@ -329,6 +413,31 @@
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -545,7 +569,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +494,26 @@ source_set("extensions") {
+@@ -389,6 +498,26 @@
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -572,7 +596,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +783,15 @@ source_set("extensions") {
+@@ -658,6 +787,15 @@
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -588,7 +612,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +870,11 @@ source_set("extensions") {
+@@ -736,6 +874,11 @@
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -785,7 +809,7 @@
  
 --- a/chrome/browser/extensions/api/browsing_data/BUILD.gn
 +++ b/chrome/browser/extensions/api/browsing_data/BUILD.gn
-@@ -11,6 +11,8 @@ source_set("browsing_data") {
+@@ -11,6 +11,8 @@
    sources = [
      "browsing_data_api.cc",
      "browsing_data_api.h",
@@ -794,14 +818,14 @@
    ]
  
    deps = [
-@@ -28,6 +30,11 @@ source_set("browsing_data") {
+@@ -28,6 +30,11 @@
      "//extensions/browser",
      "//extensions/common",
      "//net",
 +    "//services/network/public/mojom",
      "//skia",
 +
-+    # Firefox add-ons (dubna): the containers' local storage.
++    # Firefox add-ons (dubna): the containers' storage.
 +    "//chrome/browser/containers:core",
 +    "//components/prefs",
    ]
@@ -816,7 +840,7 @@
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/signin/identity_manager_factory.h"
  #include "chrome/browser/sync/sync_ui_util.h"
-@@ -277,9 +278,24 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
+@@ -277,9 +278,24 @@
      return RespondNow(
          Error(extension_browsing_data_api_constants::kDeprecatedDataTypeError));
    }
@@ -841,13 +865,14 @@
    const base::ListValue* exclude_origins = options.FindList(
        extension_browsing_data_api_constants::kExcludeOriginsKey);
  
-@@ -348,6 +364,18 @@ void BrowsingDataRemoverFunction::StartRemoving() {
+@@ -348,6 +364,19 @@
  
    CHECK_EQ(pending_tasks_, 0, base::NotFatalUntil::M161);
    pending_tasks_ = 1;
-+  extensions::RemoveFirefoxLocalStorage(*this, args(), remover, this, mode_,
-+                                       origins_, origin_type_mask_,
-+                                       removal_mask_, pending_tasks_);
++  extensions::RemoveFirefoxStores(*this, args(), remover, this, mode_, origins_,
++                                  firefox_hostnames_, remove_since_,
++                                  origin_type_mask_, removal_mask_,
++                                  pending_tasks_);
 +  if (removal_mask_ & content::BrowsingDataRemover::DATA_TYPE_COOKIES &&
 +      !firefox_hostnames_.empty()) {
 +    pending_tasks_ += 1;
@@ -7110,7 +7135,7 @@
                                               ContentScriptType::kCss, error)) {
 --- a/extensions/renderer/BUILD.gn
 +++ b/extensions/renderer/BUILD.gn
-@@ -17,6 +17,10 @@ source_set("renderer") {
+@@ -17,6 +17,10 @@
      "activity_log_converter_strategy.h",
      "api/context_menus_custom_bindings.cc",
      "api/context_menus_custom_bindings.h",
@@ -7121,7 +7146,7 @@
      "api/core_extensions_renderer_api_provider.cc",
      "api/core_extensions_renderer_api_provider.h",
      "api/declarative_content_hooks_delegate.cc",
-@@ -27,8 +31,27 @@ source_set("renderer") {
+@@ -27,8 +31,31 @@
      "api/feedback_private_hooks_delegate.h",
      "api/file_system_natives.cc",
      "api/file_system_natives.h",
@@ -7136,6 +7161,10 @@
 +    "api/messaging/firefox_message_target.cc",
 +    "api/messaging/firefox_message_target.h",
 +
++    # Firefox add-ons (dubna): runtime.Port's error.
++    "api/messaging/firefox_port_error.cc",
++    "api/messaging/firefox_port_error.h",
++
 +    # Firefox add-ons (dubna): the background page draws SVG action icons.
 +    "firefox_manifest_svg_icons.cc",
 +    "firefox_manifest_svg_icons.h",
@@ -7149,7 +7178,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +122,19 @@ source_set("renderer") {
+@@ -99,6 +126,19 @@
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -7169,7 +7198,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +280,38 @@ source_set("renderer") {
+@@ -244,6 +284,42 @@
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -7205,10 +7234,14 @@
 +    # listeners.
 +    "firefox_event_gesture.cc",
 +    "firefox_event_gesture.h",
++
++    # Firefox add-ons (dubna): Gecko's global dump().
++    "firefox_dump.cc",
++    "firefox_dump.h",
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +357,12 @@ source_set("renderer") {
+@@ -289,6 +365,17 @@
      ]
    }
  
@@ -7216,6 +7249,11 @@
 +  sources += [
 +    "bindings/firefox_argument_errors.cc",
 +    "bindings/firefox_argument_errors.h",
++
++    # Firefox add-ons (dubna): Firefox's error for an action's tab ID over 32
++    # bits.
++    "bindings/firefox_action_tab_ids.cc",
++    "bindings/firefox_action_tab_ids.h",
 +  ]
 +
    if (enable_pdf) {
@@ -7325,7 +7363,12 @@
      // goes.
 --- a/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
 +++ b/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
-@@ -31,6 +31,7 @@
+@@ -27,10 +27,12 @@
+ #include "extensions/common/mojom/event_dispatcher.mojom.h"
+ #include "extensions/common/mojom/message_port.mojom-shared.h"
+ #include "extensions/common/utils/extension_utils.h"
++#include "extensions/renderer/api/messaging/firefox_port_error.h"
+ #include "extensions/renderer/api/messaging/message_target.h"
  #include "extensions/renderer/api/messaging/messaging_util.h"
  #include "extensions/renderer/api_activity_logger.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -7333,7 +7376,7 @@
  #include "extensions/renderer/bindings/get_per_context_data.h"
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/get_script_context.h"
-@@ -690,7 +691,9 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -690,7 +692,9 @@
      sender_builder.Set("frameId", source.frame_id);
    }
    if (!source.document_id.empty()) {
@@ -7344,6 +7387,26 @@
    }
    if (!source.document_lifecycle.empty()) {
      sender_builder.Set("documentLifecycle", source.document_lifecycle);
+@@ -807,6 +811,10 @@
+     bindings_system_->api_system()->request_handler()->last_error()->SetError(
+         v8_context, error_message);
+   }
++  // Firefox add-ons (dubna): port.error (firefox_port_error.h).
++  SetFirefoxPortError(script_context,
++                      port->GetWrapper(isolate).ToLocalChecked(),
++                      error_message);
+ 
+   port->DispatchOnDisconnect(v8_context);
+   // Note: Arbitrary JS may have run; the context may now be deleted.
+@@ -858,6 +866,8 @@
+ 
+   v8::Local<v8::Object> port_object = port->GetWrapper(isolate).ToLocalChecked();
+   data->ports[port_id].Reset(isolate, port_object);
++  // Firefox add-ons (dubna): port.error, null so far (firefox_port_error.h).
++  SetFirefoxPortError(script_context, port_object, /*error=*/"");
+ 
+   return port;
+ }
 --- a/extensions/renderer/api/runtime_hooks_delegate.cc
 +++ b/extensions/renderer/api/runtime_hooks_delegate.cc
 @@ -28,10 +28,12 @@
@@ -7376,15 +7439,16 @@
      if (handler_entry.method == method_name) {
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -24,6 +24,7 @@
+@@ -24,6 +24,8 @@
  #include "extensions/renderer/bindings/api_type_reference_map.h"
  #include "extensions/renderer/bindings/binding_access_checker.h"
  #include "extensions/renderer/bindings/declarative_event.h"
++#include "extensions/renderer/bindings/firefox_action_tab_ids.h"
 +#include "extensions/renderer/bindings/firefox_invocation_errors.h"
  #include "gin/arguments.h"
  #include "gin/per_context_data.h"
  #include "gin/public/gin_embedders.h"
-@@ -607,6 +608,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -607,6 +609,9 @@
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -7394,7 +7458,20 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
-@@ -697,8 +701,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -615,6 +620,12 @@
+ 
+   v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
+ 
++  // Firefox add-ons (dubna): firefox_action_tab_ids.h.
++  if (RefuseFirefoxActionTabId(context, name, *signature, argument_list,
++                               *request_handler_, *arguments)) {
++    return;
++  }
++
+   bool invalid_invocation = false;
+   v8::Local<v8::Function> custom_callback;
+   binding::ResultModifierFunction result_modifier;
+@@ -697,8 +708,9 @@
      }
    }
    if (!parse_result.succeeded()) {
@@ -7832,7 +7909,7 @@
  
 --- a/extensions/renderer/native_extension_bindings_system.cc
 +++ b/extensions/renderer/native_extension_bindings_system.cc
-@@ -45,10 +45,15 @@
+@@ -45,10 +45,16 @@
  #include "extensions/renderer/bindings/api_binding_hooks.h"
  #include "extensions/renderer/bindings/api_binding_js_util.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -7841,6 +7918,7 @@
  #include "extensions/renderer/extension_frame_helper.h"
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/extension_js_runner.h"
++#include "extensions/renderer/firefox_dump.h"
 +#include "extensions/renderer/firefox_last_error.h"
 +#include "extensions/renderer/firefox_add_on_bindings.h"
 +#include "extensions/renderer/firefox_menu_target_element.h"
@@ -7848,7 +7926,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
-@@ -248,6 +253,10 @@ const base::DictValue& GetAPISchema(const std::string& api_name) {
+@@ -248,6 +254,10 @@
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
@@ -7859,7 +7937,7 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +269,9 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
+@@ -260,6 +270,9 @@
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
@@ -7869,7 +7947,7 @@
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +562,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
+@@ -550,7 +563,12 @@
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -7883,17 +7961,19 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +615,9 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
+@@ -598,6 +616,11 @@
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
 +  // Firefox add-ons (dubna): menus.getTargetElement in content scripts
 +  // (firefox_menu_target_element.h).
 +  AddFirefoxContentScriptMenus(context);
++  // Firefox add-ons (dubna): Gecko's global dump() (firefox_dump.h).
++  AddFirefoxDump(context);
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -1031,11 +1051,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
+@@ -1031,11 +1054,23 @@
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -8828,3 +8908,253 @@
    switch (getModifierPolicy(e.keyCode)) {
      case ModifierPolicy.REQUIRED:
        return hasModifier(e, false);
+--- a/chrome/renderer/chrome_content_renderer_client.cc
++++ b/chrome/renderer/chrome_content_renderer_client.cc
+@@ -229,6 +229,7 @@
+ #include "extensions/common/switches.h"
+ #include "extensions/renderer/api/core_extensions_renderer_api_provider.h"
+ #include "extensions/renderer/dispatcher.h"
++#include "extensions/renderer/firefox_dump.h"
+ #include "extensions/renderer/renderer_extension_registry.h"
+ #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom.h"
+ #include "third_party/blink/public/web/web_settings.h"
+@@ -1662,6 +1663,15 @@
+ #endif
+ }
+ 
++// Firefox add-ons (dubna): Gecko's global dump() in an add-on's workers
++// (firefox_dump.h).
++void ChromeContentRendererClient::DidInitializeWorkerContextOnWorkerThread(
++    v8::Local<v8::Context> context) {
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++  extensions::AddFirefoxWorkerDump(context);
++#endif
++}
++
+ // If we're in an extension, there is no need disabling multiple routes as
+ // chrome.system.network.getNetworkInterfaces provides the same
+ // information. Also, the enforcement of sending and binding UDP is already done
+--- a/chrome/renderer/chrome_content_renderer_client.h
++++ b/chrome/renderer/chrome_content_renderer_client.h
+@@ -208,6 +208,9 @@
+       const GURL& service_worker_scope,
+       const GURL& script_url,
+       const blink::ServiceWorkerToken& service_worker_token) override;
++  // Firefox add-ons (dubna): firefox_dump.h.
++  void DidInitializeWorkerContextOnWorkerThread(
++      v8::Local<v8::Context> context) override;
+   bool ShouldEnforceWebRTCRoutingPreferences() override;
+   GURL OverrideFlashEmbedWithHTML(const GURL& url) override;
+   std::unique_ptr<blink::URLLoaderThrottleProvider>
+--- a/chrome/browser/extensions/api/downloads/downloads_api.cc
++++ b/chrome/browser/extensions/api/downloads/downloads_api.cc
+@@ -46,6 +46,7 @@
+ #include "chrome/browser/download/download_stats.h"
+ #include "chrome/browser/download/download_ui_safe_browsing_util.h"
+ #include "chrome/browser/extensions/api/downloads/download_extension_errors.h"
++#include "chrome/browser/extensions/api/downloads/firefox_download_changes.h"
+ #include "chrome/browser/extensions/chrome_extension_function_details.h"
+ #include "chrome/browser/extensions/window_controller.h"
+ #include "chrome/browser/extensions/window_controller_list.h"
+@@ -1437,6 +1438,8 @@
+             download_extension_errors::kFileAlreadyDeleted, &error))
+     return RespondNow(Error(std::move(error)));
+   RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionRemoveFile);
++  // Firefox add-ons (dubna): no downloads.onChanged for this, as in Firefox.
++  NoteFirefoxRemoveFile(*download_item);
+   download_item->DeleteFile(
+       base::BindOnce(&DownloadsRemoveFileFunction::Done, this));
+   return RespondLater();
+@@ -2228,9 +2231,12 @@
+   // changed. Replace the stored json with the new json.
+   data->OnItemUpdated();
+   if (changed) {
++    // Firefox add-ons (dubna): only the changes that Firefox reports.
++    Event::WillDispatchCallback firefox_changes =
++        FirefoxDownloadChangeCallback(*download_item, delta);
+     DispatchEvent(events::DOWNLOADS_ON_CHANGED,
+                   downloads::OnChanged::kEventName, true,
+-                  Event::WillDispatchCallback(), base::Value(std::move(delta)));
++                  std::move(firefox_changes), base::Value(std::move(delta)));
+     data->OnChangedFired();
+   }
+ }
+--- a/net/BUILD.gn
++++ b/net/BUILD.gn
+@@ -1256,6 +1256,12 @@
+     "url_request/websocket_handshake_userdata_key.h",
+   ]
+ 
++  # Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++  sources += [
++    "base/firefox_proxy_authorization.cc",
++    "base/firefox_proxy_authorization.h",
++  ]
++
+   if (is_posix || is_fuchsia) {
+     sources += [ "base/net_errors_posix.cc" ]
+   }
+--- a/net/http/http_network_transaction.cc
++++ b/net/http/http_network_transaction.cc
+@@ -100,6 +100,9 @@
+ #include "net/reporting/reporting_service.h"
+ #endif  // BUILDFLAG(ENABLE_REPORTING)
+ 
++// Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++#include "net/base/firefox_proxy_authorization.h"
++
+ namespace net {
+ 
+ namespace {
+@@ -1526,6 +1529,11 @@
+     request_headers_.SetHeader(HttpRequestHeaders::kCacheControl, "max-age=0");
+   }
+ 
++  // Firefox add-ons (dubna): proxy.onRequest's proxyAuthorizationHeader.
++  if (ShouldApplyProxyAuth()) {
++    AddFirefoxProxyAuthorization(proxy_info_.proxy_chain(), &request_headers_);
++  }
++
+   if (ShouldApplyProxyAuth() && HaveAuth(HttpAuth::AUTH_PROXY))
+     auth_controllers_[HttpAuth::AUTH_PROXY]->AddAuthorizationHeader(
+         &request_headers_);
+--- a/net/http/http_proxy_client_socket.cc
++++ b/net/http/http_proxy_client_socket.cc
+@@ -32,6 +32,9 @@
+ #include "net/socket/stream_socket.h"
+ #include "url/gurl.h"
+ 
++// Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++#include "net/base/firefox_proxy_authorization.h"
++
+ namespace net {
+ 
+ const int HttpProxyClientSocket::kDrainBodyBufferSize;
+@@ -420,6 +423,8 @@
+     DCHECK(request_headers_.IsEmpty());
+ 
+     HttpRequestHeaders extra_headers;
++    // Firefox add-ons (dubna): proxy.onRequest's proxyAuthorizationHeader.
++    AddFirefoxProxyAuthorization(proxy_chain_, &extra_headers);
+     extra_headers.MergeFrom(authorization_headers_);
+     extra_headers.MergeFrom(proxy_delegate_headers_);
+ 
+--- a/net/spdy/spdy_proxy_client_socket.cc
++++ b/net/spdy/spdy_proxy_client_socket.cc
+@@ -35,6 +35,9 @@
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+ #include "url/gurl.h"
+ 
++// Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++#include "net/base/firefox_proxy_authorization.h"
++
+ namespace net {
+ 
+ SpdyProxyClientSocket::SpdyProxyClientSocket(
+@@ -453,6 +456,9 @@
+ int SpdyProxyClientSocket::DoSendRequest() {
+   next_state_ = STATE_SEND_REQUEST_COMPLETE;
+ 
++  // Firefox add-ons (dubna): proxy.onRequest's proxyAuthorizationHeader.
++  AddFirefoxProxyAuthorization(proxy_chain_, &request_.extra_headers);
++
+   std::string request_line;
+   BuildTunnelRequest(endpoint_, authorization_headers_, user_agent_,
+                      &request_line, &request_.extra_headers);
+--- a/services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.cc
++++ b/services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.cc
+@@ -7,8 +7,22 @@
+ #include "net/base/proxy_server.h"
+ #include "services/network/public/cpp/network_param_mojom_traits.h"
+ 
++// Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++#include "net/base/firefox_proxy_authorization.h"
++#include "net/http/http_util.h"
++
+ namespace mojo {
+ 
++std::vector<std::string>
++StructTraits<proxy_resolver::mojom::ProxyInfoDataView, net::ProxyInfo>::
++    firefox_authorizations(const net::ProxyInfo& info) {
++  std::vector<std::string> values;
++  for (const net::ProxyChain& chain : info.proxy_list().AllChains()) {
++    values.push_back(net::GetFirefoxProxyAuthorization(chain));
++  }
++  return values;
++}
++
+ bool StructTraits<proxy_resolver::mojom::ProxyInfoDataView, net::ProxyInfo>::
+     Read(proxy_resolver::mojom::ProxyInfoDataView data, net::ProxyInfo* out) {
+   std::vector<net::ProxyChain> proxy_chains;
+@@ -16,6 +30,25 @@
+     return false;
+   }
+ 
++  // Firefox add-ons (dubna): the chains that have a header carry this
++  // process's number for it.
++  std::vector<std::string> authorizations;
++  if (!data.ReadFirefoxAuthorizations(&authorizations) ||
++      authorizations.size() != proxy_chains.size()) {
++    return false;
++  }
++  for (size_t i = 0; i < proxy_chains.size(); ++i) {
++    if (authorizations[i].empty()) {
++      continue;
++    }
++    if (!proxy_chains[i].is_get_to_proxy_allowed() ||
++        !net::HttpUtil::IsValidHeaderValue(authorizations[i])) {
++      return false;
++    }
++    proxy_chains[i] = net::ProxyChainWithFirefoxAuthorization(
++        proxy_chains[i].First(), authorizations[i]);
++  }
++
+   net::ProxyList proxy_list;
+   for (auto& chain : proxy_chains) {
+     proxy_list.AddProxyChain(std::move(chain));
+--- a/services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.h
++++ b/services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.h
+@@ -20,6 +20,10 @@
+     return info.proxy_list().AllChains();
+   }
+ 
++  // Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++  static std::vector<std::string> firefox_authorizations(
++      const net::ProxyInfo& info);
++
+   static bool Read(proxy_resolver::mojom::ProxyInfoDataView data,
+                    net::ProxyInfo* out);
+ };
+--- a/services/proxy_resolver/public/mojom/proxy_resolver.mojom
++++ b/services/proxy_resolver/public/mojom/proxy_resolver.mojom
+@@ -29,6 +29,11 @@
+ 
+ struct ProxyInfo {
+   array<network.mojom.ProxyChain> proxy_chains;
++
++  // Firefox add-ons (dubna): for each of `proxy_chains`, the
++  // Proxy-Authorization header its proxy gets
++  // (net/base/firefox_proxy_authorization.h), or an empty string.
++  array<string> firefox_authorizations;
+ };
+ 
+ interface ProxyResolver {
+--- a/extensions/renderer/api/web_request_natives.cc
++++ b/extensions/renderer/api/web_request_natives.cc
+@@ -19,6 +19,7 @@
+ #include "extensions/common/api/web_request/web_request_resource_type.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_features.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/renderer/api/web_request_event_handling_tracker.h"
+ #include "extensions/renderer/native_extension_bindings_system.h"
+@@ -109,6 +110,8 @@
+       extension && extension->manifest_version() >= 3 &&
+       Manifest::IsPolicyLocation(extension->location());
+   always_allowed_async_handlers |= IsBundledUBlock(extension);
++  // Firefox add-ons (dubna): a blocking listener may answer with a promise.
++  always_allowed_async_handlers |= extension && IsFirefoxAddOn(*extension);
+ 
+   args.GetReturnValue().Set(always_allowed_async_handlers);
+ }

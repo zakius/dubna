@@ -47,30 +47,33 @@ void RemoveFirefoxHostCookies(Profile* profile,
 // `removal_mask` since `since`, with `function`'s `args`, or empty when it
 // may go ahead. Firefox refuses `since` for local storage, a
 // RemovalOptions.cookieStoreId that doesn't exist, and one with a data type
-// that it doesn't clear by store, with its errors. Firefox clears cookies and
-// indexedDB by store too; here only local storage is, so those get an error
-// of this browser's own.
+// that it doesn't clear by store, with its errors.
 std::string FirefoxRemovalError(const ExtensionFunction& function,
                                 const base::ListValue& args,
                                 uint64_t removal_mask,
                                 base::Time since);
 
-// Removes a Firefox add-on's local storage where Firefox does: in each
-// container's storage partition as well as the default one's, or only in the
-// store of RemovalOptions.cookieStoreId, which in the private store clears
-// nothing, as in Firefox. Takes local storage out of `removal_mask` when the
-// default partition isn't one of them. Adds each removal it starts on
-// `remover` to `pending_tasks`, and `observer` hears of each when it is done.
-void RemoveFirefoxLocalStorage(
-    const ExtensionFunction& function,
-    const base::ListValue& args,
-    content::BrowsingDataRemover* remover,
-    content::BrowsingDataRemover::Observer* observer,
-    content::BrowsingDataFilterBuilder::Mode mode,
-    const std::vector<url::Origin>& origins,
-    uint64_t origin_type_mask,
-    uint64_t& removal_mask,
-    int& pending_tasks);
+// Removes a Firefox add-on's cookies, indexedDB and local storage where
+// Firefox does: in each container's storage partition as well as the default
+// one's, and the private store's cookies, or only in the store of
+// RemovalOptions.cookieStoreId, which in the private store clears its cookies
+// alone, as in Firefox. A container's cookies and the private store's go as
+// the default store's do: those of `hostnames`, or else of Chromium's
+// `origins` in `mode`, since `since`. Takes those data types out of
+// `removal_mask` when the default partition isn't one of the stores. Adds
+// each removal it starts to `pending_tasks`, and `observer` hears of each
+// when it is done, as `remover`'s observer.
+void RemoveFirefoxStores(const ExtensionFunction& function,
+                         const base::ListValue& args,
+                         content::BrowsingDataRemover* remover,
+                         content::BrowsingDataRemover::Observer* observer,
+                         content::BrowsingDataFilterBuilder::Mode mode,
+                         const std::vector<url::Origin>& origins,
+                         const std::vector<std::string>& hostnames,
+                         base::Time since,
+                         uint64_t origin_type_mask,
+                         uint64_t& removal_mask,
+                         int& pending_tasks);
 
 }  // namespace extensions
 
