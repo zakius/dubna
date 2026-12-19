@@ -304,6 +304,8 @@
 # (firefox_storage_errors.h).
 # A Firefox add-on's action call with a tab ID over 32 bits gets Firefox's
 # "Invalid tab ID: <id>" from the renderer (firefox_action_tab_ids.h).
+# A Firefox add-on's pages, workers and content scripts have Gecko's global
+# dump(), which writes to the verbose log alone (firefox_dump.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -7173,7 +7175,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +280,38 @@
+@@ -244,6 +280,42 @@
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -7209,10 +7211,14 @@
 +    # listeners.
 +    "firefox_event_gesture.cc",
 +    "firefox_event_gesture.h",
++
++    # Firefox add-ons (dubna): Gecko's global dump().
++    "firefox_dump.cc",
++    "firefox_dump.h",
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +357,17 @@
+@@ -289,6 +361,17 @@
      ]
    }
  
@@ -7855,7 +7861,7 @@
  
 --- a/extensions/renderer/native_extension_bindings_system.cc
 +++ b/extensions/renderer/native_extension_bindings_system.cc
-@@ -45,10 +45,15 @@
+@@ -45,10 +45,16 @@
  #include "extensions/renderer/bindings/api_binding_hooks.h"
  #include "extensions/renderer/bindings/api_binding_js_util.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -7864,6 +7870,7 @@
  #include "extensions/renderer/extension_frame_helper.h"
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/extension_js_runner.h"
++#include "extensions/renderer/firefox_dump.h"
 +#include "extensions/renderer/firefox_last_error.h"
 +#include "extensions/renderer/firefox_add_on_bindings.h"
 +#include "extensions/renderer/firefox_menu_target_element.h"
@@ -7871,7 +7878,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
-@@ -248,6 +253,10 @@ const base::DictValue& GetAPISchema(const std::string& api_name) {
+@@ -248,6 +254,10 @@
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
@@ -7882,7 +7889,7 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +269,9 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
+@@ -260,6 +270,9 @@
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
@@ -7892,7 +7899,7 @@
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +562,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
+@@ -550,7 +563,12 @@
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -7906,17 +7913,19 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +615,9 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
+@@ -598,6 +616,11 @@
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
 +  // Firefox add-ons (dubna): menus.getTargetElement in content scripts
 +  // (firefox_menu_target_element.h).
 +  AddFirefoxContentScriptMenus(context);
++  // Firefox add-ons (dubna): Gecko's global dump() (firefox_dump.h).
++  AddFirefoxDump(context);
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -1031,11 +1051,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
+@@ -1031,11 +1054,23 @@
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -8851,3 +8860,41 @@
    switch (getModifierPolicy(e.keyCode)) {
      case ModifierPolicy.REQUIRED:
        return hasModifier(e, false);
+--- a/chrome/renderer/chrome_content_renderer_client.cc
++++ b/chrome/renderer/chrome_content_renderer_client.cc
+@@ -229,6 +229,7 @@
+ #include "extensions/common/switches.h"
+ #include "extensions/renderer/api/core_extensions_renderer_api_provider.h"
+ #include "extensions/renderer/dispatcher.h"
++#include "extensions/renderer/firefox_dump.h"
+ #include "extensions/renderer/renderer_extension_registry.h"
+ #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom.h"
+ #include "third_party/blink/public/web/web_settings.h"
+@@ -1662,6 +1663,15 @@
+ #endif
+ }
+ 
++// Firefox add-ons (dubna): Gecko's global dump() in an add-on's workers
++// (firefox_dump.h).
++void ChromeContentRendererClient::DidInitializeWorkerContextOnWorkerThread(
++    v8::Local<v8::Context> context) {
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++  extensions::AddFirefoxWorkerDump(context);
++#endif
++}
++
+ // If we're in an extension, there is no need disabling multiple routes as
+ // chrome.system.network.getNetworkInterfaces provides the same
+ // information. Also, the enforcement of sending and binding UDP is already done
+--- a/chrome/renderer/chrome_content_renderer_client.h
++++ b/chrome/renderer/chrome_content_renderer_client.h
+@@ -208,6 +208,9 @@
+       const GURL& service_worker_scope,
+       const GURL& script_url,
+       const blink::ServiceWorkerToken& service_worker_token) override;
++  // Firefox add-ons (dubna): firefox_dump.h.
++  void DidInitializeWorkerContextOnWorkerThread(
++      v8::Local<v8::Context> context) override;
+   bool ShouldEnforceWebRTCRoutingPreferences() override;
+   GURL OverrideFlashEmbedWithHTML(const GURL& url) override;
+   std::unique_ptr<blink::URLLoaderThrottleProvider>
