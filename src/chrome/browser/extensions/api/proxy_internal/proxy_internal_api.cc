@@ -4,6 +4,7 @@
 #include "chrome/browser/extensions/api/proxy_internal/proxy_internal_api.h"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <utility>
 
@@ -26,10 +27,12 @@
 #include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "extensions/common/url_pattern.h"
+#include "net/base/firefox_proxy_authorization.h"
 #include "net/base/host_port_pair.h"
 #include "net/base/proxy_chain.h"
 #include "net/base/proxy_server.h"
 #include "net/base/proxy_string_util.h"
+#include "net/http/http_util.h"
 
 namespace extensions {
 
@@ -84,9 +87,103 @@ std::optional<int> ReadPort(const base::Value* value) {
   return port;
 }
 
+// `value` as JavaScript writes it into Firefox's messages; null is undefined.
+std::string AsText(const base::Value* value) {
+  if (!value) {
+    return "undefined";
+  }
+  switch (value->type()) {
+    case base::Value::Type::NONE:
+      return "null";
+    case base::Value::Type::BOOLEAN:
+      return value->GetBool() ? "true" : "false";
+    case base::Value::Type::INTEGER:
+      return base::NumberToString(value->GetInt());
+    case base::Value::Type::DOUBLE:
+      return base::NumberToString(value->GetDouble());
+    case base::Value::Type::STRING:
+      return value->GetString();
+    default:
+      return "[object Object]";
+  }
+}
+
+// Firefox's message for an invalid `what`.
+std::string Invalid(std::string_view what, const base::Value* value) {
+  return base::StrCat(
+      {"ProxyInfoData: Invalid ", what, ": \"", AsText(value), "\""});
+}
+
+// What Firefox's ProxyInfoData checks after a proxy's type, host and port, in
+// its order: its message for the first member it refuses, or an empty string.
+// `type` is the proxy's, in lower case.
+std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
+  const bool masque = type == "masque";
+  const bool socks = type == "socks" || type == "socks4";
+
+  const base::Value* masque_template = dict.Find("masqueTemplate");
+  if (!masque && masque_template) {
+    return "ProxyInfoData: masqueTemplate can only be used for \"masque\" "
+           "proxies";
+  }
+  if (masque && (!masque_template || !masque_template->is_string() ||
+                 masque_template->GetString().empty())) {
+    return Invalid("proxy masque template", masque_template);
+  }
+
+  const base::Value* username = dict.Find("username");
+  if (username && !username->is_string()) {
+    return Invalid("proxy server username", username);
+  }
+  if (username && masque) {
+    return "ProxyInfoData: Username not expected for \"masque\" proxy info";
+  }
+
+  const base::Value* password = dict.Find("password");
+  if (password && !password->is_string()) {
+    return Invalid("proxy server password", password);
+  }
+  if (password && masque) {
+    return "ProxyInfoData: Password not expected for \"masque\" proxy info";
+  }
+
+  const base::Value* proxy_dns = dict.Find("proxyDNS");
+  if (proxy_dns && !proxy_dns->is_bool()) {
+    return Invalid("proxyDNS value", proxy_dns);
+  }
+  if (proxy_dns && proxy_dns->GetBool() && !socks) {
+    return "ProxyInfoData: proxyDNS can only be true for SOCKS proxy servers";
+  }
+
+  if (const base::Value* timeout = dict.Find("failoverTimeout")) {
+    const double seconds = timeout->GetIfDouble().value_or(0);
+    if (seconds < 1 || seconds != std::floor(seconds)) {
+      return Invalid("failover timeout", timeout);
+    }
+  }
+
+  if (const base::Value* header = dict.Find("proxyAuthorizationHeader")) {
+    // A line break would add headers of the add-on's to the request.
+    if (!header->is_string() ||
+        !net::HttpUtil::IsValidHeaderValue(header->GetString())) {
+      return Invalid("proxy server authorization header", header);
+    }
+    if (socks) {
+      return "ProxyInfoData: ProxyAuthorizationHeader requires type \"https\" "
+             "or \"http\" or \"masque\"";
+    }
+  }
+
+  const base::Value* isolation_key = dict.Find("connectionIsolationKey");
+  if (isolation_key && !isolation_key->is_string()) {
+    return Invalid("proxy connection isolation key", isolation_key);
+  }
+  return std::string();
+}
+
 // One of Firefox's ProxyInfo, as its ProxyInfoData checks it, with its
-// messages. Its username, password, proxyDNS, failoverTimeout,
-// proxyAuthorizationHeader and connectionIsolationKey aren't followed.
+// messages. Of what CheckOptions() reads, only proxyAuthorizationHeader is
+// followed: Chromium's SOCKS 5 client can't log in.
 std::optional<net::ProxyChain> ReadProxy(const base::Value& value,
                                          std::string* error) {
   const base::DictValue* dict = value.GetIfDict();
@@ -94,12 +191,13 @@ std::optional<net::ProxyChain> ReadProxy(const base::Value& value,
     *error = "ProxyInfoData: proxyData must be an object or array of objects";
     return std::nullopt;
   }
-  const std::string* type = dict->FindString("type");
-  std::string lower = type ? base::ToLowerASCII(*type) : std::string();
+  const base::Value* type = dict->Find("type");
+  const std::string lower =
+      type && type->is_string() ? base::ToLowerASCII(type->GetString()) : "";
   if (lower == "direct") {
     return net::ProxyChain::Direct();
   }
-  net::ProxyServer::Scheme scheme;
+  net::ProxyServer::Scheme scheme = net::ProxyServer::SCHEME_INVALID;
   if (lower == "http" || lower == "proxy") {
     scheme = net::ProxyServer::SCHEME_HTTP;
   } else if (lower == "https") {
@@ -108,15 +206,14 @@ std::optional<net::ProxyChain> ReadProxy(const base::Value& value,
     scheme = net::ProxyServer::SCHEME_SOCKS5;
   } else if (lower == "socks4") {
     scheme = net::ProxyServer::SCHEME_SOCKS4;
-  } else {
-    *error = base::StrCat({"ProxyInfoData: Invalid proxy server type: \"",
-                           type ? *type : "undefined", "\""});
+  } else if (lower != "masque") {
+    *error = Invalid("proxy server type", type);
     return std::nullopt;
   }
-  const std::string* host = dict->FindString("host");
+  const base::Value* host_value = dict->Find("host");
+  const std::string* host = host_value ? host_value->GetIfString() : nullptr;
   if (!host || host->find(' ') != std::string::npos) {
-    *error = base::StrCat({"ProxyInfoData: Invalid proxy server host: \"",
-                           host ? *host : "undefined", "\""});
+    *error = Invalid("proxy server host", host_value);
     return std::nullopt;
   }
   if (host->empty()) {
@@ -134,12 +231,25 @@ std::optional<net::ProxyChain> ReadProxy(const base::Value& value,
                            " outside range 1 to 65535"});
     return std::nullopt;
   }
+  std::string refused = CheckOptions(*dict, lower);
+  if (!refused.empty()) {
+    *error = std::move(refused);
+    return std::nullopt;
+  }
+  // Firefox has MASQUE proxies, Chromium none.
+  if (scheme == net::ProxyServer::SCHEME_INVALID) {
+    *error = Invalid("proxy server type", type);
+    return std::nullopt;
+  }
   net::ProxyServer server = net::ProxySchemeHostAndPortToProxyServer(
       scheme, net::HostPortPair(*host, *port).ToString());
   if (!server.is_valid()) {
-    *error = base::StrCat(
-        {"ProxyInfoData: Invalid proxy server host: \"", *host, "\""});
+    *error = Invalid("proxy server host", host_value);
     return std::nullopt;
+  }
+  const std::string* header = dict->FindString("proxyAuthorizationHeader");
+  if (header && !header->empty()) {
+    return net::ProxyChainWithFirefoxAuthorization(server, *header);
   }
   return net::ProxyChain(std::move(server));
 }

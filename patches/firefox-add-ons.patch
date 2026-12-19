@@ -82,6 +82,9 @@
 # add-on listens, ProxyConfigMonitor's settings are a PAC script that
 # ChromeMojoProxyResolverFactory answers by asking the add-on
 # (firefox_proxy_config.h); proxy_custom_bindings.js reports its answer.
+# An answer's proxyAuthorizationHeader goes to its proxy alone: the proxy's
+# ProxyChain carries a number for it, and proxy_resolver.mojom the header
+# (net/base/firefox_proxy_authorization.h).
 # setIcon rejects on the browser's error for a Firefox add-on, as in Firefox
 # (set_icon.js); other extensions keep Chromium's promise, which resolves.
 # A same-document navigation to about:blank has its document's origin in its
@@ -8974,3 +8977,163 @@
      data->OnChangedFired();
    }
  }
+--- a/net/BUILD.gn
++++ b/net/BUILD.gn
+@@ -1256,6 +1256,12 @@
+     "url_request/websocket_handshake_userdata_key.h",
+   ]
+ 
++  # Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++  sources += [
++    "base/firefox_proxy_authorization.cc",
++    "base/firefox_proxy_authorization.h",
++  ]
++
+   if (is_posix || is_fuchsia) {
+     sources += [ "base/net_errors_posix.cc" ]
+   }
+--- a/net/http/http_network_transaction.cc
++++ b/net/http/http_network_transaction.cc
+@@ -100,6 +100,9 @@
+ #include "net/reporting/reporting_service.h"
+ #endif  // BUILDFLAG(ENABLE_REPORTING)
+ 
++// Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++#include "net/base/firefox_proxy_authorization.h"
++
+ namespace net {
+ 
+ namespace {
+@@ -1526,6 +1529,11 @@
+     request_headers_.SetHeader(HttpRequestHeaders::kCacheControl, "max-age=0");
+   }
+ 
++  // Firefox add-ons (dubna): proxy.onRequest's proxyAuthorizationHeader.
++  if (ShouldApplyProxyAuth()) {
++    AddFirefoxProxyAuthorization(proxy_info_.proxy_chain(), &request_headers_);
++  }
++
+   if (ShouldApplyProxyAuth() && HaveAuth(HttpAuth::AUTH_PROXY))
+     auth_controllers_[HttpAuth::AUTH_PROXY]->AddAuthorizationHeader(
+         &request_headers_);
+--- a/net/http/http_proxy_client_socket.cc
++++ b/net/http/http_proxy_client_socket.cc
+@@ -32,6 +32,9 @@
+ #include "net/socket/stream_socket.h"
+ #include "url/gurl.h"
+ 
++// Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++#include "net/base/firefox_proxy_authorization.h"
++
+ namespace net {
+ 
+ const int HttpProxyClientSocket::kDrainBodyBufferSize;
+@@ -420,6 +423,8 @@
+     DCHECK(request_headers_.IsEmpty());
+ 
+     HttpRequestHeaders extra_headers;
++    // Firefox add-ons (dubna): proxy.onRequest's proxyAuthorizationHeader.
++    AddFirefoxProxyAuthorization(proxy_chain_, &extra_headers);
+     extra_headers.MergeFrom(authorization_headers_);
+     extra_headers.MergeFrom(proxy_delegate_headers_);
+ 
+--- a/net/spdy/spdy_proxy_client_socket.cc
++++ b/net/spdy/spdy_proxy_client_socket.cc
+@@ -35,6 +35,9 @@
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+ #include "url/gurl.h"
+ 
++// Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++#include "net/base/firefox_proxy_authorization.h"
++
+ namespace net {
+ 
+ SpdyProxyClientSocket::SpdyProxyClientSocket(
+@@ -453,6 +456,9 @@
+ int SpdyProxyClientSocket::DoSendRequest() {
+   next_state_ = STATE_SEND_REQUEST_COMPLETE;
+ 
++  // Firefox add-ons (dubna): proxy.onRequest's proxyAuthorizationHeader.
++  AddFirefoxProxyAuthorization(proxy_chain_, &request_.extra_headers);
++
+   std::string request_line;
+   BuildTunnelRequest(endpoint_, authorization_headers_, user_agent_,
+                      &request_line, &request_.extra_headers);
+--- a/services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.cc
++++ b/services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.cc
+@@ -7,8 +7,22 @@
+ #include "net/base/proxy_server.h"
+ #include "services/network/public/cpp/network_param_mojom_traits.h"
+ 
++// Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++#include "net/base/firefox_proxy_authorization.h"
++#include "net/http/http_util.h"
++
+ namespace mojo {
+ 
++std::vector<std::string>
++StructTraits<proxy_resolver::mojom::ProxyInfoDataView, net::ProxyInfo>::
++    firefox_authorizations(const net::ProxyInfo& info) {
++  std::vector<std::string> values;
++  for (const net::ProxyChain& chain : info.proxy_list().AllChains()) {
++    values.push_back(net::GetFirefoxProxyAuthorization(chain));
++  }
++  return values;
++}
++
+ bool StructTraits<proxy_resolver::mojom::ProxyInfoDataView, net::ProxyInfo>::
+     Read(proxy_resolver::mojom::ProxyInfoDataView data, net::ProxyInfo* out) {
+   std::vector<net::ProxyChain> proxy_chains;
+@@ -16,6 +30,25 @@
+     return false;
+   }
+ 
++  // Firefox add-ons (dubna): the chains that have a header carry this
++  // process's number for it.
++  std::vector<std::string> authorizations;
++  if (!data.ReadFirefoxAuthorizations(&authorizations) ||
++      authorizations.size() != proxy_chains.size()) {
++    return false;
++  }
++  for (size_t i = 0; i < proxy_chains.size(); ++i) {
++    if (authorizations[i].empty()) {
++      continue;
++    }
++    if (!proxy_chains[i].is_get_to_proxy_allowed() ||
++        !net::HttpUtil::IsValidHeaderValue(authorizations[i])) {
++      return false;
++    }
++    proxy_chains[i] = net::ProxyChainWithFirefoxAuthorization(
++        proxy_chains[i].First(), authorizations[i]);
++  }
++
+   net::ProxyList proxy_list;
+   for (auto& chain : proxy_chains) {
+     proxy_list.AddProxyChain(std::move(chain));
+--- a/services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.h
++++ b/services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.h
+@@ -20,6 +20,10 @@
+     return info.proxy_list().AllChains();
+   }
+ 
++  // Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++  static std::vector<std::string> firefox_authorizations(
++      const net::ProxyInfo& info);
++
+   static bool Read(proxy_resolver::mojom::ProxyInfoDataView data,
+                    net::ProxyInfo* out);
+ };
+--- a/services/proxy_resolver/public/mojom/proxy_resolver.mojom
++++ b/services/proxy_resolver/public/mojom/proxy_resolver.mojom
+@@ -29,6 +29,11 @@
+ 
+ struct ProxyInfo {
+   array<network.mojom.ProxyChain> proxy_chains;
++
++  // Firefox add-ons (dubna): for each of `proxy_chains`, the
++  // Proxy-Authorization header its proxy gets
++  // (net/base/firefox_proxy_authorization.h), or an empty string.
++  array<string> firefox_authorizations;
+ };
+ 
+ interface ProxyResolver {
