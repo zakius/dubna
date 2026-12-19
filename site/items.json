@@ -794,11 +794,31 @@
 "b": "og",
 "o": "Brave",
 "a": "Tabs & windows",
-"p": "helium/chromium/brave/ · brave/containers/core · brave/containers/sessions · brave/containers/command-line · brave/containers/pinned-tabs",
-"w": "Brave's containers, which Helium imports behind a chrome://flags switch, off by default. They do nothing while that switch is off. oganesson carries them only because Helium's persistent pins build on them, and leaves out the switch: it has its own containers, shared with tennessine and synced with Firefox.",
+"p": "helium/chromium/brave/ · brave/containers/core · brave/containers/sessions · brave/containers/command-line · brave/containers/pinned-tabs · helium/core/containers/clear-data · helium/core/containers/pins",
+"w": "Brave's containers, which Helium imports and turned on in 0.23.3. oganesson keeps them off and carries them only because Helium's persistent pins build on them: it has its own containers, shared with tennessine and synced with Firefox.",
 "s": "off",
 "n": "",
 "t": "Brave's containers"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Tabs & windows",
+"p": "helium/core/containers/push-messaging",
+"w": "Sites in a container can't subscribe to push messages, and messages reach only tabs outside containers. This holds for oganesson's own containers too.",
+"s": "on",
+"n": "",
+"t": "No push messages in containers"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Tabs & windows",
+"p": "helium/settings/containers-page · helium/ui/containers/context-menu · helium/ui/containers/icons · helium/ui/containers/profile-menu · helium/ui/containers/tab-indicator · helium/ui/containers/tab-menus",
+"w": "Helium's Settings page, menus, tab marks and icons for Brave's containers. oganesson leaves them out, as its own containers have their own.",
+"s": "dropped",
+"n": "",
+"t": "Helium's container menus and settings"
 },
 {
 "b": "og",
@@ -852,7 +872,7 @@
 "b": "og",
 "o": "Helium",
 "a": "Build & plumbing",
-"p": "helium/core/fix-building-without-safebrowsing",
+"p": "helium/build/fix-building-without-safebrowsing",
 "w": "Helium's build fix for building without Safe Browsing: it removes a function that Chromium 159 leaves unused, which the build would refuse, and always builds Safe Browsing's file-type data. oganesson left it out before Chromium 159 and carries it again since.",
 "s": "on",
 "n": ""
@@ -1085,6 +1105,16 @@
 "b": "og",
 "o": "Helium",
 "a": "Build & plumbing",
+"p": "helium/core/sync/bookmark-tombstone-collection",
+"w": "Lets Chromium's local sync server forget bookmarks deleted long ago without bringing them back on other devices. Groundwork for Helium's encrypted sync.",
+"s": "off",
+"n": "inert: Helium's own sync vault, which Firefox Sync replaces",
+"t": "Sync: deleted bookmarks"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Build & plumbing",
 "p": "helium/core/sync/history-expiration-threshold",
 "w": "Moves the 90-day history expiry into one shared setting. Local behavior does not change. Also lets private sync servers drop history older than 90 days, or trim it when space runs short. Groundwork for Helium's encrypted sync.",
 "s": "off",
@@ -1150,6 +1180,46 @@
 "s": "off",
 "n": "inert: Helium's own sync vault, which Firefox Sync replaces",
 "t": "Provider: exclude from vault"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Build & plumbing",
+"p": "helium/core/sync/provider/transport",
+"w": "Carries Helium's encrypted sync data between the browser and the sync-storage extension. Groundwork; nothing visible on its own.",
+"s": "off",
+"n": "inert: Helium's own sync vault, which Firefox Sync replaces",
+"t": "Provider: transport"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Build & plumbing",
+"p": "helium/core/sync/provider/coordinator",
+"w": "Starts and watches Helium's own sync when a sync-storage extension is set up. Groundwork; nothing visible on its own.",
+"s": "off",
+"n": "inert: Helium's own sync vault, which Firefox Sync replaces",
+"t": "Provider: coordinator"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Build & plumbing",
+"p": "helium/core/sync/provider/sync-client",
+"w": "Lets Chromium's sync engine run on the data a sync-storage extension keeps. Groundwork; nothing visible on its own.",
+"s": "off",
+"n": "inert: Helium's own sync vault, which Firefox Sync replaces",
+"t": "Provider: sync client"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Build & plumbing",
+"p": "helium/core/sync/provider/sync-internals",
+"w": "chrome://sync-internals, the page with details about Chromium's own sync, leaves out the Google account and server.",
+"s": "on",
+"n": "",
+"t": "Sync internals without a Google account"
 },
 {
 "b": "og",
@@ -1257,9 +1327,9 @@
 "o": "Helium",
 "a": "Helium services",
 "p": "helium/core/web-push-service",
-"w": "Delivers sites' push messages through a Mozilla autopush-compatible push server in place of Google's, behind the HeliumWebPush feature (off). The browser connects only while a site is subscribed.",
+"w": "Delivers sites' push messages through a Mozilla autopush-compatible push server in place of Google's. The browser connects only while a site is subscribed.",
 "s": "off",
-"n": "oganesson turns HeliumWebPush on but keeps the driver idle until Browser traffic's push switch is on (off by default); then it uses Mozilla's push server or your own, never Helium's push.helium.computer"
+"n": "idle until Browser traffic's push switch is on (off by default); then it uses Mozilla's push server or your own, never Helium's push.helium.computer"
 },
 {
 "b": "og",
@@ -1269,6 +1339,16 @@
 "w": "Adds \"Allow receiving push notifications\" to Helium's services page, with a choice of Helium's push server or your own, when the HeliumWebPush feature is on.",
 "s": "off",
 "n": "never shown: oganesson's Browser traffic page replaces Helium's services page and has its own push switch and push server field"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Helium services",
+"p": "helium/core/connectivity-check",
+"w": "When a secure site fails to load, asks Helium's server whether the network wants you to sign in first, as hotel and airport Wi-Fi does.",
+"s": "off",
+"n": "off, so no Helium server is asked",
+"t": "Network sign-in check"
 },
 {
 "b": "og",
@@ -1296,6 +1376,26 @@
 "w": "Helium turns off History Clusters, the groups of related pages in your history, on desktop. oganesson keeps Chromium's default, where they are on.",
 "s": "dropped",
 "n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Build & plumbing",
+"p": "helium/core/remove-unused-webui-configs · helium/core/remove-unused-paks",
+"w": "Helium removes internal pages it has no use for. oganesson leaves this out, because reading mode and the side panels for the reading list and for history groups go with them. Pages of features that are off are built in, but the features stay off.",
+"s": "dropped",
+"n": "",
+"t": "Remove unused internal pages"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Settings & flags",
+"p": "helium/core/disable-page-preloading · helium/settings/remove-unusable-settings",
+"w": "Helium turns page preloading off for good and hides its setting. In oganesson preloading is off by default, and you can turn it on.",
+"s": "dropped",
+"n": "",
+"t": "Preloading removed for good"
 },
 {
 "b": "og",
@@ -1363,6 +1463,16 @@
 {
 "b": "og",
 "o": "Helium",
+"a": "Fingerprinting",
+"p": "helium/core/spoof-chrome-google-voices",
+"w": "Helium lists Google Chrome's online voices to pages that read text aloud, because it says it is Google Chrome. oganesson doesn't say so, and lists only the voices you have.",
+"s": "dropped",
+"n": "",
+"t": "Google Chrome's voices"
+},
+{
+"b": "og",
+"o": "Helium",
 "a": "Helium services",
 "p": "helium/core/add-helium-versioning",
 "w": "Adds a separate Helium version number. chrome://version shows a \"Helium\" row and a \"Chromium\" row, --version prints \"Helium X (Chromium Y)\", and settings and crash reports use the Helium version.",
@@ -1375,6 +1485,15 @@
 "a": "Input & shortcuts",
 "p": "helium/core/degoogle-context-menu",
 "w": "Helium removes many items from the page right-click menu, such as autofill, Live Caption, Gemini, Lens search, reading mode, Cast, send to your devices, QR code and translate. oganesson keeps Chromium's menu.",
+"s": "dropped",
+"n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Look & layout",
+"p": "helium/core/remove-reading-mode",
+"w": "Helium removes reading mode. oganesson keeps it, without AI.",
 "s": "dropped",
 "n": ""
 },
@@ -1565,7 +1684,7 @@
 "o": "Helium",
 "a": "Extensions & uBlock",
 "p": "helium/core/ublock-dns-uncloaking",
-"w": "Gives uBlock Origin a DNS lookup tool, so it can block trackers that hide behind a site's own subdomain, as in Firefox. It follows your Secure DNS and proxy settings.",
+"w": "Gives uBlock Origin a DNS lookup tool, so it can block trackers that hide behind a site's own subdomain, as in Firefox. It follows your Secure DNS and proxy settings, and the site's own lookup runs at the same time, so pages don't wait for a second one.",
 "s": "on",
 "n": "",
 "own": 0,
@@ -1650,6 +1769,16 @@
 {
 "b": "og",
 "o": "Helium",
+"a": "Fingerprinting",
+"p": "helium/core/noise/partitions",
+"w": "The noise differs per container too, so a site can't link your containers by it. Helium has noise on by default, oganesson off.",
+"s": "off",
+"n": "",
+"t": "Noise: containers"
+},
+{
+"b": "og",
+"o": "Helium",
 "a": "Network & security",
 "p": "helium/core/network/disable-ech-flag",
 "w": "Flag \"Disable Encrypted Client Hello (ECH)\", for networks that block ECH. Off by default, so ECH stays on.",
@@ -1706,15 +1835,6 @@
 "s": "flag",
 "n": "",
 "t": "Network: ignore system proxy server flag"
-},
-{
-"b": "both",
-"o": "Helium",
-"a": "Fingerprinting",
-"p": "helium/core/reduce-accept-language-headers",
-"w": "Turned on Chromium's \"Reduce Accept-Language\" by default. Chromium 159 removed that code, so the patch turns on nothing now.",
-"s": "off",
-"n": "inert since Chromium 159: dubna's accept-language does its job"
 },
 {
 "b": "both",
@@ -1830,10 +1950,11 @@
 "b": "og",
 "o": "Helium",
 "a": "Look & layout",
-"p": "helium/core/disable-ntp-footer",
-"w": "Removes the footer from the new tab page (enabled→disabled).",
+"p": "helium/core/remove-unused-ntp-resources",
+"w": "The new tab page has no footer, and no Microsoft sign-in for its cards. Files that only those parts and the AI search box used are no longer shipped.",
 "s": "on",
-"n": ""
+"n": "",
+"t": "Remove unused new tab page parts"
 },
 {
 "b": "og",
@@ -2048,15 +2169,6 @@
 {
 "b": "og",
 "o": "Helium",
-"a": "Address bar & search",
-"p": "helium/core/disable-reading-mode-omnibox-chip",
-"w": "Turns off the reading mode button that Chromium shows in the address bar on pages it can simplify.",
-"s": "on",
-"n": "reading mode stays in oganesson's right-click menu"
-},
-{
-"b": "og",
-"o": "Helium",
 "a": "History",
 "p": "helium/core/remove-history-sync-promo",
 "w": "Removes the promo on the History page that asks you to sync your history with a Google account.",
@@ -2193,10 +2305,21 @@
 "b": "og",
 "o": "Helium",
 "a": "Address bar & search",
-"p": "helium/core/remove-experimental-webui",
-"w": "Turns off the new web-based address-bar dropdown, including its AI mode, so the classic dropdown is used. Also removes the experimental web-based toolbar and browser pages, and swaps one PNG icon for a vector icon.",
+"p": "helium/core/disable-webui-omnibox",
+"w": "The address bar's suggestions stay a native list: Chromium's new web-based list and its AI Mode popup are off.",
 "s": "on",
-"n": ""
+"n": "",
+"t": "No web-based address bar suggestions"
+},
+{
+"b": "og",
+"o": "Chromium fixes",
+"a": "Address bar & search",
+"p": "upstream-fixes/template-url-prefix-lookup",
+"w": "The address bar finds search engine keywords that start with what you type without going through all of them, so each key press does less work.",
+"s": "on",
+"n": "",
+"t": "Faster search keyword lookup"
 },
 {
 "b": "og",
@@ -2220,7 +2343,7 @@
 "b": "og",
 "o": "Helium",
 "a": "Build & plumbing",
-"p": "helium/core/use-system-python3",
+"p": "helium/build/use-system-python3",
 "w": "The build uses your system Python 3 instead of the one bundled with Chromium. Build only.",
 "s": "on",
 "n": ""
@@ -2382,6 +2505,16 @@
 "s": "on",
 "n": "shows once \"Translate pages\" is on in Settings > Languages > Translation; --translate-script-url no longer brings back the right-click Translate item",
 "t": "Translate UI"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Build & plumbing",
+"p": "helium/ui/translation-setup",
+"w": "Helium's dialog that asks before downloading what a translation engine needs. oganesson's translation asks in its own prompt.",
+"s": "off",
+"n": "not shown: oganesson's own prompt takes its place",
+"t": "Translation setup dialog"
 },
 {
 "b": "og",
@@ -2553,8 +2686,8 @@
 "b": "og",
 "o": "Helium",
 "a": "Sync",
-"p": "helium/settings/sync-setup-contract",
-"w": "Part of Helium's own sync setup. oganesson leaves it out because it uses Firefox Sync instead.",
+"p": "helium/settings/private-sync-page",
+"w": "Connects Helium's own sync to a Settings page. oganesson leaves it out because it uses Firefox Sync instead.",
 "s": "dropped",
 "n": ""
 },
@@ -2570,20 +2703,32 @@
 {
 "b": "og",
 "o": "Helium",
-"a": "Build & plumbing",
-"p": "helium/ui/layout-provider",
-"w": "Makes buttons, menus and dialogs less rounded. Buttons are rounded rectangles (7 px) instead of pills, and menus and dialogs have 8 px corners. Buttons on internal pages have 8 px corners and never wrap their text.",
+"a": "Look & layout",
+"p": "helium/ui/style/metrics",
+"w": "Makes buttons, menus and dialogs less rounded. Buttons are rounded rectangles (7 px corners) instead of pills, and menus and dialogs have 8 px corners. Also sets the sizes of info bars and toasts.",
 "s": "on",
-"n": ""
+"n": "",
+"t": "Style: sizes and corners"
 },
 {
 "b": "og",
 "o": "Helium",
 "a": "Look & layout",
-"p": "helium/ui/update-cr-components",
-"w": "Restyles the shared look of internal chrome:// pages (Settings, History, Downloads, Extensions and more). Removes the Chrome logo from headers. Round buttons and pill-shaped search boxes become rounded squares, card shadows become thin outlines, and toasts and menu items get more compact.",
+"p": "helium/ui/style/webui-components",
+"w": "Restyles the shared look of internal pages (Settings, History, Downloads, Extensions and more). Round buttons and pill-shaped search boxes become rounded rectangles, buttons never wrap their text, card shadows become thin outlines, and toasts and menu items get more compact.",
 "s": "on",
-"n": ""
+"n": "",
+"t": "Style: internal pages"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Look & layout",
+"p": "helium/ui/remove-webui-chrome-logo",
+"w": "Internal pages such as Settings and History have no Chrome logo in their header and side menu.",
+"s": "on",
+"n": "",
+"t": "No Chrome logo on internal pages"
 },
 {
 "b": "og",
@@ -2990,19 +3135,21 @@
 "b": "og",
 "o": "Helium",
 "a": "Look & layout",
-"p": "helium/ui/toast",
+"p": "helium/ui/style/toast",
 "w": "Redesigns small pop-up messages (toasts, such as \"Link copied\"). They are smaller (32 px instead of 48 px), have 8 px corners and a thin outline but no shadow, use the address bar color, and appear at the right under the toolbar instead of centered. They scale in instead of sliding down.",
 "s": "on",
-"n": ""
+"n": "",
+"t": "Style: toasts"
 },
 {
 "b": "og",
 "o": "Helium",
 "a": "Look & layout",
-"p": "helium/ui/square-interstitial-buttons",
+"p": "helium/ui/style/interstitials",
 "w": "Buttons on security warning pages (for example \"Your connection is not private\") have 8 px corners instead of pill shapes, and slightly less padding.",
 "s": "on",
-"n": ""
+"n": "",
+"t": "Style: warning pages"
 },
 {
 "b": "og",
@@ -3035,10 +3182,58 @@
 "b": "og",
 "o": "Helium",
 "a": "Look & layout",
-"p": "helium/ui/remove-google-promotional-resources",
-"w": "Removes Chrome's first-run intro and feature showcase pages, the intro sounds, and promo images (Password Manager family sharing, Gemini, Google Drive sign-in). Most people won't notice, because Helium shows its own onboarding.",
+"p": "helium/core/remove-google-promotional-resources",
+"w": "Removes the sounds of Chrome's first-run pages, which oganesson never shows. If the browser asks to be the default one, it asks in a bar under the toolbar, not in a dialog with a picture.",
 "s": "on",
 "n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Look & layout",
+"p": "helium/core/remove-unused-illustrations",
+"w": "Removes pictures for Google sign-in, sync and family sharing from Bookmarks, History, the password manager and Settings, and Settings' Privacy guide with them.",
+"s": "on",
+"n": "the payment methods page, which oganesson keeps, has its icons back"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "De-Googling & telemetry",
+"p": "helium/core/remove-google-account-webui",
+"w": "Removes animations and pictures of Google's sign-in pages, which the browser doesn't use.",
+"s": "on",
+"n": "",
+"t": "Remove Google account pictures"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Build & plumbing",
+"p": "helium/core/remove-unused-interstitials",
+"w": "Removes warning pages the browser never shows, such as the one for children's accounts managed by a parent.",
+"s": "on",
+"n": ""
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "De-Googling & telemetry",
+"p": "helium/core/remove-dead-webui",
+"w": "Turns off Chromium's form for sending feedback to Google and casting with an access code, which needs a Google account. chrome://inspect no longer links to chrome://tracing.",
+"s": "on",
+"n": "",
+"t": "Remove dead internal pages"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Build & plumbing",
+"p": "helium/core/remove-google-updater-policies",
+"w": "On Windows, chrome://policy no longer lists the policies of Google's updater, which the browser doesn't have.",
+"s": "on",
+"n": "",
+"t": "Remove Google updater policies"
 },
 {
 "b": "og",
@@ -3116,10 +3311,31 @@
 "b": "og",
 "o": "Helium",
 "a": "Look & layout",
-"p": "helium/ui/helium-color-mixers",
-"w": "Changes the built-in colors. In light mode the window frame matches the toolbar, even when the window is inactive. The address bar is slightly see-through. Background tabs are transparent with a faint highlight on hover. The selected tab uses the address bar color, and separators and bubble borders are toned down in dark mode. On Linux, system theme tab colors change to match. Custom themes are not affected.",
+"p": "helium/ui/style/colors",
+"w": "Changes the built-in colors. In light mode the window frame matches the toolbar, even when the window is inactive. The address bar is slightly see-through. Background tabs are transparent with a faint highlight on hover. The selected tab uses the address bar color, and separators and bubble borders are toned down. With the GTK theme on Linux, switches keep enough contrast to be seen. Custom themes keep their own frame, toolbar and tab colors.",
 "s": "on",
-"n": ""
+"n": "",
+"t": "Style: colors"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Look & layout",
+"p": "helium/ui/style/high-contrast",
+"w": "When the system asks for more contrast, the browser keeps its own look with text and icons as readable as possible, and the active tab gets an outline, in the horizontal and the vertical tab strip.",
+"s": "on",
+"n": "",
+"t": "Style: high contrast"
+},
+{
+"b": "og",
+"o": "Helium",
+"a": "Look & layout",
+"p": "helium/ui/solid-separator-and-linux-tab-colors",
+"w": "The line between the toolbar and the page is a solid color. With system theme colors on Linux, the active tab stands out enough from the window frame.",
+"s": "on",
+"n": "",
+"t": "Solid separator and Linux tab colors"
 },
 {
 "b": "og",
@@ -3134,10 +3350,11 @@
 "b": "og",
 "o": "Helium",
 "a": "Look & layout",
-"p": "helium/ui/status-bubble",
+"p": "helium/ui/style/status-bubble",
 "w": "The link preview bubble in the bottom-left corner (it shows the address when you hover a link) becomes a floating rounded pill with 16 px corners, a soft shadow and a thin outline. It sits 8 px from the window corner and uses address bar colors.",
 "s": "on",
-"n": ""
+"n": "",
+"t": "Style: link preview"
 },
 {
 "b": "og",
@@ -3754,7 +3971,7 @@
 "o": "oganesson",
 "a": "De-Googling & telemetry",
 "p": "oganesson/core/no-helium-services",
-"w": "No Helium servers: Helium's services, update checks, crash reports and onboarding are off, and so is fingerprint noise, which can be turned on. Chrome Web Store installs and updates and spellcheck dictionaries come from Google, as in Chromium, unless Browser traffic sends them through your own server.",
+"w": "No Helium servers: Helium's services, update checks, network sign-in check, crash reports and onboarding are off, and so is fingerprint noise, which can be turned on. Chrome Web Store installs and updates and spellcheck dictionaries come from Google, as in Chromium, unless Browser traffic sends them through your own server.",
 "s": "on",
 "n": "Helium's servers only if you ask: crash reports you turn on in Browser traffic go to Helium's crash server; push messages never go through Helium's push server",
 "own": 1
@@ -4041,7 +4258,7 @@
 "o": "oganesson",
 "a": "Look & layout",
 "p": "oganesson/core/reading-mode",
-"w": "Reading mode works without AI: \"Open in reading mode\" in the right-click menu shows the page's article in the side panel, without its navigation and sidebars. ungoogled-chromium removes reading mode with the AI features; oganesson puts it back without the Screen AI model, so pages are simplified with Mozilla's Readability, as in Firefox's Reader View, and PDFs, Google Docs and pages Readability can't read with Chromium's own rules.",
+"w": "Reading mode works without AI: \"Open in reading mode\" in the right-click menu shows the page's article in the side panel, without its navigation and sidebars. Chromium's button for it in the address bar is off. ungoogled-chromium removes reading mode with the AI features; oganesson puts it back without the Screen AI model, so pages are simplified with Mozilla's Readability, as in Firefox's Reader View, and PDFs, Google Docs and pages Readability can't read with Chromium's own rules.",
 "s": "on",
 "n": "",
 "own": 1,
@@ -4600,6 +4817,28 @@
 "n": "",
 "own": 1,
 "t": "Firefox add-on page action button"
+},
+{
+"b": "og",
+"o": "oganesson",
+"a": "Extensions & uBlock",
+"p": "oganesson/ui/firefox-bookmark-menus",
+"w": "A Firefox add-on's items for bookmarks show at the end of the right-click menu of a bookmark or folder, on the bookmarks bar, in its folders and in the app menu's bookmarks. The bookmarks side panel doesn't have them yet.",
+"s": "on",
+"n": "",
+"own": 1,
+"t": "Firefox add-on items in bookmark menus"
+},
+{
+"b": "og",
+"o": "oganesson",
+"a": "Extensions & uBlock",
+"p": "oganesson/ui/firefox-tools-menu",
+"w": "A Firefox add-on's items for Firefox's Tools menu show last in the app menu's More tools. A private window shows only those of add-ons allowed there.",
+"s": "on",
+"n": "",
+"own": 1,
+"t": "Firefox add-on items in More tools"
 },
 {
 "b": "og",
@@ -5400,7 +5639,7 @@
 "b": "og",
 "o": "Helium",
 "a": "Platform & packaging",
-"p": "helium/macos/fix-rust-allocator-in-component-builds · helium/macos/move-macos-settings · helium/macos/change-keychain-name · helium/macos/change-product-dir-name · helium/macos/rust-dep · helium/macos/rbe-linux-clang-wrapper · helium/macos/clean-main-menu · helium/macos/updater/sparkle-glue · helium/macos/updater/sparkle2-integration · helium/macos/applescript-tab-select-command · helium/macos/open-shortcuts-settings-action · helium/macos/native-translation-context-option · helium/macos/prevent-reset-on-keychain-unavailability · helium/macos/chromium-signing · helium/macos/respect-swiftshader-buildflag · helium/macos/widevine-helper-entitlements · helium/macos/lockdown-mode-imageio · helium/macos/disable-chromium-immersive-fullscreen · helium/macos/helium-immersive-fullscreen · helium/macos/fix-history-swiper-lifetime · helium/macos/native-frame-materials · ungoogled-chromium/macos/fix-disabling-safebrowsing",
+"p": "helium/build/fix-missing-rust-allocator-deps · helium/build/rbe-mac-linux-clang-wrapper · helium/macos/move-macos-settings · helium/macos/change-keychain-name · helium/macos/change-product-dir-name · helium/macos/clean-main-menu · helium/macos/updater/sparkle-glue · helium/macos/updater/sparkle2-integration · helium/macos/applescript-tab-select-command · helium/macos/open-shortcuts-settings-action · helium/macos/native-translation-context-option · helium/macos/prevent-reset-on-keychain-unavailability · helium/macos/chromium-signing · helium/macos/widevine-helper-entitlements · helium/macos/lockdown-mode-imageio · helium/macos/disable-chromium-immersive-fullscreen · helium/macos/helium-immersive-fullscreen · helium/macos/fix-history-swiper-lifetime · helium/macos/native-frame-materials · ungoogled-chromium/macos/fix-disabling-safebrowsing",
 "w": "Helium's macOS patches: its name, keychain and settings menu, the Sparkle updater, immersive full screen, native window materials, AppleScript and build fixes. They touch only macOS code, so they change nothing in oganesson, which ships for Linux and Windows.",
 "s": "off",
 "n": "inert: macOS only",
@@ -5504,7 +5743,7 @@
 "b": "og",
 "o": "Helium",
 "a": "Build & plumbing",
-"p": "helium/windows/bundle-elevation-service · helium/windows/bundle-hyphenation-data · helium/windows/honor-swiftshader-buildflag · helium/windows/rbe-linux-workers",
+"p": "helium/windows/bundle-elevation-service · helium/windows/bundle-hyphenation-data · helium/build/respect-swiftshader-buildflag · helium/build/rbe-win-linux-workers",
 "w": "Windows packaging: the installer ships the elevation service and the hyphenation data, and leaves out SwiftShader when the build does. Helium's remote build workers can build for Windows on Linux.",
 "s": "on",
 "n": "",
