@@ -134,14 +134,16 @@
  #include "third_party/blink/renderer/core/html/html_frame_element_base.h"
  #include "third_party/blink/renderer/core/html/html_object_element.h"
  #include "third_party/blink/renderer/core/input/event_handler.h"
-@@ -1046,6 +1047,7 @@ void Frame::NotifyUserActivationInFrame(
-     node->user_activation_state_.SetHasBeenActive();
-   } else {
-     node->user_activation_state_.Activate(notification_type);
-+    document_input::DidReceiveUserActivation(*node, notification_type);
-   }
-   auto* local_node = DynamicTo<LocalFrame>(node);
+@@ -1051,6 +1052,9 @@ void Frame::NotifyUserActivationInFrame(
    if (local_node) {
+     local_node->SetHadUserInteraction(true);
+   }
++  if (!sticky_only) {
++    document_input::DidReceiveUserActivation(*node, notification_type);
++  }
+ }
+ 
+ void Frame::RemoveChild(Frame* child) {
 --- a/third_party/blink/renderer/core/frame/history.cc
 +++ b/third_party/blink/renderer/core/frame/history.cc
 @@ -38,6 +38,7 @@
