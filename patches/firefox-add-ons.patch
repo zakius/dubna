@@ -307,6 +307,8 @@
 # A Firefox add-on's pages, workers and content scripts have Gecko's global
 # dump(), which writes to the verbose log alone (firefox_dump.h).
 # A Firefox add-on's runtime.Port has Firefox's error (firefox_port_error.h).
+# A Firefox add-on's downloads.onChanged reports only Firefox's properties, and
+# doesn't fire when none of them changed (firefox_download_changes.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -413,7 +415,7 @@
        DownloadItem::TARGET_DISPOSITION_PROMPT)
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -68,6 +68,15 @@ source_set("extensions") {
+@@ -68,6 +68,15 @@
      "api/bookmarks/bookmarks_api_watcher.h",
      "api/bookmarks_core/bookmarks_function.cc",
      "api/bookmarks_core/bookmarks_function.h",
@@ -429,7 +431,18 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -175,11 +184,45 @@ source_set("extensions") {
+@@ -105,6 +114,10 @@
+     "api/downloads/download_extension_errors.h",
+     "api/downloads/downloads_api.cc",
+     "api/downloads/downloads_api.h",
++
++    # Firefox add-ons (dubna): Firefox's downloads.onChanged.
++    "api/downloads/firefox_download_changes.cc",
++    "api/downloads/firefox_download_changes.h",
+     "api/identity/extension_token_key.cc",
+     "api/identity/extension_token_key.h",
+     "api/identity/gaia_remote_consent_flow.cc",
+@@ -175,11 +188,45 @@
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -475,7 +488,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +308,43 @@ source_set("extensions") {
+@@ -265,6 +312,43 @@
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -519,7 +532,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +409,31 @@ source_set("extensions") {
+@@ -329,6 +413,31 @@
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -551,7 +564,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +494,26 @@ source_set("extensions") {
+@@ -389,6 +498,26 @@
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -578,7 +591,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +783,15 @@ source_set("extensions") {
+@@ -658,6 +787,15 @@
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -594,7 +607,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +870,11 @@ source_set("extensions") {
+@@ -736,6 +874,11 @@
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -8928,3 +8941,36 @@
    bool ShouldEnforceWebRTCRoutingPreferences() override;
    GURL OverrideFlashEmbedWithHTML(const GURL& url) override;
    std::unique_ptr<blink::URLLoaderThrottleProvider>
+--- a/chrome/browser/extensions/api/downloads/downloads_api.cc
++++ b/chrome/browser/extensions/api/downloads/downloads_api.cc
+@@ -46,6 +46,7 @@
+ #include "chrome/browser/download/download_stats.h"
+ #include "chrome/browser/download/download_ui_safe_browsing_util.h"
+ #include "chrome/browser/extensions/api/downloads/download_extension_errors.h"
++#include "chrome/browser/extensions/api/downloads/firefox_download_changes.h"
+ #include "chrome/browser/extensions/chrome_extension_function_details.h"
+ #include "chrome/browser/extensions/window_controller.h"
+ #include "chrome/browser/extensions/window_controller_list.h"
+@@ -1437,6 +1438,8 @@
+             download_extension_errors::kFileAlreadyDeleted, &error))
+     return RespondNow(Error(std::move(error)));
+   RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionRemoveFile);
++  // Firefox add-ons (dubna): no downloads.onChanged for this, as in Firefox.
++  NoteFirefoxRemoveFile(*download_item);
+   download_item->DeleteFile(
+       base::BindOnce(&DownloadsRemoveFileFunction::Done, this));
+   return RespondLater();
+@@ -2228,9 +2231,12 @@
+   // changed. Replace the stored json with the new json.
+   data->OnItemUpdated();
+   if (changed) {
++    // Firefox add-ons (dubna): only the changes that Firefox reports.
++    Event::WillDispatchCallback firefox_changes =
++        FirefoxDownloadChangeCallback(*download_item, delta);
+     DispatchEvent(events::DOWNLOADS_ON_CHANGED,
+                   downloads::OnChanged::kEventName, true,
+-                  Event::WillDispatchCallback(), base::Value(std::move(delta)));
++                  std::move(firefox_changes), base::Value(std::move(delta)));
+     data->OnChangedFired();
+   }
+ }
