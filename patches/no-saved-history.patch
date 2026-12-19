@@ -21,14 +21,14 @@
      return;
 --- a/chrome/browser/download/download_prefs.cc
 +++ b/chrome/browser/download/download_prefs.cc
-@@ -26,6 +26,7 @@
+@@ -24,6 +24,7 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/download/chrome_download_manager_delegate.h"
  #include "chrome/browser/download/download_core_service_factory.h"
++#include "chrome/browser/download/download_history_saving.h"
  #include "chrome/browser/download/download_core_service_impl.h"
  #include "chrome/browser/download/download_dir_util.h"
-+#include "chrome/browser/download/download_history_saving.h"
  #include "chrome/browser/download/download_prompt_status.h"
- #include "chrome/browser/download/download_stats.h"
- #include "chrome/browser/download/download_target_determiner.h"
 @@ -360,6 +361,7 @@ void DownloadPrefs::RegisterProfilePrefs(
    registry->RegisterListPref(prefs::kDownloadExtensionsToOpenByPolicy, {});
    registry->RegisterListPref(prefs::kDownloadAllowedURLsForOpenByPolicy, {});
