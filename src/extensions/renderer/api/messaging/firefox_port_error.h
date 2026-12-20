@@ -4,8 +4,10 @@
 #ifndef EXTENSIONS_RENDERER_API_MESSAGING_FIREFOX_PORT_ERROR_H_
 #define EXTENSIONS_RENDERER_API_MESSAGING_FIREFOX_PORT_ERROR_H_
 
+#include <string>
 #include <string_view>
 
+#include "extensions/common/mojom/message_port.mojom-shared.h"
 #include "v8/include/v8-forward.h"
 
 namespace extensions {
@@ -22,6 +24,23 @@ class ScriptContext;
 void SetFirefoxPortError(ScriptContext* script_context,
                          v8::Local<v8::Object> port,
                          std::string_view error);
+
+// The text of the error that postMessage() throws, on a port of `channel_type`
+// in `context`, where Chromium throws `error`. A Firefox add-on gets Firefox's
+// for a port that is disconnected, and for a message to a native application
+// that is too big; Firefox's limit there is 4 GiB, Chromium's 64 MiB. The
+// result may be `error` itself.
+std::string_view FirefoxPostMessageError(v8::Local<v8::Context> context,
+                                         mojom::ChannelType channel_type,
+                                         std::string_view error);
+
+// `error` is why a one-time message of `channel_type`, sent in `context`, got
+// no reply. A Firefox add-on's runtime.sendNativeMessage() fails with
+// Firefox's text when the application exits without a reply, which isn't an
+// error on a port.
+void SetFirefoxNativeReplyError(v8::Local<v8::Context> context,
+                                mojom::ChannelType channel_type,
+                                std::string& error);
 
 }  // namespace extensions
 

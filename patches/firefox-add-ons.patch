@@ -326,6 +326,7 @@
 # (firefox_download_changes.h).
 # A Firefox add-on's webRequest events name network errors as Firefox does
 # (firefox_web_request_errors.h).
+# A Firefox add-on's native messaging fails with Firefox's errors.
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -6513,10 +6514,22 @@
              "description": "A WindowProxy or frame element (iframe, frame, embed, or object) for the target frame."
            }
          ],
-@@ -664,6 +667,28 @@
+@@ -626,7 +629,8 @@
+           {
+             "name": "message",
+             "description": "The message that will be passed to the native messaging host.",
+-            "type": "object",
++            // Firefox add-ons (dubna): any JSON value, as in Firefox.
++            "type": "any", "chromium": {"type": "object"},
+             "additionalProperties": {
+               "type": "any"
+             }
+@@ -662,6 +666,28 @@
+             }
+           ]
          }
-       },
-       {
++      },
++      {
 +        "name": "getBrowserInfo",
 +        "firefox_only": true,
 +        "type": "function",
@@ -6537,11 +6550,9 @@
 +            }
 +          ]
 +        }
-+      },
-+      {
+       },
+       {
          "name": "getPackageDirectoryEntry",
-         "type": "function",
-         "description": "Returns a DirectoryEntry for the package directory.",
 --- a/extensions/common/command.cc
 +++ b/extensions/common/command.cc
 @@ -105,7 +105,8 @@ Command::Command(std::string_view command_name,
@@ -9776,3 +9787,179 @@
    } else if (blocked_request.event == EventTypes::kOnBeforeSendHeaders) {
      CHECK(!blocked_request.before_send_headers_callback.is_null());
      helpers::MergeOnBeforeSendHeadersResponses(
+--- a/chrome/browser/extensions/api/messaging/BUILD.gn
++++ b/chrome/browser/extensions/api/messaging/BUILD.gn
+@@ -67,6 +67,14 @@
+     sources += [ "launch_context_win.cc" ]
+   }
+ 
++  # Firefox add-ons (dubna): native messaging's errors as Firefox's.
++  if (!is_android && !is_chromeos) {
++    sources += [
++      "firefox_native_message_error.cc",
++      "firefox_native_message_error.h",
++    ]
++  }
++
+   public_deps = [
+     "//base",
+     "//content/public/browser",
+--- a/chrome/browser/extensions/api/messaging/native_message_process_host.cc
++++ b/chrome/browser/extensions/api/messaging/native_message_process_host.cc
+@@ -22,6 +22,7 @@
+ #include "base/task/thread_pool.h"
+ #include "base/types/expected.h"
+ #include "build/build_config.h"
++#include "chrome/browser/extensions/api/messaging/firefox_native_message_error.h"
+ #include "chrome/browser/extensions/api/messaging/native_messaging_host_manifest.h"
+ #include "chrome/browser/extensions/api/messaging/native_messaging_launch_from_native.h"
+ #include "chrome/browser/extensions/api/messaging/native_messaging_logging.h"
+@@ -68,10 +69,12 @@
+ NativeMessageProcessHost::NativeMessageProcessHost(
+     const ExtensionId& source_extension_id,
+     const std::string& native_host_name,
+-    std::unique_ptr<NativeProcessLauncher> launcher)
++    std::unique_ptr<NativeProcessLauncher> launcher,
++    bool firefox_add_on)
+     : client_(nullptr),
+       source_extension_id_(source_extension_id),
+       native_host_name_(native_host_name),
++      firefox_add_on_(firefox_add_on),
+       launcher_(std::move(launcher)),
+       closed_(false),
+ #if BUILDFLAG(IS_POSIX)
+@@ -117,18 +120,21 @@
+                                   source_extension_id, native_host_name),
+           /* require_native_initiated_connections = */ false,
+           /* connect_id = */ "", /* error_arg = */ "",
+-          Profile::FromBrowserContext(browser_context)));
++          Profile::FromBrowserContext(browser_context)),
++      HasFirefoxNativeMessageErrors(browser_context, source_extension_id));
+ }
+ 
+ // static
+ std::unique_ptr<NativeMessageHost> NativeMessageProcessHost::CreateWithLauncher(
+     const ExtensionId& source_extension_id,
+     const std::string& native_host_name,
+-    std::unique_ptr<NativeProcessLauncher> launcher) {
++    std::unique_ptr<NativeProcessLauncher> launcher,
++    bool firefox_add_on) {
+   CHECK_CURRENTLY_ON(content::BrowserThread::UI, base::NotFatalUntil::M161);
+ 
+   std::unique_ptr<NativeMessageHost> process(new NativeMessageProcessHost(
+-      source_extension_id, native_host_name, std::move(launcher)));
++      source_extension_id, native_host_name, std::move(launcher),
++      firefox_add_on));
+ 
+   return process;
+ }
+@@ -324,6 +330,12 @@
+     if (message_size > kMaximumNativeMessageSize) {
+       NM_LOG(ERROR) << "Native Messaging host tried sending a message that is "
+                     << message_size << " bytes long.";
++      // Firefox add-ons (dubna): Firefox's error names both sizes.
++      if (firefox_add_on_) {
++        Close(FirefoxNativeMessageTooBigError(message_size,
++                                              kMaximumNativeMessageSize));
++        return;
++      }
+       Close(kHostInputOutputError);
+       return;
+     }
+@@ -414,7 +426,11 @@
+ #endif
+     read_stream_.reset();
+     write_stream_.reset();
+-    client_->CloseChannel(error_message);
++    // Firefox add-ons (dubna): firefox_native_message_error.h.
++    client_->CloseChannel(
++        firefox_add_on_
++            ? FirefoxNativeMessageError(error_message, native_host_name_)
++            : error_message);
+   }
+ }
+ 
+--- a/chrome/browser/extensions/api/messaging/native_message_process_host.h
++++ b/chrome/browser/extensions/api/messaging/native_message_process_host.h
+@@ -49,7 +49,8 @@
+   static std::unique_ptr<NativeMessageHost> CreateWithLauncher(
+       const std::string& source_extension_id,
+       const std::string& native_host_name,
+-      std::unique_ptr<NativeProcessLauncher> launcher);
++      std::unique_ptr<NativeProcessLauncher> launcher,
++      bool firefox_add_on = false);
+ 
+   // extensions::NativeMessageHost implementation.
+   void OnMessage(const std::string& message) override;
+@@ -59,7 +60,8 @@
+  private:
+   NativeMessageProcessHost(const std::string& source_extension_id,
+                            const std::string& native_host_name,
+-                           std::unique_ptr<NativeProcessLauncher> launcher);
++                           std::unique_ptr<NativeProcessLauncher> launcher,
++                           bool firefox_add_on);
+ 
+   // Starts the host process.
+   void LaunchHostProcess();
+@@ -96,6 +98,10 @@
+   // Name of the native messaging host.
+   std::string native_host_name_;
+ 
++  // Firefox add-ons (dubna): whether the extension gets Firefox's errors
++  // (firefox_native_message_error.h).
++  const bool firefox_add_on_;
++
+   // Launcher used to launch the native process.
+   std::unique_ptr<NativeProcessLauncher> launcher_;
+ 
+--- a/extensions/renderer/api/messaging/gin_port.cc
++++ b/extensions/renderer/api/messaging/gin_port.cc
+@@ -11,6 +11,7 @@
+ #include "extensions/common/api/messaging/message.h"
+ #include "extensions/common/mojom/event_dispatcher.mojom.h"
+ #include "extensions/common/mojom/message_port.mojom.h"
++#include "extensions/renderer/api/messaging/firefox_port_error.h"
+ #include "extensions/renderer/api/messaging/messaging_util.h"
+ #include "extensions/renderer/bindings/api_binding_util.h"
+ #include "extensions/renderer/bindings/api_event_handler.h"
+@@ -178,7 +179,10 @@
+   }
+ 
+   if (state_ == State::kDisconnected) {
+-    ThrowError(isolate, "Attempting to use a disconnected port object");
++    // Firefox add-ons (dubna): firefox_port_error.h.
++    ThrowError(isolate, FirefoxPostMessageError(
++                            context, channel_type_,
++                            "Attempting to use a disconnected port object"));
+     return;
+   }
+ 
+@@ -189,7 +193,8 @@
+   // rather than throwing an error. But it really seems like it should be an
+   // error. Let's see how this goes.
+   if (!message) {
+-    ThrowError(isolate, error);
++    // Firefox add-ons (dubna): firefox_port_error.h.
++    ThrowError(isolate, FirefoxPostMessageError(context, channel_type_, error));
+     return;
+   }
+ 
+--- a/extensions/renderer/api/messaging/one_time_message_handler.cc
++++ b/extensions/renderer/api/messaging/one_time_message_handler.cc
+@@ -22,6 +22,7 @@
+ #include "extensions/common/extension.h"
+ #include "extensions/common/mojom/event_dispatcher.mojom.h"
+ #include "extensions/common/mojom/message_port.mojom-shared.h"
++#include "extensions/renderer/api/messaging/firefox_port_error.h"
+ #include "extensions/renderer/api/messaging/message_target.h"
+ #include "extensions/renderer/api/messaging/messaging_util.h"
+ #include "extensions/renderer/bindings/api_binding_types.h"
+@@ -863,6 +864,8 @@
+   } else if (opener.async_type == binding::AsyncResponseType::kCallback) {
+     error = "The message port closed before a response was received.";
+   }
++  // Firefox add-ons (dubna): firefox_port_error.h.
++  SetFirefoxNativeReplyError(v8_context, opener.channel_type, error);
+ 
+   bindings_system_->api_system()->request_handler()->CompleteRequest(
+       opener.request_id, v8::LocalVector<v8::Value>(v8::Isolate::GetCurrent()),
