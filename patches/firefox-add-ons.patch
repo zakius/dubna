@@ -314,6 +314,8 @@
 # doesn't fire when none of them changed (firefox_download_changes.h).
 # A Firefox add-on's blocking webRequest listener may answer with a promise, as
 # Chromium allows the extensions that policy installs.
+# A Firefox add-on's webRequest details have Firefox's proxyInfo from the time
+# the network service names the request's proxy (firefox_proxy_info.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -4741,7 +4743,7 @@
    // throughout the navigation.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -303,6 +303,21 @@ source_set("browser_sources") {
+@@ -303,6 +303,23 @@
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -4760,6 +4762,8 @@
 +    "firefox_function_errors.cc",
 +    "firefox_function_errors.h",
 +    "firefox_page_action.cc",
++    "api/web_request/firefox_proxy_info.cc",
++    "api/web_request/firefox_proxy_info.h",
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
@@ -9158,3 +9162,137 @@
  
    args.GetReturnValue().Set(always_allowed_async_handlers);
  }
+--- a/extensions/browser/api/web_request/web_request_event_details.cc
++++ b/extensions/browser/api/web_request/web_request_event_details.cc
+@@ -22,6 +22,7 @@
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "extensions/browser/api/extensions_api_client.h"
++#include "extensions/browser/api/web_request/firefox_proxy_info.h"
+ #include "extensions/browser/api/web_request/upload_data_presenter.h"
+ #include "extensions/browser/api/web_request/web_request_api_constants.h"
+ #include "extensions/browser/api/web_request/web_request_api_helpers.h"
+@@ -136,6 +137,7 @@
+   initiator_ = request.initiator;
+   // TODO(crbug.com/379869738): Remove GetUnsafeValue.
+   render_process_id_ = request.global_id.child_id.GetUnsafeValue();
++  firefox_proxy_ = request.firefox_proxy;
+ }
+ 
+ WebRequestEventDetails::~WebRequestEventDetails() = default;
+@@ -301,6 +303,8 @@
+       result.Set(keys::kInitiatorKey, initiator_->Serialize());
+     }
+   }
++  // Firefox add-ons (dubna): proxyInfo (firefox_proxy_info.h).
++  AddFirefoxProxyInfo(firefox_proxy_, permission_helper, extension_id, result);
+   return result;
+ }
+ 
+--- a/extensions/browser/api/web_request/web_request_event_details.h
++++ b/extensions/browser/api/web_request/web_request_event_details.h
+@@ -13,6 +13,7 @@
+ #include "extensions/browser/extension_api_frame_id_map.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/extension_id.h"
++#include "net/base/proxy_chain.h"
+ #include "url/origin.h"
+ 
+ static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
+@@ -123,6 +124,9 @@
+   int extra_info_spec_;
+ 
+   int render_process_id_;
++
++  // Firefox add-ons (dubna): the request's proxy so far (firefox_proxy_info.h).
++  net::ProxyChain firefox_proxy_;
+ };
+ 
+ }  // namespace extensions
+--- a/extensions/browser/api/web_request/web_request_info.cc
++++ b/extensions/browser/api/web_request/web_request_info.cc
+@@ -22,6 +22,7 @@
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/websocket_handshake_request_info.h"
++#include "extensions/browser/api/web_request/firefox_proxy_info.h"
+ #include "extensions/browser/api/web_request/upload_data_presenter.h"
+ #include "extensions/browser/api/web_request/web_request_api_constants.h"
+ #include "extensions/browser/extension_api_frame_id_map.h"
+@@ -397,6 +398,8 @@
+     response_ip = response.remote_endpoint.ToStringWithoutPort();
+   }
+   response_from_cache = response.was_fetched_via_cache;
++  // Firefox add-ons (dubna): proxyInfo (firefox_proxy_info.h).
++  SetFirefoxProxy(response, *this);
+ }
+ 
+ void WebRequestInfo::AddSslInfo(
+--- a/extensions/browser/api/web_request/web_request_info.h
++++ b/extensions/browser/api/web_request/web_request_info.h
+@@ -24,6 +24,7 @@
+ #include "extensions/common/api/web_request/web_request_resource_type.h"
+ #include "ipc/constants.mojom-forward.h"
+ #include "net/base/network_anonymization_key.h"
++#include "net/base/proxy_chain.h"
+ #include "net/http/http_request_headers.h"
+ #include "net/http/http_response_headers.h"
+ #include "net/ssl/ssl_info.h"
+@@ -234,6 +235,10 @@
+ 
+   // For SecurityInfo object.
+   std::optional<net::SSLInfo> ssl_info;
++
++  // Firefox add-ons (dubna): the request's proxy, invalid while it isn't known
++  // (firefox_proxy_info.h).
++  net::ProxyChain firefox_proxy;
+ };
+ 
+ }  // namespace extensions
+--- a/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.cc
++++ b/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.cc
+@@ -38,6 +38,7 @@
+ #include "content/public/common/child_process_id_util.h"
+ #include "content/public/common/url_utils.h"
+ #include "extensions/browser/api/web_request/extension_web_request_event_router.h"
++#include "extensions/browser/api/web_request/firefox_proxy_info.h"
+ #include "extensions/browser/api/web_request/permission_helper.h"
+ #include "extensions/browser/api/web_request/web_request_api.h"
+ #include "extensions/browser/extension_navigation_ui_data.h"
+@@ -611,6 +612,8 @@
+     current_response_ = network::mojom::URLResponseHead::New();
+     current_response_->headers = response_headers;
+   }
++  // Firefox add-ons (dubna): proxyInfo (firefox_proxy_info.h).
++  SetFirefoxProxyFromChallenge(auth_info, *info_);
+   // We first need to simulate |onHeadersReceived| for the response headers
+   // which indicated a need to authenticate.
+   HandleResponseOrRedirectHeaders(base::BindOnce(
+@@ -1394,6 +1397,8 @@
+       request_.url.SchemeIs(url::kUuidInPackageScheme)) {
+     DCHECK(info_.has_value());
+     bool should_collapse_initiator = false;
++    // Firefox add-ons (dubna): proxyInfo (firefox_proxy_info.h).
++    SetFirefoxProxy(*current_response_, *info_);
+     int result = WebRequestEventRouter::Get(factory_->browser_context_)
+                      ->OnHeadersReceived(
+                          factory_->browser_context_, &info_.value(),
+--- a/extensions/browser/api/web_request/web_request_proxying_websocket.cc
++++ b/extensions/browser/api/web_request/web_request_proxying_websocket.cc
+@@ -11,6 +11,7 @@
+ #include "components/keyed_service/content/browser_context_keyed_service_shutdown_notifier_factory.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "extensions/browser/api/web_request/extension_web_request_event_router.h"
++#include "extensions/browser/api/web_request/firefox_proxy_info.h"
+ #include "extensions/browser/api/web_request/permission_helper.h"
+ #include "extensions/browser/api/web_request/web_request_api.h"
+ #include "extensions/browser/extension_navigation_ui_data.h"
+@@ -259,6 +260,8 @@
+   response_->headers = headers;
+   response_->remote_endpoint = remote_endpoint;
+   auth_required_callback_ = std::move(callback);
++  // Firefox add-ons (dubna): proxyInfo (firefox_proxy_info.h).
++  SetFirefoxProxyFromChallenge(auth_info, info_);
+ 
+   auto continuation = base::BindRepeating(
+       &WebRequestProxyingWebSocket::OnHeadersReceivedCompleteForAuth,
