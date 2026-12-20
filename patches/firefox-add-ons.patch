@@ -324,6 +324,8 @@
 # (firefox_download_errors.h).
 # A Firefox add-on sees a paused or cancelled download in Firefox's states
 # (firefox_download_changes.h).
+# A Firefox add-on's webRequest events name network errors as Firefox does
+# (firefox_web_request_errors.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -4762,7 +4764,7 @@
    // throughout the navigation.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -303,6 +303,23 @@
+@@ -303,6 +303,25 @@
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -4783,6 +4785,8 @@
 +    "firefox_page_action.cc",
 +    "api/web_request/firefox_proxy_info.cc",
 +    "api/web_request/firefox_proxy_info.h",
++    "api/web_request/firefox_web_request_errors.cc",
++    "api/web_request/firefox_web_request_errors.h",
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
@@ -9466,28 +9470,33 @@
  }
 --- a/extensions/browser/api/web_request/web_request_event_details.cc
 +++ b/extensions/browser/api/web_request/web_request_event_details.cc
-@@ -22,6 +22,7 @@
+@@ -22,6 +22,8 @@
  #include "content/public/browser/render_frame_host.h"
  #include "content/public/browser/render_process_host.h"
  #include "extensions/browser/api/extensions_api_client.h"
 +#include "extensions/browser/api/web_request/firefox_proxy_info.h"
++#include "extensions/browser/api/web_request/firefox_web_request_errors.h"
  #include "extensions/browser/api/web_request/upload_data_presenter.h"
  #include "extensions/browser/api/web_request/web_request_api_constants.h"
  #include "extensions/browser/api/web_request/web_request_api_helpers.h"
-@@ -136,6 +137,7 @@
+@@ -136,6 +138,9 @@
    initiator_ = request.initiator;
    // TODO(crbug.com/379869738): Remove GetUnsafeValue.
    render_process_id_ = request.global_id.child_id.GetUnsafeValue();
 +  firefox_proxy_ = request.firefox_proxy;
++  firefox_streamed_body_ = request.firefox_streamed_body;
++  firefox_has_response_ = !!request.response_headers;
  }
  
  WebRequestEventDetails::~WebRequestEventDetails() = default;
-@@ -301,6 +303,8 @@
+@@ -301,6 +306,10 @@
        result.Set(keys::kInitiatorKey, initiator_->Serialize());
      }
    }
 +  // Firefox add-ons (dubna): proxyInfo (firefox_proxy_info.h).
 +  AddFirefoxProxyInfo(firefox_proxy_, permission_helper, extension_id, result);
++  SetFirefoxWebRequestErrors(firefox_streamed_body_, firefox_has_response_,
++                             permission_helper, extension_id, result);
    return result;
  }
  
@@ -9501,13 +9510,17 @@
  #include "url/origin.h"
  
  static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
-@@ -123,6 +124,9 @@
+@@ -123,6 +124,13 @@
    int extra_info_spec_;
  
    int render_process_id_;
 +
 +  // Firefox add-ons (dubna): the request's proxy so far (firefox_proxy_info.h).
 +  net::ProxyChain firefox_proxy_;
++  // Whether its body is a stream, and whether it has a response
++  // (firefox_web_request_errors.h).
++  bool firefox_streamed_body_ = false;
++  bool firefox_has_response_ = false;
  };
  
  }  // namespace extensions
@@ -9540,7 +9553,7 @@
  #include "net/http/http_request_headers.h"
  #include "net/http/http_response_headers.h"
  #include "net/ssl/ssl_info.h"
-@@ -234,6 +235,10 @@
+@@ -234,6 +235,16 @@
  
    // For SecurityInfo object.
    std::optional<net::SSLInfo> ssl_info;
@@ -9548,20 +9561,58 @@
 +  // Firefox add-ons (dubna): the request's proxy, invalid while it isn't known
 +  // (firefox_proxy_info.h).
 +  net::ProxyChain firefox_proxy;
++
++  // Firefox add-ons (dubna): whether the body is a stream, and whether an
++  // add-on's redirect of it fails (firefox_web_request_errors.h). Mutable
++  // like `dnr_actions`: the event router sets it.
++  bool firefox_streamed_body = false;
++  mutable bool firefox_redirect_refused = false;
  };
  
  }  // namespace extensions
 --- a/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.cc
 +++ b/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.cc
-@@ -38,6 +38,7 @@
+@@ -38,6 +38,8 @@
  #include "content/public/common/child_process_id_util.h"
  #include "content/public/common/url_utils.h"
  #include "extensions/browser/api/web_request/extension_web_request_event_router.h"
 +#include "extensions/browser/api/web_request/firefox_proxy_info.h"
++#include "extensions/browser/api/web_request/firefox_web_request_errors.h"
  #include "extensions/browser/api/web_request/permission_helper.h"
  #include "extensions/browser/api/web_request/web_request_api.h"
  #include "extensions/browser/extension_navigation_ui_data.h"
-@@ -611,6 +612,8 @@
+@@ -297,6 +299,8 @@
+       factory_->loader_factory_type_ ==
+       content::ContentBrowserClient::URLLoaderFactoryType::kDocumentSubResource;
+   info_.emplace(std::move(info_params));
++  // Firefox add-ons (dubna): firefox_web_request_errors.h.
++  info_->firefox_streamed_body = HasStreamedBody(request_);
+ 
+   // The value of `has_any_extra_headers_listeners_` is constant for the
+   // lifetime of InProgressRequest and determines whether the request is made
+@@ -419,10 +423,21 @@
+   }
+   request_.headers.MergeFrom(headers_update_params.modified_headers);
+ 
++  // Firefox add-ons (dubna): read before UpdateRequestInfo() replaces `info_`.
++  const bool redirect_refused = IsFirefoxRedirectRefused(*info_);
++
+   // Call this before checking |current_request_uses_header_client_| as it
+   // calculates it.
+   UpdateRequestInfo();
+ 
++  if (redirect_refused) {
++    // Deletes `this`. onErrorOccurred names the new URL, as in Firefox.
++    OnRequestError(CreateURLLoaderCompletionStatus(
++                       net::ERR_UPLOAD_STREAM_REWIND_NOT_SUPPORTED),
++                   State::kRejectedByOnBeforeRequest);
++    return;
++  }
++
+   if (target_loader_.is_bound()) {
+     // If header_client_ is used, then we have to call FollowRedirect now as
+     // that's what triggers the network service calling back to
+@@ -611,6 +626,8 @@
      current_response_ = network::mojom::URLResponseHead::New();
      current_response_->headers = response_headers;
    }
@@ -9570,7 +9621,7 @@
    // We first need to simulate |onHeadersReceived| for the response headers
    // which indicated a need to authenticate.
    HandleResponseOrRedirectHeaders(base::BindOnce(
-@@ -1394,6 +1397,8 @@
+@@ -1394,6 +1411,8 @@
        request_.url.SchemeIs(url::kUuidInPackageScheme)) {
      DCHECK(info_.has_value());
      bool should_collapse_initiator = false;
@@ -9693,3 +9744,35 @@
  };
  
  class DownloadsDownloadFunction : public DownloadsFunction {
+--- a/extensions/browser/api/web_request/extension_web_request_event_router.cc
++++ b/extensions/browser/api/web_request/extension_web_request_event_router.cc
+@@ -38,6 +38,7 @@
+ #include "extensions/browser/api/declarative_webrequest/webrequest_rules_registry.h"
+ #include "extensions/browser/api/extensions_api_client.h"
+ #include "extensions/browser/api/web_accessible_resources/web_accessible_resources_router.h"
++#include "extensions/browser/api/web_request/firefox_web_request_errors.h"
+ #include "extensions/browser/api/web_request/permission_helper.h"
+ #include "extensions/browser/api/web_request/web_request_api_constants.h"
+ #include "extensions/browser/api/web_request/web_request_api_helpers.h"
+@@ -1073,6 +1074,9 @@
+           ClearPendingCallbacks(*request);
+           DCHECK_EQ(1u, actions.size());
+           DCHECK(action.redirect_url);
++          // Firefox add-ons (dubna): firefox_web_request_errors.h.
++          NoteFirefoxRedirect(PermissionHelper::Get(browser_context),
++                              action.extension_id, *request);
+           OnDNRActionMatched(browser_context, *request, action);
+           *new_url = GetNewUrl(action.extension_id, action.redirect_url.value(),
+                                browser_context);
+@@ -3303,6 +3307,11 @@
+     helpers::MergeOnBeforeRequestResponses(
+         *request, blocked_request.response_deltas, blocked_request.new_url,
+         &extension_id, &ignored_actions);
++    // Firefox add-ons (dubna): firefox_web_request_errors.h.
++    if (extension_id) {
++      NoteFirefoxRedirect(PermissionHelper::Get(browser_context), *extension_id,
++                          *request);
++    }
+   } else if (blocked_request.event == EventTypes::kOnBeforeSendHeaders) {
+     CHECK(!blocked_request.before_send_headers_callback.is_null());
+     helpers::MergeOnBeforeSendHeadersResponses(
