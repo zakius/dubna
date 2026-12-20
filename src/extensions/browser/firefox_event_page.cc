@@ -5,12 +5,16 @@
 
 #include <memory>
 
+#include "base/command_line.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/memory/scoped_refptr.h"
+#include "base/strings/string_number_conversions.h"
 #include "content/public/browser/browser_context.h"
 #include "extensions/browser/event_router.h"
 #include "extensions/browser/extension_event_histogram_value.h"
+#include "extensions/browser/extension_host.h"
+#include "extensions/browser/extension_registry.h"
 #include "extensions/browser/extensions_browser_client.h"
 #include "extensions/browser/process_manager.h"
 #include "extensions/common/extension.h"
@@ -21,11 +25,12 @@ namespace extensions {
 
 namespace {
 
+constexpr char kIdleTimeSwitch[] = "firefox-event-page-idle-time";
+
 // Only the regular profile's manager: Firefox runs one background page per
 // add-on, none for private browsing.
 bool IsFirefoxEventPage(ProcessManager& manager, const Extension& extension) {
-  return IsFirefoxAddOn(extension) &&
-         BackgroundInfo::HasLazyBackgroundPage(&extension) &&
+  return HasFirefoxEventPage(&extension) &&
          !manager.browser_context()->IsOffTheRecord();
 }
 
@@ -71,6 +76,61 @@ void StartFirefoxEventPageAtStartup(ProcessManager& manager,
                                         base::MakeRefCounted<EventArgs>()));
           },
           context, extension.id()));
+}
+
+bool HasFirefoxEventPage(const Extension* extension) {
+  return extension && IsFirefoxAddOn(*extension) &&
+         BackgroundInfo::HasLazyBackgroundPage(extension);
+}
+
+bool OutlivesFirefoxEventPage(const Extension& extension,
+                              mojom::ViewType view_type) {
+  return view_type == mojom::ViewType::kTabContents &&
+         HasFirefoxEventPage(&extension);
+}
+
+base::TimeDelta EventPageIdleTime(ProcessManager& manager,
+                                  const ExtensionId& extension_id,
+                                  base::TimeDelta chromium_time) {
+  if (!HasFirefoxEventPage(ExtensionRegistry::Get(manager.browser_context())
+                               ->enabled_extensions()
+                               .GetByID(extension_id))) {
+    return chromium_time;
+  }
+  int milliseconds = 0;
+  if (base::StringToInt(
+          base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+              kIdleTimeSwitch),
+          &milliseconds)) {
+    return base::Milliseconds(milliseconds);
+  }
+  return base::Seconds(30);
+}
+
+void CancelFirefoxSuspendForPortMessage(ProcessManager& manager,
+                                        const ExtensionId& extension_id,
+                                        content::RenderFrameHost* receiver) {
+  if (!receiver || !manager.IsBackgroundHostClosing(extension_id) ||
+      !manager.IsRenderFrameHostRegistered(receiver)) {
+    return;
+  }
+  const Extension* extension =
+      manager.GetBackgroundHostForExtension(extension_id)->extension();
+  if (HasFirefoxEventPage(extension)) {
+    manager.CancelSuspend(extension);
+  }
+}
+
+bool IsFirefoxEventPageSuspendingAlone(ProcessManager& manager,
+                                       const Extension& extension,
+                                       content::RenderFrameHost* source) {
+  if (!source || !HasFirefoxEventPage(&extension) ||
+      !manager.IsBackgroundHostClosing(extension.id())) {
+    return false;
+  }
+  return manager.GetBackgroundHostForRenderFrameHost(source) ==
+             manager.GetBackgroundHostForExtension(extension.id()) &&
+         manager.GetRenderFrameHostsForExtension(extension.id()).size() == 1;
 }
 
 }  // namespace extensions

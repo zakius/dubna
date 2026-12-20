@@ -4,6 +4,14 @@
 #ifndef EXTENSIONS_BROWSER_FIREFOX_EVENT_PAGE_H_
 #define EXTENSIONS_BROWSER_FIREFOX_EVENT_PAGE_H_
 
+#include "base/time/time.h"
+#include "extensions/common/extension_id.h"
+#include "extensions/common/mojom/view_type.mojom.h"
+
+namespace content {
+class RenderFrameHost;
+}
+
 namespace extensions {
 
 class Extension;
@@ -37,6 +45,47 @@ void StartFirefoxEventPageOnLoad(ProcessManager& manager,
 // this for each enabled extension as it creates the startup background hosts.
 void StartFirefoxEventPageAtStartup(ProcessManager& manager,
                                     const Extension& extension);
+
+// Below: when Firefox suspends an idle event page (ext-backgroundPage.js).
+// Chromium's keepalives stay, except for an open tab of the add-on and an open
+// runtime.Port, which don't keep Firefox's event page alive. A native
+// messaging port does, in Firefox too. firefox_event_page_idle.h has the
+// listeners' pending promises.
+
+// Whether `extension` is a Firefox add-on with an event page. False for null.
+bool HasFirefoxEventPage(const Extension* extension);
+
+// Whether a view of `view_type` may stay open while the event page of
+// `extension` suspends: a Firefox add-on's tab. Chromium keeps the page alive
+// for it, and closes the views that are left when the page closes.
+bool OutlivesFirefoxEventPage(const Extension& extension,
+                              mojom::ViewType view_type);
+
+// How long the event page of `extension_id` is idle before it suspends:
+// Firefox's 30 seconds (extensions.background.idle.timeout) for a Firefox
+// add-on, `chromium_time` for any other extension. Chromium's 10 seconds are
+// too short without the keepalives above: an add-on that sends a message on
+// its port every 20 seconds keeps its page in Firefox.
+// --firefox-event-page-idle-time=<milliseconds> sets it for tests.
+base::TimeDelta EventPageIdleTime(ProcessManager& manager,
+                                  const ExtensionId& extension_id,
+                                  base::TimeDelta chromium_time);
+
+// A message on a runtime.Port cancels the suspend of a Firefox add-on's event
+// page when one of the add-on's own pages gets it, `receiver`, as any event in
+// them does in Firefox. In a content script it doesn't: an event page that
+// says goodbye to its content scripts in runtime.onSuspend still suspends.
+void CancelFirefoxSuspendForPortMessage(ProcessManager& manager,
+                                        const ExtensionId& extension_id,
+                                        content::RenderFrameHost* receiver);
+
+// Whether `source`, which sends a message or connects to `extension`, is the
+// add-on's own event page while it suspends, with no other page of the add-on
+// open. Nobody gets that message, so it doesn't cancel the suspend; otherwise
+// an event page that sends one in runtime.onSuspend would never stop.
+bool IsFirefoxEventPageSuspendingAlone(ProcessManager& manager,
+                                       const Extension& extension,
+                                       content::RenderFrameHost* source);
 
 }  // namespace extensions
 
