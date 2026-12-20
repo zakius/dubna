@@ -1,8 +1,8 @@
 {
- "date": "2026-12-19",
+ "date": "2026-12-20",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
- "passing": 82,
- "ported": 143,
+ "passing": 85,
+ "ported": 145,
  "total": 844,
  "tests": {
   "browser/components/extensions/test/browser/browser_ext_browserAction_click_types.js": {
@@ -915,7 +915,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://gdcdhfdmepfbhhocmhmjfdbohhjmdddc/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
+   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://abklkcnkcopmdomcgpdjgeeifhlpianp/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
    "passing": [
     "test_01_setup",
     "test_04_cookies_background",
@@ -978,13 +978,26 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_downloads_misc.js": {
    "port": "firefox/test_ext_downloads_misc.py",
    "passed": false,
-   "error": "FAIL: test_03_cancel (firefox.test_ext_downloads_misc.DownloadsMiscTest.test_03_cancel): AssertionError: timed out after 30s waiting for the message 'download.done'; the add-ons logged: []",
+   "error": "FAIL: test_04_pauseresume (firefox.test_ext_downloads_misc.DownloadsMiscTest.test_04_pauseresume): AssertionError: timed out after 30s waiting for the message 'waitForEvents.done'; the add-ons logged: []",
    "passing": [
     "test_01_setup",
     "test_02_events",
+    "test_03_cancel",
+    "test_05_pausecancel",
+    "test_06_pause_resume_cancel_badargs",
+    "test_07_file_removal",
+    "test_08_file_removeFile_permission_failure",
     "test_10_erase",
+    "test_11_getFileIcon",
+    "test_12_estimatedendtime",
     "test_13_byExtension"
    ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_downloads_search.js": {
+   "port": "firefox/test_ext_downloads_search.py",
+   "passed": false,
+   "error": "FAIL: test_01_search (firefox.test_ext_downloads_search.DownloadsSearchTest.test_01_search): AssertionError: browser.test: search() for term -.txt found exactly 2 downloads - Expected: 2, Actual: 0 | search() for term -.txt includes html1 - Expected: True, Actual: False | search() for term -.txt inc",
+   "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_eventpage_idle.js": {
    "port": "firefox/test_ext_eventpage_idle.py",
@@ -992,6 +1005,7 @@
    "error": "FAIL: test_01_eventpage_idle (firefox.test_ext_eventpage_idle.EventPageIdleTest.test_01_eventpage_idle): AssertionError: timed out after 30s waiting for the message 'allowPopupsForUserEvents'; the add-ons logged: []",
    "passing": [
     "test_02_eventpage_runtime_parentApiCall_resets_timeout",
+    "test_03_extension_page_reset_idle",
     "test_04_persistent_background_reset_idle",
     "test_05_eventpage_runtime_onSuspend_timeout",
     "test_06_eventpage_runtime_onSuspend_reject",
@@ -1004,9 +1018,13 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_eventpage_messaging.js": {
    "port": "firefox/test_ext_eventpage_messaging.py",
-   "passed": false,
-   "error": "FAIL: test_01_runtime_onMessage_cancels_suspend (firefox.test_ext_eventpage_messaging.EventPageMessagingTest.test_01_runtime_onMessage_cancels_suspend): AssertionError: timed out after 30s waiting for the message 'FINAL_SUSPEND'; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_runtime_onMessage_cancels_suspend",
+    "test_02_runtime_onConnect_cancels_suspend",
+    "test_03_runtime_Port_onMessage_cancels_suspend"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_eventpage_messaging_wakeup.js": {
    "port": "firefox/test_ext_eventpage_messaging_wakeup.py",
@@ -1085,6 +1103,28 @@
     "test_12_load_mv3_theme"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_native_messaging.js": {
+   "port": "firefox/test_ext_native_messaging.py",
+   "passed": false,
+   "error": "FAIL: test_19_pending_sendNativeMessageReply_resets_bgscript_idle_timeout (firefox.test_ext_native_messaging.NativeMessagingIdleTest.test_19_pending_sendNativeMessageReply_resets_bgscript_idle_timeout): AssertionError: timed out after 30s waiting for the message 'delayedecho-sendmessage:done'; the a",
+   "passing": [
+    "test_02_relative_path_unsupported",
+    "test_03_relative_dotdot_path_unsupported",
+    "test_04_absolute_path_dot_one",
+    "test_05_absolute_path_dotdot",
+    "test_06_error_name_mismatch",
+    "test_07_invalid_manifest_type_not_stdio",
+    "test_08_forward_slashes_in_path_works",
+    "test_09_sendNativeMessage",
+    "test_10_disconnect",
+    "test_11_write_limit",
+    "test_12_read_limit",
+    "test_13_ext_permission",
+    "test_14_app_permission",
+    "test_16_stderr",
+    "test_17_multiple_connects"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_optional_host_permissions.js": {
    "port": "firefox/test_ext_optional_host_permissions.py",
    "passed": false,
@@ -1126,14 +1166,15 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_proxy_authorization_via_proxyinfo.js": {
    "port": "firefox/test_ext_proxy_authorization_via_proxyinfo.py",
    "passed": false,
-   "error": "FAIL: test_01_webRequest_auth_proxy (firefox.test_ext_proxy_authorization_via_proxyinfo.ProxyAuthorizationViaProxyInfoTest.test_01_webRequest_auth_proxy): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Error in event handler: TypeError: Cannot read p",
+   "error": "FAIL: test_01_webRequest_auth_proxy (firefox.test_ext_proxy_authorization_via_proxyinfo.ProxyAuthorizationViaProxyInfoTest.test_01_webRequest_auth_proxy): AssertionError: browser.test: proxy authorization header - Expected: this_is_my_pass, Actual: undefined | proxy connection isolation - Expected: ",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_proxy_bypass_localhost.js": {
    "port": "firefox/test_ext_proxy_bypass_localhost.py",
-   "passed": false,
-   "error": "FAIL: test_01_webRequest_auth_proxy (firefox.test_ext_proxy_bypass_localhost.ProxyBypassLocalhostTest.test_01_webRequest_auth_proxy): AssertionError: browser.test: requestCompleted - Expected: proxied, Actual: not_proxied",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_webRequest_auth_proxy",
     "test_02_webRequest_auth_proxy_no_proxies_on"
    ]
   },
@@ -1146,7 +1187,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_proxy_onauthrequired.js": {
    "port": "firefox/test_ext_proxy_onauthrequired.py",
    "passed": false,
-   "error": "FAIL: test_01_webRequest_auth_proxy (firefox.test_ext_proxy_onauthrequired.ProxyOnAuthRequiredTest.test_01_webRequest_auth_proxy): AssertionError: timed out after 30s waiting for the message 'done'; the add-ons logged: ['\"Error in event handler: TypeError: Cannot read properties of undefined (readin",
+   "error": "FAIL: test_01_webRequest_auth_proxy (firefox.test_ext_proxy_onauthrequired.ProxyOnAuthRequiredTest.test_01_webRequest_auth_proxy): AssertionError: browser.test: got expected event - Expected: onAuthRequired, Actual: onBeforeSendHeaders | got expected event - Expected: onAuthRequired, Actual: onSendH",
    "passing": [
     "test_02_webRequest_auth_proxy_https"
    ]
@@ -1275,11 +1316,15 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_streaming_upload.js": {
    "port": "firefox/test_ext_webRequest_streaming_upload.py",
-   "passed": false,
-   "error": "FAIL: test_01_requestBody (firefox.test_ext_webRequest_streaming_upload.StreamingUploadTest.test_01_requestBody): AssertionError: browser.test: requestBody: the request body is reported as unavailable - Expected: The request body is streamed and cannot be read, Actual: Unknown error.",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_requestBody",
+    "test_02_blocking_requestBody",
     "test_03_suspended_in_onBeforeRequest",
-    "test_04_modified_request_headers"
+    "test_04_modified_request_headers",
+    "test_05_cancel",
+    "test_06_redirect"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_suspend.js": {
@@ -1296,7 +1341,7 @@
   "toolkit/components/extensions/test/xpcshell/test_proxy_failover.js": {
    "port": "firefox/test_proxy_failover.py",
    "passed": false,
-   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://hnioogaaagjopnkbekdlfimaapnb",
+   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://bjjnkopeoiekifacabkdhojgfgce",
    "passing": [
     "test_01_failover_content_direct",
     "test_02_failover_content"
