@@ -47,6 +47,11 @@ constexpr char kInvalidPrefixError[] =
 constexpr char kSameSiteNoneError[] =
     "Cookie “*” rejected because it has the “SameSite=None” "
     "attribute but is missing the “secure” attribute.";
+constexpr char kPartitionedError[] =
+    "Cookie “*” has been rejected because it has the “Partitioned” "
+    "attribute but is missing the “secure” attribute.";
+// ext-cookies.js's, for a cookie's host that isn't valid.
+constexpr char kInvalidDomainError[] = "Invalid domain: \"*\"";
 // ext-cookies.js's, for a URL whose host has no base domain.
 constexpr char kInvalidDomainUrlError[] = "Invalid domain url: \"*\"";
 // Chromium's own, for a reason Firefox has no text for.
@@ -62,12 +67,26 @@ bool IsValidValue(const std::string& value) {
          net::ParsedCookie::IsValidCookieValue(value);
 }
 
+// Whether `url`'s host has an empty label, so that Firefox finds no base
+// domain for it.
+bool HasEmptyLabel(const GURL& url) {
+  return url.host().find("..") != std::string_view::npos;
+}
+
 }  // namespace
 
 std::string PermissionDenied(const base::Value& details) {
   std::optional<std::string> json = base::WriteJson(details);
   return base::StrCat(
       {"Permission denied to set cookie ", json.value_or("{}")});
+}
+
+std::string InvalidHost(const api::cookies::Set::Params::Details& details,
+                        const GURL& url) {
+  if (!details.domain.value_or(std::string()).empty() || !HasEmptyLabel(url)) {
+    return std::string();
+  }
+  return ErrorUtils::FormatErrorMessage(kInvalidDomainError, url.host());
 }
 
 std::string Rejected(const api::cookies::Set::Params::Details& details,
@@ -83,7 +102,7 @@ std::string Rejected(const api::cookies::Set::Params::Details& details,
   // cookie. A domain that isn't the URL's host needs the host's base domain,
   // which a host with an empty label ("example..com") doesn't have.
   if (status.HasExclusionReason(ExclusionReason::EXCLUDE_INVALID_DOMAIN)) {
-    if (!domain.empty() && url.host().find("..") != std::string_view::npos) {
+    if (!domain.empty() && HasEmptyLabel(url)) {
       return ErrorUtils::FormatErrorMessage(
           kInvalidDomainUrlError, url::Origin::Create(url).Serialize());
     }
@@ -115,6 +134,11 @@ std::string Rejected(const api::cookies::Set::Params::Details& details,
   if (status.HasExclusionReason(
           ExclusionReason::EXCLUDE_SAMESITE_NONE_INSECURE)) {
     return ErrorUtils::FormatErrorMessage(kSameSiteNoneError, name);
+  }
+  // Firefox's cookie service asks this of a page's cookie, not of an add-on's;
+  // Chromium's stores no partitioned cookie without it.
+  if (status.HasExclusionReason(ExclusionReason::EXCLUDE_INVALID_PARTITIONED)) {
+    return ErrorUtils::FormatErrorMessage(kPartitionedError, name);
   }
   return ErrorUtils::FormatErrorMessage(kChromiumError, name);
 }

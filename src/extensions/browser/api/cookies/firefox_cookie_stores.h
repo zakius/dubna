@@ -51,14 +51,20 @@ network::mojom::CookieManager* ParseStore(content::BrowserContext* context,
 std::vector<api::cookies::CookieStore> GetAll(content::BrowserContext* context,
                                               bool include_incognito);
 
-// The dispatch callback of a cookies.onChanged event with `args` as its
-// arguments for other extensions, of a change in `context`: in the storage
-// partition of container `container_id`, or in the default one if that is
-// empty. A Firefox add-on gets the cookie with Firefox's storeId. No other
-// extension gets a container's event: Chromium has no such store.
-Event::WillDispatchCallback ForFirefoxAddOns(const base::ListValue& args,
-                                             content::BrowserContext* context,
-                                             const std::string& container_id);
+// The dispatch callbacks of cookies.onChanged's two events for a `change`.
+//
+// Firefox add-ons' event goes to those that may access the cookie
+// (firefox_cookies.h), which no event_url can say. `args` are the arguments
+// for other extensions; a Firefox add-on gets them with Firefox's storeId,
+// partitionKey and cause. The change is in `context`: in the storage partition
+// of container `container_id`, or in the default one if that is empty.
+Event::WillDispatchCallback ForFirefoxAddOns(
+    const base::ListValue& args,
+    const net::CookieChangeInfo& change,
+    content::BrowserContext* context,
+    const std::string& container_id);
+// The other event goes to every other extension as Chromium sends it.
+Event::WillDispatchCallback ForOtherExtensions();
 
 // Sets the function that records that container `id` of `context` has
 // storage now (ContainersManager::MarkUsed()), so that its storage goes when

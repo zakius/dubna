@@ -11,6 +11,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/no_destructor.h"
 #include "base/strings/strcat.h"
+#include "base/time/time.h"
 #include "base/values.h"
 #include "components/prefs/pref_service.h"
 #include "components/user_prefs/user_prefs.h"
@@ -23,6 +24,7 @@
 #include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/api/cookies/cookies_api_delegate.h"
+#include "extensions/browser/api/cookies/firefox_cookies.h"
 #include "extensions/browser/api/extensions_api_client.h"
 #include "extensions/browser/extensions_browser_client.h"
 #include "extensions/browser/firefox_content_script_stores.h"
@@ -32,6 +34,7 @@
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/firefox_cookie_store.h"
 #include "mojo/public/cpp/bindings/receiver.h"
+#include "net/cookies/canonical_cookie.h"
 
 namespace extensions::firefox_cookie_stores {
 
@@ -65,20 +68,33 @@ std::string StoreIdOf(content::BrowserContext* context,
   return kFirefoxDefaultCookieStore;
 }
 
-bool WillDispatch(const scoped_refptr<const EventArgs>& firefox_args,
-                  bool firefox_only,
-                  content::BrowserContext* context,
-                  mojom::ContextType target_context,
-                  const Extension* extension,
-                  const base::DictValue* listener_filter,
-                  std::optional<base::ListValue>& event_args_out,
-                  mojom::EventFilteringInfoPtr& event_filtering_info_out,
-                  bool* dispatch_separate_event_out) {
-  if (!extension || !IsFirefoxAddOn(*extension)) {
-    return !firefox_only;
+bool WillDispatchToFirefoxAddOn(
+    const scoped_refptr<const EventArgs>& firefox_args,
+    const net::CanonicalCookie& cookie,
+    content::BrowserContext* context,
+    mojom::ContextType target_context,
+    const Extension* extension,
+    const base::DictValue* listener_filter,
+    std::optional<base::ListValue>& event_args_out,
+    mojom::EventFilteringInfoPtr& event_filtering_info_out,
+    bool* dispatch_separate_event_out) {
+  if (!extension || !IsFirefoxAddOn(*extension) ||
+      !firefox_cookies::MayAccess(*extension, cookie)) {
+    return false;
   }
   event_args_out = firefox_args->data.Clone();
   return true;
+}
+
+bool WillDispatchToOtherExtension(
+    content::BrowserContext* context,
+    mojom::ContextType target_context,
+    const Extension* extension,
+    const base::DictValue* listener_filter,
+    std::optional<base::ListValue>& event_args_out,
+    mojom::EventFilteringInfoPtr& event_filtering_info_out,
+    bool* dispatch_separate_event_out) {
+  return !extension || !IsFirefoxAddOn(*extension);
 }
 
 // Chromium's policy_prefs::kIncognitoModeAvailability, which is
@@ -185,22 +201,37 @@ std::vector<api::cookies::CookieStore> GetAll(content::BrowserContext* context,
   return stores;
 }
 
-Event::WillDispatchCallback ForFirefoxAddOns(const base::ListValue& args,
-                                             content::BrowserContext* context,
-                                             const std::string& container_id) {
+Event::WillDispatchCallback ForFirefoxAddOns(
+    const base::ListValue& args,
+    const net::CookieChangeInfo& change,
+    content::BrowserContext* context,
+    const std::string& container_id) {
   auto firefox_args = base::MakeRefCounted<EventArgs>(args.Clone());
-  if (base::DictValue* cookie =
-          firefox_args->data[0].GetDict().FindDict("cookie")) {
+  base::DictValue& info = firefox_args->data[0].GetDict();
+  if (base::DictValue* cookie = info.FindDict("cookie")) {
     cookie->Set("storeId",
                 container_id.empty()
                     ? StoreIdOf(context,
                                 content::StoragePartitionConfig::CreateDefault(
                                     context))
                     : base::StrCat({kFirefoxContainerPrefix, container_id}));
+    firefox_cookies::AddNullPartitionKey(*cookie);
+  }
+  if (change.cause == net::CookieChangeCause::OVERWRITE &&
+      change.cookie.IsExpired(base::Time::Now())) {
+    // To Firefox, the old cookie expired before the new one came.
+    info.Set("cause", "expired");
+  } else if (change.cause == net::CookieChangeCause::EXPIRED_OVERWRITE) {
+    // Firefox has no such cause: setting an expired cookie removes the old one.
+    info.Set("cause", "explicit");
   }
   scoped_refptr<const EventArgs> dispatched = std::move(firefox_args);
-  return base::BindRepeating(&WillDispatch, std::move(dispatched),
-                             !container_id.empty());
+  return base::BindRepeating(&WillDispatchToFirefoxAddOn, std::move(dispatched),
+                             change.cookie);
+}
+
+Event::WillDispatchCallback ForOtherExtensions() {
+  return base::BindRepeating(&WillDispatchToOtherExtension);
 }
 
 void SetMarkUsed(void (*mark_used)(content::BrowserContext* context,
