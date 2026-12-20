@@ -1,0 +1,17 @@
+# uBlock Origin's updater took an asset it fetched nothing for as updated: getRemote() reports no
+# error when there is no connection or the asset has no address. Each launch while offline, or with
+# browser traffic's server down, then reloaded every list and threw away the selfie, some 4 s after
+# the start. An asset counts as updated only when new content came. Upstream uBO has the same code.
+--- a/third_party/ublock/js/assets.js
++++ b/third_party/ublock/js/assets.js
+@@ -1482,6 +1482,10 @@ async function updateNext() {
+     if ( result.error ) {
+         ubolog(`Full updater: failed to update ${assetKey}`);
+         fireNotification('asset-update-failed', { assetKey: result.assetKey });
++    } else if ( stringIsNotEmpty(result.content) === false ) {
++        // dubna: nothing came (no connection, no address to fetch from, or a
++        // copy older than the cached one), so there is nothing to reload.
++        ubolog(`Full updater: nothing new for ${assetKey}`);
+     } else {
+         ubolog(`Full updater: successfully updated ${assetKey}`);
+         updaterUpdated.push(result.assetKey);

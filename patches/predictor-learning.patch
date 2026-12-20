@@ -1,0 +1,75 @@
+# The loading predictor (which hosts were visited, where they redirect, which origins and
+# resources their pages load) and the address bar's predictor (what was typed, and the addresses it
+# led to) learn only while page preloading is on and history is saved: Chromium checks the
+# preloading setting only when it uses what they learned. At the first start where either is off,
+# what they had learned is deleted. Helium stops the loading predictor for good
+# (disable-page-preloading), along with the preloading setting, which both browsers keep.
+--- a/chrome/browser/predictors/autocomplete_action_predictor.cc
++++ b/chrome/browser/predictors/autocomplete_action_predictor.cc
+@@ -23,6 +23,7 @@
+ #include "chrome/browser/predictors/autocomplete_action_predictor_factory.h"
+ #include "chrome/browser/predictors/predictor_database.h"
+ #include "chrome/browser/predictors/predictor_database_factory.h"
++#include "chrome/browser/predictors/predictor_learning.h"
+ #include "chrome/browser/predictors/predictors_features.h"
+ #include "chrome/browser/preloading/chrome_preloading.h"
+ #include "chrome/browser/preloading/preloading_features.h"
+@@ -164,7 +165,8 @@ AutocompleteActionPredictor::~AutocompleteActionPredictor() {
+ void AutocompleteActionPredictor::RegisterTransitionalMatches(
+     const std::u16string& user_text,
+     const AutocompleteResult& result) {
+-  if (user_text.length() < kMinimumUserTextLength ||
++  // dubna: the database's rows come only from the matches registered here.
++  if (!MayLearn(profile_) || user_text.length() < kMinimumUserTextLength ||
+       user_text.length() > kMaximumStringLength) {
+     return;
+   }
+@@ -546,6 +548,10 @@ void AutocompleteActionPredictor::DeleteOldEntries(
+   }
+ 
+   FinishInitialization();
++  // dubna: what was learned while it was allowed goes.
++  if (!MayLearn(profile_)) {
++    DeleteAllRows();
++  }
+   if (incognito_predictor_) {
+     incognito_predictor_->CopyFromMainProfile();
+   }
+--- a/chrome/browser/predictors/resource_prefetch_predictor.cc
++++ b/chrome/browser/predictors/resource_prefetch_predictor.cc
+@@ -20,6 +20,7 @@
+ #include "chrome/browser/predictors/loading_data_collector.h"
+ #include "chrome/browser/predictors/predictor_database.h"
+ #include "chrome/browser/predictors/predictor_database_factory.h"
++#include "chrome/browser/predictors/predictor_learning.h"
+ #include "chrome/browser/predictors/predictors_features.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "components/history/core/browser/history_database.h"
+@@ -322,7 +323,7 @@ bool ResourcePrefetchPredictor::TryEnsureRecordingPrecondition() {
+ 
+ void ResourcePrefetchPredictor::RecordPageRequestSummary(
+     const PageRequestSummary& summary) {
+-  if (!TryEnsureRecordingPrecondition()) {
++  if (!TryEnsureRecordingPrecondition() || !MayLearn(profile_)) {
+     return;
+   }
+ 
+@@ -416,7 +417,8 @@ void ResourcePrefetchPredictor::OnHistoryAndCacheLoaded() {
+   CHECK_EQ(INITIALIZING, initialization_state_, base::NotFatalUntil::M162);
+ 
+   initialization_state_ = INITIALIZED;
+-  if (delete_all_data_requested_) {
++  // dubna: what was learned while it was allowed goes.
++  if (delete_all_data_requested_ || !MayLearn(profile_)) {
+     DeleteAllUrls();
+     delete_all_data_requested_ = false;
+   }
+@@ -627,7 +629,7 @@ void ResourcePrefetchPredictor::LearnLcpp(
+     const std::optional<url::Origin>& initiator_origin,
+     const GURL& url,
+     const LcppDataInputs& inputs) {
+-  if (!TryEnsureRecordingPrecondition()) {
++  if (!TryEnsureRecordingPrecondition() || !MayLearn(profile_)) {
+     return;
+   }
+   const bool data_updated =
