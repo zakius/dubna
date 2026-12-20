@@ -308,6 +308,8 @@ def facts():
         # firefox-add-ons.html's corpus score: the add-ons that reach each level or higher.
         'addons': str(len(score['addons'])), 'addons_l1': str(score['levels']['L1']),
         'addons_l2': str(score['levels']['L2']), 'addons_l3': str(score['levels']['L3']),
+        # A score from before the first hand-written test has no L4.
+        'addons_l4': str(score['levels'].get('L4', 0)),
         'addons_date': day(score['date'].replace('-', '')),
         'addons_browser': score['browser'].split(' (')[0],
         # Its test score: Firefox's WebExtensions test files that pass, of those

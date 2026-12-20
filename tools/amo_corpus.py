@@ -8,8 +8,9 @@ in webextensions/needs-account.json and webextensions/firefox-refuses.json.
   amo_corpus.py scan --chromium SRC [--cache DIR]
 
 fetch writes webextensions/corpus.json from AMO's v5 API when it is missing,
-or with --refresh (once a quarter, in its own commit), then downloads each
-add-on's .xpi into the cache and checks its SHA-256. A file already in the
+or with --refresh (once a quarter, in its own commit), then downloads the .xpi
+of each add-on in it and in webextensions/corpus-extra.json, which is written by
+hand, into the cache and checks its SHA-256. A file already in the
 cache with the right hash isn't downloaded again. The cache is outside the
 repo: ~/.cache/dubna-amo-corpus by default.
 
@@ -30,6 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / 'webextensions/corpus.json'
+EXTRA = ROOT / 'webextensions/corpus-extra.json'
 NEEDS_ACCOUNT = ROOT / 'webextensions/needs-account.json'
 FIREFOX_REFUSES = ROOT / 'webextensions/firefox-refuses.json'
 RANKING = ROOT / 'webextensions/ranking.md'
@@ -116,7 +118,7 @@ def fetch(refresh, cache):
         corpus = without(entries(search_pages()), left_out)
         CORPUS.write_text(json.dumps(corpus, indent=1) + '\n')
         print(f'{CORPUS.relative_to(ROOT)}: {len(corpus)} add-ons')
-    corpus = json.loads(CORPUS.read_text())
+    corpus = json.loads(CORPUS.read_text()) + json.loads(EXTRA.read_text())
     cache.mkdir(parents=True, exist_ok=True)
     missing = [item for item in corpus if not cached(cache, item)]
     failed = []

@@ -7,6 +7,7 @@
 
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/renderer/bindings/firefox_schema_view.h"
 #include "extensions/renderer/script_context.h"
 #include "gin/converter.h"
 #include "v8/include/v8-context.h"
@@ -30,6 +31,13 @@ constexpr std::string_view kClosedWhenPageEntersBFCache =
     "The page keeping the extension port is moved into back/forward cache, so "
     "the message channel is closed.";
 
+// What GinPort::PostMessageHandler() (gin_port.cc) and MessageFromV8()
+// (messaging_util.cc) throw.
+constexpr std::string_view kDisconnectedPort =
+    "Attempting to use a disconnected port object";
+constexpr std::string_view kMessageTooBig =
+    "Message exceeded maximum allowed size of 64MiB.";
+
 }  // namespace
 
 void SetFirefoxPortError(ScriptContext* script_context,
@@ -48,6 +56,31 @@ void SetFirefoxPortError(ScriptContext* script_context,
   std::ignore = port->CreateDataProperty(
       script_context->v8_context(), gin::StringToSymbol(isolate, "error"),
       value);
+}
+
+std::string_view FirefoxPostMessageError(v8::Local<v8::Context> context,
+                                         mojom::ChannelType channel_type,
+                                         std::string_view error) {
+  if (!firefox_schema_view::IsFirefoxContext(context)) {
+    return error;
+  }
+  if (error == kDisconnectedPort) {
+    return "Attempt to postMessage on disconnected port";
+  }
+  if (channel_type == mojom::ChannelType::kNative && error == kMessageTooBig) {
+    return "Write too big";
+  }
+  return error;
+}
+
+void SetFirefoxNativeReplyError(v8::Local<v8::Context> context,
+                                mojom::ChannelType channel_type,
+                                std::string& error) {
+  if (channel_type == mojom::ChannelType::kNative &&
+      error == kNativeHostExited &&
+      firefox_schema_view::IsFirefoxContext(context)) {
+    error = "An unexpected error occurred";
+  }
 }
 
 }  // namespace extensions
