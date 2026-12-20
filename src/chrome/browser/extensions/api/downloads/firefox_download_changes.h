@@ -24,11 +24,6 @@ Event::WillDispatchCallback FirefoxDownloadChangeCallback(
     const download::DownloadItem& item,
     const base::DictValue& delta);
 
-// To be called before downloads.removeFile() deletes the file of `item`:
-// Firefox doesn't report that as a change of `exists`, as it does when the
-// file goes in another way.
-void NoteFirefoxRemoveFile(download::DownloadItem& item);
-
 }  // namespace extensions
 
 #endif  // CHROME_BROWSER_EXTENSIONS_API_DOWNLOADS_FIREFOX_DOWNLOAD_CHANGES_H_

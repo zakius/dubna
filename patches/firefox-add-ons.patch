@@ -320,6 +320,8 @@
 # open, after Firefox's 30 idle seconds; a message cancels the suspend, and a
 # listener's pending promise puts it off once (firefox_event_page.h,
 # firefox_event_page_idle.h).
+# A Firefox add-on's downloads calls fail with Firefox's errors
+# (firefox_download_errors.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -442,7 +444,7 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -105,6 +114,10 @@
+@@ -105,6 +114,19 @@
      "api/downloads/download_extension_errors.h",
      "api/downloads/downloads_api.cc",
      "api/downloads/downloads_api.h",
@@ -450,10 +452,19 @@
 +    # Firefox add-ons (dubna): Firefox's downloads.onChanged.
 +    "api/downloads/firefox_download_changes.cc",
 +    "api/downloads/firefox_download_changes.h",
++
++    # Firefox add-ons (dubna): the downloads API's errors, icons of any size
++    # and removeFile() as Firefox's.
++    "api/downloads/firefox_download_errors.cc",
++    "api/downloads/firefox_download_errors.h",
++    "api/downloads/firefox_file_icon.cc",
++    "api/downloads/firefox_file_icon.h",
++    "api/downloads/firefox_remove_file.cc",
++    "api/downloads/firefox_remove_file.h",
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +188,45 @@
+@@ -175,11 +197,45 @@
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -499,7 +510,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +312,43 @@
+@@ -265,6 +321,43 @@
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -543,7 +554,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +413,31 @@
+@@ -329,6 +422,31 @@
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -575,7 +586,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +498,26 @@
+@@ -389,6 +507,26 @@
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -602,7 +613,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +787,15 @@
+@@ -658,6 +796,15 @@
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -618,7 +629,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +874,11 @@
+@@ -736,6 +883,11 @@
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -9049,15 +9060,78 @@
    std::unique_ptr<blink::URLLoaderThrottleProvider>
 --- a/chrome/browser/extensions/api/downloads/downloads_api.cc
 +++ b/chrome/browser/extensions/api/downloads/downloads_api.cc
-@@ -46,6 +46,7 @@
+@@ -46,6 +46,10 @@
  #include "chrome/browser/download/download_stats.h"
  #include "chrome/browser/download/download_ui_safe_browsing_util.h"
  #include "chrome/browser/extensions/api/downloads/download_extension_errors.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_download_changes.h"
++#include "chrome/browser/extensions/api/downloads/firefox_download_errors.h"
++#include "chrome/browser/extensions/api/downloads/firefox_file_icon.h"
++#include "chrome/browser/extensions/api/downloads/firefox_remove_file.h"
  #include "chrome/browser/extensions/chrome_extension_function_details.h"
  #include "chrome/browser/extensions/window_controller.h"
  #include "chrome/browser/extensions/window_controller_list.h"
-@@ -1437,6 +1438,8 @@
+@@ -73,6 +77,7 @@
+ #include "extensions/browser/warning_service.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/mojom/context_type.mojom.h"
+ #include "extensions/common/mojom/event_dispatcher.mojom-forward.h"
+ #include "extensions/common/permissions/permissions_data.h"
+@@ -1121,14 +1126,29 @@
+     }
+   }
+ 
++  // Firefox add-ons (dubna): the calls that Firefox refuses.
++  if (std::string error = FirefoxError(); !error.empty()) {
++    return RespondNow(Error(std::move(error)));
++  }
+   return RunInternal();
+ }
+ 
+ void DownloadsFunction::ExecuteFromQueue() {
++  // Firefox add-ons (dubna): the calls that Firefox refuses.
++  if (std::string error = FirefoxError(); !error.empty()) {
++    Respond(Error(std::move(error)));
++    return;
++  }
+   ResponseAction action = RunInternal();
+   action.Execute();
+ }
+ 
++std::string DownloadsFunction::FirefoxError() {
++  return FirefoxDownloadError(extension(), name(), args(), [this](int id) {
++    return GetDownload(browser_context(), include_incognito_information(), id);
++  });
++}
++
+ void DownloadsFunction::OnManagerGoingDown() {
+   Respond(Error("Download manager is shutting down."));
+ }
+@@ -1429,6 +1449,21 @@
+   EXTENSION_FUNCTION_VALIDATE(params);
+   DownloadItem* download_item = GetDownload(
+       browser_context(), include_incognito_information(), params->download_id);
++  // Firefox add-ons (dubna): Firefox goes by the file on the disk
++  // (firefox_remove_file.h). FirefoxError() checked the download.
++  if (IsFirefoxAddOn(*extension())) {
++    RemoveFirefoxDownloadFile(
++        *download_item,
++        base::BindOnce(
++            [](scoped_refptr<DownloadsRemoveFileFunction> function,
++               std::string error) {
++              function->Respond(error.empty()
++                                    ? function->NoArguments()
++                                    : function->Error(std::move(error)));
++            },
++            base::WrapRefCounted(this)));
++    return RespondLater();
++  }
+   std::string error;
+   if (InvalidId(download_item, &error) ||
+       Fault((download_item->GetState() != DownloadItem::COMPLETE),
+@@ -1437,6 +1472,8 @@
              download_extension_errors::kFileAlreadyDeleted, &error))
      return RespondNow(Error(std::move(error)));
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionRemoveFile);
@@ -9066,7 +9140,24 @@
    download_item->DeleteFile(
        base::BindOnce(&DownloadsRemoveFileFunction::Done, this));
    return RespondLater();
-@@ -2228,9 +2231,12 @@
+@@ -1827,6 +1864,16 @@
+   const std::optional<downloads::GetFileIconOptions>& options = params->options;
+   DownloadItem* download_item = GetDownload(
+       browser_context(), include_incognito_information(), params->download_id);
++  // Firefox add-ons (dubna): an icon of any size (firefox_file_icon.h).
++  // FirefoxError() checked the download and the size.
++  if (IsFirefoxAddOn(*extension())) {
++    LoadFirefoxFileIcon(
++        *download_item,
++        options && options->size ? *options->size : kDefaultIconSize,
++        base::BindOnce(&DownloadsGetFileIconFunction::OnIconURLExtracted,
++                       this));
++    return RespondLater();
++  }
+   std::string error;
+   if (InvalidId(download_item, &error) ||
+       Fault(download_item->GetTargetFilePath().empty(),
+@@ -2228,9 +2275,12 @@
    // changed. Replace the stored json with the new json.
    data->OnItemUpdated();
    if (changed) {
@@ -9475,3 +9566,16 @@
    const LazyContextId context_id = LazyContextIdFor(context, extension);
    LazyContextTaskQueue* task_queue = context_id.GetTaskQueue();
    if (!task_queue->ShouldEnqueueTask(context, extension))
+--- a/chrome/browser/extensions/api/downloads/downloads_api.h
++++ b/chrome/browser/extensions/api/downloads/downloads_api.h
+@@ -75,6 +75,10 @@
+ 
+   // Subclasses should implement this instead of Run().
+   virtual ResponseAction RunInternal() = 0;
++
++ private:
++  // Firefox add-ons (dubna): FirefoxDownloadError() of this call.
++  std::string FirefoxError();
+ };
+ 
+ class DownloadsDownloadFunction : public DownloadsFunction {

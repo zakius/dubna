@@ -5,6 +5,7 @@
 
 #include <optional>
 
+#include "base/files/file_path.h"
 #include "base/strings/string_util.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/error_utils.h"
@@ -18,12 +19,15 @@ namespace extensions {
 namespace {
 
 // Chromium's texts that aren't in a header this target may include:
-// extensions/browser/api/constants.h, ExtensionTabUtil's and
-// permissions_api.cc's.
+// extensions/browser/api/constants.h, ExtensionTabUtil's, permissions_api.cc's
+// and download_extension_errors.h's.
 constexpr char kTabNotFoundError[] = "No tab with id: *.";
 constexpr char kWindowNotFoundError[] = "No window with id: *.";
 constexpr char kUserGestureRequiredError[] =
     "This function must be called during a user gesture";
+constexpr char kDownloadUserGestureError[] = "User gesture required";
+constexpr char kDownloadInvalidFilenameError[] = "Invalid filename";
+constexpr char kDownloadUnsafeHeaderError[] = "Unsafe request header name";
 
 // Firefox's texts.
 constexpr char kFirefoxInvalidTabIdError[] = "Invalid tab ID: *";
@@ -108,6 +112,22 @@ std::string_view BadgeColorKind(std::string_view function_name) {
   return {};
 }
 
+// Why Firefox refuses the filename of downloads.download()
+// (ext-downloads.js), in its order of checks.
+std::string DownloadFilenameError(std::string_view filename) {
+  base::FilePath path = base::FilePath::FromUTF8Unsafe(filename);
+  if (path.empty()) {
+    return "filename must not be empty";
+  }
+  if (path.IsAbsolute()) {
+    return "filename must not be an absolute path";
+  }
+  if (path.ReferencesParent()) {
+    return "filename must not contain back-references (..)";
+  }
+  return "filename must not contain illegal characters";
+}
+
 }  // namespace
 
 void SetFirefoxFunctionError(const Extension* extension,
@@ -129,7 +149,8 @@ void SetFirefoxFunctionError(const Extension* extension,
     error = ErrorUtils::FormatErrorMessage(kFirefoxInvalidWindowIdError, *id);
     return;
   }
-  if (error == kUserGestureRequiredError) {
+  if (error == kUserGestureRequiredError ||
+      error == kDownloadUserGestureError) {
     error = ErrorUtils::FormatErrorMessage(kFirefoxUserInputError, name);
     return;
   }
@@ -137,6 +158,17 @@ void SetFirefoxFunctionError(const Extension* extension,
   const base::DictValue* details = FindDetails(args);
   if (IsTabsInjection(name) && IsHostPermissionError(*extension, error)) {
     error = MissingHostPermissionError(details);
+    return;
+  }
+
+  if (name == "downloads.download") {
+    const std::string* filename =
+        details ? details->FindString("filename") : nullptr;
+    if (filename && error == kDownloadInvalidFilenameError) {
+      error = DownloadFilenameError(*filename);
+    } else if (error == kDownloadUnsafeHeaderError) {
+      error = "Forbidden request header name";
+    }
     return;
   }
 

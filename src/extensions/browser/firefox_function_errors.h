@@ -30,6 +30,10 @@ class Extension;
 //   URL <url>".
 // - A function that needs a user gesture, called without one:
 //   "<function> may only be called from a user input handler".
+// - downloads.download() with a filename that the API refuses: "filename must
+//   not be empty", "... an absolute path", "... contain back-references (..)"
+//   or "... contain illegal characters"; with a header that an add-on may not
+//   set: "Forbidden request header name".
 //
 // `function_name` is the function's ("tabs.executeScript"), null in tests,
 // `args` its arguments (null when it has none) and `extension` the caller,

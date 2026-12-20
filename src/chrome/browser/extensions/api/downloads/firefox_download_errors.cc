@@ -1,0 +1,155 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#include "chrome/browser/extensions/api/downloads/firefox_download_errors.h"
+
+#include <algorithm>
+#include <optional>
+
+#include "base/strings/strcat.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
+#include "chrome/browser/download/download_query.h"
+#include "components/download/public/common/download_item.h"
+#include "extensions/common/firefox_add_on.h"
+
+namespace extensions {
+
+namespace {
+
+using download::DownloadItem;
+
+// The bounds of getFileIcon()'s size in Firefox's schema.
+constexpr int kMinIconSize = 1;
+constexpr int kMaxIconSize = 127;
+
+// ext-downloads.js' DOWNLOAD_ITEM_FIELDS, which orderBy may name.
+constexpr std::string_view kItemFields[] = {
+    "id",         "url",
+    "referrer",   "filename",
+    "incognito",  "cookieStoreId",
+    "danger",     "mime",
+    "startTime",  "endTime",
+    "estimatedEndTime", "state",
+    "paused",     "canResume",
+    "error",      "bytesReceived",
+    "totalBytes", "fileSize",
+    "exists",     "byExtensionId",
+    "byExtensionName",
+};
+
+// Firefox's schema refuses the size before its API looks for the download.
+std::string IconSizeError(const base::ListValue& args) {
+  if (args.size() < 2 || !args[1].is_dict()) {
+    return std::string();
+  }
+  std::optional<int> size = args[1].GetDict().FindInt("size");
+  if (!size || (*size >= kMinIconSize && *size <= kMaxIconSize)) {
+    return std::string();
+  }
+  std::string bound =
+      *size < kMinIconSize
+          ? base::StrCat({"small (must be at least ",
+                          base::NumberToString(kMinIconSize), ")"})
+          : base::StrCat({"big (must be at most ",
+                          base::NumberToString(kMaxIconSize), ")"});
+  return base::StrCat(
+      {"Type error for parameter options (Error processing size: Integer ",
+       base::NumberToString(*size), " is too ", bound,
+       ") for downloads.getFileIcon."});
+}
+
+// The error of search()'s and erase()'s query.
+std::string QueryError(const base::DictValue& query) {
+  DownloadQuery unused;
+  const base::Value* filename_regex = query.Find("filenameRegex");
+  if (filename_regex &&
+      !unused.AddFilter(DownloadQuery::FILTER_FILENAME_REGEX,
+                        *filename_regex)) {
+    return "Invalid filenameRegex: invalid regular expression";
+  }
+  const base::Value* url_regex = query.Find("urlRegex");
+  if (url_regex &&
+      !unused.AddFilter(DownloadQuery::FILTER_ORIGINAL_URL_REGEX, *url_regex)) {
+    return "Invalid urlRegex: invalid regular expression";
+  }
+
+  const base::ListValue* order_by = query.FindList("orderBy");
+  if (!order_by) {
+    return std::string();
+  }
+  for (const base::Value& term : *order_by) {
+    std::string_view field = term.GetString();
+    if (base::StartsWith(field, "-")) {
+      field.remove_prefix(1);
+    }
+    if (!std::ranges::contains(kItemFields, field)) {
+      return base::StrCat({"Invalid orderBy field ", field});
+    }
+  }
+  return std::string();
+}
+
+}  // namespace
+
+std::string FirefoxDownloadError(
+    const Extension* extension,
+    std::string_view function_name,
+    const base::ListValue& args,
+    base::FunctionRef<DownloadItem*(int)> get_download) {
+  if (!extension || !IsFirefoxAddOn(*extension) || args.empty()) {
+    return std::string();
+  }
+
+  if (function_name == "downloads.search" ||
+      function_name == "downloads.erase") {
+    return args[0].is_dict() ? QueryError(args[0].GetDict()) : std::string();
+  }
+
+  if (function_name == "downloads.getFileIcon") {
+    std::string error = IconSizeError(args);
+    if (!error.empty()) {
+      return error;
+    }
+  } else if (function_name != "downloads.pause" &&
+             function_name != "downloads.resume" &&
+             function_name != "downloads.cancel" &&
+             function_name != "downloads.removeFile" &&
+             function_name != "downloads.open" &&
+             function_name != "downloads.show") {
+    return std::string();
+  }
+
+  // These take the download's ID first.
+  if (!args[0].is_int()) {
+    return std::string();
+  }
+  std::string id = base::NumberToString(args[0].GetInt());
+  const DownloadItem* item = get_download(args[0].GetInt());
+  if (!item) {
+    return base::StrCat({"Invalid download id ", id});
+  }
+
+  bool complete = item->GetState() == DownloadItem::COMPLETE;
+  if (function_name == "downloads.pause" &&
+      item->GetState() != DownloadItem::IN_PROGRESS) {
+    return base::StrCat({"Download ", id,
+                         " cannot be paused since it is in state ",
+                         complete ? "complete" : "interrupted"});
+  }
+  if (function_name == "downloads.resume" && !item->CanResume()) {
+    return base::StrCat({"Download ", id, " cannot be resumed"});
+  }
+  if (function_name == "downloads.cancel" && complete) {
+    return base::StrCat({"Download ", id, " is already complete"});
+  }
+  if (function_name == "downloads.removeFile" && !complete) {
+    return base::StrCat({"Cannot remove incomplete download id ", id});
+  }
+  if (function_name == "downloads.open" && !complete) {
+    return "Download has not completed.";
+  }
+  return std::string();
+}
+
+}  // namespace extensions

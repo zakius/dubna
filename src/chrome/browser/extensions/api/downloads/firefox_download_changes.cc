@@ -3,23 +3,19 @@
 
 #include "chrome/browser/extensions/api/downloads/firefox_download_changes.h"
 
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "base/functional/bind.h"
-#include "base/supports_user_data.h"
+#include "chrome/browser/extensions/api/downloads/firefox_remove_file.h"
 #include "components/download/public/common/download_item.h"
 #include "extensions/common/firefox_add_on.h"
 
 namespace extensions {
 
 namespace {
-
-// DownloadItem user data: downloads.removeFile() was called for it.
-const char kRemoveFileKey = 0;
 
 // Copies the change of `field` in `delta`, if it has one, to `changes`.
 // Chromium leaves out a side without a value, where Firefox has null. It also
@@ -66,7 +62,7 @@ base::DictValue FirefoxChanges(const download::DownloadItem& item,
     exists.Set("current", true);
     changes.Set("exists", std::move(exists));
   } else if (item.GetFileExternallyRemoved() &&
-             !item.GetUserData(&kRemoveFileKey)) {
+             !IsFirefoxRemovedFile(item)) {
     CopyChange(delta, "exists", base::Value(true), changes);
   }
 
@@ -103,11 +99,6 @@ Event::WillDispatchCallback FirefoxDownloadChangeCallback(
     const base::DictValue& delta) {
   return base::BindRepeating(&WillDispatchFirefoxDownloadChange,
                              FirefoxChanges(item, delta));
-}
-
-void NoteFirefoxRemoveFile(download::DownloadItem& item) {
-  item.SetUserData(&kRemoveFileKey,
-                   std::make_unique<base::SupportsUserData::Data>());
 }
 
 }  // namespace extensions
