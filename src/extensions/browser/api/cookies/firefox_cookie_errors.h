@@ -24,6 +24,12 @@ namespace extensions::firefox_cookie_errors {
 // as the add-on gave it, which Firefox's error repeats as JSON.
 std::string PermissionDenied(const base::Value& details);
 
+// Firefox's error for a cookie without a domain at `url` when it refuses the
+// URL's host as the cookie's, as one with an empty label ("example..com"),
+// which Chromium takes. Empty when it takes the host.
+std::string InvalidHost(const api::cookies::Set::Params::Details& details,
+                        const GURL& url);
+
 // Firefox's error for the cookie of set()'s `details` at `url` that Chromium
 // refused for the reasons in `status`. `given` is the argument as the add-on
 // gave it. The first of Firefox's checks that the cookie fails picks the

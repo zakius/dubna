@@ -1,0 +1,321 @@
+--- a/extensions/browser/api/cookies/BUILD.gn
++++ b/extensions/browser/api/cookies/BUILD.gn
+@@ -15,11 +15,13 @@
+     "cookies_helpers.cc",
+     "cookies_helpers.h",
+ 
+-    # Firefox add-ons (dubna): Firefox's cookie stores and errors.
++    # Firefox add-ons (dubna): Firefox's cookies, cookie stores and errors.
+     "firefox_cookie_errors.cc",
+     "firefox_cookie_errors.h",
+     "firefox_cookie_stores.cc",
+     "firefox_cookie_stores.h",
++    "firefox_cookies.cc",
++    "firefox_cookies.h",
+   ]
+ 
+   public_deps = [
+--- a/extensions/browser/api/cookies/cookies_api.cc
++++ b/extensions/browser/api/cookies/cookies_api.cc
+@@ -23,6 +23,7 @@
+ #include "extensions/browser/api/cookies/cookies_helpers.h"
+ #include "extensions/browser/api/cookies/firefox_cookie_errors.h"
+ #include "extensions/browser/api/cookies/firefox_cookie_stores.h"
++#include "extensions/browser/api/cookies/firefox_cookies.h"
+ #include "extensions/browser/api/extensions_api_client.h"
+ #include "extensions/browser/browser_context_lifetime_tracker.h"
+ #include "extensions/browser/event_router.h"
+@@ -231,15 +232,22 @@
+ 
+   args->data.Append(std::move(dict));
+ 
+-  // Firefox add-ons (dubna): Firefox's storeId, and the containers' changes
+-  // for them alone.
+-  Event::WillDispatchCallback will_dispatch =
+-      firefox_cookie_stores::ForFirefoxAddOns(args->data, context,
++  // Firefox add-ons (dubna): an event of their own, which its callback sends
++  // to those that may access the cookie. The containers' changes are for them
++  // alone.
++  Event::WillDispatchCallback for_firefox_add_ons =
++      firefox_cookie_stores::ForFirefoxAddOns(args->data, change, context,
+                                               container_id);
+   DispatchEvent(context, events::COOKIES_ON_CHANGED,
++                api::cookies::OnChanged::kEventName, args, GURL(),
++                std::move(for_firefox_add_ons));
++  if (!container_id.empty()) {
++    return;
++  }
++  DispatchEvent(context, events::COOKIES_ON_CHANGED,
+                 api::cookies::OnChanged::kEventName, std::move(args),
+                 cookies_helpers::GetURLFromCanonicalCookie(change.cookie),
+-                std::move(will_dispatch));
++                firefox_cookie_stores::ForOtherExtensions());
+ }
+ 
+ void CookiesEventRouter::OnRelatedOffTheRecordBrowserContextCreated(
+@@ -327,8 +335,8 @@
+ 
+   // Read/validate input parameters.
+   std::string error;
+-  // Firefox add-ons (dubna): Firefox checks the cookie store first, then the
+-  // host permission, so that a store's error wins.
++  // Firefox add-ons (dubna): the host permissions are for the cookie, not the
++  // URL (firefox_cookies.h).
+   if (!ParseUrl(extension(), parsed_args_->details.url, &url_,
+                 !IsFirefoxAddOn(*extension()), &error)) {
+     return RespondNow(Error(std::move(error)));
+@@ -340,6 +348,13 @@
+     return RespondNow(WithArguments(base::Value()));
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's checks of partitionKey.
++  if (IsFirefoxAddOn(*extension()) &&
++      !firefox_cookies::ParsePartitionKey(
++          url_, parsed_args_->details.partition_key, error)) {
++    return RespondNow(Error(std::move(error)));
++  }
++
+   std::string store_id = parsed_args_->details.store_id.value_or(std::string());
+   // Firefox add-ons (dubna): Firefox's cookie stores (firefox_cookie_stores.h).
+   network::mojom::CookieManager* cookie_manager =
+@@ -357,11 +372,6 @@
+     }
+     return RespondNow(Error(std::move(error)));
+   }
+-  // Firefox add-ons (dubna): the host permission, after the store.
+-  if (IsFirefoxAddOn(*extension()) &&
+-      !CheckHostPermissions(extension(), url_, &error)) {
+-    return RespondNow(Error(std::move(error)));
+-  }
+ 
+   if (parsed_args_->details.partition_key.has_value() &&
+       !parsed_args_->details.partition_key->has_cross_site_ancestor
+@@ -405,6 +415,13 @@
+     const net::CookieAccessResultList& cookie_list,
+     const net::CookieAccessResultList& excluded_cookies) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  // Firefox add-ons (dubna): the host permissions against each cookie.
++  if (IsFirefoxAddOn(*extension())) {
++    Respond(WithArguments(firefox_cookies::Find(
++        *extension(), cookie_list, parsed_args_->details.name,
++        parsed_args_->details.partition_key, *parsed_args_->details.store_id)));
++    return;
++  }
+   for (const net::CookieWithAccessResult& cookie_with_access_result :
+        cookie_list) {
+     if (!cookies_helpers::
+@@ -460,6 +477,13 @@
+     return RespondNow(ArgumentList(api::cookies::GetAll::Results::Create({})));
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's checks of partitionKey.
++  if (IsFirefoxAddOn(*extension()) &&
++      !firefox_cookies::ParsePartitionKey(
++          url_, parsed_args_->details.partition_key, error)) {
++    return RespondNow(Error(std::move(error)));
++  }
++
+   std::string store_id = parsed_args_->details.store_id.value_or(std::string());
+   // Firefox add-ons (dubna): Firefox's cookie stores (firefox_cookie_stores.h).
+   network::mojom::CookieManager* cookie_manager =
+@@ -524,7 +548,11 @@
+         cookie_list, &parsed_args_->details, extension(), &match_vector,
+         cookie_partition_key_collection);
+ 
+-    Respond(ArgumentList(api::cookies::GetAll::Results::Create(match_vector)));
++    // Firefox add-ons (dubna): a null partitionKey, as Firefox's.
++    Respond(ArgumentList(
++        IsFirefoxAddOn(*extension())
++            ? firefox_cookies::GetAllResults(match_vector)
++            : api::cookies::GetAll::Results::Create(match_vector)));
+   } else {
+     // TODO(devlin): When can |extension()| be null for this function?
+     Respond(NoArguments());
+@@ -540,7 +568,11 @@
+     cookies_helpers::AppendMatchingCookiesFromCookieAccessResultListToVector(
+         cookie_list, &parsed_args_->details, extension(), &match_vector);
+ 
+-    Respond(ArgumentList(api::cookies::GetAll::Results::Create(match_vector)));
++    // Firefox add-ons (dubna): a null partitionKey, as Firefox's.
++    Respond(ArgumentList(
++        IsFirefoxAddOn(*extension())
++            ? firefox_cookies::GetAllResults(match_vector)
++            : api::cookies::GetAll::Results::Create(match_vector)));
+   } else {
+     // TODO(devlin): When can |extension()| be null for this function?
+     Respond(NoArguments());
+@@ -583,7 +615,18 @@
+   if (!parsed_args_->details.first_party_domain.value_or(std::string())
+            .empty()) {
+     return RespondNow(
+-        Error("firstPartyDomain must be \"\": first-party isolation is off"));
++        Error(parsed_args_->details.partition_key
++                  ? "Partitioned cookies cannot have a 'firstPartyDomain' "
++                    "attribute."
++                  : "firstPartyDomain must be \"\": first-party isolation is "
++                    "off"));
++  }
++
++  // Firefox add-ons (dubna): Firefox's checks of partitionKey.
++  if (IsFirefoxAddOn(*extension()) &&
++      !firefox_cookies::ParsePartitionKey(
++          url_, parsed_args_->details.partition_key, error)) {
++    return RespondNow(Error(std::move(error)));
+   }
+ 
+   std::string store_id = parsed_args_->details.store_id.value_or(std::string());
+@@ -607,6 +650,12 @@
+     return RespondNow(
+         Error(firefox_cookie_errors::PermissionDenied(args()[0])));
+   }
++  if (IsFirefoxAddOn(*extension())) {
++    error = firefox_cookie_errors::InvalidHost(parsed_args_->details, url_);
++    if (!error.empty()) {
++      return RespondNow(Error(std::move(error)));
++    }
++  }
+ 
+   // cookies.set api allows for an partitionKey with a `top_level_site` present
+   // but no value for `has_cross_site_ancestor`. If that is the case, the
+@@ -672,9 +721,14 @@
+       break;
+   }
+ 
++  // Firefox add-ons (dubna): a Secure cookie from http: too
++  // (firefox_cookies.h).
++  const GURL source_url = IsFirefoxAddOn(*extension())
++                              ? firefox_cookies::SourceUrl(url_)
++                              : url_;
+   std::unique_ptr<net::CanonicalCookie> cc(
+       net::CanonicalCookie::CreateSanitizedCookie(
+-          url_,                                                  //
++          parsed_args_->details.secure.value_or(false) ? source_url : url_,
+           parsed_args_->details.name.value_or(std::string()),    //
+           parsed_args_->details.value.value_or(std::string()),   //
+           parsed_args_->details.domain.value_or(std::string()),  //
+@@ -707,7 +761,7 @@
+       net::CookieOptions::SameSiteCookieContext::MakeInclusive());
+   DCHECK(!url_.is_empty() && url_.is_valid());
+   cookie_manager->SetCanonicalCookie(
+-      *cc, url_, options,
++      *cc, source_url, options,
+       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+           base::BindOnce(&CookiesSetFunction::SetCanonicalCookieCallback, this),
+           net::CookieAccessResult()));
+@@ -748,6 +802,15 @@
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): Firefox answers as get() does.
++  if (IsFirefoxAddOn(*extension())) {
++    Respond(WithArguments(firefox_cookies::Find(
++        *extension(), cookie_list,
++        parsed_args_->details.name.value_or(std::string()),
++        parsed_args_->details.partition_key, *parsed_args_->details.store_id)));
++    return;
++  }
++
+   std::optional<ResponseValue> value;
+   for (const net::CookieWithAccessResult& cookie_with_access_result :
+        cookie_list) {
+@@ -786,8 +849,8 @@
+ 
+   // Read/validate input parameters.
+   std::string error;
+-  // Firefox add-ons (dubna): Firefox checks the cookie store first, then the
+-  // host permission, so that a store's error wins.
++  // Firefox add-ons (dubna): the host permissions are for the cookie, not the
++  // URL (firefox_cookies.h).
+   if (!ParseUrl(extension(), parsed_args_->details.url, &url_,
+                 !IsFirefoxAddOn(*extension()), &error)) {
+     return RespondNow(Error(std::move(error)));
+@@ -799,6 +862,13 @@
+     return RespondNow(WithArguments(base::Value()));
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's checks of partitionKey.
++  if (IsFirefoxAddOn(*extension()) &&
++      !firefox_cookies::ParsePartitionKey(
++          url_, parsed_args_->details.partition_key, error)) {
++    return RespondNow(Error(std::move(error)));
++  }
++
+   std::string store_id = parsed_args_->details.store_id.value_or(std::string());
+   // Firefox add-ons (dubna): Firefox's cookie stores (firefox_cookie_stores.h).
+   network::mojom::CookieManager* cookie_manager =
+@@ -816,11 +886,6 @@
+     }
+     return RespondNow(Error(std::move(error)));
+   }
+-  // Firefox add-ons (dubna): the host permission, after the store.
+-  if (IsFirefoxAddOn(*extension()) &&
+-      !CheckHostPermissions(extension(), url_, &error)) {
+-    return RespondNow(Error(std::move(error)));
+-  }
+ 
+   base::expected<std::optional<net::CookiePartitionKey>, std::string>
+       partition_key = cookies_helpers::ToNetCookiePartitionKey(
+@@ -833,6 +898,22 @@
+     parsed_args_->details.store_id = store_id;
+   }
+ 
++  // Firefox add-ons (dubna): Firefox removes the cookie that get() gives, and
++  // gives null without one.
++  if (IsFirefoxAddOn(*extension())) {
++    firefox_cookies::Remove(
++        extension(), *cookie_manager, url_,
++        net::CookiePartitionKeyCollection(std::move(partition_key).value()),
++        parsed_args_->details.Clone(),
++        base::BindOnce(
++            [](scoped_refptr<CookiesRemoveFunction> function,
++               base::Value removed) {
++              function->Respond(function->WithArguments(std::move(removed)));
++            },
++            base::WrapRefCounted(this)));
++    return RespondLater();
++  }
++
+   network::mojom::CookieDeletionFilterPtr filter(
+       network::mojom::CookieDeletionFilter::New());
+ 
+--- a/extensions/browser/api/cookies/cookies_helpers.cc
++++ b/extensions/browser/api/cookies/cookies_helpers.cc
+@@ -18,10 +18,12 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/values.h"
+ #include "content/public/browser/browser_context.h"
++#include "extensions/browser/api/cookies/firefox_cookies.h"
+ #include "extensions/browser/extensions_browser_client.h"
+ #include "extensions/common/api/cookies.h"
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/permissions/permissions_data.h"
+ #include "mojo/public/cpp/bindings/callback_helpers.h"
+ #include "net/cookies/canonical_cookie.h"
+@@ -50,9 +52,12 @@
+   // controls. Pass kUnknownTabId because cookie operations are profile-wide
+   // rather than tab-bound.
+   GURL cookie_domain_url = cookies_helpers::GetURLFromCanonicalCookie(cookie);
+-  if (extension->permissions_data()->GetPageAccess(
+-          cookie_domain_url, extension_misc::kUnknownTabId, nullptr) !=
+-      PermissionsData::PageAccess::kAllowed) {
++  // Firefox add-ons (dubna): Firefox's own match (firefox_cookies.h).
++  if (IsFirefoxAddOn(*extension)
++          ? !firefox_cookies::MayAccess(*extension, cookie)
++          : extension->permissions_data()->GetPageAccess(
++                cookie_domain_url, extension_misc::kUnknownTabId, nullptr) !=
++                PermissionsData::PageAccess::kAllowed) {
+     return;
+   }
+   // Filter the cookie using the match filter.
+--- a/extensions/common/api/cookies.json
++++ b/extensions/common/api/cookies.json
+@@ -191,6 +191,7 @@
+               "properties": {
+                 "url": {"type": "string", "description": "The URL associated with the cookie that's been removed."},
+                 "name": {"type": "string", "description": "The name of the cookie that's been removed."},
++                "firstPartyDomain": {"firefox_only": true, "type": "string", "optional": true, "description": "Firefox add-ons (dubna): Firefox's first-party domain, always \"\"."},
+                 "storeId": {"type": "string", "description": "The ID of the cookie store from which the cookie was removed."},
+                 "partitionKey": {"$ref": "CookiePartitionKey", "optional": true, "description": "The partition key for reading or modifying cookies with the Partitioned attribute."}
+               }
