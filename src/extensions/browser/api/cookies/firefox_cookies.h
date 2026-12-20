@@ -1,0 +1,81 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#ifndef EXTENSIONS_BROWSER_API_COOKIES_FIREFOX_COOKIES_H_
+#define EXTENSIONS_BROWSER_API_COOKIES_FIREFOX_COOKIES_H_
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "base/functional/callback_forward.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/values.h"
+#include "extensions/common/api/cookies.h"
+#include "net/cookies/canonical_cookie.h"
+#include "net/cookies/cookie_partition_key_collection.h"
+#include "services/network/public/mojom/cookie_manager.mojom-forward.h"
+#include "url/gurl.h"
+
+namespace extensions {
+class Extension;
+}
+
+// Firefox add-ons (dubna's webextensions/README.md): which cookies the cookies
+// API gives a Firefox add-on (IsFirefoxAddOn()), and in what shape, as in
+// Firefox's ext-cookies.js. Firefox holds each cookie against the add-on's
+// host permissions, where Chromium holds the call's URL against them.
+namespace extensions::firefox_cookies {
+
+// Whether the add-on reads, removes and hears of `cookie`, as Firefox's
+// MatchPatternCore::MatchesCookie(): when its host permissions cover a page
+// that gets the cookie. So an https: permission gives the host's cookies,
+// Secure or not, an http: one only those that aren't Secure, and a
+// subdomain's permission gives the parent domain's cookies too.
+bool MayAccess(const Extension& extension, const net::CanonicalCookie& cookie);
+
+// Checks a call's partitionKey as Firefox does, and writes it as Chromium's
+// cookies_helpers match it: the topLevelSite as a site, and
+// hasCrossSiteAncestor worked out from `url`, the call's, unless that is empty
+// (getAll()). False, with Firefox's `error`, when Firefox refuses it.
+bool ParsePartitionKey(
+    const GURL& url,
+    std::optional<api::cookies::CookiePartitionKey>& partition_key,
+    std::string& error);
+
+// What cookies.get() gives, and cookies.set() after it: the first of
+// `cookies`, a URL's, with the name and partition key that the add-on may
+// access, or null.
+base::Value FindCookieValue(
+    const Extension& extension,
+    const net::CookieAccessResultList& cookies,
+    const std::string& name,
+    const std::optional<api::cookies::CookiePartitionKey>& partition_key,
+    const std::string& store_id);
+
+// cookies.getAll()'s results.
+base::ListValue GetAllResults(const std::vector<api::cookies::Cookie>& cookies);
+
+// cookies.remove(): removes the cookie that get() gives for the same `details`,
+// that one alone, and passes Firefox's details of it, or null, to `respond`.
+// `details` names its store, whose cookie manager is `manager`.
+void RemoveFoundCookie(scoped_refptr<const Extension> extension,
+            network::mojom::CookieManager& manager,
+            const GURL& url,
+            const net::CookiePartitionKeyCollection& partition_keys,
+            api::cookies::CookieDetails details,
+            base::OnceCallback<void(base::Value)> respond);
+
+// The URL that sets an add-on's cookie in place of `url`: the same over
+// https:. From http:, Chromium sets no Secure cookie and replaces none, as for
+// a page; Firefox's cookies.set() does both. The caller has checked the
+// add-on's permission for `url`.
+GURL SourceUrl(const GURL& url);
+
+// Gives `dict`, a cookie's or remove()'s details, a null partitionKey if it
+// has none.
+void AddNullPartitionKey(base::DictValue& dict);
+
+}  // namespace extensions::firefox_cookies
+
+#endif  // EXTENSIONS_BROWSER_API_COOKIES_FIREFOX_COOKIES_H_
