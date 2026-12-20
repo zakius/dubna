@@ -4,6 +4,8 @@
 #ifndef CHROME_BROWSER_EXTENSIONS_API_DOWNLOADS_FIREFOX_DOWNLOAD_CHANGES_H_
 #define CHROME_BROWSER_EXTENSIONS_API_DOWNLOADS_FIREFOX_DOWNLOAD_CHANGES_H_
 
+#include <vector>
+
 #include "base/values.h"
 #include "extensions/browser/event_router.h"
 
@@ -14,15 +16,25 @@ class DownloadItem;
 namespace extensions {
 
 // Firefox add-ons (dubna's webextensions/README.md): Firefox's
-// downloads.onChanged reports fewer properties than Chromium's: state, paused,
-// canResume, error and exists. (Its endTime never changes: Firefox doesn't
-// implement it.) Returns the callback that gives a Firefox add-on only those
-// of `delta`, Chromium's event for `item`, each with both its previous and its
-// current value, and no event when none is left. Other extensions get `delta`
-// as it is.
-Event::WillDispatchCallback FirefoxDownloadChangeCallback(
+// downloads.onChanged reports fewer properties than Chromium's, with Firefox's
+// values (firefox_download_state.h): state, paused, canResume, error and
+// exists. (Its endTime never changes: Firefox doesn't implement it.) So a
+// Firefox add-on gets events of its own, and other extensions Chromium's.
+
+// Firefox's events for what changed in `item` since the last call, in order,
+// each change with both its previous and its current value. None on the first
+// call for an item, which is to be made when the item is created.
+std::vector<base::DictValue> TakeFirefoxDownloadChanges(
+    download::DownloadItem& item);
+
+// Sends an event to Firefox add-ons alone, or to all other extensions.
+Event::WillDispatchCallback ForFirefoxAddOns(bool firefox_add_ons);
+
+// Gives a Firefox add-on Firefox's item in downloads.onCreated, whose item is
+// `chromium_item` for other extensions.
+Event::WillDispatchCallback FirefoxDownloadCreatedCallback(
     const download::DownloadItem& item,
-    const base::DictValue& delta);
+    const base::DictValue& chromium_item);
 
 }  // namespace extensions
 

@@ -88,6 +88,16 @@ void OnFileRemoved(base::WeakPtr<RemoveFileData> data,
       base::BindOnce(std::move(callback), std::move(error))));
 }
 
+// After Chromium's own DownloadItem::DeleteFile().
+void OnFileDeleted(base::WeakPtr<RemoveFileData> data,
+                   base::OnceCallback<void(bool)> callback,
+                   bool success) {
+  if (data && !success) {
+    data->removed = false;
+  }
+  std::move(callback).Run(success);
+}
+
 }  // namespace
 
 void RemoveFirefoxDownloadFile(
@@ -99,8 +109,11 @@ void RemoveFirefoxDownloadFile(
                      std::move(callback)));
 }
 
-void NoteFirefoxRemoveFile(download::DownloadItem& item) {
-  SetRemoveFileData(item);
+base::OnceCallback<void(bool)> NoteFirefoxRemoveFile(
+    download::DownloadItem& item,
+    base::OnceCallback<void(bool)> callback) {
+  return base::BindOnce(&OnFileDeleted, SetRemoveFileData(item),
+                        std::move(callback));
 }
 
 bool IsFirefoxRemovedFile(const download::DownloadItem& item) {

@@ -23,9 +23,13 @@ void RemoveFirefoxDownloadFile(download::DownloadItem& item,
                                base::OnceCallback<void(std::string)> callback);
 
 // To be called before another extension's downloads.removeFile() deletes the
-// file of `item`. Only the events of Firefox add-ons (IsFirefoxAddOn()) go by
-// it.
-void NoteFirefoxRemoveFile(download::DownloadItem& item);
+// file of `item`, with the callback for DownloadItem::DeleteFile(). Returns the
+// one to give it instead, which takes the note back when the file couldn't be
+// deleted: it may go in another way later. Only the events of Firefox add-ons
+// (IsFirefoxAddOn()) go by the note.
+base::OnceCallback<void(bool)> NoteFirefoxRemoveFile(
+    download::DownloadItem& item,
+    base::OnceCallback<void(bool)> callback);
 
 // Whether downloads.removeFile() removed the file of `item`: Firefox doesn't
 // report that as a change of `exists`, as it does when the file goes in

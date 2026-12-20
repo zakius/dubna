@@ -10,6 +10,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "chrome/browser/download/download_query.h"
+#include "chrome/browser/extensions/api/downloads/firefox_download_state.h"
 #include "components/download/public/common/download_item.h"
 #include "extensions/common/firefox_add_on.h"
 
@@ -130,12 +131,12 @@ std::string FirefoxDownloadError(
     return base::StrCat({"Invalid download id ", id});
   }
 
-  bool complete = item->GetState() == DownloadItem::COMPLETE;
-  if (function_name == "downloads.pause" &&
-      item->GetState() != DownloadItem::IN_PROGRESS) {
+  base::DictValue values = FirefoxDownloadState(*item);
+  const std::string& state = *values.FindString("state");
+  bool complete = state == "complete";
+  if (function_name == "downloads.pause" && state != "in_progress") {
     return base::StrCat({"Download ", id,
-                         " cannot be paused since it is in state ",
-                         complete ? "complete" : "interrupted"});
+                         " cannot be paused since it is in state ", state});
   }
   if (function_name == "downloads.resume" && !item->CanResume()) {
     return base::StrCat({"Download ", id, " cannot be resumed"});
