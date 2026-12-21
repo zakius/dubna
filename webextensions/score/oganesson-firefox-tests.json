@@ -1,8 +1,8 @@
 {
- "date": "2026-12-20",
+ "date": "2026-12-21",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
- "passing": 85,
- "ported": 145,
+ "passing": 94,
+ "ported": 146,
  "total": 844,
  "tests": {
   "browser/components/extensions/test/browser/browser_ext_browserAction_click_types.js": {
@@ -127,20 +127,23 @@
   "browser/components/extensions/test/browser/browser_ext_contextMenus.js": {
    "port": "firefox/browser_ext_contextMenus.py",
    "passed": false,
-   "error": "FAIL: test_bookmark_sidebar_contextmenu (firefox.browser_ext_contextMenus.ContextMenusTest.test_bookmark_sidebar_contextmenu): AssertionError: 'Get bookmark' not found in ['Open in new tab', 'Open in new window', 'Open in split view', 'Open in Incognito window', 'Edit…', 'Move to All Bookmarks', 'De",
+   "error": "FAIL: test_organizer_contextmenu (firefox.browser_ext_contextMenus.ContextMenusTest.test_organizer_contextmenu): AssertionError: 'Get bookmark' not found in ['Edit', 'Delete', 'Cut', 'Copy', 'Paste', 'Open in Incognito window', 'Open in new tab group', 'Open in new tab', 'Open in new window', 'Open ",
    "passing": [
     "test_01",
     "test_02",
     "test_bookmark_context_requires_permission",
     "test_bookmark_contextmenu",
+    "test_bookmark_sidebar_contextmenu",
     "test_remove_all_with_two_extensions"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_contextMenus_bookmarks.js": {
    "port": "firefox/browser_ext_contextMenus_bookmarks.py",
-   "passed": false,
-   "error": "FAIL: test_bookmark_sidebar_contextmenu (firefox.browser_ext_contextMenus_bookmarks.ContextMenusBookmarksTest.test_bookmark_sidebar_contextmenu): AssertionError: 'Test Context Entry' not found in ['Open in new tab', 'Open in new window', 'Open in Incognito window', 'Open in new tab group'] : Extensi",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_bookmark_sidebar_contextmenu"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_contextMenus_checkboxes.js": {
    "port": "firefox/browser_ext_contextMenus_checkboxes.py",
@@ -709,21 +712,27 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies.html": {
    "port": "firefox/test_ext_cookies.py",
-   "passed": false,
-   "error": "FAIL: test_01_cookies (firefox.test_ext_cookies.CookiesTest.test_01_cookies): AssertionError: browser.test: all expected properties found - Expected: 13, Actual: 12 | all expected properties found - Expected: 13, Actual: 12 | all expected properties found - Expected: 13, Actual: 12 | all expected pr",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_cookies"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_containers.html": {
    "port": "firefox/test_ext_cookies_containers.py",
-   "passed": false,
-   "error": "FAIL: test_01_cookie_containers (firefox.test_ext_cookies_containers.CookiesContainersTest.test_01_cookie_containers): AssertionError: browser.test: all expected properties found - Expected: 13, Actual: 12 | all expected properties found - Expected: 13, Actual: 12 | all expected properties found - E",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_cookie_containers"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_expiry.html": {
    "port": "firefox/test_ext_cookies_expiry.py",
-   "passed": false,
-   "error": "FAIL: test_01_cookies_expiry (firefox.test_ext_cookies_expiry.CookiesExpiryTest.test_01_cookies_expiry): AssertionError: browser.test: expired cookie removed - Expected: true:expired, Actual: true:overwrite",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_cookies_expiry"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_first_party.html": {
    "port": "firefox/test_ext_cookies_first_party.py",
@@ -742,7 +751,7 @@
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_permissions_bad.html": {
    "port": "firefox/test_ext_cookies_permissions_bad.py",
    "passed": false,
-   "error": "FAIL: test_01_bad_cookie_permissions (firefox.test_ext_cookies_permissions_bad.CookiesPermissionsBadTest.test_01_bad_cookie_permissions): AssertionError: browser.test: Error: Error: No host permissions for cookies at url: \"http://example.net/\". :: Error: No host permissions for cookies at url: \"http",
+   "error": "FAIL: test_01_bad_cookie_permissions (firefox.test_ext_cookies_permissions_bad.CookiesPermissionsBadTest.test_01_bad_cookie_permissions): AssertionError: browser.test: expected two cookies for host - Expected: [('deleted', 'bar'), ('foo', 'bar')], Actual: [('deleted', 'bar'), ('evicted', 'bar'), ('f",
    "passing": []
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_permissions_good.html": {
@@ -899,23 +908,27 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_errors.js": {
    "port": "firefox/test_ext_cookies_errors.py",
-   "passed": false,
-   "error": "FAIL: test_02_error_messages (firefox.test_ext_cookies_errors.CookiesErrorsTest.test_02_error_messages): AssertionError: timed out after 30s waiting for the message 'test_done'; the add-ons logged: ['\"Uncaught (in promise) Error: No host permissions for cookies at url: \"http://example.com/\".\", sourc",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_setup_cookies",
+    "test_02_error_messages",
     "test_03_expected_cookies_at_end_of_test"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_expirationDate.js": {
    "port": "firefox/test_ext_cookies_expirationDate.py",
-   "passed": false,
-   "error": "FAIL: test_01_expirationDate_and_maxageCap (firefox.test_ext_cookies_expirationDate.CookiesExpirationDateTest.test_01_expirationDate_and_maxageCap): AssertionError: timed out after 30s waiting for the message 'done'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Cannot read properties of u",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_expirationDate_and_maxageCap",
+    "test_02_expirationDate_with_fraction"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://lnpploigeljhpimmkbnpammaejedpede/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
+   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://dnbdkffenbomeemknalgfjgfgfbcjncl/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
    "passing": [
     "test_01_setup",
     "test_04_cookies_background",
@@ -924,15 +937,28 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_onChanged.js": {
    "port": "firefox/test_ext_cookies_onChanged.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_onChanged_event_page"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_cookies_partitionKey.js": {
+   "port": "firefox/test_ext_cookies_partitionKey.py",
    "passed": false,
-   "error": "FAIL: test_01_onChanged_event_page (firefox.test_ext_cookies_onChanged.CookiesOnChangedTest.test_01_onChanged_event_page): AssertionError: browser.test: cookies.onChanged for private cookie creation - Expected: {'removed': False, 'cookie': {'name': 'cookname', 'value': 'cookvalue', 'domain': 'exampl",
-   "passing": []
+   "error": "FAIL: test_02_firstPartyIsolate (firefox.test_ext_cookies_partitionKey.CookiesPartitionKeyTest.test_02_firstPartyIsolate): AssertionError: browser.test: cookies.getAll returns consistent results - Expected: delete_me domain=first.example.com firstPartyDomain= partitionKey=null , edit_me domain=first",
+   "passing": [
+    "test_01_no_partitioning",
+    "test_09_dfpi_moz_extension"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_samesite.js": {
    "port": "firefox/test_ext_cookies_samesite.py",
-   "passed": false,
-   "error": "FAIL: test_01_samesite_cookies (firefox.test_ext_cookies_samesite.CookiesSameSiteTest.test_01_samesite_cookies): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) TypeError: Cannot read properties of null (reading \\'sameSite\\')\", s",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_samesite_cookies"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_sort.js": {
    "port": "firefox/test_ext_cookies_sort.py",
@@ -944,9 +970,12 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_validation.js": {
    "port": "firefox/test_ext_cookies_validation.py",
-   "passed": false,
-   "error": "FAIL: test_01_do_test_invalid_cookies (firefox.test_ext_cookies_validation.CookiesValidationTest.test_01_do_test_invalid_cookies): AssertionError: browser.test: Invalid url and no domain",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_do_test_invalid_cookies",
+    "test_03_nameless_cookie_with_valueless_pref_off"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_loadingPrincipal.js": {
    "port": "firefox/test_ext_dnr_loadingPrincipal.py",
@@ -1341,7 +1370,7 @@
   "toolkit/components/extensions/test/xpcshell/test_proxy_failover.js": {
    "port": "firefox/test_proxy_failover.py",
    "passed": false,
-   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://afjcjkcmgcinfbkhcoiajdemncij",
+   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://mgcdijfgigimepbbemadfcknamho",
    "passing": [
     "test_01_failover_content_direct",
     "test_02_failover_content"
