@@ -175,3 +175,89 @@
      // When saving is NOT disabled (or there is no pref service available), and
      // there are no persistence delegate yet, one must be created and
      // initialized.
+--- a/chrome/browser/omnibox/chrome_omnibox_navigation_observer_base.cc
++++ b/chrome/browser/omnibox/chrome_omnibox_navigation_observer_base.cc
+@@ -11,6 +11,7 @@
+ #include "base/functional/bind.h"
+ #include "base/trace_event/typed_macros.h"
+ #include "chrome/browser/autocomplete/shortcuts_backend_factory.h"
++#include "chrome/browser/autocomplete/shortcuts_saving.h"
+ #include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/intranet_redirect_detector.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -370,7 +371,10 @@
+   // May be NULL in incognito.
+   if (shortcuts_backend) {
+     shortcuts_backend->DeleteShortcutsWithURL(search_url);
+-    shortcuts_backend->AddOrUpdateShortcut(text, alternative_nav_match);
++    // dubna: the shortcut is history.
++    if (MaySaveShortcuts(profile)) {
++      shortcuts_backend->AddOrUpdateShortcut(text, alternative_nav_match);
++    }
+   }
+ 
+   history::HistoryService* const history_service =
+@@ -389,7 +393,8 @@
+ void ChromeOmniboxNavigationObserverBase::OnSuccessfulNavigation() {
+   auto shortcuts_backend = ShortcutsBackendFactory::GetForProfile(profile_);
+   // Can be null in incognito.
+-  if (!shortcuts_backend) {
++  // dubna: the shortcut is history.
++  if (!shortcuts_backend || !MaySaveShortcuts(profile_)) {
+     return;
+   }
+ 
+--- a/chrome/browser/autocomplete/shortcuts_backend_factory.cc
++++ b/chrome/browser/autocomplete/shortcuts_backend_factory.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/autocomplete/shortcuts_backend_factory.h"
++#include "chrome/browser/autocomplete/shortcuts_saving.h"
+ 
+ #include <memory>
+ 
+@@ -110,5 +111,9 @@
+   profile->SetUserData(kShortcutsExtensionsManagerKey,
+                        std::move(extensions_manager));
+ #endif
++  // dubna: what was written while history was saved goes.
++  if (!MaySaveShortcuts(profile)) {
++    backend->DeleteAllOnLoad();
++  }
+   return backend->Init() ? backend : nullptr;
+ }
+--- a/components/omnibox/browser/shortcuts_backend.h
++++ b/components/omnibox/browser/shortcuts_backend.h
+@@ -111,6 +111,10 @@
+   void AddOrUpdateShortcut(const std::u16string& text,
+                            const AutocompleteMatch& match);
+ 
++  // dubna: deletes every shortcut once the database is loaded. Call it before
++  // Init().
++  void DeleteAllOnLoad() { delete_all_on_load_ = true; }
++
+  private:
+   friend class base::RefCountedThreadSafe<ShortcutsBackend>;
+   friend class FakeShortcutsBackend;
+@@ -224,6 +228,8 @@
+   // For some unit-test only.
+   bool no_db_access_;
+ 
++  bool delete_all_on_load_ = false;
++
+   base::WeakPtrFactory<ShortcutsBackend> weak_factory_{this};
+ };
+ 
+--- a/components/omnibox/browser/shortcuts_backend.cc
++++ b/components/omnibox/browser/shortcuts_backend.cc
+@@ -540,6 +540,9 @@
+   temp_guid_map_.reset(nullptr);
+ 
+   current_state_ = INITIALIZED;
++  if (delete_all_on_load_) {
++    DeleteAllShortcuts();
++  }
+   for (ShortcutsBackendObserver& observer : observer_list_)
+     observer.OnShortcutsLoaded();
+ 
