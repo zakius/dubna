@@ -1,0 +1,50 @@
+# A page with blocked ad frames (blocked-subframe-empty.patch) started a new process for their error
+# pages, and its load event waited for the launch: 55 ms on the emulator. Only a page before it in
+# the back/forward cache, which keeps its processes, spared it that. An error page's process now
+# stays for 10 s after its frame goes, for the next page's blocked frames. Chromium keeps
+# subframes' processes so on Windows and Mac only, and not when the navigation swaps the page's
+# RenderFrameHost, as most do. On Android and Linux, other subframes' processes still end at once,
+# to save memory. As in Chromium, nothing waits under memory pressure or when the tab closes.
+# Incognito doesn't get this, only what Chromium does by itself: closing it would wait for the
+# process, and a new incognito tab would meanwhile get the old profile.
+--- a/content/browser/renderer_host/render_frame_host_impl.cc
++++ b/content/browser/renderer_host/render_frame_host_impl.cc
+@@ -5175,12 +5175,23 @@
+     // (2) to give the subframe unload handlers a chance to execute.
+     // TODO(crbug.com/40860307): consider delaying process shutdown for fenced
+     // frames.
+-    if (!is_main_frame() && IsActive()) {
++    // dubna: an error page's process waits for reuse also when the page around
++    // it is swapped out, which makes IsActive() false. Not in incognito: closing
++    // it would wait for the process before it destroys the profile.
++    const bool keep_error_page =
++        site_instance_->GetSiteInfo().is_error_page() &&
++        !GetSiteInstance()->GetBrowserContext()->IsOffTheRecord();
++    if (!is_main_frame() &&
++        (IsActive() || (keep_error_page && lifecycle_state() ==
++                                               LifecycleStateImpl::kActive))) {
+       const bool is_discarded =
+           GetOutermostMainFrame()->document_associated_data().is_discarded();
+ 
++      // dubna: on Android and Linux, no other subframe's process waits.
++      const bool keep_for_reuse =
++          BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || keep_error_page;
+       const base::TimeDelta subframe_shutdown_timeout =
+-          (frame_tree_->IsBeingDestroyed() || is_discarded)
++          (frame_tree_->IsBeingDestroyed() || is_discarded || !keep_for_reuse)
+               ? base::TimeDelta()
+               : GetSubframeProcessShutdownDelay(
+                     GetSiteInstance()->GetBrowserContext(), memory_limit());
+--- a/content/browser/renderer_host/render_process_host_impl.cc
++++ b/content/browser/renderer_host/render_process_host_impl.cc
+@@ -5290,7 +5290,9 @@
+ 
+ // static
+ bool RenderProcessHostImpl::ShouldDelayProcessShutdown() {
+-#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++  // dubna: Android and Linux too, for blocked subframes' error pages.
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID) || \
++    BUILDFLAG(IS_LINUX)
+   return true;
+ #else
+   return false;
