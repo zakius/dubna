@@ -206,7 +206,7 @@ void DispatchFirefoxShortcutChange(content::BrowserContext* context,
   args.Append(std::move(change));
   router->DispatchEventToExtension(
       extension.id(),
-      std::make_unique<Event>(events::UNKNOWN, "commands.onChanged",
+      std::make_unique<Event>(events::FOR_TEST, "commands.onChanged",
                               base::MakeRefCounted<EventArgs>(std::move(args)),
                               context));
 }

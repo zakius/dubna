@@ -27,7 +27,8 @@ class Extension;
 // the key. Here a shortcut has one owner, so an add-on can't take one that
 // another extension has, or one of the browser's that no add-on may take
 // (firefox_reserved_shortcuts.h): its command then has no shortcut, as one
-// whose suggested key is taken at install.
+// whose suggested key is taken at install. A key that another of the add-on's
+// commands has moves to the new one, and only that one's change is told.
 
 // Whether `extension`'s manifest has the command `name`.
 bool HasFirefoxCommand(const Extension& extension, std::string_view name);
