@@ -1,9 +1,9 @@
 {
  "date": "2026-12-22",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
- "passing": 97,
- "ported": 146,
- "total": 844,
+ "passing": 100,
+ "ported": 150,
+ "total": 843,
  "tests": {
   "browser/components/extensions/test/browser/browser_ext_browserAction_click_types.js": {
    "port": "firefox/browser_ext_browserAction_click_types.py",
@@ -117,6 +117,14 @@
     "test_01_get_all"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_commands_onChanged.js": {
+   "port": "firefox/browser_ext_commands_onChanged.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_on_changed"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_commands_onCommand.js": {
    "port": "firefox/browser_ext_commands_onCommand.py",
    "passed": true,
@@ -124,6 +132,26 @@
    "passing": [
     "test_01_user_defined_commands",
     "test_02_commands_event_page"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_commands_openShortcutSettings.js": {
+   "port": "firefox/browser_ext_commands_openShortcutSettings.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_shortcuts_tab",
+    "test_02_shortcuts_view",
+    "test_03_shortcuts_empty_commands",
+    "test_04_shortcuts_no_commands"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_commands_update.js": {
+   "port": "firefox/browser_ext_commands_update.py",
+   "passed": false,
+   "error": "FAIL: test_02_extension_sidebar_shortcuts (firefox.browser_ext_commands_update.CommandsUpdateTest.test_02_extension_sidebar_shortcuts): AssertionError: timed out after 30s waiting for the message 'sidebar'; the add-ons logged: []",
+   "passing": [
+    "test_01_update_defined_command",
+    "test_03_extended_function_keys"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_contextMenus.js": {
@@ -661,6 +689,16 @@
     "test_01_webnav_test_eventpage"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_chrome_ext_downloads_open.html": {
+   "port": "firefox/test_chrome_ext_downloads_open.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_downloads_open_permission",
+    "test_02_downloads_open_requires_user_interaction",
+    "test_03_downloads_open_invalid_id"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_browserAction_getUserSettings.html": {
    "port": "firefox/test_ext_browserAction_getUserSettings.py",
    "passed": true,
@@ -933,7 +971,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://cjnpmpeppplcaafohhajnnklnlohmioe/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
+   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://eoahojgiobfocfopefghjlcgadhdgoam/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
    "passing": [
     "test_01_setup",
     "test_04_cookies_background",
@@ -1030,8 +1068,10 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_downloads_search.js": {
    "port": "firefox/test_ext_downloads_search.py",
    "passed": false,
-   "error": "FAIL: test_01_search (firefox.test_ext_downloads_search.DownloadsSearchTest.test_01_search): AssertionError: browser.test: search() for term -.txt found exactly 2 downloads - Expected: 2, Actual: 0 | search() for term -.txt includes html1 - Expected: True, Actual: False | search() for term -.txt inc",
-   "passing": []
+   "error": "FAIL: test_02_inprogress (firefox.test_ext_downloads_search.DownloadsSearchTest.test_02_inprogress): AssertionError: timed out after 30s waiting for the message 'started'; the add-ons logged: []",
+   "passing": [
+    "test_01_search"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_eventpage_idle.js": {
    "port": "firefox/test_ext_eventpage_idle.py",
@@ -1140,8 +1180,9 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_native_messaging.js": {
    "port": "firefox/test_ext_native_messaging.py",
    "passed": false,
-   "error": "FAIL: test_19_pending_sendNativeMessageReply_resets_bgscript_idle_timeout (firefox.test_ext_native_messaging.NativeMessagingIdleTest.test_19_pending_sendNativeMessageReply_resets_bgscript_idle_timeout): AssertionError: timed out after 30s waiting for the message 'delayedecho-sendmessage:done'; the a",
+   "error": "FAIL: test_15_child_process (firefox.test_ext_native_messaging.NativeMessagingTest.test_15_child_process): AssertionError: browser.test: Received two command line arguments - Expected: 3, Actual: 2 | Command line argument is the path to the native host manifest - Expected: ['/home/zakius/dev/superhe",
    "passing": [
+    "test_01_happy_path",
     "test_02_relative_path_unsupported",
     "test_03_relative_dotdot_path_unsupported",
     "test_04_absolute_path_dot_one",
@@ -1156,7 +1197,10 @@
     "test_13_ext_permission",
     "test_14_app_permission",
     "test_16_stderr",
-    "test_17_multiple_connects"
+    "test_17_multiple_connects",
+    "test_18_connect_native_from_content_script",
+    "test_19_pending_sendNativeMessageReply_resets_bgscript_idle_timeout",
+    "test_20_open_connectNativePort_resets_bgscript_idle_timeout"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_optional_host_permissions.js": {
@@ -1375,7 +1419,7 @@
   "toolkit/components/extensions/test/xpcshell/test_proxy_failover.js": {
    "port": "firefox/test_proxy_failover.py",
    "passed": false,
-   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://cojfpbchlbecjbmikgcennkdppch",
+   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: timed out after 30s waiting for the message 'proxied'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Invalid invocation\", source: chrome-extension://flpaocebonhpfjklmhpgkamfnlpo",
    "passing": [
     "test_01_failover_content_direct",
     "test_02_failover_content"
