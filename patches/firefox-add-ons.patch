@@ -338,6 +338,8 @@
 # (firefox_download_query.h, firefox_download_times.h).
 # A Firefox add-on has commands.update(), reset(), onChanged and
 # openShortcutSettings() (firefox_commands_api.h, firefox_shortcuts.h).
+# A Firefox add-on's locale folders may be named as their language tag
+# (firefox_locale_files.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -6218,16 +6220,17 @@
        }
 --- a/extensions/browser/sandboxed_unpacker.cc
 +++ b/extensions/browser/sandboxed_unpacker.cc
-@@ -59,6 +59,8 @@
+@@ -59,6 +59,9 @@
  #include "extensions/common/extensions_client.h"
  #include "extensions/common/features/feature_channel.h"
  #include "extensions/common/file_util.h"
 +#include "extensions/common/firefox_add_on.h"
 +#include "extensions/common/firefox_file_paths.h"
++#include "extensions/common/firefox_messages_permission.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/default_locale_handler.h"
  #include "extensions/common/manifest_handlers/icons_handler.h"
-@@ -186,8 +188,15 @@ class SandboxedUnpacker::IOThreadState {
+@@ -186,8 +189,15 @@
      DCHECK(!image_sanitizer_);
      std::set<base::FilePath> image_paths =
          ExtensionsClient::Get()->GetBrowserImagePaths(extension);
@@ -6244,6 +6247,18 @@
    }
  
    void CreateJsonFileSanitizer(
+@@ -549,7 +559,10 @@
+   std::string utf8_error;
+   if (!extension_l10n_util::LocalizeExtension(
+           extension_root_, &final_manifest.value(),
+-          extension_l10n_util::GzippedMessagesPermission::kDisallow,
++          // Firefox add-ons (dubna): firefox_messages_permission.h.
++          FirefoxMessagesPermission(
++              extension_l10n_util::GzippedMessagesPermission::kDisallow,
++              *final_manifest, location_, extension_id_),
+           &utf8_error)) {
+     ReportFailure(
+         SandboxedUnpackerFailureReason::COULD_NOT_LOCALIZE_EXTENSION,
 --- a/extensions/browser/unpacked_installer.cc
 +++ b/extensions/browser/unpacked_installer.cc
 @@ -48,6 +48,7 @@
@@ -6330,7 +6345,7 @@
  
 --- a/extensions/common/BUILD.gn
 +++ b/extensions/common/BUILD.gn
-@@ -402,6 +402,35 @@ static_library("common") {
+@@ -402,6 +402,37 @@
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -6351,6 +6366,8 @@
 +    "firefox_host_permissions.h",
 +    "firefox_locale_files.cc",
 +    "firefox_locale_files.h",
++    "firefox_messages_permission.cc",
++    "firefox_messages_permission.h",
 +    "firefox_manifest_warnings.cc",
 +    "firefox_manifest_warnings.h",
 +    "firefox_menus_permission.cc",
@@ -6912,17 +6929,21 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/message_bundle.h"
-@@ -66,16 +68,23 @@ std::optional<base::DictValue> LoadMessageFile(
+@@ -66,16 +68,27 @@
      const LanguageTag& locale,
      std::string* error,
      extension_l10n_util::GzippedMessagesPermission gzip_permission) {
 -  base::FilePath file_path = locale_path.AppendASCII(locale.ToLegacyICUFormat())
 -                                 .Append(extensions::kMessagesFilename);
-+  // Firefox add-ons (dubna): the folder that LoadMessageCatalogs() found
-+  // (firefox_locale_files.h).
 +  base::FilePath file_path =
-+      extensions::FirefoxLocaleFolder(locale_path, locale)
++      locale_path.AppendASCII(locale.ToLegacyICUFormat())
 +          .Append(extensions::kMessagesFilename);
++  // Firefox add-ons (dubna): the folder that LoadMessageCatalogs() found.
++  if (gzip_permission ==
++      extension_l10n_util::GzippedMessagesPermission::kFirefoxAddOn) {
++    file_path = extensions::FirefoxLocaleFolder(locale_path, locale)
++                    .Append(extensions::kMessagesFilename);
++  }
  
    std::optional<base::DictValue> dictionary;
    if (base::PathExists(file_path)) {
@@ -6939,7 +6960,18 @@
      }
    } else if (gzip_permission == extension_l10n_util::GzippedMessagesPermission::
                                      kAllowForTrustedSource ||
-@@ -271,6 +280,19 @@ bool LocalizeManifest(const extensions::MessageBundle& messages,
+@@ -201,6 +214,10 @@
+ 
+ GzippedMessagesPermission GetGzippedMessagesPermissionForExtension(
+     const extensions::Extension* extension) {
++  // Firefox add-ons (dubna): firefox_locale_files.h.
++  if (extension && extensions::IsFirefoxAddOn(*extension)) {
++    return GzippedMessagesPermission::kFirefoxAddOn;
++  }
+   return extension
+              ? GetGzippedMessagesPermissionForLocation(extension->location())
+              : GzippedMessagesPermission::kDisallow;
+@@ -271,6 +288,19 @@
    if (!LocalizeManifestValue(keys::kDescription, messages, manifest, error))
      return false;
  
@@ -6959,20 +6991,34 @@
    // Returns the key for the "default_title" entry in the given
    // `action_key`'s manifest entry.
    auto get_title_key = [](const char* action_key) {
-@@ -527,6 +549,12 @@ extensions::MessageBundle* LoadMessageCatalogs(
+@@ -527,11 +557,26 @@
      // Skip all parent locales that are not supplied.
      base::FilePath this_locale_path =
          locale_path.AppendASCII(fallback_locale.ToLegacyICUFormat());
-+    // Firefox add-ons (dubna): the default locale's folder can be named as its
-+    // language tag, "en-US" (firefox_locale_files.h).
-+    if (fallback_locale == default_locale) {
++    // Firefox add-ons (dubna): a folder can be named as its language tag,
++    // "pt-BR" (firefox_locale_files.h).
++    const bool firefox_add_on =
++        gzip_permission == GzippedMessagesPermission::kFirefoxAddOn;
++    if (firefox_add_on) {
 +      this_locale_path =
 +          extensions::FirefoxLocaleFolder(locale_path, fallback_locale);
 +    }
      if (!base::PathExists(this_locale_path)) {
        continue;
      }
-@@ -602,7 +630,8 @@ extensions::MessageBundle* LoadComponentMessageCatalogs(
+     std::optional<base::DictValue> catalog =
+         LoadMessageFile(locale_path, fallback_locale, error, gzip_permission);
++    // Firefox add-ons (dubna): a file of another locale that doesn't read
++    // leaves the default locale's messages, as in Firefox.
++    if (!catalog.has_value() && firefox_add_on &&
++        fallback_locale != default_locale) {
++      error->clear();
++      continue;
++    }
+     if (!catalog.has_value()) {
+       // If locale is valid, but messages.json is corrupted or missing, return
+       // an error.
+@@ -602,7 +647,8 @@
  
  bool ValidateExtensionLocales(const base::FilePath& extension_path,
                                const base::DictValue& manifest,
@@ -6982,7 +7028,7 @@
    // TODO(crbug.com/41317803): Continue removing std::string errors and
    // replacing with std::u16string.
    std::string utf8_error;
-@@ -618,9 +647,18 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+@@ -618,9 +664,18 @@
  
    std::set<LanguageTag> valid_locales =
        GetValidLocales(locale_path, &utf8_error);
@@ -7001,7 +7047,7 @@
      *error = base::UTF8ToUTF16(utf8_error);
      return false;
    }
-@@ -630,6 +668,12 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+@@ -630,9 +685,17 @@
    // Performance thus isn't of utmost importance here, but gathering all errors
    // in all languages at once provides a comprehensive view to extension devs.
    for (const auto& locale : valid_locales) {
@@ -7013,10 +7059,26 @@
 +    }
      std::string locale_error;
      std::unique_ptr<extensions::MessageBundle> bundle(LoadMessageCatalogs(
-         locale_path, locale, GzippedMessagesPermission::kDisallow,
+-        locale_path, locale, GzippedMessagesPermission::kDisallow,
++        locale_path, locale,
++        firefox_add_on ? GzippedMessagesPermission::kFirefoxAddOn
++                       : GzippedMessagesPermission::kDisallow,
+         &locale_error));
+     if (locale_error.empty()) {
+       continue;
 --- a/extensions/common/extension_l10n_util.h
 +++ b/extensions/common/extension_l10n_util.h
-@@ -124,9 +124,12 @@ extensions::MessageBundle* LoadComponentMessageCatalogs(
+@@ -36,6 +36,9 @@
+   // Allow gzipped locale files. This should only be set for trusted sources,
+   // e.g. component extensions from the Chrome OS rootfs.
+   kAllowForTrustedSource,
++  // Firefox add-ons (dubna): do not allow them, and read a Firefox add-on's
++  // locale folders as Firefox does (firefox_locale_files.h).
++  kFirefoxAddOn,
+ };
+ 
+ // Returns GzippedMessagesPermission::kAllowForTrustedSource for component
+@@ -124,9 +127,12 @@
  
  // Loads message catalogs for all locales to check for validity. Used for
  // validating unpacked extensions.
@@ -7032,7 +7094,30 @@
  // belong to Chrome locales.
 --- a/extensions/common/file_util.cc
 +++ b/extensions/common/file_util.cc
-@@ -664,12 +664,11 @@ MessageBundle* LoadMessageBundle(
+@@ -34,6 +34,8 @@
+ #include "extensions/common/extension_id.h"
+ #include "extensions/common/extension_l10n_util.h"
+ #include "extensions/common/extension_set.h"
++#include "extensions/common/firefox_locale_files.h"
++#include "extensions/common/firefox_messages_permission.h"
+ #include "extensions/common/icons/extension_icon_set.h"
+ #include "extensions/common/image_util.h"
+ #include "extensions/common/install_warning.h"
+@@ -304,8 +306,11 @@
+   // replacing with std::u16string.
+   if (!extension_l10n_util::LocalizeExtension(
+           extension_path, &manifest.value(),
+-          extension_l10n_util::GetGzippedMessagesPermissionForLocation(
+-              location),
++          // Firefox add-ons (dubna): firefox_messages_permission.h.
++          FirefoxMessagesPermission(
++              extension_l10n_util::GetGzippedMessagesPermissionForLocation(
++                  location),
++              *manifest, location, extension_id),
+           &utf8_error)) {
+     *error = base::UTF8ToUTF16(utf8_error);
+     return nullptr;
+@@ -664,12 +669,18 @@
      return nullptr;
    }
  
@@ -7042,6 +7127,13 @@
    base::FilePath default_locale_path = locale_path.AppendASCII(default_locale);
 -  if (default_locale.empty() || !chrome_locales.contains(default_locale) ||
 -      !base::PathExists(default_locale_path)) {
++  // Firefox add-ons (dubna): "en_US" also names the folder "en-US", and the
++  // reverse (firefox_locale_files.h).
++  if (gzip_permission ==
++      extension_l10n_util::GzippedMessagesPermission::kFirefoxAddOn) {
++    default_locale_path =
++        FirefoxDefaultLocaleFolder(locale_path, default_locale);
++  }
 +  // Firefox add-ons (dubna): Firefox takes a locale folder of any name, such
 +  // as "jp", where Chromium takes only ICU's locales. For other extensions,
 +  // DefaultLocaleHandler::Validate still refuses such a default_locale.
@@ -7154,26 +7246,31 @@
      *error = errors::kInvalidBackgroundPersistentNoPage;
 --- a/extensions/common/manifest_handlers/default_locale_handler.cc
 +++ b/extensions/common/manifest_handlers/default_locale_handler.cc
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,8 @@
  #include "base/values.h"
  #include "extensions/common/constants.h"
  #include "extensions/common/extension_l10n_util.h"
 +#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_locale_files.h"
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/strings/grit/extensions_strings.h"
-@@ -85,6 +86,11 @@ bool DefaultLocaleHandler::Validate(
+@@ -85,7 +87,14 @@
  
    std::set<std::string> all_locales;
    extension_l10n_util::GetAllLocales(&all_locales);
+-  const base::FilePath default_locale_path = path.AppendASCII(default_locale);
++  base::FilePath default_locale_path = path.AppendASCII(default_locale);
 +  // Firefox add-ons (dubna): Firefox takes a locale folder of any name, such
-+  // as "jp", so the default locale's folder counts whatever its name.
++  // as "jp", so the default locale's folder counts whatever its name, and
++  // "en_US" also names "en-US" (firefox_locale_files.h).
 +  if (IsFirefoxAddOn(extension)) {
-+    all_locales.insert(default_locale);
++    default_locale_path = FirefoxDefaultLocaleFolder(path, default_locale);
++    all_locales.insert(default_locale_path.BaseName().MaybeAsASCII());
 +  }
-   const base::FilePath default_locale_path = path.AppendASCII(default_locale);
    bool has_default_locale_message_file = false;
  
+   bool gzipped_messages_allowed =
 --- a/extensions/common/manifest_handlers/extension_action_handler.cc
 +++ b/extensions/common/manifest_handlers/extension_action_handler.cc
 @@ -13,6 +13,7 @@

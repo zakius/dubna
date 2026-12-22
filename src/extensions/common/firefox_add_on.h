@@ -5,6 +5,8 @@
 #define EXTENSIONS_COMMON_FIREFOX_ADD_ON_H_
 
 #include "base/values.h"
+#include "extensions/common/extension_id.h"
+#include "extensions/common/mojom/manifest.mojom-shared.h"
 
 namespace extensions {
 
@@ -30,6 +32,12 @@ bool IsFirefoxAddOn(const Extension& extension);
 // The same, of the extension that `manifest` is for, before the Extension
 // exists.
 bool IsFirefoxAddOn(const Manifest& manifest);
+
+// The same, of the extension `extension_id` at `location` whose manifest's
+// JSON is `manifest`, before the Manifest exists.
+bool IsFirefoxAddOn(const base::DictValue& manifest,
+                    mojom::ManifestLocation location,
+                    const ExtensionId& extension_id);
 
 // Whether an unpacked folder with `manifest` is a Firefox add-on, as
 // IsFirefoxAddOn() says of it once loaded: for the checks that read the

@@ -3,11 +3,14 @@
 
 #include "extensions/common/firefox_locale_files.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "base/files/file_enumerator.h"
 #include "base/files/file_util.h"
 #include "base/i18n/language_tag.h"
+#include "base/i18n/tag_converters.h"
 #include "base/notreached.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -63,7 +66,27 @@ base::FilePath FirefoxLocaleFolder(const base::FilePath& locales_path,
   if (base::PathExists(folder)) {
     return folder;
   }
-  return locales_path.AppendASCII(locale.tag_string());
+  base::FileEnumerator folders(locales_path, /*recursive=*/false,
+                               base::FileEnumerator::DIRECTORIES);
+  for (folder = folders.Next(); !folder.empty(); folder = folders.Next()) {
+    std::string name = folder.BaseName().MaybeAsASCII();
+    base::ReplaceChars(name, "_", "-", &name);
+    if (base::EqualsCaseInsensitiveASCII(name, locale.tag_string())) {
+      return folder;
+    }
+  }
+  return base::FilePath();
+}
+
+base::FilePath FirefoxDefaultLocaleFolder(const base::FilePath& locales_path,
+                                          const std::string& default_locale) {
+  base::FilePath folder = locales_path.AppendASCII(default_locale);
+  if (base::PathExists(folder)) {
+    return folder;
+  }
+  std::optional<base::i18n::LanguageTag> locale =
+      base::i18n::GetLanguageTagFromString(default_locale);
+  return locale ? FirefoxLocaleFolder(locales_path, *locale) : base::FilePath();
 }
 
 }  // namespace extensions
