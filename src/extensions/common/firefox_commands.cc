@@ -75,10 +75,39 @@ std::string_view ModifierName(std::string_view token) {
   return std::string_view();
 }
 
-// Firefox's error for `shortcut` in a manifest, as ShortcutUtils.validate()
-// and Schemas.sys.mjs's manifestShortcutKey give it, or empty for a shortcut
-// that Firefox takes.
-std::string FirefoxShortcutError(std::string_view shortcut) {
+// `suggested_key`, of the command `name`, with Firefox's platforms and keys.
+bool ReadFirefoxSuggestedKey(base::DictValue& suggested_key,
+                             std::string_view name,
+                             std::u16string* error) {
+  base::DictValue keys;
+  for (std::string_view platform : kFirefoxPlatforms) {
+    const base::Value* key = suggested_key.Find(platform);
+    if (!key) {
+      continue;
+    }
+    // Command::Parse refuses a key that isn't a string.
+    if (!key->is_string()) {
+      keys.Set(platform, key->Clone());
+      continue;
+    }
+    std::string shortcut_error = FirefoxShortcutError(
+        key->GetString(), FirefoxShortcutSource::kManifest);
+    if (!shortcut_error.empty()) {
+      *error = base::UTF8ToUTF16(
+          base::StrCat({"Reading manifest: Error processing commands.", name,
+                        ".suggested_key.", platform, ": ", shortcut_error}));
+      return false;
+    }
+    keys.Set(platform, ChromiumShortcut(key->GetString()));
+  }
+  suggested_key = std::move(keys);
+  return true;
+}
+
+}  // namespace
+
+std::string FirefoxShortcutError(std::string_view shortcut,
+                                 FirefoxShortcutSource source) {
   std::string_view trimmed =
       base::TrimWhitespaceASCII(shortcut, base::TRIM_ALL);
   if (std::ranges::contains(kMediaKeys, trimmed)) {
@@ -106,9 +135,9 @@ std::string FirefoxShortcutError(std::string_view shortcut) {
       return invalid;
     }
   }
-  // Firefox takes F13 to F19 only from the user, not from a manifest.
+  bool from_manifest = source == FirefoxShortcutSource::kManifest;
   int function_key = FunctionKeyNumber(key);
-  if (function_key >= 13 && function_key <= 19) {
+  if (from_manifest && function_key >= 13 && function_key <= 19) {
     return base::StrCat(
         {"Error: Value \"", shortcut,
          "\" must not include extended F13-F19 keys. F13-F19 keys can only be "
@@ -116,7 +145,8 @@ std::string FirefoxShortcutError(std::string_view shortcut) {
          "Extension Shortcuts\". ",
          kShortcutDetails});
   }
-  bool is_function_key = function_key >= 1 && function_key <= 12;
+  bool is_function_key =
+      function_key >= 1 && function_key <= (from_manifest ? 12 : 19);
   // A key alone, or with Shift alone, is a function key; two modifiers
   // differ.
   if ((names.empty() && !is_function_key) ||
@@ -130,7 +160,6 @@ std::string FirefoxShortcutError(std::string_view shortcut) {
   return std::string();
 }
 
-// `shortcut` with Command as Ctrl.
 std::string ChromiumShortcut(std::string_view shortcut) {
   std::vector<std::string_view> tokens = base::SplitStringPiece(
       shortcut, "+", base::TRIM_WHITESPACE, base::SPLIT_WANT_ALL);
@@ -141,36 +170,6 @@ std::string ChromiumShortcut(std::string_view shortcut) {
   }
   return base::JoinString(tokens, "+");
 }
-
-// `suggested_key`, of the command `name`, with Firefox's platforms and keys.
-bool ReadFirefoxSuggestedKey(base::DictValue& suggested_key,
-                             std::string_view name,
-                             std::u16string* error) {
-  base::DictValue keys;
-  for (std::string_view platform : kFirefoxPlatforms) {
-    const base::Value* key = suggested_key.Find(platform);
-    if (!key) {
-      continue;
-    }
-    // Command::Parse refuses a key that isn't a string.
-    if (!key->is_string()) {
-      keys.Set(platform, key->Clone());
-      continue;
-    }
-    std::string shortcut_error = FirefoxShortcutError(key->GetString());
-    if (!shortcut_error.empty()) {
-      *error = base::UTF8ToUTF16(
-          base::StrCat({"Reading manifest: Error processing commands.", name,
-                        ".suggested_key.", platform, ": ", shortcut_error}));
-      return false;
-    }
-    keys.Set(platform, ChromiumShortcut(key->GetString()));
-  }
-  suggested_key = std::move(keys);
-  return true;
-}
-
-}  // namespace
 
 bool ReadFirefoxCommands(const base::DictValue& commands,
                          base::DictValue* chromium_commands,
@@ -188,27 +187,13 @@ bool ReadFirefoxCommands(const base::DictValue& commands,
   return true;
 }
 
-void SetFirefoxCommandDescriptions(const Extension& extension,
-                                   base::ListValue& commands) {
-  const base::DictValue* manifest_commands =
+const std::string* FirefoxManifestCommandDescription(const Extension& extension,
+                                                     std::string_view name) {
+  const base::DictValue* commands =
       extension.manifest()->available_values().FindDict(
           manifest_keys::kCommands);
-  for (base::Value& command : commands) {
-    base::DictValue& result = command.GetDict();
-    const std::string* name = result.FindString("name");
-    const base::DictValue* manifest_command =
-        manifest_commands && name ? manifest_commands->FindDict(*name)
-                                  : nullptr;
-    const std::string* description =
-        manifest_command
-            ? manifest_command->FindString(manifest_keys::kDescription)
-            : nullptr;
-    if (description) {
-      result.Set("description", *description);
-    } else {
-      result.Set("description", base::Value());
-    }
-  }
+  const base::DictValue* command = commands ? commands->FindDict(name) : nullptr;
+  return command ? command->FindString(manifest_keys::kDescription) : nullptr;
 }
 
 }  // namespace extensions

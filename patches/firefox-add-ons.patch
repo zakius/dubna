@@ -336,6 +336,8 @@
 # fails (firefox_members.h).
 # A Firefox add-on's downloads.search() and erase() read a query as Firefox does
 # (firefox_download_query.h, firefox_download_times.h).
+# A Firefox add-on has commands.update(), reset(), onChanged and
+# openShortcutSettings() (firefox_commands_api.h, firefox_shortcuts.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -528,7 +530,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +325,43 @@
+@@ -265,6 +325,47 @@
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -569,10 +571,14 @@
 +    # doesn't take.
 +    "commands/firefox_reserved_shortcuts.cc",
 +    "commands/firefox_reserved_shortcuts.h",
++
++    # Firefox add-ons (dubna): Firefox's commands.update() and reset().
++    "commands/firefox_shortcuts.cc",
++    "commands/firefox_shortcuts.h",
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +426,31 @@
+@@ -329,6 +430,31 @@
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -604,7 +610,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +511,26 @@
+@@ -389,6 +515,26 @@
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -631,7 +637,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +800,15 @@
+@@ -658,6 +804,15 @@
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -647,7 +653,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +887,11 @@
+@@ -736,6 +891,11 @@
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -933,23 +939,25 @@
    int pending_tasks_ = 0;
 --- a/chrome/browser/extensions/api/commands/commands.cc
 +++ b/chrome/browser/extensions/api/commands/commands.cc
-@@ -10,6 +10,8 @@
+@@ -8,8 +8,10 @@
+ #include <utility>
+ 
  #include "chrome/browser/extensions/commands/command_service.h"
++#include "chrome/browser/extensions/commands/firefox_shortcuts.h"
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/api/extension_action/action_info.h"
 +#include "extensions/common/firefox_add_on.h"
-+#include "extensions/common/firefox_commands.h"
  
  static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
  
-@@ -73,5 +75,11 @@ ExtensionFunction::ResponseAction CommandsGetAllFunction::Run() {
+@@ -73,5 +75,11 @@
      command_list.Append(CreateCommandValue(iter->second, active));
    }
  
-+  // Firefox add-ons (dubna): a command without a description has a null
-+  // one, as in Firefox.
-+  if (IsFirefoxAddOn(*extension_)) {
-+    SetFirefoxCommandDescriptions(*extension_, command_list);
++  // Firefox add-ons (dubna): firefox_shortcuts.h.
++  if (extensions::IsFirefoxAddOn(*extension_)) {
++    extensions::SetFirefoxCommandDetails(browser_context(), *extension_,
++                                         command_list);
 +  }
 +
    return RespondNow(WithArguments(std::move(command_list)));
@@ -7552,7 +7560,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +374,26 @@
+@@ -289,6 +374,28 @@
      ]
    }
  
@@ -7565,6 +7573,8 @@
 +    # bits.
 +    "bindings/firefox_action_tab_ids.cc",
 +    "bindings/firefox_action_tab_ids.h",
++    "bindings/firefox_command_shortcuts.cc",
++    "bindings/firefox_command_shortcuts.h",
 +    "bindings/firefox_download_times.cc",
 +    "bindings/firefox_download_times.h",
 +
@@ -7802,17 +7812,18 @@
      if (handler_entry.method == method_name) {
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -24,6 +24,9 @@
+@@ -24,6 +24,10 @@
  #include "extensions/renderer/bindings/api_type_reference_map.h"
  #include "extensions/renderer/bindings/binding_access_checker.h"
  #include "extensions/renderer/bindings/declarative_event.h"
 +#include "extensions/renderer/bindings/firefox_action_tab_ids.h"
++#include "extensions/renderer/bindings/firefox_command_shortcuts.h"
 +#include "extensions/renderer/bindings/firefox_download_times.h"
 +#include "extensions/renderer/bindings/firefox_invocation_errors.h"
  #include "gin/arguments.h"
  #include "gin/per_context_data.h"
  #include "gin/public/gin_embedders.h"
-@@ -607,6 +610,9 @@
+@@ -607,6 +611,9 @@
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -7822,13 +7833,20 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
-@@ -615,6 +621,19 @@
+@@ -615,6 +622,26 @@
  
    v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
  
 +  // Firefox add-ons (dubna): firefox_action_tab_ids.h.
 +  if (RefuseFirefoxActionTabId(context, name, *signature, argument_list,
 +                               *request_handler_, *arguments)) {
++    return;
++  }
++  // Firefox add-ons (dubna): firefox_command_shortcuts.h.
++  if (std::string firefox_error =
++          FirefoxCommandShortcutError(context, name, argument_list);
++      !firefox_error.empty()) {
++    arguments->ThrowTypeError(firefox_error);
 +    return;
 +  }
 +  // Firefox add-ons (dubna): firefox_download_times.h.
@@ -7842,7 +7860,7 @@
    bool invalid_invocation = false;
    v8::Local<v8::Function> custom_callback;
    binding::ResultModifierFunction result_modifier;
-@@ -697,8 +716,9 @@
+@@ -697,8 +724,9 @@
      }
    }
    if (!parse_result.succeeded()) {
@@ -10357,3 +10375,154 @@
  
    bindings_system_->api_system()->request_handler()->CompleteRequest(
        opener.request_id, v8::LocalVector<v8::Value>(v8::Isolate::GetCurrent()),
+--- a/chrome/browser/extensions/api/commands/BUILD.gn
++++ b/chrome/browser/extensions/api/commands/BUILD.gn
+@@ -11,6 +11,8 @@
+   sources = [
+     "commands.cc",
+     "commands.h",
++    "firefox_commands_api.cc",
++    "firefox_commands_api.h",
+   ]
+ 
+   deps = [
+@@ -18,5 +20,20 @@
+     "//extensions/browser",
+     "//extensions/buildflags",
+     "//extensions/common",
++
++    # Firefox add-ons (dubna): firefox_commands_api.cc.
++    "//chrome/browser/profiles:profile",
++    "//chrome/common",
++    "//content/public/browser",
++    "//url",
+   ]
++  if (!is_android) {
++    deps += [
++      "//chrome/browser/ui:browser_window_header",
++      "//chrome/browser/ui:scoped_tabbed_browser_displayer",
++      "//chrome/browser/ui:singleton_tabs",
++      "//chrome/browser/ui/navigator",
++      "//chrome/browser/ui/tabs:tab_strip",
++    ]
++  }
+ }
+--- a/chrome/browser/extensions/api/developer_private/developer_private_functions.cc
++++ b/chrome/browser/extensions/api/developer_private/developer_private_functions.cc
+@@ -28,6 +28,7 @@
+ #include "chrome/browser/extensions/api/developer_private/extension_info_generator.h"
+ #include "chrome/browser/extensions/api/developer_private/profile_info_generator.h"
+ #include "chrome/browser/extensions/chrome_zipfile_installer.h"
++#include "chrome/browser/extensions/commands/firefox_shortcuts.h"
+ #include "chrome/browser/extensions/devtools_util.h"
+ #include "chrome/browser/extensions/extension_commands_global_registry.h"
+ #include "chrome/browser/extensions/extension_management.h"
+@@ -1249,8 +1250,18 @@
+   }
+ 
+   if (update.keybinding) {
++    // Firefox add-ons (dubna): commands.onChanged (firefox_shortcuts.h).
++    const Extension* extension = GetExtensionById(update.extension_id);
++    std::string old_shortcut =
++        extension ? FirefoxCommandShortcut(browser_context(), *extension,
++                                           update.command_name)
++                  : std::string();
+     command_service->UpdateKeybindingPrefs(
+         update.extension_id, update.command_name, *update.keybinding);
++    if (extension) {
++      DispatchFirefoxShortcutChange(browser_context(), *extension,
++                                    update.command_name, old_shortcut);
++    }
+   }
+ 
+   return RespondNow(NoArguments());
+--- a/chrome/common/extensions/api/commands.json
++++ b/chrome/common/extensions/api/commands.json
+@@ -7,7 +7,7 @@
+     "namespace": "commands",
+     "description": "Use the commands API to add keyboard shortcuts that trigger actions in your extension, for example, an action to open the browser action or send a command to the extension.",
+     "compiler_options": {
+-      "implemented_in": "chrome/browser/extensions/api/commands/commands.h"
++      "implemented_in": "chrome/browser/extensions/api/commands/firefox_commands_api.h"
+     },
+     "types": [
+       {
+@@ -48,6 +48,23 @@
+             "optional": true
+           }
+         ]
++      },
++      {
++        "name": "onChanged",
++        "firefox_only": true,
++        "type": "function",
++        "description": "Firefox add-ons (dubna): fired when a command's shortcut changes.",
++        "parameters": [
++          {
++            "name": "changeInfo",
++            "type": "object",
++            "properties": {
++              "name": {"type": "string", "description": "The name of the command."},
++              "newShortcut": {"type": "string", "description": "The command's new shortcut, or blank if it has none."},
++              "oldShortcut": {"type": "string", "description": "The shortcut the command had, or blank if it had none."}
++            }
++          }
++        ]
+       }
+     ],
+     "functions": [
+@@ -70,6 +87,54 @@
+             }
+           ]
+         }
++      },
++      {
++        "name": "update",
++        "firefox_only": true,
++        "type": "function",
++        "description": "Firefox add-ons (dubna): changes a command's shortcut or description.",
++        "parameters": [
++          {
++            "name": "detail",
++            "type": "object",
++            "properties": {
++              "name": {"type": "string", "description": "The name of the command."},
++              "description": {"type": "string", "optional": true, "description": "The new description."},
++              "shortcut": {"type": "string", "optional": true, "description": "The new shortcut, or blank for none."}
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
++      {
++        "name": "reset",
++        "firefox_only": true,
++        "type": "function",
++        "description": "Firefox add-ons (dubna): gives a command its manifest's shortcut and description again.",
++        "parameters": [
++          {"name": "name", "type": "string", "description": "The name of the command."}
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
++      {
++        "name": "openShortcutSettings",
++        "firefox_only": true,
++        "type": "function",
++        "description": "Firefox add-ons (dubna): opens the page where the user sets the shortcuts.",
++        "parameters": [],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
+       }
+     ]
+   }
