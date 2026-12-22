@@ -45,7 +45,8 @@ PopupWidths& PopupDocuments() {
 // LayoutView::ComputeMinimumWidth() computes the first. Only during a layout:
 // outside one, BlockNode::ComputeMinMaxSizes() gives a grid or a column
 // flexbox, such as the body of a popup with browser_style, no width. A scroll
-// bar left from the layout before doesn't count.
+// bar left from the layout before doesn't count, but a page's stable
+// scrollbar-gutter does, since it is always there.
 ContentWidths ComputeContentWidths(LayoutView& layout_view) {
   const ComputedStyle& style = layout_view.Style();
   WritingMode mode = style.GetWritingMode();
@@ -56,7 +57,9 @@ ContentWidths ComputeContentWidths(LayoutView& layout_view) {
                                               builder.ToConstraintSpace(),
                                               MinMaxSizesInput::Unconstrained())
                           .sizes;
-  sizes -= layout_view.ComputeLogicalScrollbars().InlineSum();
+  if (!style.IsScrollbarGutterStable()) {
+    sizes -= layout_view.ComputeLogicalScrollbars().InlineSum();
+  }
   return {sizes.min_size.Ceil(), sizes.max_size.Ceil()};
 }
 
@@ -140,10 +143,15 @@ bool FirefoxPopupNeedsHorizontalScrollbar(LocalFrameView& frame_view,
       overflow == EOverflow::kClip) {
     return false;
   }
-  if (frame_view.LayoutViewport()->HasVerticalScrollbar()) {
+  PaintLayerScrollableArea* viewport = frame_view.LayoutViewport();
+  if (viewport->HasVerticalScrollbar()) {
     width -= FirefoxPopupScrollbarThickness(frame_view, kVerticalScrollbar);
   }
-  return layout_view.RootBox().ScrollWidth().ToInt() > width;
+  // The scroll width is at least the frame's own width, which can still be
+  // wider than the popup's next one: then the layout at that one tells.
+  const int frame_width =
+      viewport->VisibleContentRect(kExcludeScrollbars).width();
+  return viewport->ScrollWidth().ToInt() > std::max(width, frame_width);
 }
 
 }  // namespace blink
