@@ -331,6 +331,9 @@
 # A Firefox add-on's webRequest events name network errors as Firefox does
 # (firefox_web_request_errors.h).
 # A Firefox add-on's native messaging fails with Firefox's errors.
+# A page of a Firefox add-on has runtime.connectNative as soon as the user
+# grants nativeMessaging, and its content scripts have it too, for a port that
+# fails (firefox_members.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -6366,7 +6369,24 @@
    deps = [
 --- a/extensions/common/api/_api_features.json
 +++ b/extensions/common/api/_api_features.json
-@@ -703,7 +703,7 @@
+@@ -695,15 +695,22 @@
+       "chrome-untrusted://terminal/html/terminal_ssh.html*"
+     ]
+   }],
+-  "runtime.connectNative": {
++  "runtime.connectNative": [{
+     "dependencies": ["permission:nativeMessaging"],
+     "contexts": ["privileged_extension"]
+-  },
++  }, {
++    // Firefox add-ons (dubna): Firefox has it in content scripts too, where
++    // its port disconnects at once.
++    "requires_delegated_availability_check": true,
++    "dependencies": ["permission:nativeMessaging"],
++    "contexts": ["content_script"],
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  }],
+   "runtime.getContexts": {
      "min_manifest_version": 3,
      "contexts": ["privileged_extension"]
    },
@@ -6375,7 +6395,7 @@
      "contexts": [
        "privileged_extension",
        "offscreen_extension",
-@@ -712,7 +712,17 @@
+@@ -712,7 +719,17 @@
      ],
      "disallow_for_service_workers": true,
      "feature_flag": "ApiRuntimeGetDocumentId"
@@ -6394,7 +6414,7 @@
    "runtime.getURL": {
      "contexts": [
        "privileged_extension",
-@@ -814,10 +824,19 @@
+@@ -814,10 +831,19 @@
      "dependencies": ["permission:nativeMessaging"],
      "contexts": ["privileged_extension"]
    },
@@ -6417,7 +6437,7 @@
    "scripting.globalParams": {
      "channel": "trunk",
      "dependencies": ["permission:scripting"],
-@@ -881,9 +900,15 @@
+@@ -881,9 +907,15 @@
        "content_script"
      ]
    },
@@ -7476,7 +7496,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +284,47 @@
+@@ -244,6 +284,51 @@
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -7496,6 +7516,10 @@
 +    # Firefox add-ons (dubna): runtime.lastError null without an error.
 +    "firefox_last_error.cc",
 +    "firefox_last_error.h",
++
++    # Firefox add-ons (dubna): the members of an API's object.
++    "firefox_members.cc",
++    "firefox_members.h",
 +
 +    # Firefox add-ons (dubna): Firefox's extension.css in a popup.
 +    "firefox_browser_style.cc",
@@ -7524,7 +7548,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +370,24 @@
+@@ -289,6 +374,24 @@
      ]
    }
  
@@ -7653,7 +7677,15 @@
      // goes.
 --- a/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
 +++ b/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
-@@ -27,10 +27,12 @@
+@@ -15,6 +15,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/notreached.h"
+ #include "base/supports_user_data.h"
++#include "base/task/single_thread_task_runner.h"
+ #include "content/public/common/content_constants.h"
+ #include "content/public/renderer/render_frame.h"
+ #include "content/public/renderer/v8_value_converter.h"
+@@ -27,10 +28,13 @@
  #include "extensions/common/mojom/event_dispatcher.mojom.h"
  #include "extensions/common/mojom/message_port.mojom-shared.h"
  #include "extensions/common/utils/extension_utils.h"
@@ -7663,10 +7695,45 @@
  #include "extensions/renderer/api_activity_logger.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
 +#include "extensions/renderer/bindings/firefox_document_ids.h"
++#include "extensions/renderer/bindings/firefox_schema_view.h"
  #include "extensions/renderer/bindings/get_per_context_data.h"
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/get_script_context.h"
-@@ -690,7 +692,9 @@
+@@ -107,6 +111,14 @@
+         /*restrict_to_render_frame=*/GetRestrictToRenderFrame());
+   }
+ 
++  // Firefox add-ons (dubna): see Connect().
++  void RefuseFirefoxNativePort(const PortId& port_id) {
++    messaging_service_->DispatchOnDisconnect(
++        messaging_service_->bindings_system_->delegate()->GetScriptContextSet(),
++        port_id, "An unexpected error occurred",
++        /*restrict_to_render_frame=*/GetRestrictToRenderFrame());
++  }
++
+   void DeliverMessage(extensions::Message message) override {
+     auto target_port_id = message_port_dispatchers_.current_context();
+     messaging_service_->DeliverMessage(
+@@ -394,6 +406,18 @@
+                               data->next_port_id++, is_opener, format);
+   GinPort* port =
+       CreatePort(script_context, channel_name, channel_type, port_id);
++  // Firefox add-ons (dubna): a content script's port to a native application
++  // disconnects with Firefox's error, and the browser hears nothing of it.
++  // Only a Firefox add-on's content scripts have connectNative().
++  if (channel_type == mojom::ChannelType::kNative &&
++      script_context->context_type() == mojom::ContextType::kContentScript) {
++    CHECK(firefox_schema_view::IsFirefoxContext(script_context->v8_context()));
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(&MessagePortScope::RefuseFirefoxNativePort,
++                       scope->GetWeakPtr(), port_id));
++    return port;
++  }
+   scope->BindNewMessagePort(port_id, messsage_port, messsage_port_host);
+ 
+   bindings_system_->GetIPCMessageSender()->SendOpenMessageChannel(
+@@ -690,7 +714,9 @@
      sender_builder.Set("frameId", source.frame_id);
    }
    if (!source.document_id.empty()) {
@@ -7677,7 +7744,7 @@
    }
    if (!source.document_lifecycle.empty()) {
      sender_builder.Set("documentLifecycle", source.document_lifecycle);
-@@ -807,6 +811,10 @@
+@@ -807,6 +833,10 @@
      bindings_system_->api_system()->request_handler()->last_error()->SetError(
          v8_context, error_message);
    }
@@ -7688,7 +7755,7 @@
  
    port->DispatchOnDisconnect(v8_context);
    // Note: Arbitrary JS may have run; the context may now be deleted.
-@@ -858,6 +866,8 @@
+@@ -858,6 +888,8 @@
  
    v8::Local<v8::Object> port_object = port->GetWrapper(isolate).ToLocalChecked();
    data->ports[port_id].Reset(isolate, port_object);
@@ -8241,9 +8308,9 @@
  #include "extensions/renderer/extension_js_runner.h"
 +#include "extensions/renderer/firefox_dump.h"
 +#include "extensions/renderer/firefox_last_error.h"
++#include "extensions/renderer/firefox_members.h"
 +#include "extensions/renderer/firefox_add_on_bindings.h"
 +#include "extensions/renderer/firefox_menu_target_element.h"
-+#include "extensions/renderer/firefox_storage.h"
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
@@ -8251,7 +8318,7 @@
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
-+  // Firefox add-ons (dubna): firefox_storage.h.
++  // Firefox add-ons (dubna): firefox_members.h.
 +  if (IsHiddenFromFirefoxAddOn(*script_context, name)) {
 +    return false;
 +  }
@@ -8294,7 +8361,25 @@
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -1031,11 +1054,23 @@
+@@ -800,6 +823,17 @@
+     }
+   }
+ 
++  // Firefox add-ons (dubna): firefox_members.h.
++  if (BindingsSystemPerContextData* data =
++          GetBindingsDataFromContext(v8_context);
++      data && !data->api_object.IsEmpty()) {
++    AddNewFirefoxMembers(*context, data->api_object.Get(isolate),
++                         [&](const std::string& api_name) {
++                           return api_system_.CreateAPIInstance(
++                               api_name, v8_context, /*hooks_out=*/nullptr);
++                         });
++  }
++
+   FeatureCache::FeatureNameVector dev_mode_features =
+       feature_cache_.GetDeveloperModeRestrictedFeatures(
+           context->context_type(), extension, context->url(),
+@@ -1031,11 +1065,23 @@
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  

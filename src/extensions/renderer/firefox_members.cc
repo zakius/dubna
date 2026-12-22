@@ -1,0 +1,96 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#include "extensions/renderer/firefox_members.h"
+
+#include <cstdint>
+#include <tuple>
+
+#include "extensions/common/extension.h"
+#include "extensions/common/extension_api.h"
+#include "extensions/common/firefox_add_on.h"
+#include "extensions/common/mojom/api_permission_id.mojom-shared.h"
+#include "extensions/common/mojom/context_type.mojom.h"
+#include "extensions/common/permissions/permissions_data.h"
+#include "extensions/renderer/script_context.h"
+#include "gin/converter.h"
+#include "v8/include/v8-container.h"
+#include "v8/include/v8-context.h"
+#include "v8/include/v8-exception.h"
+#include "v8/include/v8-isolate.h"
+#include "v8/include/v8-object.h"
+#include "v8/include/v8-value.h"
+
+namespace extensions {
+
+namespace {
+
+// Copies to `object` the properties of `source` that it lacks.
+void AddMissing(v8::Local<v8::Context> context,
+                v8::Local<v8::Object> source,
+                v8::Local<v8::Object> object) {
+  v8::Local<v8::Array> names;
+  if (!source->GetOwnPropertyNames(context).ToLocal(&names)) {
+    return;
+  }
+  for (uint32_t i = 0; i < names->Length(); ++i) {
+    v8::Local<v8::Value> name;
+    v8::Local<v8::Value> member;
+    if (names->Get(context, i).ToLocal(&name) && name->IsName() &&
+        !object->HasOwnProperty(context, name.As<v8::Name>()).FromMaybe(true) &&
+        source->Get(context, name).ToLocal(&member)) {
+      std::ignore =
+          object->CreateDataProperty(context, name.As<v8::Name>(), member);
+    }
+  }
+}
+
+}  // namespace
+
+bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
+                              std::string_view feature_name) {
+  const Extension* extension = script_context.extension();
+  if (!extension || !IsFirefoxAddOn(*extension)) {
+    return false;
+  }
+  if (feature_name == "storage.session") {
+    return script_context.context_type() == mojom::ContextType::kContentScript;
+  }
+  return feature_name == "downloads.open" &&
+         !extension->permissions_data()->HasAPIPermission(
+             mojom::APIPermissionID::kDownloadsOpen);
+}
+
+void AddNewFirefoxMembers(
+    ScriptContext& script_context,
+    v8::Local<v8::Object> apis,
+    base::FunctionRef<v8::Local<v8::Object>(const std::string&)> create_api) {
+  const Extension* extension = script_context.extension();
+  if (!extension || !IsFirefoxAddOn(*extension)) {
+    return;
+  }
+
+  v8::Isolate* isolate = script_context.isolate();
+  v8::Local<v8::Context> context = script_context.v8_context();
+  v8::Context::Scope context_scope(context);
+  v8::TryCatch try_catch(isolate);
+  v8::Local<v8::Array> names;
+  if (!apis->GetOwnPropertyNames(context).ToLocal(&names)) {
+    return;
+  }
+  for (uint32_t i = 0; i < names->Length(); ++i) {
+    v8::Local<v8::Value> name;
+    v8::Local<v8::Value> api;
+    if (!names->Get(context, i).ToLocal(&name) ||
+        !apis->Get(context, name).ToLocal(&api) || !api->IsObject()) {
+      continue;
+    }
+    // A namespace without a schema of its own only holds others.
+    std::string api_name = gin::V8ToString(isolate, name);
+    if (ExtensionAPI::GetSharedInstance()->GetSchema(api_name)) {
+      AddMissing(context, create_api(api_name), api.As<v8::Object>());
+    }
+  }
+}
+
+}  // namespace extensions
