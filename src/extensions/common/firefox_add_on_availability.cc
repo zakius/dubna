@@ -24,6 +24,7 @@ constexpr auto kFeatures = std::to_array<std::string_view>({
     "contextualIdentities",
     "menus",
     "pageAction",
+    "runtime.connectNative",
     "runtime.getDocumentId",
     "scripting",
     "storage.session",

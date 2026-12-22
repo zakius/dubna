@@ -16,7 +16,6 @@
 #include "content/public/renderer/v8_value_converter.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
-#include "extensions/common/mojom/context_type.mojom.h"
 #include "extensions/renderer/get_script_context.h"
 #include "extensions/renderer/script_context.h"
 #include "gin/converter.h"
@@ -71,13 +70,6 @@ binding::V8ArgumentList AddDefaults(base::DictValue defaults,
 }
 
 }  // namespace
-
-bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
-                              std::string_view feature_name) {
-  return feature_name == "storage.session" &&
-         script_context.context_type() == mojom::ContextType::kContentScript &&
-         InFirefoxAddOn(script_context);
-}
 
 binding::ResultModifierFunction FirefoxStorageGetDefaults(
     v8::Local<v8::Context> context,

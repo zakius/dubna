@@ -8,7 +8,7 @@
 namespace ui {
 
 KeyboardCode FunctionKeyFromToken(std::string_view token) {
-  for (int key = VKEY_F1; key <= VKEY_F12; ++key) {
+  for (int key = VKEY_F1; key <= VKEY_F19; ++key) {
     if (token == FunctionKeyToken(static_cast<KeyboardCode>(key))) {
       return static_cast<KeyboardCode>(key);
     }
@@ -17,7 +17,7 @@ KeyboardCode FunctionKeyFromToken(std::string_view token) {
 }
 
 std::string FunctionKeyToken(KeyboardCode key_code) {
-  if (key_code < VKEY_F1 || key_code > VKEY_F12) {
+  if (key_code < VKEY_F1 || key_code > VKEY_F19) {
     return std::string();
   }
   return "F" + base::NumberToString(key_code - VKEY_F1 + 1);

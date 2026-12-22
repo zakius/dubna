@@ -10,6 +10,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "chrome/browser/download/download_query.h"
+#include "chrome/browser/extensions/api/downloads/download_extension_errors.h"
 #include "chrome/browser/extensions/api/downloads/firefox_download_state.h"
 #include "components/download/public/common/download_item.h"
 #include "extensions/common/firefox_add_on.h"
@@ -97,6 +98,7 @@ std::string FirefoxDownloadError(
     const Extension* extension,
     std::string_view function_name,
     const base::ListValue& args,
+    bool user_gesture,
     base::FunctionRef<DownloadItem*(int)> get_download) {
   if (!extension || !IsFirefoxAddOn(*extension) || args.empty()) {
     return std::string();
@@ -119,6 +121,10 @@ std::string FirefoxDownloadError(
              function_name != "downloads.open" &&
              function_name != "downloads.show") {
     return std::string();
+  }
+
+  if (function_name == "downloads.open" && !user_gesture) {
+    return download_extension_errors::kUserGesture;
   }
 
   // These take the download's ID first.

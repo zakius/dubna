@@ -3,35 +3,15 @@
 
 #include "chrome/browser/extensions/api/downloads/firefox_download_state.h"
 
-#include <optional>
 #include <string>
 #include <utility>
 
-#include "base/functional/bind.h"
-#include "base/functional/callback.h"
-#include "chrome/common/extensions/api/downloads.h"
 #include "components/download/public/common/download_interrupt_reasons.h"
 #include "components/download/public/common/download_item.h"
-#include "extensions/common/firefox_add_on.h"
 
 namespace extensions {
 
-namespace {
-
 using download::DownloadItem;
-
-bool MatchesState(const base::DictValue& wanted, const DownloadItem& item) {
-  base::DictValue state = FirefoxDownloadState(item);
-  for (const auto [field, value] : wanted) {
-    const base::Value* actual = state.Find(field);
-    if (!actual || *actual != value) {
-      return false;
-    }
-  }
-  return true;
-}
-
-}  // namespace
 
 base::DictValue FirefoxDownloadState(const DownloadItem& item) {
   // Chromium's IsPaused() stays true when a paused download is cancelled.
@@ -80,33 +60,6 @@ base::DictValue FirefoxDownloadItem(const DownloadItem& item,
   chromium_item.Remove("error");
   chromium_item.Merge(std::move(state));
   return chromium_item;
-}
-
-DownloadQuery::FilterCallback TakeFirefoxDownloadFilter(
-    const Extension* extension,
-    api::downloads::DownloadQuery& query) {
-  if (!extension || !IsFirefoxAddOn(*extension)) {
-    return DownloadQuery::FilterCallback();
-  }
-
-  base::DictValue fields = query.ToValue();
-  base::DictValue wanted;
-  for (const char* field :
-       {"state", "paused", "error", "exists", "totalBytes", "fileSize"}) {
-    if (std::optional<base::Value> value = fields.Extract(field)) {
-      wanted.Set(field, std::move(*value));
-    }
-  }
-  if (wanted.empty()) {
-    return DownloadQuery::FilterCallback();
-  }
-
-  // Chromium's query ignores `error` and `fileSize`.
-  query.state = api::downloads::State::kNone;
-  query.paused.reset();
-  query.exists.reset();
-  query.total_bytes.reset();
-  return base::BindRepeating(&MatchesState, std::move(wanted));
 }
 
 }  // namespace extensions

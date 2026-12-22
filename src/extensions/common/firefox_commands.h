@@ -5,6 +5,7 @@
 #define EXTENSIONS_COMMON_FIREFOX_COMMANDS_H_
 
 #include <string>
+#include <string_view>
 
 #include "base/values.h"
 
@@ -29,11 +30,23 @@ bool ReadFirefoxCommands(const base::DictValue& commands,
                          base::DictValue* chromium_commands,
                          std::u16string* error);
 
-// Sets the description of each command in `commands`, the result of
-// commands.getAll(), to the one in `extension`'s manifest, or to null for a
-// command without one, as in Firefox.
-void SetFirefoxCommandDescriptions(const Extension& extension,
-                                   base::ListValue& commands);
+// Who sets a shortcut: an add-on's manifest, or the add-on or the user later,
+// who may use F13 to F19 too.
+enum class FirefoxShortcutSource { kManifest, kUpdate };
+
+// Firefox's error for `shortcut`, as ShortcutUtils.validate() and
+// Schemas.sys.mjs's manifestShortcutKey give it, or empty for a shortcut that
+// Firefox takes.
+std::string FirefoxShortcutError(std::string_view shortcut,
+                                 FirefoxShortcutSource source);
+
+// `shortcut`, which Firefox takes, as Chromium reads it: without spaces, and
+// with Command as Ctrl.
+std::string ChromiumShortcut(std::string_view shortcut);
+
+// The description of the command `name` in `extension`'s manifest, or null.
+const std::string* FirefoxManifestCommandDescription(const Extension& extension,
+                                                     std::string_view name);
 
 }  // namespace extensions
 

@@ -331,6 +331,15 @@
 # A Firefox add-on's webRequest events name network errors as Firefox does
 # (firefox_web_request_errors.h).
 # A Firefox add-on's native messaging fails with Firefox's errors.
+# A page of a Firefox add-on has runtime.connectNative as soon as the user
+# grants nativeMessaging, and its content scripts have it too, for a port that
+# fails (firefox_members.h).
+# A Firefox add-on's downloads.search() and erase() read a query as Firefox does
+# (firefox_download_query.h, firefox_download_times.h).
+# A Firefox add-on has commands.update(), reset(), onChanged and
+# openShortcutSettings() (firefox_commands_api.h, firefox_shortcuts.h).
+# A Firefox add-on's locale folders may be named as their language tag
+# (firefox_locale_files.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -453,7 +462,7 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -105,6 +114,21 @@
+@@ -105,6 +114,23 @@
      "api/downloads/download_extension_errors.h",
      "api/downloads/downloads_api.cc",
      "api/downloads/downloads_api.h",
@@ -468,6 +477,8 @@
 +    # and removeFile() as Firefox's.
 +    "api/downloads/firefox_download_errors.cc",
 +    "api/downloads/firefox_download_errors.h",
++    "api/downloads/firefox_download_query.cc",
++    "api/downloads/firefox_download_query.h",
 +    "api/downloads/firefox_file_icon.cc",
 +    "api/downloads/firefox_file_icon.h",
 +    "api/downloads/firefox_remove_file.cc",
@@ -475,7 +486,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +199,45 @@
+@@ -175,11 +201,45 @@
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -521,7 +532,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +323,43 @@
+@@ -265,6 +325,47 @@
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -562,10 +573,14 @@
 +    # doesn't take.
 +    "commands/firefox_reserved_shortcuts.cc",
 +    "commands/firefox_reserved_shortcuts.h",
++
++    # Firefox add-ons (dubna): Firefox's commands.update() and reset().
++    "commands/firefox_shortcuts.cc",
++    "commands/firefox_shortcuts.h",
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +424,31 @@
+@@ -329,6 +430,31 @@
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -597,7 +612,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +509,26 @@
+@@ -389,6 +515,26 @@
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -624,7 +639,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +798,15 @@
+@@ -658,6 +804,15 @@
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -640,7 +655,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +885,11 @@
+@@ -736,6 +891,11 @@
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -926,23 +941,25 @@
    int pending_tasks_ = 0;
 --- a/chrome/browser/extensions/api/commands/commands.cc
 +++ b/chrome/browser/extensions/api/commands/commands.cc
-@@ -10,6 +10,8 @@
+@@ -8,8 +8,10 @@
+ #include <utility>
+ 
  #include "chrome/browser/extensions/commands/command_service.h"
++#include "chrome/browser/extensions/commands/firefox_shortcuts.h"
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/api/extension_action/action_info.h"
 +#include "extensions/common/firefox_add_on.h"
-+#include "extensions/common/firefox_commands.h"
  
  static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
  
-@@ -73,5 +75,11 @@ ExtensionFunction::ResponseAction CommandsGetAllFunction::Run() {
+@@ -73,5 +75,11 @@
      command_list.Append(CreateCommandValue(iter->second, active));
    }
  
-+  // Firefox add-ons (dubna): a command without a description has a null
-+  // one, as in Firefox.
-+  if (IsFirefoxAddOn(*extension_)) {
-+    SetFirefoxCommandDescriptions(*extension_, command_list);
++  // Firefox add-ons (dubna): firefox_shortcuts.h.
++  if (extensions::IsFirefoxAddOn(*extension_)) {
++    extensions::SetFirefoxCommandDetails(browser_context(), *extension_,
++                                         command_list);
 +  }
 +
    return RespondNow(WithArguments(std::move(command_list)));
@@ -6203,16 +6220,17 @@
        }
 --- a/extensions/browser/sandboxed_unpacker.cc
 +++ b/extensions/browser/sandboxed_unpacker.cc
-@@ -59,6 +59,8 @@
+@@ -59,6 +59,9 @@
  #include "extensions/common/extensions_client.h"
  #include "extensions/common/features/feature_channel.h"
  #include "extensions/common/file_util.h"
 +#include "extensions/common/firefox_add_on.h"
 +#include "extensions/common/firefox_file_paths.h"
++#include "extensions/common/firefox_messages_permission.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/default_locale_handler.h"
  #include "extensions/common/manifest_handlers/icons_handler.h"
-@@ -186,8 +188,15 @@ class SandboxedUnpacker::IOThreadState {
+@@ -186,8 +189,15 @@
      DCHECK(!image_sanitizer_);
      std::set<base::FilePath> image_paths =
          ExtensionsClient::Get()->GetBrowserImagePaths(extension);
@@ -6229,6 +6247,18 @@
    }
  
    void CreateJsonFileSanitizer(
+@@ -549,7 +559,10 @@
+   std::string utf8_error;
+   if (!extension_l10n_util::LocalizeExtension(
+           extension_root_, &final_manifest.value(),
+-          extension_l10n_util::GzippedMessagesPermission::kDisallow,
++          // Firefox add-ons (dubna): firefox_messages_permission.h.
++          FirefoxMessagesPermission(
++              extension_l10n_util::GzippedMessagesPermission::kDisallow,
++              *final_manifest, location_, extension_id_),
+           &utf8_error)) {
+     ReportFailure(
+         SandboxedUnpackerFailureReason::COULD_NOT_LOCALIZE_EXTENSION,
 --- a/extensions/browser/unpacked_installer.cc
 +++ b/extensions/browser/unpacked_installer.cc
 @@ -48,6 +48,7 @@
@@ -6315,7 +6345,7 @@
  
 --- a/extensions/common/BUILD.gn
 +++ b/extensions/common/BUILD.gn
-@@ -402,6 +402,35 @@ static_library("common") {
+@@ -402,6 +402,37 @@
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -6336,6 +6366,8 @@
 +    "firefox_host_permissions.h",
 +    "firefox_locale_files.cc",
 +    "firefox_locale_files.h",
++    "firefox_messages_permission.cc",
++    "firefox_messages_permission.h",
 +    "firefox_manifest_warnings.cc",
 +    "firefox_manifest_warnings.h",
 +    "firefox_menus_permission.cc",
@@ -6366,7 +6398,24 @@
    deps = [
 --- a/extensions/common/api/_api_features.json
 +++ b/extensions/common/api/_api_features.json
-@@ -703,7 +703,7 @@
+@@ -695,15 +695,22 @@
+       "chrome-untrusted://terminal/html/terminal_ssh.html*"
+     ]
+   }],
+-  "runtime.connectNative": {
++  "runtime.connectNative": [{
+     "dependencies": ["permission:nativeMessaging"],
+     "contexts": ["privileged_extension"]
+-  },
++  }, {
++    // Firefox add-ons (dubna): Firefox has it in content scripts too, where
++    // its port disconnects at once.
++    "requires_delegated_availability_check": true,
++    "dependencies": ["permission:nativeMessaging"],
++    "contexts": ["content_script"],
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  }],
+   "runtime.getContexts": {
      "min_manifest_version": 3,
      "contexts": ["privileged_extension"]
    },
@@ -6375,7 +6424,7 @@
      "contexts": [
        "privileged_extension",
        "offscreen_extension",
-@@ -712,7 +712,17 @@
+@@ -712,7 +719,17 @@
      ],
      "disallow_for_service_workers": true,
      "feature_flag": "ApiRuntimeGetDocumentId"
@@ -6394,7 +6443,7 @@
    "runtime.getURL": {
      "contexts": [
        "privileged_extension",
-@@ -814,10 +824,19 @@
+@@ -814,10 +831,19 @@
      "dependencies": ["permission:nativeMessaging"],
      "contexts": ["privileged_extension"]
    },
@@ -6417,7 +6466,7 @@
    "scripting.globalParams": {
      "channel": "trunk",
      "dependencies": ["permission:scripting"],
-@@ -881,9 +900,15 @@
+@@ -881,9 +907,15 @@
        "content_script"
      ]
    },
@@ -6880,17 +6929,21 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/message_bundle.h"
-@@ -66,16 +68,23 @@ std::optional<base::DictValue> LoadMessageFile(
+@@ -66,16 +68,27 @@
      const LanguageTag& locale,
      std::string* error,
      extension_l10n_util::GzippedMessagesPermission gzip_permission) {
 -  base::FilePath file_path = locale_path.AppendASCII(locale.ToLegacyICUFormat())
 -                                 .Append(extensions::kMessagesFilename);
-+  // Firefox add-ons (dubna): the folder that LoadMessageCatalogs() found
-+  // (firefox_locale_files.h).
 +  base::FilePath file_path =
-+      extensions::FirefoxLocaleFolder(locale_path, locale)
++      locale_path.AppendASCII(locale.ToLegacyICUFormat())
 +          .Append(extensions::kMessagesFilename);
++  // Firefox add-ons (dubna): the folder that LoadMessageCatalogs() found.
++  if (gzip_permission ==
++      extension_l10n_util::GzippedMessagesPermission::kFirefoxAddOn) {
++    file_path = extensions::FirefoxLocaleFolder(locale_path, locale)
++                    .Append(extensions::kMessagesFilename);
++  }
  
    std::optional<base::DictValue> dictionary;
    if (base::PathExists(file_path)) {
@@ -6907,7 +6960,18 @@
      }
    } else if (gzip_permission == extension_l10n_util::GzippedMessagesPermission::
                                      kAllowForTrustedSource ||
-@@ -271,6 +280,19 @@ bool LocalizeManifest(const extensions::MessageBundle& messages,
+@@ -201,6 +214,10 @@
+ 
+ GzippedMessagesPermission GetGzippedMessagesPermissionForExtension(
+     const extensions::Extension* extension) {
++  // Firefox add-ons (dubna): firefox_locale_files.h.
++  if (extension && extensions::IsFirefoxAddOn(*extension)) {
++    return GzippedMessagesPermission::kFirefoxAddOn;
++  }
+   return extension
+              ? GetGzippedMessagesPermissionForLocation(extension->location())
+              : GzippedMessagesPermission::kDisallow;
+@@ -271,6 +288,19 @@
    if (!LocalizeManifestValue(keys::kDescription, messages, manifest, error))
      return false;
  
@@ -6927,20 +6991,35 @@
    // Returns the key for the "default_title" entry in the given
    // `action_key`'s manifest entry.
    auto get_title_key = [](const char* action_key) {
-@@ -527,6 +549,12 @@ extensions::MessageBundle* LoadMessageCatalogs(
+@@ -527,11 +557,27 @@
      // Skip all parent locales that are not supplied.
      base::FilePath this_locale_path =
          locale_path.AppendASCII(fallback_locale.ToLegacyICUFormat());
-+    // Firefox add-ons (dubna): the default locale's folder can be named as its
-+    // language tag, "en-US" (firefox_locale_files.h).
-+    if (fallback_locale == default_locale) {
++    // Firefox add-ons (dubna): a folder can be named as its language tag,
++    // "pt-BR" (firefox_locale_files.h).
++    const bool firefox_add_on =
++        gzip_permission == GzippedMessagesPermission::kFirefoxAddOn;
++    if (firefox_add_on) {
 +      this_locale_path =
 +          extensions::FirefoxLocaleFolder(locale_path, fallback_locale);
 +    }
      if (!base::PathExists(this_locale_path)) {
        continue;
      }
-@@ -602,7 +630,8 @@ extensions::MessageBundle* LoadComponentMessageCatalogs(
+     std::optional<base::DictValue> catalog =
+         LoadMessageFile(locale_path, fallback_locale, error, gzip_permission);
++    // Firefox add-ons (dubna): Chromium doesn't read a folder named as its
++    // language tag, so an add-on with a broken file there loads. It still
++    // does, with the default locale's messages.
++    if (!catalog.has_value() && firefox_add_on &&
++        fallback_locale != default_locale) {
++      error->clear();
++      continue;
++    }
+     if (!catalog.has_value()) {
+       // If locale is valid, but messages.json is corrupted or missing, return
+       // an error.
+@@ -602,7 +648,8 @@
  
  bool ValidateExtensionLocales(const base::FilePath& extension_path,
                                const base::DictValue& manifest,
@@ -6950,7 +7029,7 @@
    // TODO(crbug.com/41317803): Continue removing std::string errors and
    // replacing with std::u16string.
    std::string utf8_error;
-@@ -618,9 +647,18 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+@@ -618,9 +665,18 @@
  
    std::set<LanguageTag> valid_locales =
        GetValidLocales(locale_path, &utf8_error);
@@ -6969,7 +7048,7 @@
      *error = base::UTF8ToUTF16(utf8_error);
      return false;
    }
-@@ -630,6 +668,12 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+@@ -630,9 +686,17 @@
    // Performance thus isn't of utmost importance here, but gathering all errors
    // in all languages at once provides a comprehensive view to extension devs.
    for (const auto& locale : valid_locales) {
@@ -6981,10 +7060,26 @@
 +    }
      std::string locale_error;
      std::unique_ptr<extensions::MessageBundle> bundle(LoadMessageCatalogs(
-         locale_path, locale, GzippedMessagesPermission::kDisallow,
+-        locale_path, locale, GzippedMessagesPermission::kDisallow,
++        locale_path, locale,
++        firefox_add_on ? GzippedMessagesPermission::kFirefoxAddOn
++                       : GzippedMessagesPermission::kDisallow,
+         &locale_error));
+     if (locale_error.empty()) {
+       continue;
 --- a/extensions/common/extension_l10n_util.h
 +++ b/extensions/common/extension_l10n_util.h
-@@ -124,9 +124,12 @@ extensions::MessageBundle* LoadComponentMessageCatalogs(
+@@ -36,6 +36,9 @@
+   // Allow gzipped locale files. This should only be set for trusted sources,
+   // e.g. component extensions from the Chrome OS rootfs.
+   kAllowForTrustedSource,
++  // Firefox add-ons (dubna): do not allow them, and read a Firefox add-on's
++  // locale folders as Firefox does (firefox_locale_files.h).
++  kFirefoxAddOn,
+ };
+ 
+ // Returns GzippedMessagesPermission::kAllowForTrustedSource for component
+@@ -124,9 +127,12 @@
  
  // Loads message catalogs for all locales to check for validity. Used for
  // validating unpacked extensions.
@@ -7000,7 +7095,30 @@
  // belong to Chrome locales.
 --- a/extensions/common/file_util.cc
 +++ b/extensions/common/file_util.cc
-@@ -664,12 +664,11 @@ MessageBundle* LoadMessageBundle(
+@@ -34,6 +34,8 @@
+ #include "extensions/common/extension_id.h"
+ #include "extensions/common/extension_l10n_util.h"
+ #include "extensions/common/extension_set.h"
++#include "extensions/common/firefox_locale_files.h"
++#include "extensions/common/firefox_messages_permission.h"
+ #include "extensions/common/icons/extension_icon_set.h"
+ #include "extensions/common/image_util.h"
+ #include "extensions/common/install_warning.h"
+@@ -304,8 +306,11 @@
+   // replacing with std::u16string.
+   if (!extension_l10n_util::LocalizeExtension(
+           extension_path, &manifest.value(),
+-          extension_l10n_util::GetGzippedMessagesPermissionForLocation(
+-              location),
++          // Firefox add-ons (dubna): firefox_messages_permission.h.
++          FirefoxMessagesPermission(
++              extension_l10n_util::GetGzippedMessagesPermissionForLocation(
++                  location),
++              *manifest, location, extension_id),
+           &utf8_error)) {
+     *error = base::UTF8ToUTF16(utf8_error);
+     return nullptr;
+@@ -664,12 +669,18 @@
      return nullptr;
    }
  
@@ -7010,6 +7128,13 @@
    base::FilePath default_locale_path = locale_path.AppendASCII(default_locale);
 -  if (default_locale.empty() || !chrome_locales.contains(default_locale) ||
 -      !base::PathExists(default_locale_path)) {
++  // Firefox add-ons (dubna): "en_US" also names the folder "en-US", and the
++  // reverse (firefox_locale_files.h).
++  if (gzip_permission ==
++      extension_l10n_util::GzippedMessagesPermission::kFirefoxAddOn) {
++    default_locale_path =
++        FirefoxDefaultLocaleFolder(locale_path, default_locale);
++  }
 +  // Firefox add-ons (dubna): Firefox takes a locale folder of any name, such
 +  // as "jp", where Chromium takes only ICU's locales. For other extensions,
 +  // DefaultLocaleHandler::Validate still refuses such a default_locale.
@@ -7122,26 +7247,31 @@
      *error = errors::kInvalidBackgroundPersistentNoPage;
 --- a/extensions/common/manifest_handlers/default_locale_handler.cc
 +++ b/extensions/common/manifest_handlers/default_locale_handler.cc
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,8 @@
  #include "base/values.h"
  #include "extensions/common/constants.h"
  #include "extensions/common/extension_l10n_util.h"
 +#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_locale_files.h"
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/strings/grit/extensions_strings.h"
-@@ -85,6 +86,11 @@ bool DefaultLocaleHandler::Validate(
+@@ -85,7 +87,14 @@
  
    std::set<std::string> all_locales;
    extension_l10n_util::GetAllLocales(&all_locales);
+-  const base::FilePath default_locale_path = path.AppendASCII(default_locale);
++  base::FilePath default_locale_path = path.AppendASCII(default_locale);
 +  // Firefox add-ons (dubna): Firefox takes a locale folder of any name, such
-+  // as "jp", so the default locale's folder counts whatever its name.
++  // as "jp", so the default locale's folder counts whatever its name, and
++  // "en_US" also names "en-US" (firefox_locale_files.h).
 +  if (IsFirefoxAddOn(extension)) {
-+    all_locales.insert(default_locale);
++    default_locale_path = FirefoxDefaultLocaleFolder(path, default_locale);
++    all_locales.insert(default_locale_path.BaseName().MaybeAsASCII());
 +  }
-   const base::FilePath default_locale_path = path.AppendASCII(default_locale);
    bool has_default_locale_message_file = false;
  
+   bool gzipped_messages_allowed =
 --- a/extensions/common/manifest_handlers/extension_action_handler.cc
 +++ b/extensions/common/manifest_handlers/extension_action_handler.cc
 @@ -13,6 +13,7 @@
@@ -7476,7 +7606,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +284,47 @@
+@@ -244,6 +284,51 @@
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -7496,6 +7626,10 @@
 +    # Firefox add-ons (dubna): runtime.lastError null without an error.
 +    "firefox_last_error.cc",
 +    "firefox_last_error.h",
++
++    # Firefox add-ons (dubna): the members of an API's object.
++    "firefox_members.cc",
++    "firefox_members.h",
 +
 +    # Firefox add-ons (dubna): Firefox's extension.css in a popup.
 +    "firefox_browser_style.cc",
@@ -7524,7 +7658,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +370,24 @@
+@@ -289,6 +374,28 @@
      ]
    }
  
@@ -7537,6 +7671,10 @@
 +    # bits.
 +    "bindings/firefox_action_tab_ids.cc",
 +    "bindings/firefox_action_tab_ids.h",
++    "bindings/firefox_command_shortcuts.cc",
++    "bindings/firefox_command_shortcuts.h",
++    "bindings/firefox_download_times.cc",
++    "bindings/firefox_download_times.h",
 +
 +    # Firefox add-ons (dubna): an event page waits once for its listeners'
 +    # promises.
@@ -7653,7 +7791,15 @@
      // goes.
 --- a/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
 +++ b/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
-@@ -27,10 +27,12 @@
+@@ -15,6 +15,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/notreached.h"
+ #include "base/supports_user_data.h"
++#include "base/task/single_thread_task_runner.h"
+ #include "content/public/common/content_constants.h"
+ #include "content/public/renderer/render_frame.h"
+ #include "content/public/renderer/v8_value_converter.h"
+@@ -27,10 +28,13 @@
  #include "extensions/common/mojom/event_dispatcher.mojom.h"
  #include "extensions/common/mojom/message_port.mojom-shared.h"
  #include "extensions/common/utils/extension_utils.h"
@@ -7663,10 +7809,45 @@
  #include "extensions/renderer/api_activity_logger.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
 +#include "extensions/renderer/bindings/firefox_document_ids.h"
++#include "extensions/renderer/bindings/firefox_schema_view.h"
  #include "extensions/renderer/bindings/get_per_context_data.h"
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/get_script_context.h"
-@@ -690,7 +692,9 @@
+@@ -107,6 +111,14 @@
+         /*restrict_to_render_frame=*/GetRestrictToRenderFrame());
+   }
+ 
++  // Firefox add-ons (dubna): see Connect().
++  void RefuseFirefoxNativePort(const PortId& port_id) {
++    messaging_service_->DispatchOnDisconnect(
++        messaging_service_->bindings_system_->delegate()->GetScriptContextSet(),
++        port_id, "An unexpected error occurred",
++        /*restrict_to_render_frame=*/GetRestrictToRenderFrame());
++  }
++
+   void DeliverMessage(extensions::Message message) override {
+     auto target_port_id = message_port_dispatchers_.current_context();
+     messaging_service_->DeliverMessage(
+@@ -394,6 +406,18 @@
+                               data->next_port_id++, is_opener, format);
+   GinPort* port =
+       CreatePort(script_context, channel_name, channel_type, port_id);
++  // Firefox add-ons (dubna): a content script's port to a native application
++  // disconnects with Firefox's error, and the browser hears nothing of it.
++  // Only a Firefox add-on's content scripts have connectNative().
++  if (channel_type == mojom::ChannelType::kNative &&
++      script_context->context_type() == mojom::ContextType::kContentScript) {
++    CHECK(firefox_schema_view::IsFirefoxContext(script_context->v8_context()));
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(&MessagePortScope::RefuseFirefoxNativePort,
++                       scope->GetWeakPtr(), port_id));
++    return port;
++  }
+   scope->BindNewMessagePort(port_id, messsage_port, messsage_port_host);
+ 
+   bindings_system_->GetIPCMessageSender()->SendOpenMessageChannel(
+@@ -690,7 +714,9 @@
      sender_builder.Set("frameId", source.frame_id);
    }
    if (!source.document_id.empty()) {
@@ -7677,7 +7858,7 @@
    }
    if (!source.document_lifecycle.empty()) {
      sender_builder.Set("documentLifecycle", source.document_lifecycle);
-@@ -807,6 +811,10 @@
+@@ -807,6 +833,10 @@
      bindings_system_->api_system()->request_handler()->last_error()->SetError(
          v8_context, error_message);
    }
@@ -7688,7 +7869,7 @@
  
    port->DispatchOnDisconnect(v8_context);
    // Note: Arbitrary JS may have run; the context may now be deleted.
-@@ -858,6 +866,8 @@
+@@ -858,6 +888,8 @@
  
    v8::Local<v8::Object> port_object = port->GetWrapper(isolate).ToLocalChecked();
    data->ports[port_id].Reset(isolate, port_object);
@@ -7729,16 +7910,18 @@
      if (handler_entry.method == method_name) {
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -24,6 +24,8 @@
+@@ -24,6 +24,10 @@
  #include "extensions/renderer/bindings/api_type_reference_map.h"
  #include "extensions/renderer/bindings/binding_access_checker.h"
  #include "extensions/renderer/bindings/declarative_event.h"
 +#include "extensions/renderer/bindings/firefox_action_tab_ids.h"
++#include "extensions/renderer/bindings/firefox_command_shortcuts.h"
++#include "extensions/renderer/bindings/firefox_download_times.h"
 +#include "extensions/renderer/bindings/firefox_invocation_errors.h"
  #include "gin/arguments.h"
  #include "gin/per_context_data.h"
  #include "gin/public/gin_embedders.h"
-@@ -607,6 +609,9 @@
+@@ -607,6 +611,9 @@
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -7748,7 +7931,7 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
-@@ -615,6 +620,12 @@
+@@ -615,6 +622,26 @@
  
    v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
  
@@ -7757,11 +7940,25 @@
 +                               *request_handler_, *arguments)) {
 +    return;
 +  }
++  // Firefox add-ons (dubna): firefox_command_shortcuts.h.
++  if (std::string firefox_error =
++          FirefoxCommandShortcutError(context, name, argument_list);
++      !firefox_error.empty()) {
++    arguments->ThrowTypeError(firefox_error);
++    return;
++  }
++  // Firefox add-ons (dubna): firefox_download_times.h.
++  if (std::string firefox_error =
++          NormalizeFirefoxDownloadTimes(context, name, argument_list);
++      !firefox_error.empty()) {
++    arguments->ThrowTypeError(firefox_error);
++    return;
++  }
 +
    bool invalid_invocation = false;
    v8::Local<v8::Function> custom_callback;
    binding::ResultModifierFunction result_modifier;
-@@ -697,8 +708,9 @@
+@@ -697,8 +724,9 @@
      }
    }
    if (!parse_result.succeeded()) {
@@ -8241,9 +8438,9 @@
  #include "extensions/renderer/extension_js_runner.h"
 +#include "extensions/renderer/firefox_dump.h"
 +#include "extensions/renderer/firefox_last_error.h"
++#include "extensions/renderer/firefox_members.h"
 +#include "extensions/renderer/firefox_add_on_bindings.h"
 +#include "extensions/renderer/firefox_menu_target_element.h"
-+#include "extensions/renderer/firefox_storage.h"
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
@@ -8251,7 +8448,7 @@
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
-+  // Firefox add-ons (dubna): firefox_storage.h.
++  // Firefox add-ons (dubna): firefox_members.h.
 +  if (IsHiddenFromFirefoxAddOn(*script_context, name)) {
 +    return false;
 +  }
@@ -8294,7 +8491,25 @@
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -1031,11 +1054,23 @@
+@@ -800,6 +823,17 @@
+     }
+   }
+ 
++  // Firefox add-ons (dubna): firefox_members.h.
++  if (BindingsSystemPerContextData* data =
++          GetBindingsDataFromContext(v8_context);
++      data && !data->api_object.IsEmpty()) {
++    AddNewFirefoxMembers(*context, data->api_object.Get(isolate),
++                         [&](const std::string& api_name) {
++                           return api_system_.CreateAPIInstance(
++                               api_name, v8_context, /*hooks_out=*/nullptr);
++                         });
++  }
++
+   FeatureCache::FeatureNameVector dev_mode_features =
+       feature_cache_.GetDeveloperModeRestrictedFeatures(
+           context->context_type(), extension, context->url(),
+@@ -1031,11 +1065,23 @@
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -9363,19 +9578,20 @@
    std::unique_ptr<blink::URLLoaderThrottleProvider>
 --- a/chrome/browser/extensions/api/downloads/downloads_api.cc
 +++ b/chrome/browser/extensions/api/downloads/downloads_api.cc
-@@ -46,6 +46,11 @@
+@@ -46,6 +46,12 @@
  #include "chrome/browser/download/download_stats.h"
  #include "chrome/browser/download/download_ui_safe_browsing_util.h"
  #include "chrome/browser/extensions/api/downloads/download_extension_errors.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_download_changes.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_download_errors.h"
++#include "chrome/browser/extensions/api/downloads/firefox_download_query.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_download_state.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_file_icon.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_remove_file.h"
  #include "chrome/browser/extensions/chrome_extension_function_details.h"
  #include "chrome/browser/extensions/window_controller.h"
  #include "chrome/browser/extensions/window_controller_list.h"
-@@ -73,6 +78,7 @@
+@@ -73,6 +79,7 @@
  #include "extensions/browser/warning_service.h"
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension_id.h"
@@ -9383,26 +9599,34 @@
  #include "extensions/common/mojom/context_type.mojom.h"
  #include "extensions/common/mojom/event_dispatcher.mojom-forward.h"
  #include "extensions/common/permissions/permissions_data.h"
-@@ -661,7 +667,9 @@
+@@ -661,7 +668,10 @@
    return *map;
  }
  
-+// Firefox add-ons (dubna): `firefox_filter` is TakeFirefoxDownloadFilter()'s.
++// Firefox add-ons (dubna): `firefox_query` is FirefoxDownloadQuery::Take()'s,
++// null for other extensions.
  void RunDownloadQuery(const downloads::DownloadQuery& query_in,
-+                      DownloadQuery::FilterCallback firefox_filter,
++                      const FirefoxDownloadQuery* firefox_query,
                        DownloadManager* manager,
                        DownloadManager* incognito_manager,
                        std::string* error,
-@@ -740,6 +748,8 @@
+@@ -740,7 +750,15 @@
      }
    }
    query_out.AddFilter(base::BindRepeating(&ShouldExport));
-+  // Firefox add-ons (dubna): null for other extensions, which adds nothing.
-+  query_out.AddFilter(firefox_filter);
++  // Firefox add-ons (dubna): firefox_download_query.h.
++  if (firefox_query) {
++    query_out.AddFilter(firefox_query->Filter());
++  }
    query_out.Search(all_items.begin(), all_items.end(), results);
++  // Firefox add-ons (dubna): firefox_download_query.h.
++  if (firefox_query) {
++    firefox_query->OrderAndLimit(&DownloadItemToJSON, *results);
++  }
  }
  
-@@ -1121,14 +1131,29 @@
+ download::DownloadPathReservationTracker::FilenameConflictAction
+@@ -1121,14 +1139,31 @@
      }
    }
  
@@ -9424,28 +9648,30 @@
  }
  
 +std::string DownloadsFunction::FirefoxError() {
-+  return FirefoxDownloadError(extension(), name(), args(), [this](int id) {
-+    return GetDownload(browser_context(), include_incognito_information(), id);
-+  });
++  return FirefoxDownloadError(
++      extension(), name(), args(), user_gesture(), [this](int id) {
++        return GetDownload(browser_context(), include_incognito_information(),
++                           id);
++      });
 +}
 +
  void DownloadsFunction::OnManagerGoingDown() {
    Respond(Error("Download manager is shutting down."));
  }
-@@ -1302,7 +1327,11 @@
+@@ -1302,7 +1337,11 @@
    }
    DownloadQuery::DownloadVector results;
    std::string error;
 -  RunDownloadQuery(params->query, manager, incognito_manager, &error, &results);
-+  // Firefox add-ons (dubna): Firefox's state (firefox_download_state.h).
-+  DownloadQuery::FilterCallback firefox_filter =
-+      TakeFirefoxDownloadFilter(extension(), params->query);
-+  RunDownloadQuery(params->query, std::move(firefox_filter), manager,
++  // Firefox add-ons (dubna): firefox_download_query.h.
++  std::unique_ptr<FirefoxDownloadQuery> firefox_query =
++      FirefoxDownloadQuery::Take(extension(), params->query);
++  RunDownloadQuery(params->query, firefox_query.get(), manager,
 +                   incognito_manager, &error, &results);
    if (!error.empty()) {
      return RespondNow(Error(std::move(error)));
    }
-@@ -1318,6 +1347,10 @@
+@@ -1318,6 +1357,10 @@
          result, off_record
                      ? profile->GetPrimaryOTRProfile(/*create_if_needed=*/true)
                      : profile->GetOriginalProfile());
@@ -9456,7 +9682,7 @@
      json_results.Append(std::move(json_item));
    }
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionSearch);
-@@ -1386,6 +1419,12 @@
+@@ -1386,6 +1429,12 @@
        (download_item->GetState() == DownloadItem::IN_PROGRESS)) {
      download_item->Cancel(true);
    }
@@ -9469,20 +9695,20 @@
    // |download_item| can be NULL if the download ID was invalid or if the
    // download is not currently active.  Either way, it's not a failure.
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionCancel);
-@@ -1406,7 +1445,11 @@
+@@ -1406,7 +1455,11 @@
                &incognito_manager);
    DownloadQuery::DownloadVector results;
    std::string error;
 -  RunDownloadQuery(params->query, manager, incognito_manager, &error, &results);
-+  // Firefox add-ons (dubna): Firefox's state (firefox_download_state.h).
-+  DownloadQuery::FilterCallback firefox_filter =
-+      TakeFirefoxDownloadFilter(extension(), params->query);
-+  RunDownloadQuery(params->query, std::move(firefox_filter), manager,
++  // Firefox add-ons (dubna): firefox_download_query.h.
++  std::unique_ptr<FirefoxDownloadQuery> firefox_query =
++      FirefoxDownloadQuery::Take(extension(), params->query);
++  RunDownloadQuery(params->query, firefox_query.get(), manager,
 +                   incognito_manager, &error, &results);
    if (!error.empty()) {
      return RespondNow(Error(std::move(error)));
    }
-@@ -1429,6 +1472,21 @@
+@@ -1429,6 +1482,21 @@
    EXTENSION_FUNCTION_VALIDATE(params);
    DownloadItem* download_item = GetDownload(
        browser_context(), include_incognito_information(), params->download_id);
@@ -9504,7 +9730,7 @@
    std::string error;
    if (InvalidId(download_item, &error) ||
        Fault((download_item->GetState() != DownloadItem::COMPLETE),
-@@ -1437,8 +1495,10 @@
+@@ -1437,8 +1505,10 @@
              download_extension_errors::kFileAlreadyDeleted, &error))
      return RespondNow(Error(std::move(error)));
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionRemoveFile);
@@ -9517,7 +9743,7 @@
    return RespondLater();
  }
  
-@@ -1827,6 +1887,16 @@
+@@ -1827,6 +1897,16 @@
    const std::optional<downloads::GetFileIconOptions>& options = params->options;
    DownloadItem* download_item = GetDownload(
        browser_context(), include_incognito_information(), params->download_id);
@@ -9534,7 +9760,7 @@
    std::string error;
    if (InvalidId(download_item, &error) ||
        Fault(download_item->GetTargetFilePath().empty(),
-@@ -2118,6 +2188,8 @@
+@@ -2118,6 +2198,8 @@
      DownloadManager* manager,
      DownloadItem* download_item) {
    CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M161);
@@ -9543,7 +9769,7 @@
    if (!ShouldExport(*download_item)) {
      return;
    }
-@@ -2135,8 +2207,9 @@
+@@ -2135,8 +2217,9 @@
    // download_item->GetFileExternallyRemoved() should always return false for
    // unfinished download.
    base::DictValue json_item = DownloadItemToJSON(download_item, profile_);
@@ -9554,7 +9780,7 @@
                  base::Value(json_item.Clone()));
    if (!ExtensionDownloadsEventRouterData::Get(download_item) &&
        (router->HasEventListener(downloads::OnChanged::kEventName) ||
-@@ -2156,6 +2229,10 @@
+@@ -2156,6 +2239,10 @@
    EventRouter* router = EventRouter::Get(profile_);
    ExtensionDownloadsEventRouterData* data =
        ExtensionDownloadsEventRouterData::Get(download_item);
@@ -9565,7 +9791,7 @@
    if (!ShouldExport(*download_item) ||
        !router->HasEventListener(downloads::OnChanged::kEventName)) {
      return;
-@@ -2227,10 +2304,17 @@
+@@ -2227,10 +2314,17 @@
    // Update the OnChangedStat and dispatch the event if something significant
    // changed. Replace the stored json with the new json.
    data->OnItemUpdated();
@@ -10247,3 +10473,154 @@
  
    bindings_system_->api_system()->request_handler()->CompleteRequest(
        opener.request_id, v8::LocalVector<v8::Value>(v8::Isolate::GetCurrent()),
+--- a/chrome/browser/extensions/api/commands/BUILD.gn
++++ b/chrome/browser/extensions/api/commands/BUILD.gn
+@@ -11,6 +11,8 @@
+   sources = [
+     "commands.cc",
+     "commands.h",
++    "firefox_commands_api.cc",
++    "firefox_commands_api.h",
+   ]
+ 
+   deps = [
+@@ -18,5 +20,20 @@
+     "//extensions/browser",
+     "//extensions/buildflags",
+     "//extensions/common",
++
++    # Firefox add-ons (dubna): firefox_commands_api.cc.
++    "//chrome/browser/profiles:profile",
++    "//chrome/common",
++    "//content/public/browser",
++    "//url",
+   ]
++  if (!is_android) {
++    deps += [
++      "//chrome/browser/ui:browser_window_header",
++      "//chrome/browser/ui:scoped_tabbed_browser_displayer",
++      "//chrome/browser/ui:singleton_tabs",
++      "//chrome/browser/ui/navigator",
++      "//chrome/browser/ui/tabs:tab_strip",
++    ]
++  }
+ }
+--- a/chrome/browser/extensions/api/developer_private/developer_private_functions.cc
++++ b/chrome/browser/extensions/api/developer_private/developer_private_functions.cc
+@@ -28,6 +28,7 @@
+ #include "chrome/browser/extensions/api/developer_private/extension_info_generator.h"
+ #include "chrome/browser/extensions/api/developer_private/profile_info_generator.h"
+ #include "chrome/browser/extensions/chrome_zipfile_installer.h"
++#include "chrome/browser/extensions/commands/firefox_shortcuts.h"
+ #include "chrome/browser/extensions/devtools_util.h"
+ #include "chrome/browser/extensions/extension_commands_global_registry.h"
+ #include "chrome/browser/extensions/extension_management.h"
+@@ -1249,8 +1250,18 @@
+   }
+ 
+   if (update.keybinding) {
++    // Firefox add-ons (dubna): commands.onChanged (firefox_shortcuts.h).
++    const Extension* extension = GetExtensionById(update.extension_id);
++    std::string old_shortcut =
++        extension ? FirefoxCommandShortcut(browser_context(), *extension,
++                                           update.command_name)
++                  : std::string();
+     command_service->UpdateKeybindingPrefs(
+         update.extension_id, update.command_name, *update.keybinding);
++    if (extension) {
++      DispatchFirefoxShortcutChange(browser_context(), *extension,
++                                    update.command_name, old_shortcut);
++    }
+   }
+ 
+   return RespondNow(NoArguments());
+--- a/chrome/common/extensions/api/commands.json
++++ b/chrome/common/extensions/api/commands.json
+@@ -7,7 +7,7 @@
+     "namespace": "commands",
+     "description": "Use the commands API to add keyboard shortcuts that trigger actions in your extension, for example, an action to open the browser action or send a command to the extension.",
+     "compiler_options": {
+-      "implemented_in": "chrome/browser/extensions/api/commands/commands.h"
++      "implemented_in": "chrome/browser/extensions/api/commands/firefox_commands_api.h"
+     },
+     "types": [
+       {
+@@ -48,6 +48,23 @@
+             "optional": true
+           }
+         ]
++      },
++      {
++        "name": "onChanged",
++        "firefox_only": true,
++        "type": "function",
++        "description": "Firefox add-ons (dubna): fired when a command's shortcut changes.",
++        "parameters": [
++          {
++            "name": "changeInfo",
++            "type": "object",
++            "properties": {
++              "name": {"type": "string", "description": "The name of the command."},
++              "newShortcut": {"type": "string", "description": "The command's new shortcut, or blank if it has none."},
++              "oldShortcut": {"type": "string", "description": "The shortcut the command had, or blank if it had none."}
++            }
++          }
++        ]
+       }
+     ],
+     "functions": [
+@@ -70,6 +87,54 @@
+             }
+           ]
+         }
++      },
++      {
++        "name": "update",
++        "firefox_only": true,
++        "type": "function",
++        "description": "Firefox add-ons (dubna): changes a command's shortcut or description.",
++        "parameters": [
++          {
++            "name": "detail",
++            "type": "object",
++            "properties": {
++              "name": {"type": "string", "description": "The name of the command."},
++              "description": {"type": "string", "optional": true, "description": "The new description."},
++              "shortcut": {"type": "string", "optional": true, "description": "The new shortcut, or blank for none."}
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
++      {
++        "name": "reset",
++        "firefox_only": true,
++        "type": "function",
++        "description": "Firefox add-ons (dubna): gives a command its manifest's shortcut and description again.",
++        "parameters": [
++          {"name": "name", "type": "string", "description": "The name of the command."}
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
++      {
++        "name": "openShortcutSettings",
++        "firefox_only": true,
++        "type": "function",
++        "description": "Firefox add-ons (dubna): opens the page where the user sets the shortcuts.",
++        "parameters": [],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
+       }
+     ]
+   }

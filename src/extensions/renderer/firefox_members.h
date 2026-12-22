@@ -1,0 +1,45 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#ifndef EXTENSIONS_RENDERER_FIREFOX_MEMBERS_H_
+#define EXTENSIONS_RENDERER_FIREFOX_MEMBERS_H_
+
+#include <string>
+#include <string_view>
+
+#include "base/functional/function_ref.h"
+#include "v8/include/v8-forward.h"
+#include "v8/include/v8-local-handle.h"
+
+namespace extensions {
+
+class ScriptContext;
+
+// Firefox add-ons (dubna's webextensions/README.md): whether the bindings
+// leave `feature_name` out of a Firefox add-on's `script_context`, as they
+// leave out a feature the context doesn't have, where Chromium has it and
+// Firefox doesn't, so that `typeof` is "undefined":
+// - storage.session in a content script, where Chromium's calls fail until the
+//   background page calls setAccessLevel(), which Firefox doesn't have.
+// - downloads.open without the downloads.open permission, where Chromium's
+//   call fails.
+bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
+                              std::string_view feature_name);
+
+// Firefox add-ons: a page that the add-on gets a permission in, such as
+// nativeMessaging after permissions.request(), has the permission's functions
+// at once in Firefox. Chromium gives an open page the namespaces of a new
+// permission, but no new members of a namespace the page has used, such as
+// runtime.connectNative.
+//
+// Adds to each namespace in `apis`, the ones a Firefox add-on's
+// `script_context` has used, the members it lacks. `create_api` makes a
+// namespace's object with what is available now.
+void AddNewFirefoxMembers(
+    ScriptContext& script_context,
+    v8::Local<v8::Object> apis,
+    base::FunctionRef<v8::Local<v8::Object>(const std::string&)> create_api);
+
+}  // namespace extensions
+
+#endif  // EXTENSIONS_RENDERER_FIREFOX_MEMBERS_H_

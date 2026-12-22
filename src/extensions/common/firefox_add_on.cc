@@ -17,13 +17,18 @@ bool IsFirefoxAddOn(const Extension& extension) {
 }
 
 bool IsFirefoxAddOn(const Manifest& manifest) {
-  const base::DictValue& value = *manifest.value();
-  if (Manifest::IsUnpackedLocation(manifest.location())) {
-    return IsFirefoxAddOnManifest(value);
+  return IsFirefoxAddOn(*manifest.value(), manifest.location(),
+                        manifest.extension_id());
+}
+
+bool IsFirefoxAddOn(const base::DictValue& manifest,
+                    mojom::ManifestLocation location,
+                    const ExtensionId& extension_id) {
+  if (Manifest::IsUnpackedLocation(location)) {
+    return IsFirefoxAddOnManifest(manifest);
   }
-  std::string_view gecko_id = GeckoId(value);
-  return !gecko_id.empty() &&
-         manifest.extension_id() == ExtensionIdFromGeckoId(gecko_id);
+  std::string_view gecko_id = GeckoId(manifest);
+  return !gecko_id.empty() && extension_id == ExtensionIdFromGeckoId(gecko_id);
 }
 
 bool IsFirefoxAddOnManifest(const base::DictValue& manifest) {

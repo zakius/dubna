@@ -26,13 +26,19 @@ namespace extensions {
 std::string FirefoxPlaceholderContent(const base::Value& placeholder);
 
 // The folder of `locale` in `locales_path`, the _locales folder: the one of
-// the locale's ICU name, "en_US", as Chromium reads it, or else the one of its
-// language tag, "en-US", which Firefox reads too (Extension.sys.mjs's
-// _promiseLocaleMap()). LoadMessageCatalogs() takes it for the default locale
-// only: Chromium refuses to load an extension whose default_locale names such a
-// folder, and never reads one of another locale.
+// the locale's ICU name, "pt_BR", as Chromium reads it, or else one whose name
+// is its language tag, "pt-BR", with either separator and in any case, as
+// Firefox reads it (Extension.sys.mjs's _promiseLocaleMap(), and its choice
+// among those locales, which ignores case). Empty without such a folder. Only
+// for a Firefox add-on (GzippedMessagesPermission::kFirefoxAddOn): Chromium
+// ignores the second kind.
 base::FilePath FirefoxLocaleFolder(const base::FilePath& locales_path,
                                    const base::i18n::LanguageTag& locale);
+
+// The folder in `locales_path` that a Firefox add-on's `default_locale` names:
+// the one with that name, or else FirefoxLocaleFolder()'s. Empty without one.
+base::FilePath FirefoxDefaultLocaleFolder(const base::FilePath& locales_path,
+                                          const std::string& default_locale);
 
 }  // namespace extensions
 
