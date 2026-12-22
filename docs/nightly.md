@@ -1,25 +1,31 @@
 # Nightly runs
 
-The nightly update is a chain of T3 scheduled tasks. The router starts the daily chain at 18:00: it checks space, the upstreams and the releases, decides what is due, and starts one stage. Each stage does one job, writes one line to the log and starts the router again. The router then picks the next stage. After the daily chain, climb rounds follow: each is one climb stage, which starts the next round itself ("Climb rounds"). So the router, the upstream checks, the tasks stage and the site run once a day, and the climb runs on. An hourly check starts a security chain when an upstream release is due before 18:00 ("Security runs"). Only one stage runs at a time, and never two builds at once.
+The nightly update is a chain of T3 scheduled tasks. The router starts the daily chain at 18:00: it checks space, the upstreams and the releases, decides what is due, and starts one stage. Each stage does one job, writes one line to the log and starts the router again. The router then picks the next stage. The chain repeats rounds of tasks and climb while the usage lasts ("Rounds"), and then ends with one release and the site. So the browsers release once, when the day's work is done. An hourly check starts a security chain when an upstream release is due before 18:00 ("Security runs"). Only one stage runs at a time, and never two builds at once.
 
 | Task | Job |
 |---|---|
-| dubna nightly · router | The daily chain: status, space, what comes next, the final report, the first climb round |
+| dubna nightly · router | The daily chain: status, space, what comes next, the rounds, the final report |
 | dubna nightly · release | Release each main that is past its last release, and fix missing platforms |
 | dubna nightly · update oganesson | Update the desktop browser |
 | dubna nightly · update tennessine | Update the Android browser |
 | dubna nightly · tasks | A batch of open issues |
-| dubna nightly · climb | A batch of WebExtensions climb steps, mostly implementation: as many as one build can ship, pushed to main without a tag. In a round, it starts the next round |
+| dubna nightly · climb | A batch of WebExtensions climb steps, mostly implementation: as many as one build can ship, pushed to main without a tag |
 | dubna nightly · site | Bring the site and its release notes up to date |
 | dubna nightly · security | Log an upstream release that tools/security_watch.py found due, and start the router ("Security runs") |
 
 Every task is bound to one thread, the router's, and posts there. The router's task id and that thread's id are machine config, not in Git: the `router` and `thread` lines of ~/.config/dubna/nightly-ids (tab-separated). tools/usage_pace.py counts that thread's usage apart, and a `past-thread` line's too. Each run starts a fresh session, so the log, not the thread, carries the state. A run started while the thread is busy waits in the thread's queue, so runs never overlap.
 
-The stages have webhook triggers, so they never start on their own. `run_scheduled_task_now` refuses webhook tasks, so the router starts a stage by posting to the task's webhook URL, from ~/.config/dubna/stage-webhooks.tsv (the URL is a secret, so never write it to the log or Git). A stage starts the router with `run_scheduled_task_now`.
+The stages have webhook triggers, so they never start on their own. `run_scheduled_task_now` refuses webhook tasks, so the router starts a stage by posting to the task's webhook URL, from ~/.config/dubna/stage-webhooks.tsv (the URL is a secret, so never write it to the log or Git). A stage starts the router with `run_scheduled_task_now`. The command, with STAGE set to the stage's name:
+
+```sh
+STAGE=climb; u=$(awk -F'\t' -v s="$STAGE" '$1==s{print $2}' ~/.config/dubna/stage-webhooks.tsv); [ -n "$u" ] && curl -fsS -o /dev/null -w 'HTTP %{http_code}\n' -X POST -H 'content-type: application/json' -d '{}' "$u"
+```
+
+If it prints nothing or curl fails, append `end <stage> died <HTTP code>` and report it (a 404 means the URLs were rotated in Settings: the maintainer must refresh the file).
 
 Paths: each stage prompt names dubna's main checkout. The main checkouts of dubna, oganesson and tennessine sit side by side, and the standing worktrees are in `.worktrees/` beside them. `work/` in this file means dubna's main checkout's `work/`, never a worktree's.
 
-Don't open threads: for a helper agent, use the native Agent tool (`run_in_background: false`; several calls in one message run at once), never `delegate_task` or `t3_thread_launch`. Another active thread holds up the next round ("Climb rounds", item 5).
+Don't open threads: for a helper agent, use the native Agent tool (`run_in_background: false`; several calls in one message run at once), never `delegate_task` or `t3_thread_launch`. Another active thread holds up the next round ("Rounds", check 5).
 
 ## The log
 
@@ -37,36 +43,28 @@ The chain keeps its state in `work/nightly.log` (not in Git). Each line is a UTC
 2026-11-11T21:10:00Z end chain landed
 ```
 
-- `begin` opens a chain. Only the router writes `begin`, `round`, `finding`, `space`, `start` and `end chain` lines, and the climb stage, for the round it ends and the next one, and the security stage, for the chain it begins or the findings it adds ("Security runs").
-- `round <N>` comes right after the `begin` of a climb round (see "Climb rounds"). `security` comes right after the `begin` of a security chain. The daily chain, begun at 18:00 or by hand, has neither.
+- `begin` opens a chain. Only the router writes `begin`, `round`, `rounds done`, `finding`, `space`, `start` and `end chain` lines, and the security stage, for the chain it begins or the findings it adds ("Security runs").
+- `round <N>` opens a daily chain's second and later rounds; the first begins with the chain. `rounds done <why>` says that no more rounds follow ("Rounds").
+- `security` comes right after the `begin` of a security chain. The daily chain, begun at 18:00 or by hand, doesn't have it.
 - `start <stage> [details]` comes just before the stage is started. The details are what the stage works on.
 - `end <stage> <result> <summary>` is the stage's last line. The result is `landed` (pushed something), `nothing`, `skipped` or `stopped` (stopped before a push, or left something broken). The router writes `end <stage> died` for a stage whose thread stopped without an end line.
 
-"Tonight" and "this chain" mean the lines after the last `begin`. "06:00" means the first 06:00 at least 4 hours after that `begin`, so a chain begun by hand in the morning works on until the next 06:00, and a round begun at 04:00 works on until 06:00 the next day. That deadline is only for a stage's own work. It never decides whether another round starts: "Climb rounds" decides that.
+"Tonight" and "this chain" mean the lines after the last `begin`. "The deadline" is 18 hours after that `begin`: 12:00 for the 18:00 chain, so that the release and the site are out before the next one. A stage has its work on main by then, and what isn't waits on a branch.
 
-## Climb rounds
+## Rounds
 
-The daily chain is the router's: space, the upstream checks, updates, tasks, the next-milestone check, climb, release and site. The release stage comes when the day's work is done: it ships the tasks batch, the climb and any climb rounds since the last release in one release per browser, and the site then shows what it shipped. An update releases by itself, since it can't wait: its release ships main's tip, and the release stage then has only what landed after it. Climb rounds follow the daily chain at once and run around the clock, with no limit on how many follow each other: only the checks below stop them. A round is a chain with one stage, `climb`, which pushes its batch to main without a release tag: the release stage of the next daily chain releases it, so the browsers release once a day. It has no space, upstream or release check, no tasks and no site stage: the next daily chain catches up on all of them, the site included.
+The daily chain: space, the upstream checks, updates, then rounds, then release and site. A round is the tasks stage and then the climb stage, and lands on main without a release tag. As many rounds follow each other as the usage allows. When no more can start, the release stage ships all of them in one release per browser, and the site then shows what it shipped. An update releases by itself, since it can't wait. The next-milestone check runs once, in the first round.
 
-The next round starts only when all of these hold. The router checks them at the end of the daily chain, and the climb stage at the end of each round. Check in order and report the first that fails.
+After a round's climb, the router starts the next round only when all of these hold. Check in order.
 
-1. The rounds aren't paused: `work/rounds-paused` doesn't exist. The maintainer pauses them with `tools/rounds.py pause <reason>` to edit something between rounds, and `tools/rounds.py resume` starts the next round. When paused, report the file's reason.
-2. The chain landed: the daily chain wrote `end chain landed`, or the round's climb ended `landed`. After a security chain, the last chain before it that is not a security chain counts, and its climb's `stopped security` counts as landed.
-3. No other run is queued in this thread (t3_thread_read on the router's thread, runLimit 5, limit 1). A queued run is the 18:00 router, a security run or a stage started by hand, and it goes first: the rounds start again after its chain.
-4. tools/usage_pace.py prints "headroom: yes" first ("headroom: unknown" counts as no). Fable's limit doesn't count: Opus reviews when Fable can't. The week's usage, this thread's included, must be under an even pace (93 points over the 7 days), so the rounds last the whole week and leave room for the maintainer's other work. The projection to the reset counts only the work outside this thread. The 18:00 chains still to come aren't projected either.
-5. No other T3 thread is active (t3_thread_list, allProjects true, statuses running, starting, preparing, queued), apart from this one. If one is, wait for it (t3_thread_wait, timeoutMs 1800000, called again until it is idle) for at most 2 hours in all, then check 1 to 5 again. So a busy maintainer thread or the morning changelog watch delays a round instead of ending the rounds. Still active after 2 hours, or the wait says to end your turn: name it and stop.
+1. The rounds aren't paused: `work/rounds-paused` doesn't exist. The maintainer pauses them with `tools/rounds.py pause <reason>` to edit something, and the chain then goes on to its release. When paused, report the file's reason.
+2. The round landed: its tasks or its climb ended `landed`, or the climb `stopped security`. Otherwise there is nothing left to do today.
+3. At least 3 hours are left until the deadline.
+4. tools/usage_pace.py prints "headroom: yes" first ("headroom: unknown" counts as no). Fable's limit doesn't count: Opus reviews when Fable can't. The week's usage, this thread's included, must be under an even pace (93 points over the 7 days), so the rounds last the whole week and leave room for the maintainer's other work. The projection to the reset counts only the work outside this thread.
+   The 5-hour window alone doesn't end the day. When its line is the only one over its limit (50% or more used, while the week is under its even pace and has the points it needs at the reset), and it resets at least 3 hours before the deadline, wait for the reset, then check 1 to 5 again. Wait in Bash calls of at most 10 minutes, in this turn, and look between them for `work/security-pending`, `work/rounds-paused` and a queued run (t3_thread_read on the router's thread, runLimit 5, limit 1). A security run or another queued run: end the turn, it carries the chain. A pause: check 1 fails.
+5. No other T3 thread is active (t3_thread_list, allProjects true, statuses running, starting, preparing, queued), apart from this one. If one is, wait for it (t3_thread_wait, timeoutMs 1800000, called again until it is idle) for at most 2 hours in all, then check 1 to 5 again. Still active after 2 hours, or the wait says to end your turn: name it; the check fails.
 
-To start a round, check 1 once more (a pause can come while the other checks run), then append `begin`, `round <N>` (the ended chain's round number plus one, or 1 after the daily chain) and `start climb round <N>`, then post to the climb webhook as the last tool call:
-
-```sh
-STAGE=climb; u=$(awk -F'\t' -v s="$STAGE" '$1==s{print $2}' ~/.config/dubna/stage-webhooks.tsv); [ -n "$u" ] && curl -fsS -o /dev/null -w 'HTTP %{http_code}\n' -X POST -H 'content-type: application/json' -d '{}' "$u"
-```
-
-The URLs in that file are secrets: never print, log or commit them. If the command prints nothing or curl fails, append `end climb died <HTTP code>` and `end chain nothing`, and report it (a 404 means the URLs were rotated in Settings: the maintainer must refresh the file).
-
-At the end of a round, the climb stage appends its end line, then `end chain landed` or `end chain nothing`, then checks 1 to 5. It never starts the router. When a check fails, the rounds stop until 18:00 or a start by hand (`tools/rounds.py resume`).
-
-When the router finds a round still open, it closes it: `end climb died` if the last line is `start climb`, then `end chain landed` or `end chain nothing`. If the climb wrote its own end line (it started the router instead of the next round), the router checks 1 to 5 for the next round. If the climb died, the router begins the daily chain.
+All hold: append `round <N>` (2 for the chain's second round) and start its tasks. One fails: append `rounds done <why>`. That is final for the chain, so usage that comes back during the release doesn't open the day again.
 
 ## Security runs
 
@@ -78,13 +76,13 @@ The security run waits in the thread's queue like any run, so it never overlaps 
 
 - The climb checks for `work/security-pending` before each step, and between waits on a long job: wait at most 10 minutes per call.
 - When the file exists, it stops its running build or test (kill the job's process group), commits what each unfinished step has, and pushes it to its climb-<repo>-<N> branch with a comment on the issue: what is done and what is left. The next climb carries it on (1b). It pushes nothing to main.
-- It ends `end climb stopped security: <summary>`. In a round, it appends `end chain nothing` and starts nothing: no round check, no router. In the daily chain, it starts the router as usual.
+- It ends `end climb stopped security: <summary>` and starts the router as usual.
 
 The security stage builds nothing. It logs what is due, and the router starts the update stages. It has no `start` or `end` line, so of "Starting a stage" only step 1 applies:
 
 1. Read the log from the last `begin`. If the last line is `start <stage> …`, look for a queued run in this thread (t3_thread_read on the router's thread, runLimit 5, limit 1):
-   - A run is queued and `work/security-reposted` doesn't exist: that stage was started and waits behind you. Create the file, change nothing else, post to the security webhook again (the command in "Climb rounds", with STAGE=security), and end. A queued climb finds `work/security-pending` and stops at once; this run's copy follows it.
-   - Otherwise the stage died: a stage queued before the copy would have run by now. Append `end <stage> died`, and `end chain nothing` if it was a climb round.
+   - A run is queued and `work/security-reposted` doesn't exist: that stage was started and waits behind you. Create the file, change nothing else, post to the security webhook again (the command above "Paths", with STAGE=security), and end. A queued climb finds `work/security-pending` and stops at once; this run's copy follows it.
+   - Otherwise the stage died: a stage queued before the copy would have run by now. Append `end <stage> died`.
    Delete `work/security-reposted` unless you just created it, so a run re-posts itself at most once.
 2. Run upstream_status.py as the router does (2b) and keep the `update` and `zeroday` lines. For a `zeroday` line that says "find the version that fixes it", do as the router's 2c. If the script fails, report it and go on with no lines.
 3. Log, then delete `work/security-pending`:
@@ -95,7 +93,7 @@ The security stage builds nothing. It logs what is due, and the router starts th
 In a security chain the router starts the update stages; `site` and `release final` only after an update stage ran. When the chain has ended:
 
 - If no daily chain has begun since the last 18:00 (the 18:00 run found a security run queued or its chain open, and left the day to it), the router appends `begin` and begins the daily chain at once.
-- Otherwise, if the last chain before it that is not a security chain was a climb round whose climb ended `landed` or `stopped security`, the router checks "Climb rounds" 1 to 5 for the next round, numbered on from that round.
+- Otherwise it ends there.
 
 ## Starting a stage
 
@@ -108,7 +106,7 @@ In a security chain the router starts the update stages; `site` and `release fin
 1. Post the report in your thread. It is for the maintainer, who reviews it later: every fix, judgement call and flaky test, and anything failed or skipped.
 2. Pull the main checkout of each repo the stage pushed to main (git -C <it> pull -q --ff-only), so that it doesn't stay behind until the next release. Its post-merge hook moves the submodules.
 3. Append the end line: `echo "$(date -u +%FT%TZ) end <stage> <result> <one-line summary>" >> <dubna's main checkout>/work/nightly.log`.
-4. Unless the stage was started by hand, or it is the climb stage of a round ("Climb rounds"), start the router as the last tool call: load `mcp__t3-code__run_scheduled_task_now` (ToolSearch `select:mcp__t3-code__run_scheduled_task_now`) and call it with the router's id: `awk -F'\t' '$1=="router"{print $2}' ~/.config/dubna/nightly-ids`. Do nothing after it.
+4. Unless the stage was started by hand, start the router as the last tool call: load `mcp__t3-code__run_scheduled_task_now` (ToolSearch `select:mcp__t3-code__run_scheduled_task_now`) and call it with the router's id: `awk -F'\t' '$1=="router"{print $2}' ~/.config/dubna/nightly-ids`. Do nothing after it.
 
 Every update goes out tonight, with no green light needed: try hard. Fix failing patches, carry new upstream patches, and work around build breaks. If it builds, the tests pass and the Fable review is done, push and release it, then report every fix and judgement call. When a stage is clean, take it to the end without stopping to report in between.
 
@@ -149,7 +147,7 @@ In oganesson and tennessine the tag starts release.yml, which releases main's ti
 
 The site's release notes (releases.html and its RSS feeds) come from the browsers' GitHub releases when the site is built, so a browser release shows on the site only after the next publish. When the site lacks a release but nothing in site/ changed, publish main's tip again without a commit or tag: gh workflow run site.yml -R zakius/dubna --ref main, then wait for that run as for a release. Check dubna's site last, after any browser release.
 
-Nothing ships without the tag, so never stop at the push. Every push to a browser's main that changes the shipped browser is followed by a release-* tag, in the same stage or in the chain's release stage. So is every push to dubna's main that changes site/. The climb and the tasks stage are the exceptions: their pushes get no tag, and the daily chain's release and site stages release them, so the browsers and the site release once a day. An update still tags at once. Tool-only, docs-only and tests-only pushes (dubna tools, oganesson tools/e2e) need no tag.
+Nothing ships without the tag, so never stop at the push. Every push to a browser's main that changes the shipped browser is followed by a release-* tag, in the same stage or in the chain's release stage. So is every push to dubna's main that changes site/. The climb and the tasks stage are the exceptions: their pushes get no tag, and the release and site stages at the end of the chain release them, so the browsers and the site release once a day. An update still tags at once. Tool-only, docs-only and tests-only pushes (dubna tools, oganesson tools/e2e) need no tag.
 
 After the tag, find its run (gh run list -R zakius/<repo> --workflow release.yml -L 3, the run for your tag) and wait for it with a time limit (gh run watch <id> -R zakius/<repo> --exit-status). If no run starts within a few minutes, check that the tag reached origin (git ls-remote --tags origin "$tag") and start the run by hand (gh workflow run release.yml -R zakius/<repo>). If the run fails, read gh run view <id> --log-failed. If the cause is clear and small, fix it, push and tag again, else report. oganesson's run stops at "Firefox's WebExtensions tests" when a ported test that passed in the dubna submodule's score fails now (`DOWN`): a regression of a push since the last release. The score is then only in the main checkout's `dubna/webextensions/score/oganesson-firefox-tests.json` (uncommitted; the next run's checkout resets it). Fix it if the fix is small. Otherwise, a regression of a climb step or of the tasks batch: revert that step's or issue's commits on main (in each repo it touched), reopen its issue with what broke, and tag again; if the revert doesn't apply cleanly or breaks the steps after it, file the regression as a `climb` step, report, and end `stopped`, without lowering the score. The one exception is a zero-day update, which ships anyway: there, lower the score and file the step. An update's own regression: file a `climb` step for it, commit the lower score to dubna with the reason, move the submodule, and tag again. Tag tennessine only once oganesson's run is past that step, since both browsers ship the same add-on code. After a green oganesson run, commit its score (the main checkout's `work/release-scores/oganesson-firefox-tests.json`) to dubna's main when it differs from the committed one, so the next submodule move compares with it. When the release workflow fails after the push, report it; don't revert the push. Report the tag, the run and its result, and the release's URL.
 
