@@ -29,6 +29,7 @@ checked: Helium's series (we move it), our own patches and docs.
 """
 import datetime
 import email.utils
+import hashlib
 import html
 import json
 import os
@@ -374,6 +375,11 @@ def build():
         (www / page).write_text(text)
     build_releases(www)
     shutil.copy2(SITE / 'style.css', www / 'style.css')
+    # Cloudflare and browsers keep style.css for 31 days: a new address per version
+    # makes each publish's styles show at once.
+    version = hashlib.sha256((SITE / 'style.css').read_bytes()).hexdigest()[:8]
+    for page in www.glob('*.html'):
+        page.write_text(page.read_text().replace('href="style.css"', f'href="style.css?v={version}"'))
     shutil.copytree(SITE / 'img', www / 'img', dirs_exist_ok=True)
 
 
