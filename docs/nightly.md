@@ -189,7 +189,7 @@ Each repo has one standing worktree that every run reuses: `.worktrees/<repo>-up
 
 Each run: git fetch, check out a new branch from origin/main (git checkout -B), then git submodule update --init (it only moves what changed). If the worktree has uncommitted or unpushed work from an earlier run, don't discard it. Report it and stop for the maintainer, or carry it on if it is the same job. Don't commit in the main checkout.
 
-When the release workflow succeeded with every platform, delete only the merged branch, here and on origin (git branch -d <branch> && git push origin --delete <branch>). When a stage stopped before the push, keep the branch, and give its name and the worktree's path in the report.
+When the release workflow succeeded with every platform, or once the PR is merged for a stage that doesn't release (tasks, climb), delete only the merged branch, here and on origin (git branch -d <branch> && git push origin --delete <branch>). When a stage stopped before the push, keep the branch, and give its name and the worktree's path in the report.
 
 ## Builds to skip
 
@@ -197,7 +197,7 @@ A build costs minutes when it is incremental and one to three hours when it isn'
 
 - Windows (`./oganesson.py build --windows`): only the release run builds it, or a stage that fixes a Windows bug. No other stage builds it as a check: a Windows failure shows in the release run and is fixed there ("Every platform ships").
 - oganesson: always `build --release`. Without `--release` it is the dev build in out/Default, which nothing ships or tests and which no other stage keeps up to date, so it recompiles everything (112 minutes on 2026-12-22, for a change that took 3 minutes with `--release`).
-- tennessine: one APK per batch, once the batch's code is final. The release run builds both.
+- tennessine: one APK per batch, once the batch's code is final: x64 (`build x64`) when the batch needs an emulator test, else arm64. The release run builds both.
 - One build per browser for the whole batch. Collect the fixes that the tests ask for, and build once for all of them.
 - A change to tests, tools or docs alone needs no build.
 - Never kill a build or a prepare to restart it, except for a security run or a hung job.
@@ -236,7 +236,7 @@ Commit messages follow the repo's own: the version, the policy rule that let it 
 
 ## Candidate builds
 
-When the daily report says `waiting:`, the upstream ahead may already have the exact Chromium version the release will use. At the end of the daily `tasks` stage, when the batch is empty, no `finding release` is open and a climb can run, check the `finding info:` line for the leading product's next-milestone tag. Prepare that tag before returning to the router. Only do this with spare usage headroom, idle build capacity, at least 20% space free, no other active work and no pending security run. Skip a tag already warmed. If a release or security update needs the machine, stop the candidate job as for a climb. This is speculative work and never satisfies a release gate.
+When the daily report says `waiting:`, the upstream ahead may already have the exact Chromium version the release will use. At the end of the daily `tasks` stage, when the batch is empty, no `finding release` is open (a warm-up must not hold the day's release back) and a climb can run, check the `finding info:` line for the leading product's next-milestone tag. Prepare that tag before returning to the router. Only do this with spare usage headroom, idle build capacity, at least 20% space free, no other active work and no pending security run. Skip a tag already warmed. If a release or security update needs the machine, stop the candidate job as for a climb. This is speculative work and never satisfies a release gate.
 
 For this optional work, use a standing `.worktrees/<product>-candidate` from origin/main with its **own** work directory. Follow the ordinary upstream pin and patch checks including the next-milestone issues. Save proposed fixes as a diff in the candidate work directory for the update, without leaving unpushed commits that would block the tasks stage. Never publish, tag, change main or move the shared milestone in this stage. Never warm Windows ("Builds to skip"). Do not warm raw Chromium betas or unreviewed pull requests.
 
