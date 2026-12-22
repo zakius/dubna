@@ -5,8 +5,8 @@
 # subframes' processes so on Windows and Mac only, and not when the navigation swaps the page's
 # RenderFrameHost, as most do. On Android and Linux, other subframes' processes still end at once,
 # to save memory. As in Chromium, nothing waits under memory pressure or when the tab closes.
-# Incognito keeps no error page's process: closing it would wait for the process, and a new
-# incognito tab would meanwhile get the old profile.
+# Incognito doesn't get this, only what Chromium does by itself: closing it would wait for the
+# process, and a new incognito tab would meanwhile get the old profile.
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
 @@ -5175,12 +5175,23 @@
