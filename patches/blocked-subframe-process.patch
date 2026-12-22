@@ -5,25 +5,30 @@
 # subframes' processes so on Windows and Mac only, and not when the navigation swaps the page's
 # RenderFrameHost, as most do. On Android and Linux, other subframes' processes still end at once,
 # to save memory. As in Chromium, nothing waits under memory pressure or when the tab closes.
+# Incognito keeps no error page's process: closing it would wait for the process, and a new
+# incognito tab would meanwhile get the old profile.
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
-@@ -5175,12 +5175,20 @@
+@@ -5175,12 +5175,23 @@
      // (2) to give the subframe unload handlers a chance to execute.
      // TODO(crbug.com/40860307): consider delaying process shutdown for fenced
      // frames.
 -    if (!is_main_frame() && IsActive()) {
 +    // dubna: an error page's process waits for reuse also when the page around
-+    // it is swapped out, which makes IsActive() false.
-+    const bool is_error_page = site_instance_->GetSiteInfo().is_error_page();
++    // it is swapped out, which makes IsActive() false. Not in incognito: closing
++    // it would wait for the process before it destroys the profile.
++    const bool keep_error_page =
++        site_instance_->GetSiteInfo().is_error_page() &&
++        !GetSiteInstance()->GetBrowserContext()->IsOffTheRecord();
 +    if (!is_main_frame() &&
-+        (IsActive() || (is_error_page && lifecycle_state() ==
-+                                             LifecycleStateImpl::kActive))) {
++        (IsActive() || (keep_error_page && lifecycle_state() ==
++                                               LifecycleStateImpl::kActive))) {
        const bool is_discarded =
            GetOutermostMainFrame()->document_associated_data().is_discarded();
  
 +      // dubna: on Android and Linux, no other subframe's process waits.
 +      const bool keep_for_reuse =
-+          BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || is_error_page;
++          BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || keep_error_page;
        const base::TimeDelta subframe_shutdown_timeout =
 -          (frame_tree_->IsBeingDestroyed() || is_discarded)
 +          (frame_tree_->IsBeingDestroyed() || is_discarded || !keep_for_reuse)
