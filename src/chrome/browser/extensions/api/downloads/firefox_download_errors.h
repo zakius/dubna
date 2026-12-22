@@ -24,12 +24,14 @@ class Extension;
 // call, and for other extensions. The checks come before Chromium's own,
 // since Firefox also refuses calls that Chromium takes: cancel() of an unknown
 // or a complete download, and resume() of one that isn't paused.
+// open() needs `user_gesture` before anything else, as in Firefox.
 // `get_download` finds a download that `extension` may see by its ID, or
 // returns null.
 std::string FirefoxDownloadError(
     const Extension* extension,
     std::string_view function_name,
     const base::ListValue& args,
+    bool user_gesture,
     base::FunctionRef<download::DownloadItem*(int)> get_download);
 
 }  // namespace extensions

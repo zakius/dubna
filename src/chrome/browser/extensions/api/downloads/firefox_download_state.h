@@ -5,19 +5,12 @@
 #define CHROME_BROWSER_EXTENSIONS_API_DOWNLOADS_FIREFOX_DOWNLOAD_STATE_H_
 
 #include "base/values.h"
-#include "chrome/browser/download/download_query.h"
 
 namespace download {
 class DownloadItem;
 }
 
 namespace extensions {
-
-class Extension;
-
-namespace api::downloads {
-struct DownloadQuery;
-}
 
 // Firefox add-ons (dubna's webextensions/README.md): the properties of a
 // downloads.DownloadItem that Firefox gives other values than Chromium does.
@@ -31,14 +24,6 @@ base::DictValue FirefoxDownloadState(const download::DownloadItem& item);
 // add-on gets it.
 base::DictValue FirefoxDownloadItem(const download::DownloadItem& item,
                                     base::DictValue chromium_item);
-
-// For a Firefox add-on (IsFirefoxAddOn()), takes the properties above out of
-// `query`, a query of downloads.search() or erase(), and returns the filter
-// that compares them with Firefox's values. Null when `query` has none of them,
-// and for other extensions.
-DownloadQuery::FilterCallback TakeFirefoxDownloadFilter(
-    const Extension* extension,
-    api::downloads::DownloadQuery& query);
 
 }  // namespace extensions
 

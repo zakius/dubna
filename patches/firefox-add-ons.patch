@@ -334,6 +334,8 @@
 # A page of a Firefox add-on has runtime.connectNative as soon as the user
 # grants nativeMessaging, and its content scripts have it too, for a port that
 # fails (firefox_members.h).
+# A Firefox add-on's downloads.search() and erase() read a query as Firefox does
+# (firefox_download_query.h, firefox_download_times.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -456,7 +458,7 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -105,6 +114,21 @@
+@@ -105,6 +114,23 @@
      "api/downloads/download_extension_errors.h",
      "api/downloads/downloads_api.cc",
      "api/downloads/downloads_api.h",
@@ -471,6 +473,8 @@
 +    # and removeFile() as Firefox's.
 +    "api/downloads/firefox_download_errors.cc",
 +    "api/downloads/firefox_download_errors.h",
++    "api/downloads/firefox_download_query.cc",
++    "api/downloads/firefox_download_query.h",
 +    "api/downloads/firefox_file_icon.cc",
 +    "api/downloads/firefox_file_icon.h",
 +    "api/downloads/firefox_remove_file.cc",
@@ -478,7 +482,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +199,45 @@
+@@ -175,11 +201,45 @@
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -524,7 +528,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +323,43 @@
+@@ -265,6 +325,43 @@
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -568,7 +572,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +424,31 @@
+@@ -329,6 +426,31 @@
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -600,7 +604,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +509,26 @@
+@@ -389,6 +511,26 @@
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -627,7 +631,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +798,15 @@
+@@ -658,6 +800,15 @@
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -643,7 +647,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +885,11 @@
+@@ -736,6 +887,11 @@
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -7548,7 +7552,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +374,24 @@
+@@ -289,6 +374,26 @@
      ]
    }
  
@@ -7561,6 +7565,8 @@
 +    # bits.
 +    "bindings/firefox_action_tab_ids.cc",
 +    "bindings/firefox_action_tab_ids.h",
++    "bindings/firefox_download_times.cc",
++    "bindings/firefox_download_times.h",
 +
 +    # Firefox add-ons (dubna): an event page waits once for its listeners'
 +    # promises.
@@ -7796,16 +7802,17 @@
      if (handler_entry.method == method_name) {
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -24,6 +24,8 @@
+@@ -24,6 +24,9 @@
  #include "extensions/renderer/bindings/api_type_reference_map.h"
  #include "extensions/renderer/bindings/binding_access_checker.h"
  #include "extensions/renderer/bindings/declarative_event.h"
 +#include "extensions/renderer/bindings/firefox_action_tab_ids.h"
++#include "extensions/renderer/bindings/firefox_download_times.h"
 +#include "extensions/renderer/bindings/firefox_invocation_errors.h"
  #include "gin/arguments.h"
  #include "gin/per_context_data.h"
  #include "gin/public/gin_embedders.h"
-@@ -607,6 +609,9 @@
+@@ -607,6 +610,9 @@
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -7815,7 +7822,7 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
-@@ -615,6 +620,12 @@
+@@ -615,6 +621,19 @@
  
    v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
  
@@ -7824,11 +7831,18 @@
 +                               *request_handler_, *arguments)) {
 +    return;
 +  }
++  // Firefox add-ons (dubna): firefox_download_times.h.
++  if (std::string firefox_error =
++          NormalizeFirefoxDownloadTimes(context, name, argument_list);
++      !firefox_error.empty()) {
++    arguments->ThrowTypeError(firefox_error);
++    return;
++  }
 +
    bool invalid_invocation = false;
    v8::Local<v8::Function> custom_callback;
    binding::ResultModifierFunction result_modifier;
-@@ -697,8 +708,9 @@
+@@ -697,8 +716,9 @@
      }
    }
    if (!parse_result.succeeded()) {
@@ -9448,19 +9462,20 @@
    std::unique_ptr<blink::URLLoaderThrottleProvider>
 --- a/chrome/browser/extensions/api/downloads/downloads_api.cc
 +++ b/chrome/browser/extensions/api/downloads/downloads_api.cc
-@@ -46,6 +46,11 @@
+@@ -46,6 +46,12 @@
  #include "chrome/browser/download/download_stats.h"
  #include "chrome/browser/download/download_ui_safe_browsing_util.h"
  #include "chrome/browser/extensions/api/downloads/download_extension_errors.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_download_changes.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_download_errors.h"
++#include "chrome/browser/extensions/api/downloads/firefox_download_query.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_download_state.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_file_icon.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_remove_file.h"
  #include "chrome/browser/extensions/chrome_extension_function_details.h"
  #include "chrome/browser/extensions/window_controller.h"
  #include "chrome/browser/extensions/window_controller_list.h"
-@@ -73,6 +78,7 @@
+@@ -73,6 +79,7 @@
  #include "extensions/browser/warning_service.h"
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension_id.h"
@@ -9468,26 +9483,34 @@
  #include "extensions/common/mojom/context_type.mojom.h"
  #include "extensions/common/mojom/event_dispatcher.mojom-forward.h"
  #include "extensions/common/permissions/permissions_data.h"
-@@ -661,7 +667,9 @@
+@@ -661,7 +668,10 @@
    return *map;
  }
  
-+// Firefox add-ons (dubna): `firefox_filter` is TakeFirefoxDownloadFilter()'s.
++// Firefox add-ons (dubna): `firefox_query` is FirefoxDownloadQuery::Take()'s,
++// null for other extensions.
  void RunDownloadQuery(const downloads::DownloadQuery& query_in,
-+                      DownloadQuery::FilterCallback firefox_filter,
++                      const FirefoxDownloadQuery* firefox_query,
                        DownloadManager* manager,
                        DownloadManager* incognito_manager,
                        std::string* error,
-@@ -740,6 +748,8 @@
+@@ -740,7 +750,15 @@
      }
    }
    query_out.AddFilter(base::BindRepeating(&ShouldExport));
-+  // Firefox add-ons (dubna): null for other extensions, which adds nothing.
-+  query_out.AddFilter(firefox_filter);
++  // Firefox add-ons (dubna): firefox_download_query.h.
++  if (firefox_query) {
++    query_out.AddFilter(firefox_query->Filter());
++  }
    query_out.Search(all_items.begin(), all_items.end(), results);
++  // Firefox add-ons (dubna): firefox_download_query.h.
++  if (firefox_query) {
++    firefox_query->OrderAndLimit(&DownloadItemToJSON, *results);
++  }
  }
  
-@@ -1121,14 +1131,29 @@
+ download::DownloadPathReservationTracker::FilenameConflictAction
+@@ -1121,14 +1139,31 @@
      }
    }
  
@@ -9509,28 +9532,30 @@
  }
  
 +std::string DownloadsFunction::FirefoxError() {
-+  return FirefoxDownloadError(extension(), name(), args(), [this](int id) {
-+    return GetDownload(browser_context(), include_incognito_information(), id);
-+  });
++  return FirefoxDownloadError(
++      extension(), name(), args(), user_gesture(), [this](int id) {
++        return GetDownload(browser_context(), include_incognito_information(),
++                           id);
++      });
 +}
 +
  void DownloadsFunction::OnManagerGoingDown() {
    Respond(Error("Download manager is shutting down."));
  }
-@@ -1302,7 +1327,11 @@
+@@ -1302,7 +1337,11 @@
    }
    DownloadQuery::DownloadVector results;
    std::string error;
 -  RunDownloadQuery(params->query, manager, incognito_manager, &error, &results);
-+  // Firefox add-ons (dubna): Firefox's state (firefox_download_state.h).
-+  DownloadQuery::FilterCallback firefox_filter =
-+      TakeFirefoxDownloadFilter(extension(), params->query);
-+  RunDownloadQuery(params->query, std::move(firefox_filter), manager,
++  // Firefox add-ons (dubna): firefox_download_query.h.
++  std::unique_ptr<FirefoxDownloadQuery> firefox_query =
++      FirefoxDownloadQuery::Take(extension(), params->query);
++  RunDownloadQuery(params->query, firefox_query.get(), manager,
 +                   incognito_manager, &error, &results);
    if (!error.empty()) {
      return RespondNow(Error(std::move(error)));
    }
-@@ -1318,6 +1347,10 @@
+@@ -1318,6 +1357,10 @@
          result, off_record
                      ? profile->GetPrimaryOTRProfile(/*create_if_needed=*/true)
                      : profile->GetOriginalProfile());
@@ -9541,7 +9566,7 @@
      json_results.Append(std::move(json_item));
    }
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionSearch);
-@@ -1386,6 +1419,12 @@
+@@ -1386,6 +1429,12 @@
        (download_item->GetState() == DownloadItem::IN_PROGRESS)) {
      download_item->Cancel(true);
    }
@@ -9554,20 +9579,20 @@
    // |download_item| can be NULL if the download ID was invalid or if the
    // download is not currently active.  Either way, it's not a failure.
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionCancel);
-@@ -1406,7 +1445,11 @@
+@@ -1406,7 +1455,11 @@
                &incognito_manager);
    DownloadQuery::DownloadVector results;
    std::string error;
 -  RunDownloadQuery(params->query, manager, incognito_manager, &error, &results);
-+  // Firefox add-ons (dubna): Firefox's state (firefox_download_state.h).
-+  DownloadQuery::FilterCallback firefox_filter =
-+      TakeFirefoxDownloadFilter(extension(), params->query);
-+  RunDownloadQuery(params->query, std::move(firefox_filter), manager,
++  // Firefox add-ons (dubna): firefox_download_query.h.
++  std::unique_ptr<FirefoxDownloadQuery> firefox_query =
++      FirefoxDownloadQuery::Take(extension(), params->query);
++  RunDownloadQuery(params->query, firefox_query.get(), manager,
 +                   incognito_manager, &error, &results);
    if (!error.empty()) {
      return RespondNow(Error(std::move(error)));
    }
-@@ -1429,6 +1472,21 @@
+@@ -1429,6 +1482,21 @@
    EXTENSION_FUNCTION_VALIDATE(params);
    DownloadItem* download_item = GetDownload(
        browser_context(), include_incognito_information(), params->download_id);
@@ -9589,7 +9614,7 @@
    std::string error;
    if (InvalidId(download_item, &error) ||
        Fault((download_item->GetState() != DownloadItem::COMPLETE),
-@@ -1437,8 +1495,10 @@
+@@ -1437,8 +1505,10 @@
              download_extension_errors::kFileAlreadyDeleted, &error))
      return RespondNow(Error(std::move(error)));
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionRemoveFile);
@@ -9602,7 +9627,7 @@
    return RespondLater();
  }
  
-@@ -1827,6 +1887,16 @@
+@@ -1827,6 +1897,16 @@
    const std::optional<downloads::GetFileIconOptions>& options = params->options;
    DownloadItem* download_item = GetDownload(
        browser_context(), include_incognito_information(), params->download_id);
@@ -9619,7 +9644,7 @@
    std::string error;
    if (InvalidId(download_item, &error) ||
        Fault(download_item->GetTargetFilePath().empty(),
-@@ -2118,6 +2188,8 @@
+@@ -2118,6 +2198,8 @@
      DownloadManager* manager,
      DownloadItem* download_item) {
    CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M161);
@@ -9628,7 +9653,7 @@
    if (!ShouldExport(*download_item)) {
      return;
    }
-@@ -2135,8 +2207,9 @@
+@@ -2135,8 +2217,9 @@
    // download_item->GetFileExternallyRemoved() should always return false for
    // unfinished download.
    base::DictValue json_item = DownloadItemToJSON(download_item, profile_);
@@ -9639,7 +9664,7 @@
                  base::Value(json_item.Clone()));
    if (!ExtensionDownloadsEventRouterData::Get(download_item) &&
        (router->HasEventListener(downloads::OnChanged::kEventName) ||
-@@ -2156,6 +2229,10 @@
+@@ -2156,6 +2239,10 @@
    EventRouter* router = EventRouter::Get(profile_);
    ExtensionDownloadsEventRouterData* data =
        ExtensionDownloadsEventRouterData::Get(download_item);
@@ -9650,7 +9675,7 @@
    if (!ShouldExport(*download_item) ||
        !router->HasEventListener(downloads::OnChanged::kEventName)) {
      return;
-@@ -2227,10 +2304,17 @@
+@@ -2227,10 +2314,17 @@
    // Update the OnChangedStat and dispatch the event if something significant
    // changed. Replace the stored json with the new json.
    data->OnItemUpdated();
