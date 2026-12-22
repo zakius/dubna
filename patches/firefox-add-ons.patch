@@ -6991,7 +6991,7 @@
    // Returns the key for the "default_title" entry in the given
    // `action_key`'s manifest entry.
    auto get_title_key = [](const char* action_key) {
-@@ -527,11 +557,26 @@
+@@ -527,11 +557,27 @@
      // Skip all parent locales that are not supplied.
      base::FilePath this_locale_path =
          locale_path.AppendASCII(fallback_locale.ToLegacyICUFormat());
@@ -7008,8 +7008,9 @@
      }
      std::optional<base::DictValue> catalog =
          LoadMessageFile(locale_path, fallback_locale, error, gzip_permission);
-+    // Firefox add-ons (dubna): a file of another locale that doesn't read
-+    // leaves the default locale's messages, as in Firefox.
++    // Firefox add-ons (dubna): Chromium doesn't read a folder named as its
++    // language tag, so an add-on with a broken file there loads. It still
++    // does, with the default locale's messages.
 +    if (!catalog.has_value() && firefox_add_on &&
 +        fallback_locale != default_locale) {
 +      error->clear();
@@ -7018,7 +7019,7 @@
      if (!catalog.has_value()) {
        // If locale is valid, but messages.json is corrupted or missing, return
        // an error.
-@@ -602,7 +647,8 @@
+@@ -602,7 +648,8 @@
  
  bool ValidateExtensionLocales(const base::FilePath& extension_path,
                                const base::DictValue& manifest,
@@ -7028,7 +7029,7 @@
    // TODO(crbug.com/41317803): Continue removing std::string errors and
    // replacing with std::u16string.
    std::string utf8_error;
-@@ -618,9 +664,18 @@
+@@ -618,9 +665,18 @@
  
    std::set<LanguageTag> valid_locales =
        GetValidLocales(locale_path, &utf8_error);
@@ -7047,7 +7048,7 @@
      *error = base::UTF8ToUTF16(utf8_error);
      return false;
    }
-@@ -630,9 +685,17 @@
+@@ -630,9 +686,17 @@
    // Performance thus isn't of utmost importance here, but gathering all errors
    // in all languages at once provides a comprehensive view to extension devs.
    for (const auto& locale : valid_locales) {
