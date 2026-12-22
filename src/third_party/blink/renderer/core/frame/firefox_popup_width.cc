@@ -17,7 +17,6 @@
 #include "third_party/blink/renderer/core/layout/length_utils.h"
 #include "third_party/blink/renderer/core/layout/min_max_sizes.h"
 #include "third_party/blink/renderer/core/paint/paint_layer_scrollable_area.h"
-#include "third_party/blink/renderer/core/scroll/scroll_types.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
 #include "third_party/blink/renderer/platform/wtf/std_lib_extras.h"
@@ -45,7 +44,8 @@ PopupWidths& PopupDocuments() {
 // The widths of the page in `layout_view`, as
 // LayoutView::ComputeMinimumWidth() computes the first. Only during a layout:
 // outside one, BlockNode::ComputeMinMaxSizes() gives a grid or a column
-// flexbox, such as the body of a popup with browser_style, no width.
+// flexbox, such as the body of a popup with browser_style, no width. A scroll
+// bar left from the layout before doesn't count.
 ContentWidths ComputeContentWidths(LayoutView& layout_view) {
   const ComputedStyle& style = layout_view.Style();
   WritingMode mode = style.GetWritingMode();
@@ -56,6 +56,7 @@ ContentWidths ComputeContentWidths(LayoutView& layout_view) {
                                               builder.ToConstraintSpace(),
                                               MinMaxSizesInput::Unconstrained())
                           .sizes;
+  sizes -= layout_view.ComputeLogicalScrollbars().InlineSum();
   return {sizes.min_size.Ceil(), sizes.max_size.Ceil()};
 }
 
@@ -66,6 +67,16 @@ int ShrinkToFitWidth(const ContentWidths& widths, int popup_width) {
 }
 
 }  // namespace
+
+int FirefoxPopupScrollbarThickness(LocalFrameView& frame_view,
+                                   ScrollbarOrientation orientation) {
+  PaintLayerScrollableArea* viewport = frame_view.LayoutViewport();
+  // HypotheticalScrollbarThickness() gives an overlay scroll bar that exists
+  // its thickness, though it takes no room.
+  return viewport->GetLayoutBox()->UsesOverlayScrollbars()
+             ? 0
+             : viewport->HypotheticalScrollbarThickness(orientation);
+}
 
 void UseFirefoxPopupWidth(WebLocalFrame* frame) {
   LocalFrame* local_frame = To<WebLocalFrameImpl>(frame)->GetFrame();
@@ -111,15 +122,28 @@ int FirefoxPopupWidth(LocalFrameView& frame_view,
   int width = ShrinkToFitWidth(widths, max_size.width());
 
   // The vertical scroll bar takes its room from the content, as in Firefox,
-  // but the popup widens if the content can't get that narrow. An overlay
-  // scroll bar is zero wide.
+  // but the popup widens if the content can't get that narrow.
   if (content_height > max_size.height()) {
-    PaintLayerScrollableArea* viewport = frame_view.LayoutViewport();
-    int scroll_bar =
-        viewport->HypotheticalScrollbarThickness(kVerticalScrollbar);
-    width = std::max(width, widths.min_width + scroll_bar);
+    width = std::max(width,
+                     widths.min_width + FirefoxPopupScrollbarThickness(
+                                            frame_view, kVerticalScrollbar));
   }
   return width;
+}
+
+bool FirefoxPopupNeedsHorizontalScrollbar(LocalFrameView& frame_view,
+                                          const gfx::Size& max_size,
+                                          int width) {
+  const LayoutView& layout_view = *frame_view.GetLayoutView();
+  const EOverflow overflow = layout_view.Style().OverflowX();
+  if (width > max_size.width() || overflow == EOverflow::kHidden ||
+      overflow == EOverflow::kClip) {
+    return false;
+  }
+  if (frame_view.LayoutViewport()->HasVerticalScrollbar()) {
+    width -= FirefoxPopupScrollbarThickness(frame_view, kVerticalScrollbar);
+  }
+  return layout_view.RootBox().ScrollWidth().ToInt() > width;
 }
 
 }  // namespace blink
