@@ -47,7 +47,8 @@ bool MatchesTerms(const std::vector<std::string>& terms,
 }
 
 // Whether `time` is in the bounds, ISO strings of the form that
-// TimeFormatAsIso8601() writes, so that they sort as their times do.
+// TimeFormatAsIso8601() writes, so that they sort as their times do. A year
+// after 9999 starts with a "+", and no download has one.
 bool IsBetween(base::Time time,
                const std::optional<std::string>& after,
                const std::optional<std::string>& before) {
@@ -58,7 +59,8 @@ bool IsBetween(base::Time time,
     return false;
   }
   std::string iso = base::TimeFormatAsIso8601(time);
-  return (!after || iso >= *after) && (!before || iso <= *before);
+  return (!after || (!after->starts_with('+') && iso >= *after)) &&
+         (!before || before->starts_with('+') || iso <= *before);
 }
 
 bool Matches(const api::downloads::DownloadQuery& query,

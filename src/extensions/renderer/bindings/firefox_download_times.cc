@@ -92,15 +92,17 @@ std::string NormalizeFirefoxDownloadTimes(
   v8::Local<v8::Object> query = arguments[0].As<v8::Object>();
   v8::Local<v8::Array> keys;
   if (!query
-           ->GetOwnPropertyNames(context, static_cast<v8::PropertyFilter>(
-                                              v8::ONLY_ENUMERABLE |
-                                              v8::SKIP_SYMBOLS))
+           ->GetOwnPropertyNames(context,
+                                 static_cast<v8::PropertyFilter>(
+                                     v8::ONLY_ENUMERABLE | v8::SKIP_SYMBOLS),
+                                 v8::KeyConversionMode::kConvertToString)
            .ToLocal(&keys)) {
     return std::string();
   }
 
   // The add-on's own object stays as it is.
   v8::Local<v8::Object> copy = v8::Object::New(isolate);
+  bool has_time = false;
   for (uint32_t i = 0; i < keys->Length(); ++i) {
     v8::Local<v8::Value> key;
     v8::Local<v8::Value> value;
@@ -111,6 +113,7 @@ std::string NormalizeFirefoxDownloadTimes(
 
     std::string field = gin::V8ToString(isolate, key);
     if (kTimes.contains(field)) {
+      has_time = true;
       v8::Local<v8::Date> date;
       if (value->IsString()) {
         date = ParseTime(context, gin::V8ToString(isolate, value));
@@ -141,7 +144,10 @@ std::string NormalizeFirefoxDownloadTimes(
       return std::string();
     }
   }
-  arguments[0] = copy;
+  // The schema refuses an object of another kind, such as an array, itself.
+  if (has_time) {
+    arguments[0] = copy;
+  }
   return std::string();
 }
 
