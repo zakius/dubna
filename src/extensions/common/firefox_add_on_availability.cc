@@ -47,6 +47,7 @@ constexpr auto kFeatures = std::to_array<std::string_view>({
     "webRequest.filterResponseData",
     "theme.reset",
     "theme.update",
+    "userScriptsLegacy",
 });
 
 bool IsAvailable(std::string_view api_full_name,

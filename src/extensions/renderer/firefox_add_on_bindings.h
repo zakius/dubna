@@ -28,6 +28,13 @@ void HideFirefoxOnlyMembers(v8::Local<v8::Context> context,
                             const base::DictValue& schema,
                             v8::Local<v8::Object> object);
 
+// Sets `api` as the API `name` of browser and chrome in a Firefox add-on's
+// content scripts' `context`: for an API that Firefox gives content scripts and
+// Chromium doesn't.
+void AddFirefoxContentScriptApi(v8::Local<v8::Context> context,
+                                std::string_view name,
+                                v8::Local<v8::Object> api);
+
 // firefox_schema_view.h's ResultFilter, which the bindings system sets.
 void RemoveFirefoxOnlyResults(v8::Local<v8::Context> context,
                               std::string_view name,

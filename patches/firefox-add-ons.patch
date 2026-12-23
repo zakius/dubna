@@ -4791,7 +4791,7 @@
    "chromeosInfoPrivate": [{
      "dependencies": ["permission:chromeosInfoPrivate"],
      "contexts": ["privileged_extension"]
-@@ -270,6 +292,28 @@
+@@ -270,6 +292,36 @@
      "dependencies": ["manifest:commands"],
      "contexts": ["privileged_extension"]
    },
@@ -4811,6 +4811,14 @@
 +    "max_manifest_version": 2,
 +    "contexts": ["privileged_extension"]
 +  },
++  // Firefox add-ons (dubna): Firefox's Manifest V2 userScripts, which an
++  // add-on sees by that name (firefox_user_scripts.h).
++  "userScriptsLegacy": {
++    "requires_delegated_availability_check": true,
++    "dependencies": ["manifest:user_scripts"],
++    "max_manifest_version": 2,
++    "contexts": ["privileged_extension"]
++  },
 +  // Firefox add-ons (dubna): what proxy.onRequest's listeners answer.
 +  "proxyInternal": {
 +    "internal": true,
@@ -4820,7 +4828,7 @@
    "contentSettings": {
      "dependencies": ["permission:contentSettings"],
      "contexts": [
-@@ -279,9 +323,17 @@
+@@ -279,9 +331,17 @@
    "contentSettings.clipboard": {
      "feature_flag": "ApiContentSettingsClipboard"
    },
@@ -4839,7 +4847,7 @@
    },
    "crashReportPrivate": [{
      "dependencies": ["permission:crashReportPrivate"],
-@@ -516,6 +568,13 @@
+@@ -516,6 +576,13 @@
      "channel": "stable",
      "contexts": []
    },
@@ -4853,7 +4861,7 @@
    "fontSettings": {
      "dependencies": ["permission:fontSettings"],
      "contexts": ["privileged_extension"]
-@@ -625,18 +684,37 @@
+@@ -625,18 +692,37 @@
      "dependencies": ["permission:mdns"],
      "contexts": ["privileged_extension"]
    },
@@ -4894,7 +4902,7 @@
    "pageCapture": {
      "dependencies": ["permission:pageCapture"],
      "contexts": ["privileged_extension"]
-@@ -713,10 +791,51 @@
+@@ -713,10 +799,51 @@
      "dependencies": ["permission:search"],
      "contexts": ["privileged_extension"]
    },
@@ -4946,7 +4954,7 @@
    "settingsPrivate": [{
      "dependencies": ["permission:settingsPrivate"],
      "contexts": ["privileged_extension"]
-@@ -793,6 +912,12 @@
+@@ -793,6 +920,12 @@
    "tabs.removeCSS": {
      "max_manifest_version": 2
    },
@@ -5149,7 +5157,7 @@
        "name": "onUserSettingsChanged",
 --- a/chrome/common/extensions/api/api_sources.gni
 +++ b/chrome/common/extensions/api/api_sources.gni
-@@ -64,7 +64,20 @@ uncompiled_sources_ = [
+@@ -64,7 +64,23 @@ uncompiled_sources_ = [
    "browsing_data.json",
    "commands.json",
    "extension.json",
@@ -5162,6 +5170,9 @@
 +  "content_scripts.json",
 +  "content_scripts_internal.json",
 +
++  # Firefox add-ons (dubna): Firefox's Manifest V2 userScripts API.
++  "user_scripts_legacy.json",
++
 +  # Firefox add-ons (dubna): Firefox's contextualIdentities API.
 +  "contextual_identities.json",
 +
@@ -5170,7 +5181,7 @@
  ]
  
  # Some APIs rely on types and headers from other APIs.
-@@ -98,6 +111,9 @@ if (enable_extensions) {
+@@ -98,6 +114,9 @@ if (enable_extensions) {
      "webrtc_desktop_capture_private.idl",
    ]
  
@@ -6572,13 +6583,16 @@
  
 --- a/chrome/renderer/extensions/api/chrome_extensions_renderer_api_provider.cc
 +++ b/chrome/renderer/extensions/api/chrome_extensions_renderer_api_provider.cc
-@@ -140,6 +140,14 @@ void ChromeExtensionsRendererAPIProvider::PopulateSourceMap(
+@@ -140,6 +140,17 @@ void ChromeExtensionsRendererAPIProvider::PopulateSourceMap(
        {"action", IDR_RENDERER_RESOURCES_EXTENSIONS_ACTION_CUSTOM_BINDINGS_JS},
        {"browserAction",
         IDR_RENDERER_RESOURCES_EXTENSIONS_BROWSER_ACTION_CUSTOM_BINDINGS_JS},
 +      // Firefox add-ons (dubna): Firefox's contentScripts API.
 +      {"contentScripts",
 +       IDR_RENDERER_RESOURCES_EXTENSIONS_CONTENT_SCRIPTS_CUSTOM_BINDINGS_JS},
++      // Firefox add-ons (dubna): Firefox's Manifest V2 userScripts API.
++      {"userScriptsLegacy",
++       IDR_RENDERER_RESOURCES_EXTENSIONS_USER_SCRIPTS_LEGACY_CUSTOM_BINDINGS_JS},
 +      // Firefox add-ons (dubna): Firefox's proxy.onRequest.
 +      {"proxy", IDR_RENDERER_RESOURCES_EXTENSIONS_PROXY_CUSTOM_BINDINGS_JS},
 +      // Firefox add-ons (dubna): SVG action icons.
@@ -6589,13 +6603,16 @@
        {"desktopCapture",
 --- a/chrome/renderer/resources/BUILD.gn
 +++ b/chrome/renderer/resources/BUILD.gn
-@@ -76,6 +76,15 @@ grit("resources") {
+@@ -76,6 +76,18 @@ grit("resources") {
      "controlled_frame/html_controlled_frame_element.js",
      "extensions/action_custom_bindings.js",
      "extensions/browser_action_custom_bindings.js",
 +
 +    # Firefox add-ons (dubna): Firefox's contentScripts API.
 +    "extensions/content_scripts_custom_bindings.js",
++
++    # Firefox add-ons (dubna): Firefox's Manifest V2 userScripts API.
++    "extensions/user_scripts_legacy_custom_bindings.js",
 +
 +    # Firefox add-ons (dubna): Firefox's proxy.onRequest.
 +    "extensions/proxy_custom_bindings.js",
@@ -6607,13 +6624,16 @@
      "extensions/developer_private_custom_bindings.js",
 --- a/chrome/renderer/resources/extensions/BUILD.gn
 +++ b/chrome/renderer/resources/extensions/BUILD.gn
-@@ -15,6 +15,15 @@ generate_grd("build_grdp") {
+@@ -15,6 +15,18 @@ generate_grd("build_grdp") {
    input_files = [
      "action_custom_bindings.js",
      "browser_action_custom_bindings.js",
 +
 +    # Firefox add-ons (dubna): Firefox's contentScripts API.
 +    "content_scripts_custom_bindings.js",
++
++    # Firefox add-ons (dubna): Firefox's Manifest V2 userScripts API.
++    "user_scripts_legacy_custom_bindings.js",
 +
 +    # Firefox add-ons (dubna): Firefox's proxy.onRequest.
 +    "proxy_custom_bindings.js",
@@ -8889,7 +8909,7 @@
      "mojom/frame.mojom",
      "mojom/host_id.mojom",
      "mojom/injection_type.mojom",
-@@ -402,6 +405,42 @@ static_library("common") {
+@@ -402,6 +405,44 @@ static_library("common") {
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -8927,6 +8947,8 @@
 +    "firefox_theme.h",
 +    "firefox_ui_locale.cc",
 +    "firefox_ui_locale.h",
++    "firefox_user_scripts.cc",
++    "firefox_user_scripts.h",
 +    "firefox_version.cc",
 +    "firefox_version.h",
      "frame_context_data.h",
@@ -9085,7 +9107,7 @@
    },
    "background.service_worker": {
      "channel": "stable",
-@@ -556,10 +555,10 @@
+@@ -558,10 +557,10 @@
      "channel": "stable",
      "extension_types": ["extension", "legacy_packaged_app"]
    },
@@ -9098,6 +9120,19 @@
    },
    "permissions": {
      "channel": "stable",
+@@ -637,6 +636,12 @@
+     "channel": "stable",
+     "extension_types": ["platform_app"]
+   },
++  // Firefox add-ons (dubna): Firefox's Manifest V2 user scripts.
++  "user_scripts": {
++    "channel": "stable",
++    "extension_types": ["extension"],
++    "max_manifest_version": 2
++  },
+   "version": {
+     "channel": "stable",
+     "extension_types": "all"
 --- a/extensions/common/api/commands/commands_handler.cc
 +++ b/extensions/common/api/commands/commands_handler.cc
 @@ -13,20 +13,15 @@
@@ -10409,7 +10444,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +294,55 @@ source_set("renderer") {
+@@ -244,6 +294,61 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -10459,13 +10494,19 @@
 +    "firefox_event_gesture.cc",
 +    "firefox_event_gesture.h",
 +
++    # Firefox add-ons (dubna): Firefox's Manifest V2 userScripts.
++    "firefox_user_script_membrane.cc",
++    "firefox_user_script_membrane.h",
++    "firefox_user_scripts.cc",
++    "firefox_user_scripts.h",
++
 +    # Firefox add-ons (dubna): Gecko's global dump().
 +    "firefox_dump.cc",
 +    "firefox_dump.h",
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +388,30 @@ source_set("renderer") {
+@@ -289,6 +394,30 @@ source_set("renderer") {
      ]
    }
  
@@ -11393,7 +11434,7 @@
  
 --- a/extensions/renderer/native_extension_bindings_system.cc
 +++ b/extensions/renderer/native_extension_bindings_system.cc
-@@ -45,10 +45,16 @@
+@@ -45,10 +45,17 @@
  #include "extensions/renderer/bindings/api_binding_hooks.h"
  #include "extensions/renderer/bindings/api_binding_js_util.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -11407,10 +11448,11 @@
 +#include "extensions/renderer/firefox_members.h"
 +#include "extensions/renderer/firefox_add_on_bindings.h"
 +#include "extensions/renderer/firefox_menu_target_element.h"
++#include "extensions/renderer/firefox_user_scripts.h"
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
-@@ -248,6 +254,10 @@
+@@ -248,6 +255,10 @@ const base::DictValue& GetAPISchema(const std::string& api_name) {
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
@@ -11421,7 +11463,7 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +270,9 @@
+@@ -260,6 +271,9 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
@@ -11431,7 +11473,7 @@
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +563,12 @@
+@@ -550,7 +564,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -11445,19 +11487,55 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +616,11 @@
+@@ -598,6 +617,14 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
 +  // Firefox add-ons (dubna): menus.getTargetElement in content scripts
 +  // (firefox_menu_target_element.h).
 +  AddFirefoxContentScriptMenus(context);
++  // Firefox add-ons (dubna): userScripts.onBeforeScript in content scripts
++  // (firefox_user_scripts.h).
++  AddFirefoxUserScriptsEvent(context);
 +  // Firefox add-ons (dubna): Gecko's global dump() (firefox_dump.h).
 +  AddFirefoxDump(context);
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -800,6 +823,17 @@
+@@ -612,6 +639,10 @@ void NativeExtensionBindingsSystem::WillReleaseScriptContext(
+ 
+ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+     ScriptContext* context) {
++  // Firefox add-ons (dubna): firefox_user_scripts.h.
++  if (IsFirefoxUserScriptContext(*context)) {
++    return;
++  }
+   v8::Isolate* isolate = context->isolate();
+   v8::HandleScope handle_scope(isolate);
+   v8::Local<v8::Context> v8_context = context->v8_context();
+@@ -663,8 +694,11 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+        set_accessor_on_browser](std::string_view accessor_name) {
+         v8::Local<v8::String> api_name =
+             gin::StringToSymbol(isolate, accessor_name);
++        // Firefox add-ons (dubna): firefox_user_scripts.h.
++        v8::Local<v8::String> property =
++            gin::StringToSymbol(isolate, FirefoxApiProperty(accessor_name));
+         v8::Maybe<bool> chrome_success = chrome->SetLazyDataProperty(
+-            v8_context, api_name, &BindingAccessor, api_name);
++            v8_context, property, &BindingAccessor, api_name);
+         if (!chrome_success.IsJust() || !chrome_success.FromJust()) {
+           return false;
+         }
+@@ -678,7 +712,7 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+             return false;
+           }
+           v8::Maybe<bool> browser_success = (*browser)->SetLazyDataProperty(
+-              v8_context, api_name, &BindingAccessor, api_name);
++              v8_context, property, &BindingAccessor, api_name);
+           if (!browser_success.IsJust() || !browser_success.FromJust()) {
+             return false;
+           }
+@@ -800,6 +834,17 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      }
    }
  
@@ -11475,7 +11553,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -1031,11 +1065,23 @@
+@@ -1031,11 +1076,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -11722,6 +11800,51 @@
      setIcon(details, onIconRetrieved, failureCallback);
    };
  }
+--- a/extensions/renderer/script_injection.cc
++++ b/extensions/renderer/script_injection.cc
+@@ -22,11 +22,13 @@
+ #include "content/public/renderer/render_frame.h"
+ #include "content/public/renderer/render_thread.h"
+ #include "extensions/common/extension_features.h"
++#include "extensions/common/firefox_user_scripts.h"
+ #include "extensions/common/mojom/host_id.mojom.h"
+ #include "extensions/common/mojom/injection_type.mojom-shared.h"
+ #include "extensions/renderer/dom_activity_logger.h"
+ #include "extensions/renderer/extension_frame_helper.h"
+ #include "extensions/renderer/extensions_renderer_client.h"
++#include "extensions/renderer/firefox_user_scripts.h"
+ #include "extensions/renderer/isolated_world_manager.h"
+ #include "extensions/renderer/scripts_run_info.h"
+ #include "extensions/renderer/trace_util.h"
+@@ -305,7 +307,9 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
+ 
+   // We limit the number of user script worlds that may be active on a given
+   // document. Check if this is within bounds.
+-  if (execution_world == mojom::ExecutionWorld::kUserScript) {
++  // Firefox add-ons (dubna): a Manifest V2 user script always has its own.
++  if (execution_world == mojom::ExecutionWorld::kUserScript &&
++      !IsFirefoxUserScriptWorld(world_id)) {
+     const std::set<std::optional<std::string>>* active_user_script_worlds =
+         frame_helper->GetActiveUserScriptWorlds(host_string_id);
+ 
+@@ -360,6 +364,17 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
+                       ChromeTrackEvent::kChromeExtensionScriptInjection,
+                       ScriptInjectionForTracing(execution_world, world_id));
+ 
++  // Firefox add-ons (dubna): firefox_user_scripts.h.
++  if (IsFirefoxUserScriptWorld(world_id) &&
++      !PrepareFirefoxUserScript(
++          render_frame_->GetWebFrame(), host_string_id,
++          IsolatedWorldManager::GetInstance().GetOrCreateIsolatedWorldForHost(
++              *injection_host_, mojom::ExecutionWorld::kIsolated, std::nullopt),
++          blink_world_id, sources)) {
++    OnJsInjectionCompleted(std::nullopt, base::TimeTicks());
++    return;
++  }
++
+   render_frame_->GetWebFrame()->RequestExecuteScript(
+       blink_world_id, sources, injector_->IsUserGesture(), execution_option,
+       blink::mojom::LoadEventBlockingOption::kBlock,
 --- a/extensions/renderer/script_injection_manager.cc
 +++ b/extensions/renderer/script_injection_manager.cc
 @@ -81,6 +81,10 @@ class ScriptInjectionManager::RFOHelper : public content::RenderFrameObserver {
@@ -11985,7 +12108,11 @@
      arguments->Return(promise);
 --- a/extensions/renderer/user_script_injector.cc
 +++ b/extensions/renderer/user_script_injector.cc
-@@ -18,6 +18,7 @@
+@@ -15,9 +15,11 @@
+ #include "content/public/renderer/render_frame.h"
+ #include "content/public/renderer/render_thread.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/firefox_user_scripts.h"
  #include "extensions/common/permissions/permissions_data.h"
  #include "extensions/grit/extensions_renderer_generated_resources.h"
  #include "extensions/renderer/extension_frame_helper.h"
@@ -11993,7 +12120,20 @@
  #include "extensions/renderer/injection_host.h"
  #include "extensions/renderer/script_context.h"
  #include "extensions/renderer/scripts_run_info.h"
-@@ -313,8 +314,10 @@ std::vector<ScriptInjector::CSSSource> UserScriptInjector::GetCssSources(
+@@ -272,6 +274,12 @@ std::vector<blink::WebScriptSource> UserScriptInjector::GetJsSources(
+   // user scripts.
+   if (script_->emulate_greasemonkey())
+     sources.push_back(GetGreasemonkeyApi().GetSource());
++  // Firefox add-ons (dubna): a Manifest V2 user script has its own world, so
++  // it runs its files whatever ran elsewhere.
++  std::set<std::string> user_script_files;
++  if (IsFirefoxUserScriptWorld(script_->world_id())) {
++    executing_scripts = &user_script_files;
++  }
+   for (const std::unique_ptr<UserScript::Content>& file : js_scripts) {
+     const GURL& script_url = file->url();
+     // Check if the script is already injected.
+@@ -313,8 +321,10 @@ std::vector<ScriptInjector::CSSSource> UserScriptInjector::GetCssSources(
        continue;
      }
  

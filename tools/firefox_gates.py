@@ -90,6 +90,9 @@ ALLOWED_CHANGES = {
                            'unless IsFirefoxAddOn()',
         'page_action': 'HasChromiumPageAction() leaves out a Manifest V3 page_action unless '
                        'IsFirefoxAddOn(), and the pageAction API feature checks it',
+        'user_scripts': 'read only by FirefoxUserScriptsApiScript(), empty unless '
+                        'IsFirefoxAddOn(), and by the userScriptsLegacy API feature, which is '
+                        'Firefox add-ons\' alone',
     },
 }
 

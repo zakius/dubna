@@ -26,6 +26,9 @@ namespace extensions {
 // registered them goes away, and the scripting API doesn't list or remove them.
 // Their IDs are made in firefox_content_script_stores.h, with the cookie stores
 // they run in.
+//
+// Manifest V2's userScripts.register() registers the same way, in worlds of
+// its own (extensions/common/firefox_user_scripts.h).
 namespace firefox_content_scripts {
 
 // The IDs, without their prefix, of the extension's scripting API scripts:
@@ -47,11 +50,26 @@ class ContentScriptsRegisterFunction : public ExtensionFunction {
   ~ContentScriptsRegisterFunction() override = default;
   ResponseAction Run() override;
 
+  // Whether this is userScripts.register().
+  virtual bool RegistersUserScript() const;
+
  private:
   void OnFilesValidated(scripting::ValidateScriptsResult result);
   void OnRegistered(const std::optional<std::string>& error);
 
   std::string id_;
+};
+
+// Its object with unregister() is made in
+// user_scripts_legacy_custom_bindings.js.
+class UserScriptsLegacyRegisterFunction
+    : public ContentScriptsRegisterFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("userScriptsLegacy.register", UNKNOWN)
+
+ protected:
+  ~UserScriptsLegacyRegisterFunction() override = default;
+  bool RegistersUserScript() const override;
 };
 
 class ContentScriptsInternalUnregisterFunction : public ExtensionFunction {
