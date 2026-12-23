@@ -10315,6 +10315,55 @@
  
    if (canonical_cookie.PartitionKey()) {
      base::expected<net::CookiePartitionKey::SerializedCookiePartitionKey,
+--- a/extensions/browser/api/declarative_net_request/BUILD.gn
++++ b/extensions/browser/api/declarative_net_request/BUILD.gn
+@@ -10,6 +10,10 @@ source_set("declarative_net_request") {
+   sources = [
+     "declarative_net_request_api.cc",
+     "declarative_net_request_api.h",
++
++    # Firefox add-ons (dubna): Firefox's testMatchOutcome().
++    "firefox_match_outcome.cc",
++    "firefox_match_outcome.h",
+     "web_contents_helper.cc",
+     "web_contents_helper.h",
+   ]
+--- a/extensions/browser/api/declarative_net_request/declarative_net_request_api.cc
++++ b/extensions/browser/api/declarative_net_request/declarative_net_request_api.cc
+@@ -23,6 +23,7 @@
+ #include "extensions/browser/api/declarative_net_request/composite_matcher.h"
+ #include "extensions/browser/api/declarative_net_request/constants.h"
+ #include "extensions/browser/api/declarative_net_request/file_backed_ruleset_source.h"
++#include "extensions/browser/api/declarative_net_request/firefox_match_outcome.h"
+ #include "extensions/browser/api/declarative_net_request/prefs_helper.h"
+ #include "extensions/browser/api/declarative_net_request/request_action.h"
+ #include "extensions/browser/api/declarative_net_request/request_params.h"
+@@ -44,6 +45,7 @@
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ 
+ namespace extensions {
+ 
+@@ -821,6 +823,17 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+   DCHECK(rules_monitor_service);
+   DCHECK(extension());
+ 
++  // Firefox add-ons (dubna): Firefox's matches, of all extensions if asked.
++  // It doesn't match response headers here.
++  if (IsFirefoxAddOn(*extension()) && !params->request.response_headers) {
++    return RespondNow(ArgumentList(dnr_api::TestMatchOutcome::Results::Create(
++        declarative_net_request::FirefoxMatchOutcome(
++            browser_context(), *extension(), url, initiator, tab_id,
++            params->request.type, request_params,
++            params->options &&
++                params->options->include_other_extensions.value_or(false)))));
++  }
++
+   declarative_net_request::CompositeMatcher* matcher =
+       rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
+           extension_id());
 --- a/extensions/browser/api/dns/BUILD.gn
 +++ b/extensions/browser/api/dns/BUILD.gn
 @@ -11,6 +11,9 @@ source_set("dns") {
@@ -10761,27 +10810,48 @@
  #endif  // EXTENSIONS_BROWSER_API_RUNTIME_RUNTIME_API_H_
 --- a/extensions/browser/api/scripting/BUILD.gn
 +++ b/extensions/browser/api/scripting/BUILD.gn
-@@ -9,6 +9,9 @@ assert(enable_extensions_core,
+@@ -9,6 +9,11 @@ assert(enable_extensions_core,
  
  source_set("scripting") {
    sources = [
-+    # Firefox add-ons (dubna): Firefox's contentScripts API.
++    # Firefox add-ons (dubna): Firefox's contentScripts and scripting APIs.
 +    "firefox_content_scripts.cc",
 +    "firefox_content_scripts.h",
++    "firefox_scripting.cc",
++    "firefox_scripting.h",
      "scripting_api.cc",
      "scripting_api.h",
    ]
 --- a/extensions/browser/api/scripting/scripting_api.cc
 +++ b/extensions/browser/api/scripting/scripting_api.cc
-@@ -13,6 +13,7 @@
+@@ -13,6 +13,8 @@
  #include "base/types/optional_util.h"
  #include "content/public/browser/navigation_controller.h"
  #include "content/public/browser/navigation_entry.h"
 +#include "extensions/browser/api/scripting/firefox_content_scripts.h"
++#include "extensions/browser/api/scripting/firefox_scripting.h"
  #include "extensions/browser/extension_api_frame_id_map.h"
  #include "extensions/browser/extension_file_task_runner.h"
  #include "extensions/browser/extension_registry.h"
-@@ -205,6 +206,12 @@ std::unique_ptr<UserScript> ParseUserScript(
+@@ -30,6 +32,7 @@
+ #include "extensions/common/api/scripts_internal/script_serialization.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/mojom/css_origin.mojom-shared.h"
+ #include "extensions/common/mojom/execution_world.mojom-shared.h"
+@@ -176,6 +179,9 @@ ConvertRegisteredContentScriptToSerializedUserScript(
+       content_script.match_origin_as_fallback;
+   serialized_script.run_at = content_script.run_at;
+   serialized_script.world = convert_execution_world(content_script.world);
++  // Firefox add-ons (dubna): only theirs have it.
++  serialized_script.css_origin =
++      firefox_scripting::ParseCssOrigin(content_script.css_origin);
+ 
+   return serialized_script;
+ }
+@@ -205,6 +211,12 @@ std::unique_ptr<UserScript> ParseUserScript(
  api::scripting::RegisteredContentScript CreateRegisteredContentScriptInfo(
      const UserScript& script) {
    CHECK_EQ(UserScript::Source::kDynamicContentScript, script.GetSource());
@@ -10794,7 +10864,122 @@
  
    // To convert a `UserScript`, we first go through our script_internal
    // serialization; this allows us to do simple conversions and avoid any
-@@ -791,6 +798,10 @@ ScriptingGetRegisteredContentScriptsFunction::Run() {
+@@ -256,6 +268,9 @@ api::scripting::RegisteredContentScript CreateRegisteredContentScriptInfo(
+       serialized_script.match_origin_as_fallback;
+   content_script.run_at = serialized_script.run_at;
+   content_script.world = convert_execution_world(serialized_script.world);
++  // Firefox add-ons (dubna): the bindings hide it from all others.
++  content_script.css_origin =
++      firefox_scripting::CssOriginName(serialized_script.css_origin);
+ 
+   return content_script;
+ }
+@@ -282,6 +297,19 @@ ExtensionFunction::ResponseAction ScriptingExecuteScriptFunction::Run() {
+     injection_.func = std::move(injection_.function);
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's checks and errors.
++  if (IsFirefoxAddOn(*extension())) {
++    if (auto error = firefox_scripting::CheckInjection(
++            *this, "func", injection_.func.has_value(), injection_.files,
++            injection_.target)) {
++      return RespondNow(Error(std::move(*error)));
++    }
++    if (firefox_scripting::HasNoFrames(injection_.target)) {
++      return RespondNow(
++          ArgumentList(api::scripting::ExecuteScript::Results::Create({})));
++    }
++  }
++
+   if ((injection_.files && injection_.func) ||
+       (!injection_.files && !injection_.func)) {
+     return RespondNow(
+@@ -390,6 +418,19 @@ bool ScriptingExecuteScriptFunction::Execute(
+ 
+ void ScriptingExecuteScriptFunction::OnScriptExecuted(
+     std::vector<ScriptExecutor::FrameResult> frame_results) {
++  // Firefox add-ons (dubna): a frame's result may be its script's error.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    auto results = firefox_scripting::InjectionResults(
++        *this, args(), std::move(frame_results));
++    if (!results.has_value()) {
++      Respond(Error(std::move(results.error())));
++      return;
++    }
++    Respond(ArgumentList(
++        api::scripting::ExecuteScript::Results::Create(*results)));
++    return;
++  }
++
+   // If only a single frame was included and the injection failed, respond with
+   // an error.
+   if (frame_results.size() == 1 && !frame_results[0].error.empty()) {
+@@ -435,6 +476,18 @@ ExtensionFunction::ResponseAction ScriptingInsertCSSFunction::Run() {
+ 
+   injection_ = std::move(params->injection);
+ 
++  // Firefox add-ons (dubna): Firefox's checks and errors.
++  if (IsFirefoxAddOn(*extension())) {
++    if (auto error = firefox_scripting::CheckInjection(
++            *this, "css", injection_.css.has_value(), injection_.files,
++            injection_.target)) {
++      return RespondNow(Error(std::move(*error)));
++    }
++    if (firefox_scripting::HasNoFrames(injection_.target)) {
++      return RespondNow(NoArguments());
++    }
++  }
++
+   if ((injection_.files && injection_.css) ||
+       (!injection_.files && !injection_.css)) {
+     return RespondNow(Error(kExactlyOneOfCssAndFilesError));
+@@ -542,6 +595,18 @@ ExtensionFunction::ResponseAction ScriptingRemoveCSSFunction::Run() {
+ 
+   api::scripting::CSSInjection& injection = params->injection;
+ 
++  // Firefox add-ons (dubna): Firefox's checks and errors.
++  if (IsFirefoxAddOn(*extension())) {
++    if (auto error = firefox_scripting::CheckInjection(
++            *this, "css", injection.css.has_value(), injection.files,
++            injection.target)) {
++      return RespondNow(Error(std::move(*error)));
++    }
++    if (firefox_scripting::HasNoFrames(injection.target)) {
++      return RespondNow(NoArguments());
++    }
++  }
++
+   if ((injection.files && injection.css) ||
+       (!injection.files && !injection.css)) {
+     return RespondNow(Error(kExactlyOneOfCssAndFilesError));
+@@ -634,6 +699,14 @@ ScriptingRegisterContentScriptsFunction::Run() {
+           ->user_script_manager()
+           ->GetUserScriptLoaderForExtension(extension()->id());
+ 
++  // Firefox add-ons (dubna): Firefox's checks and errors.
++  if (IsFirefoxAddOn(*extension())) {
++    if (auto error = firefox_scripting::CheckContentScripts(
++            scripts, *loader, /*is_update=*/false)) {
++      return RespondNow(Error(std::move(*error)));
++    }
++  }
++
+   // Create script ids for dynamic content scripts.
+   std::string error;
+   std::set<std::string> existing_script_ids =
+@@ -772,6 +845,11 @@ ScriptingGetRegisteredContentScriptsFunction::Run() {
+       params->filter;
+   std::set<std::string> id_filter;
+   if (filter && filter->ids) {
++    // Firefox add-ons (dubna): no IDs are no scripts, not all.
++    if (filter->ids->empty() && IsFirefoxAddOn(*extension())) {
++      return RespondNow(ArgumentList(
++          api::scripting::GetRegisteredContentScripts::Results::Create({})));
++    }
+     for (const std::string& id : *(filter->ids)) {
+       id_filter.insert(scripting::AddPrefixToDynamicScriptId(
+           id, UserScript::Source::kDynamicContentScript));
+@@ -791,6 +869,10 @@ ScriptingGetRegisteredContentScriptsFunction::Run() {
      if (script->GetSource() != UserScript::Source::kDynamicContentScript) {
        continue;
      }
@@ -10805,7 +10990,27 @@
  
      if (!id_filter.empty() && !id_filter.contains(script->id())) {
        continue;
-@@ -830,6 +841,11 @@ ScriptingUnregisterContentScriptsFunction::Run() {
+@@ -824,12 +906,31 @@ ScriptingUnregisterContentScriptsFunction::Run() {
+ 
+   std::optional<api::scripting::ContentScriptFilter>& filter = params->filter;
+   std::optional<std::vector<std::string>> ids = std::nullopt;
++  // Firefox add-ons (dubna): no IDs are no scripts, not all, and Firefox's
++  // errors.
++  if (filter && filter->ids && IsFirefoxAddOn(*extension())) {
++    if (filter->ids->empty()) {
++      return RespondNow(NoArguments());
++    }
++    if (auto error = firefox_scripting::CheckUnregisteredIds(
++            *filter->ids, *ExtensionSystem::Get(browser_context())
++                               ->user_script_manager()
++                               ->GetUserScriptLoaderForExtension(
++                                   extension()->id()))) {
++      return RespondNow(Error(std::move(*error)));
++    }
++  }
+   // TODO(crbug.com/40216362): `ids` should have an empty list when filter ids
+   // is empty, instead of a nullopt. Otherwise, we are incorrectly removing all
+   // content scripts when ids is empty.
    if (filter && filter->ids && !filter->ids->empty()) {
      ids = std::move(filter->ids);
    }
@@ -10817,6 +11022,55 @@
  
    std::string error;
    bool removal_triggered = scripting::RemoveScripts(
+@@ -871,6 +972,18 @@ ExtensionFunction::ResponseAction ScriptingUpdateContentScriptsFunction::Run() {
+       params->scripts;
+   std::string error;
+ 
++  // Firefox add-ons (dubna): Firefox's checks and errors.
++  if (IsFirefoxAddOn(*extension())) {
++    if (auto firefox_error = firefox_scripting::CheckContentScripts(
++            scripts_to_update,
++            *ExtensionSystem::Get(browser_context())
++                 ->user_script_manager()
++                 ->GetUserScriptLoaderForExtension(extension()->id()),
++            /*is_update=*/true)) {
++      return RespondNow(Error(std::move(*firefox_error)));
++    }
++  }
++
+   // Add the prefix for dynamic content scripts onto the IDs of all
+   // `scripts_to_update` before continuing.
+   std::set<std::string> ids_to_update = scripting::CreateDynamicScriptIds(
+@@ -888,6 +1001,12 @@ ExtensionFunction::ResponseAction ScriptingUpdateContentScriptsFunction::Run() {
+           ->GetUserScriptLoaderForExtension(extension()->id());
+ 
+   std::set<std::string> updated_script_ids_to_persist;
++  // Firefox add-ons (dubna): ApplyUpdate() keeps a script persistent when the
++  // set already has it, and nothing else puts it there.
++  if (IsFirefoxAddOn(*extension())) {
++    updated_script_ids_to_persist =
++        firefox_scripting::StillPersistentIds(scripts_to_update, *loader);
++  }
+   UserScriptList parsed_scripts = scripting::UpdateScripts(
+       scripts_to_update, UserScript::Source::kDynamicContentScript, *loader,
+       base::BindRepeating(&CreateRegisteredContentScriptInfo),
+@@ -953,6 +1072,16 @@ std::unique_ptr<UserScript> ScriptingUpdateContentScriptsFunction::ApplyUpdate(
+     original_script.run_at = new_script.run_at;
+   }
+ 
++  // Firefox add-ons (dubna): Chromium ignores both.
++  if (IsFirefoxAddOn(*extension())) {
++    if (new_script.world != api::scripting::ExecutionWorld::kNone) {
++      original_script.world = new_script.world;
++    }
++    if (new_script.css_origin) {
++      original_script.css_origin = std::move(new_script.css_origin);
++    }
++  }
++
+   // Note: for the update application, we disregard allowed_in_incognito.
+   // We'll set it on the resulting scripts.
+   constexpr bool kAllowedInIncognito = false;
 --- a/extensions/browser/api/storage/BUILD.gn
 +++ b/extensions/browser/api/storage/BUILD.gn
 @@ -28,6 +28,13 @@ source_set("storage") {
@@ -10960,6 +11214,33 @@
    frontend->GetBytesInUse(
        extension(), storage_area(), keys,
        base::BindOnce(&StorageStorageAreaGetBytesInUseFunction::
+--- a/extensions/browser/api/user_scripts/user_scripts_api.cc
++++ b/extensions/browser/api/user_scripts/user_scripts_api.cc
+@@ -26,7 +26,9 @@
+ #include "extensions/common/api/extension_types.h"
+ #include "extensions/common/api/scripts_internal/script_serialization.h"
+ #include "extensions/common/api/user_scripts.h"
++#include "extensions/common/extension.h"
+ #include "extensions/common/extension_features.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/mojom/code_injection.mojom-forward.h"
+ #include "extensions/common/mojom/execution_world.mojom-shared.h"
+ #include "extensions/common/user_script.h"
+@@ -812,6 +814,14 @@ void UserScriptsExecuteFunction::OnScriptExecuted(
+     if (!result.error.empty()) {
+       continue;
+     }
++    // Firefox add-ons (dubna): from the page's world the result comes as
++    // {result} or {error} (firefox_content_script.h). This API gives no error.
++    if (extension() && IsFirefoxAddOn(*extension()) &&
++        injection_.world == api::user_scripts::ExecutionWorld::kMain &&
++        result.value.is_dict()) {
++      result.value =
++          result.value.GetDict().Extract("result").value_or(base::Value());
++    }
+     api::user_scripts::InjectionResult injection_result;
+     injection_result.result = std::move(result.value);
+     injection_result.frame_id = result.frame_id;
 --- a/extensions/browser/api/web_request/extension_web_request_event_router.h
 +++ b/extensions/browser/api/web_request/extension_web_request_event_router.h
 @@ -319,6 +319,15 @@ class WebRequestEventRouter : public KeyedService,
@@ -12898,16 +13179,91 @@
          "type": "function",
 --- a/extensions/common/api/schema.gni
 +++ b/extensions/common/api/schema.gni
-@@ -12,7 +12,8 @@ extensions_api_schema_files_ = [
+@@ -11,8 +11,11 @@ import("//extensions/buildflags/buildflags.gni")
+ extensions_api_schema_files_ = [
    "alarms.webidl",
    "cookies.json",
-   "declarative_net_request.webidl",
+-  "declarative_net_request.webidl",
 -  "dns.webidl",
++  # Firefox add-ons (dubna): with Firefox's members, in place of
++  # declarative_net_request.webidl.
++  "declarative_net_request.json",
 +  # Firefox add-ons (dubna): with Firefox's dns, in place of dns.webidl.
 +  "dns.json",
    "events.json",
    "i18n.json",
    "idle.json",
+@@ -23,7 +26,9 @@ extensions_api_schema_files_ = [
+   "power.webidl",
+   "proxy.json",
+   "runtime.json",
+-  "scripting.webidl",
++  # Firefox add-ons (dubna): with Firefox's members, in place of
++  # scripting.webidl.
++  "scripting.json",
+   "storage.json",
+   "system_cpu.webidl",
+   "system_display.webidl",
+--- a/extensions/common/api/scripts_internal.webidl
++++ b/extensions/common/api/scripts_internal.webidl
+@@ -8,6 +8,9 @@ typedef object ExtensionTypesRunAt;
+ [ExternalExtensionType="extensionTypes.ExecutionWorld"]
+ typedef object ExtensionTypesExecutionWorld;
+ 
++[ExternalExtensionType="extensionTypes.CSSOrigin"]
++typedef object ExtensionTypesCSSOrigin;
++
+ // The source of the user script. This will also determine certain
+ // capabilities of the script (such as whether it can use globs, raw strings
+ // for code, etc).
+@@ -76,6 +79,10 @@ dictionary SerializedUserScript {
+   // Specifies when JavaScript files are injected into the web page.
+   ExtensionTypesRunAt runAt;
+ 
++  // Firefox add-ons (dubna): whose styles `css` adds to. The page author's,
++  // if omitted.
++  ExtensionTypesCSSOrigin cssOrigin;
++
+   // The "source" of the user script.
+   required Source source;
+ 
+--- a/extensions/common/api/scripts_internal/script_serialization.cc
++++ b/extensions/common/api/scripts_internal/script_serialization.cc
+@@ -8,7 +8,9 @@
+ 
+ #include "base/strings/string_util.h"
+ #include "base/types/optional_util.h"
++#include "extensions/common/api/extension_types.h"
+ #include "extensions/common/api/scripts_internal.h"
++#include "extensions/common/mojom/css_origin.mojom-shared.h"
+ #include "extensions/common/user_script.h"
+ #include "extensions/common/utils/content_script_utils.h"
+ #include "extensions/common/utils/extension_types_utils.h"
+@@ -115,6 +117,11 @@ api::scripts_internal::SerializedUserScript SerializeUserScript(
+   serialized_script.run_at =
+       ConvertRunLocationForAPI(user_script.run_location());
+ 
++  // Firefox add-ons (dubna): `cssOrigin`.
++  if (user_script.css_origin() == mojom::CSSOrigin::kUser) {
++    serialized_script.css_origin = api::extension_types::CSSOrigin::kUser;
++  }
++
+   // `source`.
+   auto source_to_serialized_source = [](UserScript::Source source) {
+     switch (source) {
+@@ -221,6 +228,12 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
+   user_script->set_run_location(ConvertRunLocation(serialized_script.run_at));
+   // Note: `source` is implicitly handled through setting the ID.
+ 
++  // Firefox add-ons (dubna): `cssOrigin`.
++  if (serialized_script.css_origin ==
++      api::extension_types::CSSOrigin::kUser) {
++    user_script->set_css_origin(mojom::CSSOrigin::kUser);
++  }
++
+   // `world`.
+   user_script->set_execution_world(
+       ConvertExecutionWorld(serialized_script.world));
 --- a/extensions/common/api/web_request.json
 +++ b/extensions/common/api/web_request.json
 @@ -263,6 +263,63 @@
@@ -13863,6 +14219,71 @@
  
   private:
    mojo::Receiver<mojom::LocalFrame> local_frame_receiver_;
+--- a/extensions/common/user_script.cc
++++ b/extensions/common/user_script.cc
+@@ -188,6 +188,7 @@ std::unique_ptr<UserScript> UserScript::CopyMetadataFrom(
+   script->incognito_enabled_ = other.incognito_enabled_;
+   script->execution_world_ = other.execution_world_;
+   script->world_id_ = other.world_id_;
++  script->css_origin_ = other.css_origin_;
+ 
+   return script;
+ }
+@@ -265,6 +266,8 @@ void UserScript::Pickle(base::Pickle* pickle) const {
+   // Pickling doesn't really have support for optionals. If there's no world ID
+   // specified, simply pass an "_".
+   pickle->WriteString(world_id().value_or("_"));
++  // Firefox add-ons (dubna).
++  pickle->WriteInt(static_cast<int>(css_origin()));
+ 
+   PickleHostID(pickle, host_id_);
+   pickle->WriteInt(consumer_instance_type());
+@@ -340,6 +343,13 @@ void UserScript::Unpickle(base::PickleIterator* iter) {
+     world_id_ = world_id_str;
+   }
+ 
++  // Firefox add-ons (dubna).
++  int css_origin = 0;
++  CHECK(iter->ReadInt(&css_origin));
++  CHECK(css_origin >= static_cast<int>(mojom::CSSOrigin::kMinValue) &&
++        css_origin <= static_cast<int>(mojom::CSSOrigin::kMaxValue));
++  css_origin_ = static_cast<mojom::CSSOrigin>(css_origin);
++
+   UnpickleHostID(iter, &host_id_);
+ 
+   int consumer_instance_type = 0;
+--- a/extensions/common/user_script.h
++++ b/extensions/common/user_script.h
+@@ -12,6 +12,7 @@
+ 
+ #include "base/files/file_path.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/mojom/css_origin.mojom-shared.h"
+ #include "extensions/common/mojom/execution_world.mojom-shared.h"
+ #include "extensions/common/mojom/host_id.mojom.h"
+ #include "extensions/common/mojom/match_origin_as_fallback.mojom-shared.h"
+@@ -269,6 +270,11 @@ class UserScript {
+     world_id_ = std::move(world_id);
+   }
+ 
++  // Firefox add-ons (dubna): whose styles the css scripts add to. Only
++  // Firefox's content script APIs can set the user's.
++  mojom::CSSOrigin css_origin() const { return css_origin_; }
++  void set_css_origin(mojom::CSSOrigin origin) { css_origin_ = origin; }
++
+   // Returns the script's ID without the appended prefix.
+   std::string GetIDWithoutPrefix() const;
+ 
+@@ -379,6 +385,9 @@ class UserScript {
+   // The ID of the unique world into which to inject, if any. If omitted, uses
+   // the default world for the given `execution_world_` type.
+   std::optional<std::string> world_id_;
++
++  // Firefox add-ons (dubna).
++  mojom::CSSOrigin css_origin_ = mojom::CSSOrigin::kAuthor;
+ };
+ 
+ using UserScriptList = std::vector<std::unique_ptr<UserScript>>;
 --- a/extensions/common/utils/content_script_utils.cc
 +++ b/extensions/common/utils/content_script_utils.cc
 @@ -463,6 +463,11 @@ bool ValidateFileSources(const UserScriptList& scripts,
@@ -13932,7 +14353,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +136,23 @@ source_set("renderer") {
+@@ -99,6 +136,27 @@ source_set("renderer") {
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -13949,6 +14370,10 @@
 +    "bindings/firefox_schema_view.cc",
 +    "bindings/firefox_schema_view.h",
 +
++    # Firefox add-ons (dubna): Firefox's results of the scripting API.
++    "bindings/firefox_scripting_results.cc",
++    "bindings/firefox_scripting_results.h",
++
 +    # Firefox add-ons (dubna): Firefox's text for arguments that fit no
 +    # signature.
 +    "bindings/firefox_invocation_errors.cc",
@@ -13956,7 +14381,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +298,64 @@ source_set("renderer") {
+@@ -244,6 +302,64 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -14021,7 +14446,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +401,30 @@ source_set("renderer") {
+@@ -289,6 +405,30 @@ source_set("renderer") {
      ]
    }
  
@@ -15437,18 +15862,23 @@
  #include "extensions/renderer/scripts_run_info.h"
  #include "extensions/renderer/trace_util.h"
  #include "third_party/blink/public/platform/web_isolated_world_info.h"
-@@ -360,6 +362,17 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
+@@ -360,6 +362,22 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
                        ChromeTrackEvent::kChromeExtensionScriptInjection,
                        ScriptInjectionForTracing(execution_world, world_id));
  
 +  // Firefox add-ons (dubna): their content scripts may redeclare `top`
-+  // (firefox_content_script.h).
++  // (firefox_content_script.h). Of the add-ons' APIs, only the scripting API's
++  // executeScript() and userScripts.execute() wait for a promise.
 +  const Extension* extension =
 +      RendererExtensionRegistry::Get()->GetByID(host_string_id);
-+  if (extension && IsFirefoxAddOn(*extension) &&
-+      execution_world != mojom::ExecutionWorld::kMain) {
++  if (extension && IsFirefoxAddOn(*extension)) {
 +    for (blink::WebScriptSource& source : sources) {
-+      source.is_firefox_content_script = true;
++      source.is_firefox_content_script =
++          execution_world != mojom::ExecutionWorld::kMain;
++      source.wants_firefox_outcome =
++          execution_world != mojom::ExecutionWorld::kUserScript &&
++          injector_->ShouldWaitForPromise() ==
++              blink::mojom::PromiseResultOption::kAwait;
 +    }
 +  }
 +
@@ -15726,7 +16156,17 @@
  #include "extensions/renderer/injection_host.h"
  #include "extensions/renderer/script_context.h"
  #include "extensions/renderer/scripts_run_info.h"
-@@ -313,8 +314,10 @@ std::vector<ScriptInjector::CSSSource> UserScriptInjector::GetCssSources(
+@@ -177,7 +178,8 @@ blink::mojom::PromiseResultOption UserScriptInjector::ShouldWaitForPromise()
+ }
+ 
+ mojom::CSSOrigin UserScriptInjector::GetCssOrigin() const {
+-  return mojom::CSSOrigin::kAuthor;
++  // Firefox add-ons (dubna): only their scripts can have another one.
++  return script_ ? script_->css_origin() : mojom::CSSOrigin::kAuthor;
+ }
+ 
+ mojom::CSSInjection::Operation UserScriptInjector::GetCSSInjectionOperation()
+@@ -313,8 +315,10 @@ std::vector<ScriptInjector::CSSSource> UserScriptInjector::GetCssSources(
        continue;
      }
  
@@ -17000,13 +17440,16 @@
    static WebFrame* FromWindow(v8::Isolate* isolate, v8::Local<v8::Value> value);
 --- a/third_party/blink/public/web/web_script_source.h
 +++ b/third_party/blink/public/web/web_script_source.h
-@@ -42,6 +42,9 @@ struct WebScriptSource {
+@@ -42,6 +42,12 @@ struct WebScriptSource {
    WebURL url;
    // Used only for extension scripts.
    std::optional<ExtensionScriptStreamer> script_streamer;
 +  // Firefox add-ons (dubna): a Firefox add-on's script for its isolated world,
 +  // which may redeclare `top` (firefox_content_script.h).
 +  bool is_firefox_content_script = false;
++  // Firefox add-ons (dubna): a script of Firefox's scripting.executeScript(),
++  // whose result is how the scripts ended (RunFirefoxInjection() there).
++  bool wants_firefox_outcome = false;
  
    explicit WebScriptSource(const WebString& code) : code(code) {}
    WebScriptSource(
@@ -17135,8 +17578,15 @@
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/frame/local_frame.h"
  #include "third_party/blink/renderer/core/script/classic_script.h"
-@@ -144,6 +145,13 @@ class WebScriptExecutor : public PausableScriptExecutor::Executor {
+@@ -142,8 +143,20 @@ class WebScriptExecutor : public PausableScriptExecutor::Executor {
+         execute_script_policy_(execute_script_policy) {}
+ 
    v8::LocalVector<v8::Value> Execute(ScriptState* script_state) override {
++    // Firefox add-ons (dubna): see firefox_content_script.h.
++    if (!sources_.empty() && sources_.front().wants_firefox_outcome) {
++      return RunFirefoxInjection(script_state, sources_,
++                                 execute_script_policy_);
++    }
      v8::LocalVector<v8::Value> results(script_state->GetIsolate());
      for (const auto& source : sources_) {
 +      // Firefox add-ons (dubna): see firefox_content_script.h.

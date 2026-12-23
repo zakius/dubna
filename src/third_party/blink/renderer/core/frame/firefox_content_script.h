@@ -25,6 +25,28 @@ v8::Local<v8::Value> RunFirefoxContentScript(ScriptState* script_state,
                                              const WebScriptSource& source,
                                              ExecuteScriptPolicy policy);
 
+// Runs the scripts of a Firefox add-on's scripting.executeScript(), in any
+// world, and returns what the call's result for the frame is made of, as one
+// object, or a promise for it:
+//
+// - {result: <value>}, the last script's result, awaited if it's a promise.
+//   Without `result` if that is undefined.
+// - {error: {clone: "<base64>"}}, what a script threw, or what the last one's
+//   promise rejected with: the bytes that v8::ValueSerializer writes. As in
+//   Firefox, the scripts after one that threw don't run, and the console
+//   doesn't get the error.
+// - {error: {name: "<name>", message: "<message>"}}, if that is a DOMException,
+//   which V8 alone can't clone.
+// - {error: {}}, if it can't be cloned.
+//
+// Chromium drops what a script throws. This goes to the browser the way a
+// result does, and firefox_scripting.h (//extensions/browser/api/scripting)
+// reads it there. Empty if the scripts removed the frame.
+v8::LocalVector<v8::Value> RunFirefoxInjection(
+    ScriptState* script_state,
+    const Vector<WebScriptSource>& sources,
+    ExecuteScriptPolicy policy);
+
 }  // namespace blink
 
 #endif  // THIRD_PARTY_BLINK_RENDERER_CORE_FRAME_FIREFOX_CONTENT_SCRIPT_H_

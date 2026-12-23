@@ -5,6 +5,7 @@
 
 #include "extensions/renderer/bindings/firefox_cookie_partition_keys.h"
 #include "extensions/renderer/bindings/firefox_document_ids.h"
+#include "extensions/renderer/bindings/firefox_scripting_results.h"
 #include "extensions/renderer/bindings/firefox_storage_clone.h"
 
 namespace extensions::firefox_schema_view {
@@ -107,6 +108,8 @@ void FilterResults(v8::Local<v8::Context> context,
   GiveFirefoxDocumentIds(context, name, values);
   if (is_event) {
     RestoreFirefoxStorageChanges(context, name, values);
+  } else {
+    GiveFirefoxScriptingResults(context, name, values);
   }
   OrderFirefoxPartitionKeys(context, name, values);
 }

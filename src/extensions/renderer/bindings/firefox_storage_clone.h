@@ -26,6 +26,11 @@ bool KeepsFirefoxStorageClones(std::string_view area);
 std::optional<base::Value> ToFirefoxStorageValue(v8::Local<v8::Context> context,
                                                  v8::Local<v8::Value> value);
 
+// The value in `base64`, what V8's serializer wrote, or an empty handle if it
+// holds none.
+v8::Local<v8::Value> ReadFirefoxClone(v8::Local<v8::Context> context,
+                                      std::string_view base64);
+
 // Replaces each property of `items`, an object as the bindings made it from
 // what the browser sent, that is a stored clone with the value it holds.
 void RestoreFirefoxStorageClones(v8::Local<v8::Context> context,

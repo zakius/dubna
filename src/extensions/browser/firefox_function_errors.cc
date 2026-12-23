@@ -78,7 +78,7 @@ std::optional<std::string_view> FormatArgument(std::string_view format,
                       error.size() - prefix.size() - suffix.size());
 }
 
-// The details object of an action's or a tabs injection's call, its first
+// The details object of an action's or an injection's call, its first
 // object argument.
 const base::DictValue* FindDetails(const base::ListValue* args) {
   if (!args) {
@@ -92,9 +92,15 @@ const base::DictValue* FindDetails(const base::ListValue* args) {
   return nullptr;
 }
 
-bool IsTabsInjection(std::string_view function_name) {
+// Whether the function is executeScript(), insertCSS() or removeCSS() of the
+// tabs or the scripting API.
+bool IsInjection(std::string_view function_name) {
   return function_name == "tabs.executeScript" ||
-         function_name == "tabs.insertCSS" || function_name == "tabs.removeCSS";
+         function_name == "tabs.insertCSS" ||
+         function_name == "tabs.removeCSS" ||
+         function_name == "scripting.executeScript" ||
+         function_name == "scripting.insertCSS" ||
+         function_name == "scripting.removeCSS";
 }
 
 // Chromium's texts for a page that `extension` may not script
@@ -111,11 +117,25 @@ bool IsHostPermissionError(const Extension& extension, std::string_view error) {
          error == extension_misc::kPolicyBlockedScripting;
 }
 
+// Whether an injection's call is for the top frame alone. The scripting API
+// names the frames in `target`.
+bool IsForTopFrameOnly(const base::DictValue& details) {
+  const base::DictValue* target = details.FindDict("target");
+  if (!target) {
+    target = &details;
+  }
+  if (target->FindBool("allFrames").value_or(false) ||
+      target->FindInt("frameId").value_or(0) != 0 ||
+      target->FindList("documentIds")) {
+    return false;
+  }
+  const base::ListValue* frame_ids = target->FindList("frameIds");
+  return !frame_ids || (frame_ids->size() == 1 && (*frame_ids)[0] == 0);
+}
+
 // Firefox names the frames too unless the call is for the top frame alone.
 std::string MissingHostPermissionError(const base::DictValue* details) {
-  bool all_frames = details && details->FindBool("allFrames").value_or(false);
-  int frame_id = details ? details->FindInt("frameId").value_or(0) : 0;
-  if (all_frames || frame_id != 0) {
+  if (details && !IsForTopFrameOnly(*details)) {
     return kFirefoxMissingHostPermissionOrFramesError;
   }
   return kFirefoxMissingHostPermissionError;
@@ -255,7 +275,7 @@ void SetFirefoxFunctionError(const Extension* extension,
     return;
   }
 
-  if (IsTabsInjection(name) && IsHostPermissionError(*extension, error)) {
+  if (IsInjection(name) && IsHostPermissionError(*extension, error)) {
     error = MissingHostPermissionError(details);
     return;
   }

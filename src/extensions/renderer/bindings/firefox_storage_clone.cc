@@ -229,6 +229,12 @@ std::optional<base::Value> ToFirefoxStorageValue(v8::Local<v8::Context> context,
   return base::Value(std::move(stored));
 }
 
+v8::Local<v8::Value> ReadFirefoxClone(v8::Local<v8::Context> context,
+                                      std::string_view base64) {
+  std::optional<std::vector<uint8_t>> bytes = base::Base64Decode(base64);
+  return bytes ? Deserialize(context, *bytes) : v8::Local<v8::Value>();
+}
+
 void RestoreFirefoxStorageClones(v8::Local<v8::Context> context,
                                  v8::Local<v8::Object> items) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
@@ -257,10 +263,8 @@ void RestoreFirefoxStorageClones(v8::Local<v8::Context> context,
         !base64->IsString()) {
       continue;
     }
-    std::optional<std::vector<uint8_t>> bytes =
-        base::Base64Decode(gin::V8ToString(isolate, base64));
     v8::Local<v8::Value> value =
-        bytes ? Deserialize(context, *bytes) : v8::Local<v8::Value>();
+        ReadFirefoxClone(context, gin::V8ToString(isolate, base64));
     // Only damaged data, or that of a later V8, has no value. It stays as it
     // is.
     if (!value.IsEmpty()) {

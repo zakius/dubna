@@ -29,6 +29,7 @@
 #include "extensions/browser/user_script_manager.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_cookie_store.h"
+#include "extensions/common/mojom/css_origin.mojom-shared.h"
 #include "extensions/common/mojom/execution_world.mojom-shared.h"
 #include "extensions/common/mojom/host_id.mojom.h"
 #include "extensions/common/mojom/match_origin_as_fallback.mojom-shared.h"
@@ -355,8 +356,10 @@ ExtensionFunction::ResponseAction ContentScriptsRegisterFunction::Run() {
   script->set_execution_world(world && *world == "MAIN"
                                   ? mojom::ExecutionWorld::kMain
                                   : mojom::ExecutionWorld::kIsolated);
-  // cssOrigin "user" is taken but not followed yet: the styles are the
-  // page's author styles.
+  if (const std::string* css_origin = options.FindString("cssOrigin");
+      css_origin && *css_origin == "user") {
+    script->set_css_origin(mojom::CSSOrigin::kUser);
+  }
   script->set_incognito_enabled(scripting::ScriptsShouldBeAllowedInIncognito(
       extension.id(), browser_context()));
 

@@ -1,0 +1,423 @@
+[
+  {
+    "namespace": "scripting",
+    "functions": [
+      {
+        "name": "executeScript",
+        "type": "function",
+        "description": "Injects a script into a target context. By default, the script will be run at <code>document_idle</code>, or immediately if the page has already loaded. If the <code>injectImmediately</code> property is set, the script will inject without waiting, even if the page has not finished loading. If the script evaluates to a promise, the browser will wait for the promise to settle and return the resulting value.",
+        "parameters": [
+          {
+            "$ref": "ScriptInjection",
+            "name": "injection",
+            "description": "The details of the script which to inject."
+          }
+        ],
+        "returns_async": {
+          "parameters": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "InjectionResult"
+              },
+              "name": "results"
+            }
+          ],
+          "description": "Returns a Promise which resolves upon completion of the injection. The resulting array contains the result of execution for each frame where the injection succeeded.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "insertCSS",
+        "type": "function",
+        "description": "Inserts a CSS stylesheet into a target context. If multiple frames are specified, unsuccessful injections are ignored.",
+        "parameters": [
+          {
+            "$ref": "CSSInjection",
+            "name": "injection",
+            "description": "The details of the styles to insert."
+          }
+        ],
+        "returns_async": {
+          "parameters": [],
+          "description": "Returns a Promise which resolves upon completion of the insertion.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "removeCSS",
+        "type": "function",
+        "description": "Removes a CSS stylesheet that was previously inserted by this extension from a target context.",
+        "parameters": [
+          {
+            "$ref": "CSSInjection",
+            "name": "injection",
+            "description": "The details of the styles to remove. Note that the <code>css</code>, <code>files</code>, and <code>origin</code> properties must exactly match the stylesheet inserted through $(ref:insertCSS). Attempting to remove a non-existent stylesheet is a no-op."
+          }
+        ],
+        "returns_async": {
+          "parameters": [],
+          "description": "Returns a Promise which resolves upon the completion of the removal.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "registerContentScripts",
+        "type": "function",
+        "description": "Registers one or more content scripts for this extension.",
+        "parameters": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "RegisteredContentScript"
+            },
+            "name": "scripts",
+            "description": "Contains a list of scripts to be registered. If there are errors during script parsing/file validation, or if the IDs specified already exist, then no scripts are registered."
+          }
+        ],
+        "returns_async": {
+          "parameters": [],
+          "description": "Returns a Promise which resolves once scripts have been fully registered or rejects if an error has occurred.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "getRegisteredContentScripts",
+        "type": "function",
+        "description": "Returns all dynamically registered content scripts for this extension that match the given filter.",
+        "parameters": [
+          {
+            "$ref": "ContentScriptFilter",
+            "name": "filter",
+            "description": "An object to filter the extension's dynamically registered scripts.",
+            "optional": true
+          }
+        ],
+        "returns_async": {
+          "parameters": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "RegisteredContentScript"
+              },
+              "name": "scripts"
+            }
+          ],
+          "name": "callback"
+        }
+      },
+      {
+        "name": "unregisterContentScripts",
+        "type": "function",
+        "description": "Unregisters content scripts for this extension.",
+        "parameters": [
+          {
+            "$ref": "ContentScriptFilter",
+            "name": "filter",
+            "description": "If specified, only unregisters dynamic content scripts which match the filter. Otherwise, all of the extension's dynamic content scripts are unregistered.",
+            "optional": true
+          }
+        ],
+        "returns_async": {
+          "parameters": [],
+          "description": "Returns a Promise which resolves once scripts have been unregistered or rejects if an error has occurred.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "updateContentScripts",
+        "type": "function",
+        "description": "Updates one or more content scripts for this extension.",
+        "parameters": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "RegisteredContentScript"
+            },
+            "name": "scripts",
+            "description": "Contains a list of scripts to be updated. A property is only updated for the existing script if it is specified in this object. If there are errors during script parsing/file validation, or if the IDs specified do not correspond to a fully registered script, then no scripts are updated."
+          }
+        ],
+        "returns_async": {
+          "parameters": [],
+          "description": "Returns a Promise which resolves once scripts have been updated or rejects if an error has occurred.",
+          "name": "callback"
+        }
+      }
+    ],
+    "types": [
+      {
+        "id": "StyleOrigin",
+        "description": "The origin for a style change. See <a href=\"https://developer.mozilla.org/en-US/docs/Glossary/Style_origin\">style origins</a> for more info.",
+        "type": "string",
+        "enum": [
+          {
+            "name": "AUTHOR"
+          },
+          {
+            "name": "USER"
+          }
+        ]
+      },
+      {
+        "id": "ExecutionWorld",
+        "description": "The JavaScript world for a script to execute within.",
+        "type": "string",
+        "enum": [
+          {
+            "name": "ISOLATED",
+            "description": "Specifies the isolated world, which is the execution environment unique to this extension."
+          },
+          {
+            "name": "MAIN",
+            "description": "Specifies the main world of the DOM, which is the execution environment shared with the host page's JavaScript."
+          }
+        ]
+      },
+      {
+        "id": "InjectionTarget",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "name": "tabId",
+            "description": "The ID of the tab into which to inject."
+          },
+          "frameIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "name": "frameIds",
+            "optional": true,
+            "description": "The <a href=\"https://developer.chrome.com/extensions/webNavigation#frame_ids\">IDs</a> of specific frames to inject into."
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "documentIds",
+            "optional": true,
+            "description": "The <a href=\"https://developer.chrome.com/extensions/webNavigation#document_ids\">IDs</a> of specific documentIds to inject into. This must not be set if <code>frameIds</code> is set."
+          },
+          "allFrames": {
+            "type": "boolean",
+            "name": "allFrames",
+            "optional": true,
+            "description": "Whether the script should inject into all frames within the tab. Defaults to false. This must not be true if <code>frameIds</code> is specified."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "ScriptInjection",
+        "properties": {
+          "func": {
+            "name": "func",
+            "type": "function",
+            "parameters": [],
+            "optional": true,
+            "serializableFunction": true,
+            "description": "A JavaScript function to inject. This function will be serialized, and then deserialized for injection. This means that any bound parameters and execution context will be lost. Exactly one of <code>files</code> or <code>func</code> must be specified."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "any"
+            },
+            "name": "args",
+            "optional": true,
+            "description": "The arguments to pass to the provided function. This is only valid if the <code>func</code> parameter is specified. These arguments must be JSON-serializable."
+          },
+          "function": {
+            "name": "function",
+            "type": "function",
+            "parameters": [],
+            "optional": true,
+            "nodoc": true,
+            "serializableFunction": true,
+            "description": "We used to call the injected function `function`, but this is incompatible with JavaScript's object declaration shorthand (see https://crbug.com/40742098). We leave this silently in for backwards compatibility. TODO(devlin): Remove this in M95."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "files",
+            "optional": true,
+            "description": "The path of the JS or CSS files to inject, relative to the extension's root directory. Exactly one of <code>files</code> or <code>func</code> must be specified."
+          },
+          "target": {
+            "$ref": "InjectionTarget",
+            "name": "target",
+            "description": "Details specifying the target into which to inject the script."
+          },
+          "world": {
+            "$ref": "ExecutionWorld",
+            "name": "world",
+            "optional": true,
+            "description": "The JavaScript \"world\" to run the script in. Defaults to <code>ISOLATED</code>."
+          },
+          "injectImmediately": {
+            "type": "boolean",
+            "name": "injectImmediately",
+            "optional": true,
+            "description": "Whether the injection should be triggered in the target as soon as possible. Note that this is not a guarantee that injection will occur prior to page load, as the page may have already loaded by the time the script reaches the target."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "CSSInjection",
+        "properties": {
+          "target": {
+            "$ref": "InjectionTarget",
+            "name": "target",
+            "description": "Details specifying the target into which to insert the CSS."
+          },
+          "css": {
+            "type": "string",
+            "name": "css",
+            "optional": true,
+            "description": "A string containing the CSS to inject. Exactly one of <code>files</code> and <code>css</code> must be specified."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "files",
+            "optional": true,
+            "description": "The path of the CSS files to inject, relative to the extension's root directory. Exactly one of <code>files</code> and <code>css</code> must be specified."
+          },
+          "origin": {
+            "$ref": "StyleOrigin",
+            "name": "origin",
+            "optional": true,
+            "description": "The style origin for the injection. Defaults to <code>'AUTHOR'</code>."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "InjectionResult",
+        "properties": {
+          "result": {
+            "type": "any",
+            "name": "result",
+            "optional": true,
+            "description": "The result of the script execution."
+          },
+          "frameId": {
+            "type": "integer",
+            "name": "frameId",
+            "description": "The frame associated with the injection."
+          },
+          "documentId": {
+            "type": "string",
+            "name": "documentId",
+            "description": "The document associated with the injection."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "RegisteredContentScript",
+        "properties": {
+          "id": {
+            "type": "string",
+            "name": "id",
+            "description": "The id of the content script, specified in the API call. Must not start with a '_' as it's reserved as a prefix for generated script IDs."
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "matches",
+            "optional": true,
+            "description": "Specifies which pages this content script will be injected into. See <a href=\"develop/concepts/match-patterns\">Match Patterns</a> for more details on the syntax of these strings. Must be specified for $(ref:registerContentScripts)."
+          },
+          "excludeMatches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "excludeMatches",
+            "optional": true,
+            "description": "Excludes pages that this content script would otherwise be injected into. See <a href=\"develop/concepts/match-patterns\">Match Patterns</a> for more details on the syntax of these strings."
+          },
+          "css": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "css",
+            "optional": true,
+            "description": "The list of CSS files to be injected into matching pages. These are injected in the order they appear in this array, before any DOM is constructed or displayed for the page."
+          },
+          "js": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "js",
+            "optional": true,
+            "description": "The list of JavaScript files to be injected into matching pages. These are injected in the order they appear in this array."
+          },
+          "allFrames": {
+            "type": "boolean",
+            "name": "allFrames",
+            "optional": true,
+            "description": "If specified true, it will inject into all frames, even if the frame is not the top-most frame in the tab. Each frame is checked independently for URL requirements; it will not inject into child frames if the URL requirements are not met. Defaults to false, meaning that only the top frame is matched."
+          },
+          "matchOriginAsFallback": {
+            "type": "boolean",
+            "name": "matchOriginAsFallback",
+            "optional": true,
+            "description": "Indicates whether the script can be injected into frames where the URL contains an unsupported scheme; specifically: about:, data:, blob:, or filesystem:. In these cases, the URL's origin is checked to determine if the script should be injected. If the origin is `null` (as is the case for data: URLs) then the used origin is either the frame that created the current frame or the frame that initiated the navigation to this frame. Note that this may not be the parent frame."
+          },
+          "runAt": {
+            "$ref": "extensionTypes.RunAt",
+            "name": "runAt",
+            "optional": true,
+            "description": "Specifies when JavaScript files are injected into the web page. The preferred and default value is <code>document_idle</code>."
+          },
+          "persistAcrossSessions": {
+            "type": "boolean",
+            "name": "persistAcrossSessions",
+            "optional": true,
+            "description": "Specifies if this content script will persist into future sessions. The default is true."
+          },
+          "world": {
+            "$ref": "ExecutionWorld",
+            "name": "world",
+            "optional": true,
+            "description": "The JavaScript \"world\" to run the script in. Defaults to <code>ISOLATED</code>."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "ContentScriptFilter",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "ids",
+            "optional": true,
+            "description": "If specified, $(ref:getRegisteredContentScripts) will only return scripts with an id specified in this list."
+          }
+        },
+        "type": "object"
+      }
+    ],
+    "events": [],
+    "properties": {},
+    "description": "Use the <code>chrome.scripting</code> API to execute script in different contexts.",
+    "nodoc": false,
+    "compiler_options": {}
+  }
+]
