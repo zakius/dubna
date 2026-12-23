@@ -36,8 +36,9 @@ bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
 //
 // Adds to each namespace in `apis`, the ones a Firefox add-on's
 // `script_context` has used, the members it lacks, and removes the functions
-// it no longer has. `create_api` makes a namespace's object with what is
-// available now.
+// it no longer has; the same for browser's object of the namespace
+// (firefox_browser_object.h). `create_api` makes a namespace's object with what
+// is available now.
 void UpdateFirefoxMembers(
     ScriptContext& script_context,
     v8::Local<v8::Object> apis,

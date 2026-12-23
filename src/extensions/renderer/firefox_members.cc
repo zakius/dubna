@@ -17,6 +17,7 @@
 #include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "extensions/common/url_pattern.h"
+#include "extensions/renderer/firefox_browser_object.h"
 #include "extensions/renderer/script_context.h"
 #include "gin/converter.h"
 #include "v8/include/v8-container.h"
@@ -136,6 +137,12 @@ void UpdateFirefoxMembers(
       AddMissing(context, create_api(api_name), api.As<v8::Object>());
       DeleteUnavailable(script_context, context, api_name,
                         api.As<v8::Object>());
+      v8::Local<v8::Object> browser_api =
+          FindFirefoxBrowserApi(context, api.As<v8::Object>());
+      if (!browser_api.IsEmpty()) {
+        AddMissing(context, create_api(api_name), browser_api);
+        DeleteUnavailable(script_context, context, api_name, browser_api);
+      }
     }
   }
 }

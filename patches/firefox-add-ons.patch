@@ -12232,7 +12232,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +136,19 @@ source_set("renderer") {
+@@ -99,6 +136,23 @@ source_set("renderer") {
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -12240,6 +12240,10 @@
 +    # Firefox add-ons (dubna): Firefox's filter of tabs.onUpdated.
 +    "bindings/firefox_update_filter.cc",
 +    "bindings/firefox_update_filter.h",
++
++    # Firefox add-ons (dubna): a second object of an event.
++    "bindings/firefox_event_object.cc",
++    "bindings/firefox_event_object.h",
 +
 +    # Firefox add-ons (dubna): the schemas' Chromium view.
 +    "bindings/firefox_schema_view.cc",
@@ -12252,7 +12256,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +294,55 @@ source_set("renderer") {
+@@ -244,6 +298,59 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -12272,6 +12276,10 @@
 +    # Firefox add-ons (dubna): runtime.lastError null without an error.
 +    "firefox_last_error.cc",
 +    "firefox_last_error.h",
++
++    # Firefox add-ons (dubna): browser's API objects, apart from chrome's.
++    "firefox_browser_object.cc",
++    "firefox_browser_object.h",
 +
 +    # Firefox add-ons (dubna): the members of an API's object.
 +    "firefox_members.cc",
@@ -12308,7 +12316,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +388,30 @@ source_set("renderer") {
+@@ -289,6 +396,30 @@ source_set("renderer") {
      ]
    }
  
@@ -12779,16 +12787,35 @@
  
 --- a/extensions/renderer/bindings/api_event_handler.cc
 +++ b/extensions/renderer/bindings/api_event_handler.cc
-@@ -22,6 +22,8 @@
+@@ -22,6 +22,9 @@
  #include "extensions/renderer/bindings/api_binding_util.h"
  #include "extensions/renderer/bindings/api_response_validator.h"
  #include "extensions/renderer/bindings/event_emitter.h"
++#include "extensions/renderer/bindings/firefox_event_object.h"
 +#include "extensions/renderer/bindings/firefox_menu_shown_tab.h"
 +#include "extensions/renderer/bindings/firefox_schema_view.h"
  #include "extensions/renderer/bindings/get_per_context_data.h"
  #include "extensions/renderer/bindings/js_runner.h"
  #include "gin/converter.h"
-@@ -297,6 +299,9 @@ void APIEventHandler::FireEventInContext(const std::string& event_name,
+@@ -189,6 +192,17 @@ v8::Local<v8::Object> APIEventHandler::CreateEventInstance(
+ 
+   APIEventPerContextData* data = APIEventPerContextData::GetFrom(
+       context, CreatePerContextData::kCreateIfMissing);
++  // Firefox add-ons (dubna): browser's object of an event that chrome has too,
++  // or chrome's of browser's (firefox_event_object.h).
++  if (auto known = data->emitters.find(event_name);
++      known != data->emitters.end() &&
++      firefox_schema_view::IsFirefoxContext(context)) {
++    v8::Isolate* isolate = v8::Isolate::GetCurrent();
++    EventEmitter* emitter = nullptr;
++    CHECK(gin::Converter<EventEmitter*>::FromV8(
++        isolate, known->second.Get(isolate), &emitter));
++    return CreateFirefoxEventObject(context, *emitter);
++  }
+   DCHECK(!data->emitters.contains(event_name));
+ 
+   APIEventListeners::ListenersUpdated updated =
+@@ -297,6 +311,9 @@ void APIEventHandler::FireEventInContext(const std::string& event_name,
    for (const auto& arg : args) {
      v8_args.push_back(converter->ToV8Value(arg, context));
    }
@@ -12798,7 +12825,7 @@
  
    FireEventInContext(event_name, context, &v8_args, std::move(filter),
                       /*on_dispatched_callback=*/v8::Local<v8::Function>(),
-@@ -318,6 +323,10 @@ void APIEventHandler::FireEventInContext(
+@@ -318,6 +335,10 @@ void APIEventHandler::FireEventInContext(
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
  
@@ -13246,7 +13273,7 @@
  
 --- a/extensions/renderer/native_extension_bindings_system.cc
 +++ b/extensions/renderer/native_extension_bindings_system.cc
-@@ -45,10 +45,16 @@
+@@ -45,10 +45,17 @@
  #include "extensions/renderer/bindings/api_binding_hooks.h"
  #include "extensions/renderer/bindings/api_binding_js_util.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -13255,6 +13282,7 @@
  #include "extensions/renderer/extension_frame_helper.h"
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/extension_js_runner.h"
++#include "extensions/renderer/firefox_browser_object.h"
 +#include "extensions/renderer/firefox_dump.h"
 +#include "extensions/renderer/firefox_last_error.h"
 +#include "extensions/renderer/firefox_members.h"
@@ -13263,7 +13291,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
-@@ -248,6 +254,10 @@ const base::DictValue& GetAPISchema(const std::string& api_name) {
+@@ -248,6 +255,10 @@ const base::DictValue& GetAPISchema(const std::string& api_name) {
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
@@ -13274,7 +13302,7 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +270,9 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
+@@ -260,6 +271,9 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
@@ -13284,7 +13312,7 @@
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +563,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
+@@ -550,7 +564,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -13298,7 +13326,7 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +616,11 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
+@@ -598,6 +617,11 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
@@ -13310,10 +13338,15 @@
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -800,6 +823,17 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -800,6 +824,22 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      }
    }
  
++  // Firefox add-ons (dubna): browser's API objects are not chrome's
++  // (firefox_browser_object.h).
++  if (browser) {
++    MarkFirefoxBrowserObject(*context, chrome, *browser);
++  }
 +  // Firefox add-ons (dubna): firefox_members.h.
 +  if (BindingsSystemPerContextData* data =
 +          GetBindingsDataFromContext(v8_context);
@@ -13328,7 +13361,27 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -1031,11 +1065,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
+@@ -982,6 +1022,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
+   // strings, etc).
+   v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
+   v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
++  // Firefox add-ons (dubna): browser's own object of the API
++  // (firefox_browser_object.h).
++  if (BindingsSystemPerContextData* data = GetBindingsDataFromContext(context);
++      data && !binding.IsEmpty() &&
++      IsFirefoxBrowserObject(context, info.Holder())) {
++    binding = GetFirefoxBrowserApi(
++        *GetScriptContextFromV8ContextChecked(context),
++        gin::V8ToString(isolate, api_name), binding,
++        [&](const std::string& name) {
++          return data->bindings_system->api_system_.CreateAPIInstance(
++              name, context, /*hooks_out=*/nullptr);
++        });
++  }
+   if (!binding.IsEmpty())
+     info.GetReturnValue().Set(binding);
+ }
+@@ -1031,11 +1084,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -13587,6 +13640,36 @@
      setIcon(details, onIconRetrieved, failureCallback);
    };
  }
+--- a/extensions/renderer/resources/web_request_event.js
++++ b/extensions/renderer/resources/web_request_event.js
+@@ -569,13 +569,25 @@ function WebRequestEvent() {
+   }
+ }
+ 
++// Firefox add-ons (dubna): an event's first implementation in this context, by
++// its name. The objects that browser and chrome have of one event share it, and
++// so its listeners (firefox_browser_object.h). Any other extension's context
++// asks for each event once.
++const eventImpls = {
++  __proto__: null
++};
++
+ // Our util code requires we construct a new WebRequestEvent via a call to
+ // 'new WebRequestEvent', which wouldn't work well with calling a v8::Function.
+ // Provide a wrapper for native bindings to call into.
+ function createWebRequestEvent(eventName, opt_argSchemas, opt_extraArgSchemas,
+                                opt_eventOptions, opt_webViewInstanceId) {
+-  return new WebRequestEvent(eventName, opt_argSchemas, opt_extraArgSchemas,
+-                             opt_eventOptions, opt_webViewInstanceId);
++  const event =
++      new WebRequestEvent(eventName, opt_argSchemas, opt_extraArgSchemas,
++                          opt_eventOptions, opt_webViewInstanceId);
++  eventImpls[eventName] = eventImpls[eventName] || privates(event).impl;
++  privates(event).impl = eventImpls[eventName];
++  return event;
+ }
+ 
+ utils.expose(WebRequestEvent, WebRequestEventImpl, {
 --- a/extensions/renderer/script_injection_manager.cc
 +++ b/extensions/renderer/script_injection_manager.cc
 @@ -81,6 +81,10 @@ class ScriptInjectionManager::RFOHelper : public content::RenderFrameObserver {

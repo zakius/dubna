@@ -57,15 +57,17 @@ bindingUtil.registerEventArgumentMassager(
 // can't load it, so the browser gets the script beside the URL, as
 // autoConfigScript (firefox_proxy_transformer.cc). The script is read at once,
 // since the add-on may revoke its URL. What the add-on calls meanwhile waits,
-// so that its last set() or clear() wins.
+// so that its last set() or clear() wins, also when it calls one through
+// browser and one through chrome.
+let reading = null;
+
+function inOrder(run) {
+  return reading ? reading.then(run) : run();
+}
+
 function readBlobPacScripts(settings) {
   const nativeSet = settings.set;
   const nativeClear = settings.clear;
-  let reading = null;
-
-  function inOrder(run) {
-    return reading ? reading.then(run) : run();
-  }
 
   settings.set = function(details, callback) {
     const args = $Array.slice(arguments);
@@ -102,4 +104,10 @@ apiBridge.registerCustomHook(function(bindingsAPI) {
   if (bindingsAPI.compiledApi.onRequest) {
     readBlobPacScripts(bindingsAPI.compiledApi.settings);
   }
+});
+
+// browser.proxy, where chrome.proxy is another object
+// (firefox_browser_object.h).
+exports.$set('setUpBrowserProxy', function(proxy) {
+  readBlobPacScripts(proxy.settings);
 });
