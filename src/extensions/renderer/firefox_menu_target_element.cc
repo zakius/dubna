@@ -8,6 +8,7 @@
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_menus_permission.h"
 #include "extensions/common/mojom/context_type.mojom.h"
+#include "extensions/renderer/firefox_add_on_bindings.h"
 #include "extensions/renderer/get_script_context.h"
 #include "extensions/renderer/script_context.h"
 #include "gin/converter.h"
@@ -80,23 +81,6 @@ void SetGetTargetElement(v8::Local<v8::Context> context,
   std::ignore = object->CreateDataProperty(context, name, function);
 }
 
-// Sets `menus` as the menus of the global object `global_name`, browser or
-// chrome, of `context`.
-void SetMenus(v8::Local<v8::Context> context,
-              const char* global_name,
-              v8::Local<v8::Object> menus) {
-  v8::Isolate* isolate = v8::Isolate::GetCurrent();
-  v8::Local<v8::Value> global;
-  if (!context->Global()
-           ->Get(context, gin::StringToSymbol(isolate, global_name))
-           .ToLocal(&global) ||
-      !global->IsObject()) {
-    return;
-  }
-  std::ignore = global.As<v8::Object>()->CreateDataProperty(
-      context, gin::StringToSymbol(isolate, "menus"), menus);
-}
-
 }  // namespace
 
 void AddFirefoxGetTargetElement(ScriptContext* script_context,
@@ -117,8 +101,7 @@ void AddFirefoxContentScriptMenus(ScriptContext* script_context) {
   v8::Local<v8::Context> context = script_context->v8_context();
   v8::Local<v8::Object> menus = v8::Object::New(isolate);
   SetGetTargetElement(context, menus);
-  SetMenus(context, "browser", menus);
-  SetMenus(context, "chrome", menus);
+  AddFirefoxContentScriptApi(context, "menus", menus);
 }
 
 }  // namespace extensions

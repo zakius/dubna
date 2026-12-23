@@ -235,6 +235,21 @@ v8::Local<v8::Value> ReadFirefoxClone(v8::Local<v8::Context> context,
   return bytes ? Deserialize(context, *bytes) : v8::Local<v8::Value>();
 }
 
+v8::Local<v8::Value> CloneFirefoxValue(v8::Local<v8::Context> from,
+                                       v8::Local<v8::Value> value,
+                                       v8::Local<v8::Context> to) {
+  std::optional<CloneBytes> bytes;
+  {
+    v8::Context::Scope from_scope(from);
+    bytes = Serialize(from, value);
+  }
+  if (!bytes) {
+    return v8::Local<v8::Value>();
+  }
+  v8::Context::Scope to_scope(to);
+  return Deserialize(to, *bytes);
+}
+
 void RestoreFirefoxStorageClones(v8::Local<v8::Context> context,
                                  v8::Local<v8::Object> items) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
