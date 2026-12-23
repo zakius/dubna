@@ -20,6 +20,7 @@
 #include "base/uuid.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/browser/bookmark_node.h"
+#include "components/bookmarks/browser/firefox_bookmarks.h"
 #include "components/bookmarks/common/bookmark_metrics.h"
 #include "url/gurl.h"
 
@@ -31,8 +32,8 @@ using bookmarks::BookmarkModel;
 using bookmarks::BookmarkNode;
 using bookmarks::metrics::BookmarkEditSource;
 
-constexpr char kGuidKey[] = "oganesson.firefox_sync.guid";
-constexpr char kMenu[] = "menu________";
+constexpr const char* kGuidKey = bookmarks::kFirefoxGuidKey;
+constexpr const char* kMenu = bookmarks::kFirefoxMenuGuid;
 
 using Nodes = std::map<std::string, const BookmarkNode*, std::less<>>;
 
@@ -49,14 +50,27 @@ std::string GuidOf(const BookmarkNode* node, const Nodes& nodes) {
   return guid.substr(0, 12);
 }
 
+// Whether `node` is a separator that a Firefox add-on made here. Firefox would
+// get it as a bookmark, so it isn't synced. One with a GUID came from Firefox
+// as a bookmark: leaving that out would delete it there.
+bool IsLocalSeparator(const BookmarkNode* node) {
+  std::string guid;
+  return bookmarks::IsFirefoxSeparator(*node) &&
+         !node->GetMetaInfo(kGuidKey, &guid);
+}
+
 // `folder`'s children as snapshot nodes. Adds every node to `nodes`, and
-// sets `menu` to the menu folder, which is left out.
+// sets `menu` to the menu folder, which is left out. Local separators are in
+// neither.
 base::ListValue Walk(const BookmarkNode* folder,
                      Nodes& nodes,
                      const BookmarkNode*& menu) {
   base::ListValue list;
   for (const auto& child : folder->children()) {
     const BookmarkNode* node = child.get();
+    if (IsLocalSeparator(node)) {
+      continue;
+    }
     std::string guid = GuidOf(node, nodes);
     nodes[guid] = node;
     if (guid == kMenu && node->is_folder()) {
@@ -98,13 +112,14 @@ base::DictValue Collect(BookmarkModel* model, Nodes& nodes) {
   return snapshot;
 }
 
-// The node before `node` in its folder, not counting the menu folder.
+// The node before `node` in its folder, not counting the menu folder and local
+// separators.
 const BookmarkNode* PreviousSibling(const BookmarkNode* node,
                                     const BookmarkNode* menu) {
   const BookmarkNode* parent = node->parent();
   for (size_t i = parent->GetIndexOf(node).value(); i > 0; --i) {
     const BookmarkNode* previous = parent->children()[i - 1].get();
-    if (previous != menu) {
+    if (previous != menu && !IsLocalSeparator(previous)) {
       return previous;
     }
   }
@@ -220,10 +235,7 @@ void BookmarksAdapter::Apply(const base::ListValue& ops) {
     const std::string* parent_guid = op->FindString("parent");
     const BookmarkNode* parent = parent_guid ? find(*parent_guid) : nullptr;
     if (!parent && parent_guid && *parent_guid == kMenu) {
-      const BookmarkNode* other = model_->other_node();
-      parent = model_->AddFolder(other, other->children().size(),
-                                 u"Bookmarks Menu");
-      model_->SetNodeMetaInfo(parent, kGuidKey, kMenu);
+      parent = bookmarks::AddFirefoxMenuFolder(*model_, *model_->other_node());
       nodes[kMenu] = parent;
     }
     const std::string* url_spec = op->FindString("url");

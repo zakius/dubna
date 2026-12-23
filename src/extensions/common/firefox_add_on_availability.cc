@@ -20,15 +20,40 @@ namespace {
 // the flag are the same.
 constexpr auto kFeatures = std::to_array<std::string_view>({
     "browserSettings",
+    "captivePortal",
     "contentScripts",
+    "contextMenus.overrideContext",
     "contextualIdentities",
+    "dns.dohSettings",
+    "find",
     "menus",
+    "menus.overrideContext",
+    "notifications.onShown",
     "pageAction",
     "runtime.connectNative",
     "runtime.getDocumentId",
+    "runtime.getFrameId",
+    "runtime.sendNativeMessage",
     "scripting",
+    "search.get",
+    "search.search",
+    "sessions.forgetClosedTab",
+    "sessions.forgetClosedWindow",
+    "sessions.getTabValue",
+    "sessions.getWindowValue",
+    "sessions.removeTabValue",
+    "sessions.removeWindowValue",
+    "sessions.setTabValue",
+    "sessions.setWindowValue",
+    "sidebarAction",
     "storage.session",
+    "tabs.moveInSuccession",
+    "tabs.hide",
+    "tabs.show",
     "theme",
+    "webRequest.filterResponseData",
+    "theme.reset",
+    "theme.update",
 });
 
 bool IsAvailable(std::string_view api_full_name,
@@ -39,7 +64,12 @@ bool IsAvailable(std::string_view api_full_name,
                  int context_id,
                  bool check_developer_mode,
                  const ContextData& context_data) {
-  return extension && IsFirefoxAddOn(*extension);
+  if (!extension) {
+    return false;
+  }
+  return api_full_name == "webRequest.filterResponseData"
+             ? HasFirefoxResponseFilters(*extension)
+             : IsFirefoxAddOn(*extension);
 }
 
 }  // namespace

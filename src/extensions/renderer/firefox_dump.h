@@ -23,8 +23,7 @@ class ScriptContext;
 void AddFirefoxDump(ScriptContext* script_context);
 
 // Adds dump() to `context`, a new worker's on the worker's own thread, if the
-// worker is a Firefox add-on's. Chromium has no ScriptContext for a dedicated
-// or shared worker.
+// worker is a Firefox add-on's (firefox_worker.h).
 void AddFirefoxWorkerDump(v8::Local<v8::Context> context);
 
 }  // namespace extensions

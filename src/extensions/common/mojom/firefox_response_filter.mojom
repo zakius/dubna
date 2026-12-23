@@ -1,0 +1,39 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+module extensions.mojom;
+
+import "mojo/public/mojom/base/big_buffer.mojom";
+
+// Firefox add-ons (dubna): a webRequest.filterResponseData() filter
+// (extensions/browser/api/web_request/firefox_response_filters.h). The browser
+// sends the response's body to the add-on's page, and the page sends back the
+// body that the response gets instead.
+
+// The filter's end in the add-on's page. The browser calls OnStart(), OnData()
+// for each piece of the body and OnStop(), or only OnError().
+interface FirefoxResponseFilter {
+  OnStart();
+  OnData(mojo_base.mojom.BigBuffer data);
+  OnStop();
+  OnError(string error);
+};
+
+// The filter's end in the browser. When the page goes away, the browser does
+// what Disconnect() does.
+interface FirefoxResponseFilterHost {
+  // The add-on's listeners get the oldest piece of the body that wasn't
+  // reported here yet. Until then the browser keeps the piece, and it stops
+  // reading the response when it keeps too much.
+  DataReceived();
+
+  // Adds `data` to the body that the response gets.
+  Write(mojo_base.mojom.BigBuffer data);
+
+  // Ends the response here.
+  Close();
+
+  // Lets the rest of the response through as it is, from the first piece that
+  // DataReceived() didn't report.
+  Disconnect();
+};

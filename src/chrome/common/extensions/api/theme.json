@@ -1,20 +1,21 @@
 // Copyright 2026 The oganesson Authors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 
-// Firefox add-ons (dubna's webextensions/README.md): Firefox's theme API, read
-// only. getCurrent() and onUpdated give the colours of the browser's own theme
-// in Firefox's key names (theme_api.cc), and on Android, where Firefox has no
-// theme API, Firefox's empty theme. As in Firefox, they need no permission.
-// Firefox's update() and reset() are #95.
+// Firefox add-ons (dubna's webextensions/README.md): Firefox's theme API.
+// getCurrent() and onUpdated give the theme that an add-on gave with update(),
+// or else the colours of the browser's own theme in Firefox's key names
+// (theme_api.cc). As in Firefox, only update() and reset() need the theme
+// permission. On Android, where Firefox has no theme API, the theme is always
+// Firefox's empty one.
 [
   {
     "namespace": "theme",
-    "description": "Firefox's theme API: the colours of the browser's theme.",
+    "description": "Firefox's theme API: the browser's theme.",
     "types": [
       {
         "id": "Theme",
         "type": "object",
-        "description": "Firefox's theme: CSS colours by Firefox's key names, or null. Images and properties are null.",
+        "description": "Firefox's theme: colours, images and properties by Firefox's key names, or null for each.",
         "properties": {
           "colors": {"type": "any", "optional": true},
           "images": {"type": "any", "optional": true},
@@ -34,13 +35,36 @@
           "name": "callback",
           "parameters": [{"name": "theme", "$ref": "Theme"}]
         }
+      },
+      {
+        "name": "update",
+        "type": "function",
+        "description": "Gives a window, or all windows, a theme.",
+        "parameters": [
+          {"name": "windowId", "type": "integer", "optional": true},
+          {
+            "name": "details",
+            "type": "object",
+            "additionalProperties": {"type": "any"}
+          }
+        ],
+        "returns_async": {"name": "callback", "parameters": []}
+      },
+      {
+        "name": "reset",
+        "type": "function",
+        "description": "Ends the add-on's theme of a window, or of all windows.",
+        "parameters": [
+          {"name": "windowId", "type": "integer", "optional": true}
+        ],
+        "returns_async": {"name": "callback", "parameters": []}
       }
     ],
     "events": [
       {
         "name": "onUpdated",
         "type": "function",
-        "description": "The browser's theme changed: the theme of the last focused window.",
+        "description": "The theme of a window changed, or of all windows without windowId. An empty theme when an add-on's theme ends.",
         "parameters": [
           {
             "name": "updateInfo",

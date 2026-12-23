@@ -123,6 +123,32 @@ void WarnUnexpectedAt(const base::DictValue& manifest,
   }
 }
 
+// checkRequiredManifestBackgroundKeys() of Firefox's Schemas.sys.mjs, with
+// background service workers enabled, as this browser runs them.
+void WarnEmptyBackground(const base::DictValue& manifest,
+                         std::vector<InstallWarning>* warnings) {
+  const base::DictValue* background = manifest.FindDict("background");
+  if (!background) {
+    return;
+  }
+  const base::ListValue* scripts = background->FindList("scripts");
+  std::string_view text;
+  if (scripts && scripts->empty()) {
+    text = "background.scripts is empty.";
+  } else if (!background->contains("scripts") &&
+             !background->contains("page") &&
+             !background->contains("service_worker")) {
+    text =
+        "background requires at least one of \"service_worker\", \"scripts\" "
+        "or \"page\".";
+  } else {
+    return;
+  }
+  warnings->emplace_back(
+      base::StrCat({"Reading manifest: Warning processing background: ", text}),
+      "background");
+}
+
 }  // namespace
 
 void AddFirefoxManifestWarnings(const Manifest& manifest,
@@ -142,6 +168,7 @@ void AddFirefoxManifestWarnings(const Manifest& manifest,
   WarnUnexpectedAt(value, "browser_specific_settings.gecko_android",
                    kGeckoAndroid, warnings);
   WarnUnexpectedAt(value, "background", kBackground, warnings);
+  WarnEmptyBackground(value, warnings);
   // Firefox's schema has browser_action up to Manifest V2 and action from V3.
   const char* action = manifest_version < 3 ? "browser_action" : "action";
   WarnUnexpectedAt(value, action, kAction, warnings);
@@ -158,6 +185,15 @@ void AddFirefoxManifestWarnings(const Manifest& manifest,
   }
 
   WarnUnexpectedAt(value, "page_action", kPageAction, warnings);
+
+  const base::DictValue* overrides =
+      value.FindDict("chrome_settings_overrides");
+  if (overrides && overrides->Find("search_provider") &&
+      !overrides->Find("homepage")) {
+    std::erase_if(*warnings, [](const InstallWarning& warning) {
+      return warning.key == "chrome_settings_overrides";
+    });
+  }
 
   // Firefox checks the name after its schema.
   AddFirefoxNameWarning(manifest, warnings);

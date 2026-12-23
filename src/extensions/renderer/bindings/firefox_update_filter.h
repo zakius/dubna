@@ -14,16 +14,20 @@
 #include "v8/include/v8-local-handle.h"
 #include "v8/include/v8-persistent-handle.h"
 
+namespace gin {
+class Arguments;
+}
+
 namespace extensions {
 
 // Firefox add-ons (dubna's webextensions/README.md): the filter Firefox's
 // tabs.onUpdated.addListener() takes after the listener, its extraParameters:
 // `urls`, `properties`, `tabId`, `windowId` and `cookieStoreId`; and the
 // RequestFilter of proxy.onRequest: `urls`, `types`, `tabId`, `windowId` and
-// `incognito`, of which only `urls` and `incognito` filter: a request's type,
-// tab and window aren't known where its proxy is decided. The listener runs
-// only for an update or a request that matches each one that filters. Chromium's event filters are another thing, which these
-// events don't support, so these are kept here, next to the event's
+// `incognito`. The listener runs only for an update or a request that matches
+// each of them. A request outside a tab, a background page's among them, has
+// the tab and the window -1. Chromium's event filters are another thing, which
+// these events don't support, so these are kept here, next to the event's
 // listeners, and checked as it dispatches.
 class FirefoxUpdateFilters {
  public:
@@ -41,6 +45,7 @@ class FirefoxUpdateFilters {
     std::optional<int> window_id;
     std::optional<std::string> cookie_store_id;
     // proxy.onRequest's.
+    std::optional<std::vector<std::string>> types;
     std::optional<bool> incognito;
   };
 
@@ -71,6 +76,11 @@ class FirefoxUpdateFilters {
   void Remove(v8::Local<v8::Function> listener);
   void Clear();
 
+  // Chromium's event filter, webNavigation's: whether the next of a Firefox
+  // add-on's `arguments` is null or undefined, which Firefox takes for no
+  // filter and Chromium refuses.
+  static bool IsNextEmpty(const gin::Arguments& arguments);
+
   // For each of `listeners`, the arguments it runs with for an update with
   // these arguments: the tab's id, the changes and the tab; or for a request
   // with proxy.onRequest's details. nullopt for a listener whose filter
@@ -82,12 +92,14 @@ class FirefoxUpdateFilters {
   // windows.WINDOW_ID_CURRENT names at this update, which the browser sends
   // with it (chrome/browser/extensions/api/tabs/firefox_current_window.h);
   // without one, such a filter matches no update, as in Firefox without a
-  // window.
+  // window. `request_window_id` is the window of proxy.onRequest's request,
+  // which the browser sends beside the details, as Firefox's don't have it.
   std::vector<std::optional<v8::LocalVector<v8::Value>>> Arguments(
       const v8::LocalVector<v8::Function>& listeners,
       v8::Local<v8::Context> context,
       const v8::LocalVector<v8::Value>& args,
-      std::optional<int> current_window_id) const;
+      std::optional<int> current_window_id,
+      std::optional<int> request_window_id) const;
 
  private:
   struct Entry {

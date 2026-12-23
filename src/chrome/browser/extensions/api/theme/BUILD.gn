@@ -26,12 +26,30 @@ source_set("theme") {
     "//extensions/common",
   ]
 
+  if (is_linux) {
+    deps += [ "//ui/linux:linux_ui" ]
+  }
+
   if (!is_android) {
+    public_deps += [
+      "//services/data_decoder/public/cpp",
+      "//skia",
+    ]
     deps += [
+      "//chrome/app/theme:theme_resources",
+      "//chrome/browser/ui:browser_window_header",
       "//chrome/browser/ui/browser_window",
+      "//chrome/browser/ui/browser_window_theme_observer",
       "//chrome/browser/ui/color:color_headers",
+      "//components/sessions:session_id",
       "//components/tabs:public",
+      "//content/public/common",
+      "//net",
+      "//third_party/re2",
       "//ui/color",
+      "//ui/gfx",
+      "//ui/gfx/geometry",
+      "//url",
     ]
   }
 }

@@ -13,15 +13,14 @@ namespace extensions {
 class Extension;
 
 // Firefox add-ons (dubna's webextensions/README.md): when `extension` is a
-// Firefox add-on and not a theme, removes its SVG files from `image_paths`, the images that a
+// Firefox add-on, removes its SVG files from `image_paths`, the images that a
 // packed install decodes and saves again as PNG files
 // (ChromeExtensionsClient::GetBrowserImagePaths()). The decoder takes only
 // raster images, so an SVG icon, which Firefox draws, would fail the whole
-// install. The add-on's pages draw its SVG action icons instead
-// (chrome/renderer/resources/extensions/firefox_svg_icons.js). The browser
-// decodes only the images that the install saved again, so ImageLoader
-// doesn't decode an .svg file, whatever it holds: a PNG named icon.svg
-// would reach it unsanitized.
+// install. The browser decodes only the images that the install saved again, so
+// ImageLoader doesn't decode an .svg file, whatever it holds: a PNG named
+// icon.svg would reach it unsanitized. It gets the file drawn instead
+// (extensions/browser/firefox_svg_images.h).
 void EraseFirefoxSvgImagePaths(const Extension& extension,
                                std::set<base::FilePath>& image_paths);
 

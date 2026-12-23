@@ -5,6 +5,7 @@
 #define EXTENSIONS_COMMON_FIREFOX_VERSION_H_
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/version.h"
@@ -22,13 +23,16 @@ struct InstallWarning;
 // numbers without leading zeros. Chromium refuses a suffix ("3.4resigned1",
 // "0.5rc2", "1.3.4buildid20230720.091143"), a leading zero ("01", "099999"),
 // more than four numbers ("1.2.3.4.5") or an empty first number (".",
-// ".999999999"). For a Firefox add-on (firefox_add_on.h), returns the version
-// that the string's leading digits and dots make, an empty number as 0:
-// "3.4", "1", "1.2.3.4.5", "0.0", "0.999999999". When that version's string
-// isn't the manifest's, the manifest's becomes the add-on's version_name,
-// which Chromium shows to the user, unless the manifest has its own. Returns
-// an invalid version for any other extension, or if `version` doesn't start
-// with a digit or a dot.
+// ".999999999"). Returns the version that the string's leading digits and dots
+// make, an empty number as 0: "3.4", "1", "1.2.3.4.5", "0.0", "0.999999999".
+// Invalid if `version` doesn't start with a digit or a dot, or has a number
+// too large for Chromium.
+base::Version ParseFirefoxVersion(std::string_view version);
+
+// ParseFirefoxVersion() for a Firefox add-on (firefox_add_on.h). When that
+// version's string isn't the manifest's, the manifest's becomes the add-on's
+// version_name, which Chromium shows to the user, unless the manifest has its
+// own. Returns an invalid version for any other extension.
 base::Version LoadFirefoxVersion(const std::string& version,
                                  Extension* extension);
 
@@ -58,13 +62,18 @@ void AddFirefoxVersionWarning(const Manifest& manifest,
 // add-on's version range names Firefox's releases.
 std::string FirefoxAppVersion();
 
+// Whether FirefoxAppVersion() is from `min_version` to `max_version`, as
+// Mozilla compares versions ("58.0a1" < "58.0" < "58.0.1" < "58.*"). An empty
+// one sets no limit.
+bool IsInFirefoxVersionRange(std::string_view min_version,
+                             std::string_view max_version);
+
 // Firefox refuses an add-on whose browser_specific_settings.gecko (in
 // Manifest V2 also the older applications.gecko) strict_min_version is above
-// its version or strict_max_version below it, as Mozilla compares versions
-// ("58.0a1" < "58.0" < "58.0.1" < "58.*"). On Android, gecko_android's
+// its version or strict_max_version below it. On Android, gecko_android's
 // strict_min_version and strict_max_version each replace gecko's. For such a
-// Firefox add-on against FirefoxAppVersion(), sets `error` to Firefox's
-// error and returns false; returns true for any other extension.
+// Firefox add-on, sets `error` to Firefox's error and returns false; returns
+// true for any other extension.
 bool CheckFirefoxVersionRange(const Extension& extension,
                               std::u16string* error);
 

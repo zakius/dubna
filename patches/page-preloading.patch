@@ -1,0 +1,98 @@
+# With page preloading off (Settings, or an extension's privacy.network.networkPredictionEnabled,
+# which uBlock Origin sets by default), no page gets a request, a connection or a DNS query ahead of
+# time. Chromium stops dns-prefetch, preconnect and speculation rules then, but let these go on:
+# <link rel=prefetch> and its Link header, <link rel=prerender>, and the preconnects of a 103 Early
+# Hints response. Pages already open follow a change of the setting too. Preload and modulepreload
+# stay, as in Firefox: the page itself uses them.
+--- a/chrome/browser/ui/prefs/BUILD.gn
++++ b/chrome/browser/ui/prefs/BUILD.gn
+@@ -40,6 +40,7 @@ source_set("impl") {
+     "//chrome/browser:browser_process",
+     "//chrome/browser:font_pref",
+     "//chrome/browser:renderer_preferences_util",
++    "//chrome/browser/prefetch",
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/themes",
+     "//chrome/browser/ui/zoom",
+--- a/chrome/browser/ui/prefs/pref_watcher.cc
++++ b/chrome/browser/ui/prefs/pref_watcher.cc
+@@ -13,6 +13,7 @@
+ #include "base/no_destructor.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/prefetch/pref_names.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/profiles/profile_keyed_service_factory.h"
+ #include "chrome/browser/profiles/profile_selections.h"
+@@ -53,6 +54,8 @@ namespace {
+ 
+ // The list of prefs we want to observe.
+ const char* const kWebPrefsToObserve[] = {
++    // dubna: open pages' preloading_disabled follows the setting.
++    prefetch::prefs::kNetworkPredictionOptions,
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+     prefs::kAnimationPolicy,
+ #endif
+--- a/components/no_state_prefetch/browser/no_state_prefetch_manager.cc
++++ b/components/no_state_prefetch/browser/no_state_prefetch_manager.cc
+@@ -475,17 +475,8 @@ bool NoStatePrefetchManager::IsLowEndDevice() const {
+ bool NoStatePrefetchManager::IsPredictionEnabled(Origin origin) {
+   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+ 
+-  // <link rel=prerender> and <link rel=next> origins ignore the network state
+-  // and the privacy
+-  // settings. Web developers should be able prefetch with all possible privacy
+-  // settings. This would avoid web devs coming up with creative ways to
+-  // prefetch in cases they are not allowed to do so.
+-  if (origin == ORIGIN_LINK_REL_PRERENDER_SAMEDOMAIN ||
+-      origin == ORIGIN_LINK_REL_PRERENDER_CROSSDOMAIN ||
+-      origin == ORIGIN_LINK_REL_NEXT) {
+-    return true;
+-  }
+-
++  // dubna: the setting decides for a page's <link rel=prerender> too, which
++  // Chromium lets ignore it.
+   return delegate_->IsNetworkPredictionPreferenceEnabled();
+ }
+ 
+--- a/content/browser/loader/navigation_early_hints_manager.cc
++++ b/content/browser/loader/navigation_early_hints_manager.cc
+@@ -37,6 +37,7 @@
+ #include "third_party/blink/public/common/loader/network_utils.h"
+ #include "third_party/blink/public/common/loader/throttling_url_loader.h"
+ #include "third_party/blink/public/common/loader/url_loader_throttle.h"
++#include "third_party/blink/public/common/web_preferences/web_preferences.h"
+ #include "third_party/blink/public/mojom/loader/resource_load_info.mojom-shared.h"
+ #include "url/origin.h"
+ 
+@@ -517,6 +518,15 @@ void NavigationEarlyHintsManager::MaybePreconnect(
+     return;
+   }
+ 
++  // dubna: with page preloading off, no preconnect here either. The page's own
++  // hints stop in PreconnectManager, which this doesn't go through.
++  WebContents* web_contents =
++      WebContents::FromFrameTreeNodeId(frame_tree_node_id_);
++  if (web_contents &&
++      web_contents->GetOrCreateWebPreferences().preloading_disabled) {
++    return;
++  }
++
+   network::mojom::NetworkContext* network_context = GetNetworkContext();
+   if (!network_context) {
+     return;
+--- a/third_party/blink/renderer/core/loader/preload_helper.cc
++++ b/third_party/blink/renderer/core/loader/preload_helper.cc
+@@ -802,6 +802,12 @@ void PreloadHelper::PrefetchIfNeeded(const LinkLoadParameters& params,
+   if (!params.rel.IsLinkPrefetch() || !params.href.IsValid() ||
+       !document.GetFrame())
+     return;
++  // dubna: with page preloading off, a page's <link rel=prefetch> fetches
++  // nothing, as with Firefox's network.prefetch-next off.
++  Settings* settings = document.GetSettings();
++  if (settings && settings->GetPreloadingDisabled()) {
++    return;
++  }
+   UseCounter::Count(document, WebFeature::kLinkRelPrefetch);
+ 
+   ResourceRequest resource_request(params.href);

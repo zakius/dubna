@@ -6,11 +6,13 @@
 #include <string>
 
 #include "chrome/browser/extensions/browser_window_util.h"
+#include "chrome/browser/extensions/commands/firefox_sidebar_command.h"
 #include "chrome/browser/extensions/context_menu_matcher.h"
 #include "chrome/browser/extensions/firefox_action_click.h"
 #include "chrome/browser/extensions/firefox_bookmark_menus.h"
-#include "chrome/browser/extensions/firefox_page_action_buttons.h"
+#include "chrome/browser/extensions/firefox_menu_override.h"
 #include "chrome/browser/extensions/firefox_menu_view_types.h"
+#include "chrome/browser/extensions/firefox_page_action_buttons.h"
 #include "chrome/browser/extensions/menu_manager.h"
 #include "chrome/browser/ui/extensions/extensions_container.h"
 #include "chrome/browser/ui/toolbar/toolbar_action_view_model.h"
@@ -25,8 +27,6 @@
 namespace extensions {
 
 namespace {
-
-constexpr char kSidebarActionCommand[] = "_execute_sidebar_action";
 
 // The toolbar action of `extension` in the window of `web_contents`, run as
 // its keyboard shortcut runs it.
@@ -66,9 +66,10 @@ bool RunFirefoxMenuCommand(const Extension* extension,
     return false;
   }
   const std::string& command = item.firefox_command();
-  const char* action_command = extension->manifest_version() >= 3
-                                   ? manifest_values::kActionCommandEvent
-                                   : manifest_values::kBrowserActionCommandEvent;
+  const char* action_command =
+      extension->manifest_version() >= 3
+          ? manifest_values::kActionCommandEvent
+          : manifest_values::kBrowserActionCommandEvent;
   if (command == action_command) {
     RunToolbarAction(*extension, *web_contents);
     return true;
@@ -77,7 +78,11 @@ bool RunFirefoxMenuCommand(const Extension* extension,
     RunPageAction(*extension, *web_contents);
     return true;
   }
-  return command == kSidebarActionCommand;
+  if (IsFirefoxSidebarCommand(*extension, command)) {
+    ToggleFirefoxSidebar(*extension, web_contents);
+    return true;
+  }
+  return false;
 }
 
 void AddFirefoxClickData(const Extension* extension,
@@ -126,6 +131,13 @@ void AddFirefoxClickData(const Extension* extension,
   std::string bookmark_id = FirefoxBookmarkClickId(params);
   if (!bookmark_id.empty()) {
     properties.Set("bookmarkId", bookmark_id);
+  }
+
+  // The view that a menu for a tab or a bookmark opened in
+  // (firefox_menu_override.h), which has no frame here.
+  std::string override_view_type = FirefoxMenuOverrideClickViewType(params);
+  if (!override_view_type.empty()) {
+    properties.Set("viewType", override_view_type);
   }
 
   if (!frame) {

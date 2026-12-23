@@ -134,6 +134,55 @@ TEST_F(BrowserTrafficTest, ARouteTheRowLacksIsIgnored) {
   EXPECT_EQ(GetRoute(prefs(), Row::kBrowserUpdates), Route::kDirect);
 }
 
+// Firefox add-ons have a row apart from Chrome Web Store extensions, and
+// presets set only its Download.
+TEST_F(BrowserTrafficTest, FirefoxExtensionsGoOnlyDirect) {
+  constexpr Row kExtensionRows[] = {Row::kExtensions, Row::kFirefoxExtensions};
+  FinishSetup(prefs());
+  EXPECT_EQ(RowName(Row::kFirefoxExtensions), "firefox_extensions");
+  EXPECT_TRUE(HasRoute(Row::kFirefoxExtensions, Route::kDirect));
+  EXPECT_FALSE(HasRoute(Row::kFirefoxExtensions, Route::kProxy));
+
+  ApplyPreset(prefs(), Preset::kShutIn, kExtensionRows);
+  EXPECT_EQ(GetPreset(prefs(), kExtensionRows), Preset::kShutIn);
+  EXPECT_EQ(GetDownload(prefs(), Row::kFirefoxExtensions),
+            Download::kOnRequest);
+  EXPECT_FALSE(FetchesAutomatically(prefs(), Row::kFirefoxExtensions));
+
+  ApplyPreset(prefs(), Preset::kThroughServer, kExtensionRows);
+  EXPECT_EQ(GetPreset(prefs(), kExtensionRows), Preset::kThroughServer);
+  EXPECT_EQ(GetRoute(prefs(), Row::kExtensions), Route::kProxy);
+  EXPECT_EQ(GetRoute(prefs(), Row::kFirefoxExtensions), Route::kDirect);
+  // Only the proxied row waits for a server.
+  EXPECT_FALSE(FetchesAutomatically(prefs(), Row::kExtensions));
+  EXPECT_TRUE(FetchesAutomatically(prefs(), Row::kFirefoxExtensions));
+
+  // The user's choice for one isn't the other's.
+  SetDownload(prefs(), Row::kFirefoxExtensions, Download::kOnRequest);
+  EXPECT_EQ(GetDownload(prefs(), Row::kExtensions), Download::kAutomatic);
+}
+
+// On the desktop, the row takes over the user's setting for Extensions once,
+// at the first start that has it. On Android, which doesn't show it, it goes
+// on following Extensions.
+TEST_F(BrowserTrafficTest, FirefoxExtensionsStartAsExtensions) {
+  SetDownload(prefs(), Row::kExtensions, Download::kOnRequest);
+  SetLocalState(&prefs());
+  EXPECT_EQ(GetDownload(prefs(), Row::kFirefoxExtensions),
+            Download::kOnRequest);
+
+  SetDownload(prefs(), Row::kExtensions, Download::kAutomatic);
+  SetLocalState(&prefs());
+  SetLocalState(nullptr);
+#if BUILDFLAG(IS_ANDROID)
+  EXPECT_EQ(GetDownload(prefs(), Row::kFirefoxExtensions),
+            Download::kAutomatic);
+#else
+  EXPECT_EQ(GetDownload(prefs(), Row::kFirefoxExtensions),
+            Download::kOnRequest);
+#endif
+}
+
 TEST_F(BrowserTrafficTest, ServerMustBeHttpsOrLocalHttp) {
   EXPECT_EQ(ParseServer("https://services.example.org"),
             GURL("https://services.example.org/"));

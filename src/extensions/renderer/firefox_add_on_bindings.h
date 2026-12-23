@@ -23,7 +23,8 @@ bool IsFirefoxAddOnContext(v8::Local<v8::Context> context);
 // `context` is a Firefox add-on's: functions, events, properties at any
 // depth, enum types and enum values. A Chrome Web Store extension that tells
 // Chrome from Firefox by `'onShown' in chrome.contextMenus` then takes its
-// Chrome path.
+// Chrome path. The browser's own uBlock Origin keeps
+// webRequest.filterResponseData() (HasFirefoxResponseFilters()).
 void HideFirefoxOnlyMembers(v8::Local<v8::Context> context,
                             const base::DictValue& schema,
                             v8::Local<v8::Object> object);

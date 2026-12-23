@@ -51,3 +51,63 @@ bindingUtil.registerEventArgumentMassager(
     'proxy.onError', function(args, dispatch) {
       dispatch([new Error(args[0].message)]);
     });
+
+// proxy.settings.set() takes a PAC script at a blob: URL, as in Firefox, where
+// add-ons hand over a script they wrote this way. Chromium's network service
+// can't load it, so the browser gets the script beside the URL, as
+// autoConfigScript (firefox_proxy_transformer.cc). The script is read at once,
+// since the add-on may revoke its URL. What the add-on calls meanwhile waits,
+// so that its last set() or clear() wins, also when it calls one through
+// browser and one through chrome.
+let reading = null;
+
+function inOrder(run) {
+  return reading ? reading.then(run) : run();
+}
+
+function readBlobPacScripts(settings) {
+  const nativeSet = settings.set;
+  const nativeClear = settings.clear;
+
+  settings.set = function(details, callback) {
+    const args = $Array.slice(arguments);
+    const url = details && details.value && details.value.autoConfigUrl;
+    if (typeof url !== 'string' || $String.indexOf(url, 'blob:') !== 0) {
+      return inOrder(() => $Function.apply(nativeSet, settings, args));
+    }
+    const value = $Object.assign({}, details.value);
+    args[0] = $Object.assign({}, details, {value});
+    // A URL that is revoked already leaves no script, and so no proxy.
+    const script =
+        fetch(url).then(response => response.text()).catch(() => '');
+    const read = inOrder(() => script).then(text => {
+      value.autoConfigScript = text;
+    });
+    reading = read;
+    const done = read.then(() => {
+      if (reading === read) {
+        reading = null;
+      }
+      return $Function.apply(nativeSet, settings, args);
+    });
+    return callback ? undefined : done;
+  };
+
+  settings.clear = function() {
+    const args = $Array.slice(arguments);
+    return inOrder(() => $Function.apply(nativeClear, settings, args));
+  };
+}
+
+apiBridge.registerCustomHook(function(bindingsAPI) {
+  // Chrome extensions have no onRequest, and Chromium's own settings.
+  if (bindingsAPI.compiledApi.onRequest) {
+    readBlobPacScripts(bindingsAPI.compiledApi.settings);
+  }
+});
+
+// browser.proxy, where chrome.proxy is another object
+// (firefox_browser_object.h).
+exports.$set('setUpBrowserProxy', function(proxy) {
+  readBlobPacScripts(proxy.settings);
+});

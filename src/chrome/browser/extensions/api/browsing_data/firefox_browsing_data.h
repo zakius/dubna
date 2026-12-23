@@ -43,9 +43,15 @@ void RemoveFirefoxHostCookies(Profile* profile,
                               base::Time since,
                               base::OnceClosure done);
 
+// Leaves of `result`, what browsingData.settings() gives, what Firefox's has
+// for a Firefox add-on: `since`, and the data types Firefox's dialog clears.
+// A policy that keeps history still shows in dataRemovalPermitted.
+void KeepFirefoxSettings(const Extension* extension, base::DictValue& result);
+
 // The error for a Firefox add-on's removal of the data types in
 // `removal_mask` since `since`, with `function`'s `args`, or empty when it
-// may go ahead. Firefox refuses `since` for local storage, a
+// may go ahead. Firefox refuses the data of installed web apps and of
+// extensions (RemovalOptions.originTypes), `since` for local storage, a
 // RemovalOptions.cookieStoreId that doesn't exist, and one with a data type
 // that it doesn't clear by store, with its errors.
 std::string FirefoxRemovalError(const ExtensionFunction& function,
@@ -53,27 +59,31 @@ std::string FirefoxRemovalError(const ExtensionFunction& function,
                                 uint64_t removal_mask,
                                 base::Time since);
 
-// Removes a Firefox add-on's cookies, indexedDB and local storage where
-// Firefox does: in each container's storage partition as well as the default
-// one's, and the private store's cookies, or only in the store of
-// RemovalOptions.cookieStoreId, which in the private store clears its cookies
-// alone, as in Firefox. A container's cookies and the private store's go as
-// the default store's do: those of `hostnames`, or else of Chromium's
-// `origins` in `mode`, since `since`. Takes those data types out of
-// `removal_mask` when the default partition isn't one of the stores. Adds
-// each removal it starts to `pending_tasks`, and `observer` hears of each
-// when it is done, as `remover`'s observer.
-void RemoveFirefoxStores(const ExtensionFunction& function,
-                         const base::ListValue& args,
-                         content::BrowsingDataRemover* remover,
-                         content::BrowsingDataRemover::Observer* observer,
-                         content::BrowsingDataFilterBuilder::Mode mode,
-                         const std::vector<url::Origin>& origins,
-                         const std::vector<std::string>& hostnames,
-                         base::Time since,
-                         uint64_t origin_type_mask,
-                         uint64_t& removal_mask,
-                         int& pending_tasks);
+// Removes, for a Firefox add-on, what Firefox clears otherwise than Chromium:
+// - The cache goes whole, whatever `since` says.
+// - Form data is what was typed in forms, not addresses and payment cards.
+// - Downloads leave the list of private windows too.
+// - Cookies, indexedDB, local storage, the cache and service workers go in
+//   each container's storage partition as well as the default one's, and the
+//   private store's cookies too, or only in the store of
+//   RemovalOptions.cookieStoreId, which in the private store clears its
+//   cookies alone. A container's cookies and the private store's go as the
+//   default store's do: those of `hostnames`, or else of Chromium's `origins`
+//   in `mode`, since `since`.
+// Takes out of `removal_mask` what Chromium's removal must leave alone after
+// this. Adds each removal it starts to `pending_tasks`, and `observer` hears
+// of each when it is done, as `remover`'s observer.
+void RemoveFirefoxData(const ExtensionFunction& function,
+                       const base::ListValue& args,
+                       content::BrowsingDataRemover* remover,
+                       content::BrowsingDataRemover::Observer* observer,
+                       content::BrowsingDataFilterBuilder::Mode mode,
+                       const std::vector<url::Origin>& origins,
+                       const std::vector<std::string>& hostnames,
+                       base::Time since,
+                       uint64_t origin_type_mask,
+                       uint64_t& removal_mask,
+                       int& pending_tasks);
 
 }  // namespace extensions
 

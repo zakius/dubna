@@ -7,12 +7,17 @@
 #include <optional>
 
 #include "third_party/skia/include/core/SkColor.h"
-#include "ui/gfx/image/image.h"
+
+namespace content {
+class BrowserContext;
+}
 
 namespace extensions {
 
 class Extension;
 class ExtensionAction;
+class IconImage;
+struct ActionInfo;
 
 // Firefox add-ons (dubna's webextensions/README.md): an action's values as
 // Firefox gives them. ExtensionAction makes this class a friend, so that it
@@ -56,16 +61,6 @@ class FirefoxActionValues {
                                 const Extension& extension,
                                 int tab_id);
 
-  // The default icon that a Firefox add-on's background page drew from the
-  // SVG in its manifest (chrome/renderer/resources/extensions/
-  // firefox_svg_icons.js), or an empty image. It stands in for the manifest's
-  // icon, which the browser can't decode, so an icon the add-on sets, for
-  // the action, a window or a tab, shows over it, and clearing that one shows
-  // it again. It isn't stored: each start of the background page draws it.
-  static gfx::Image SvgDefaultIcon(const ExtensionAction& action);
-  static void SetSvgDefaultIcon(ExtensionAction& action,
-                                const gfx::Image& icon);
-
   // Whether the page action shows on the tab's page by its show_matches and
   // hide_matches (extensions/common/firefox_page_action.h), or nullopt to
   // forget the tab. GetIsVisible() reads it under show() and hide().
@@ -81,6 +76,18 @@ class FirefoxActionValues {
                          const Extension& extension,
                          int tab_id,
                          bool visible);
+
+  // Gives `action`, made from `info`, the icons of the manifest's theme_icons
+  // (extensions/common/firefox_theme_icons.h): the ones for dark text as its
+  // default icon, and the ones for light text as LightIconImage(). Before the
+  // default icon's image is made.
+  static void SetThemeIcons(ExtensionAction& action,
+                            content::BrowserContext* context,
+                            const Extension& extension,
+                            const ActionInfo& info);
+
+  // Null without theme_icons.
+  static IconImage* LightIconImage(ExtensionAction& action);
 };
 
 }  // namespace extensions

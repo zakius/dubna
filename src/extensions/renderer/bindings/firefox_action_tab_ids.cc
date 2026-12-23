@@ -34,11 +34,12 @@ namespace {
 // of range, before the call looks for the tab.
 constexpr double kMaxSafeInteger = 9007199254740991.0;
 
-// Whether `method` is an action's: each of their calls takes a tab ID as its
-// first argument, or as that argument's tabId, if it takes one.
+// Whether `method` is an action's or the sidebar's: each of their calls takes a
+// tab ID as its first argument, or as that argument's tabId, if it takes one.
 bool IsActionCall(std::string_view method) {
   std::string_view api = method.substr(0, method.find('.'));
-  return api == "action" || api == "browserAction" || api == "pageAction";
+  return api == "action" || api == "browserAction" || api == "pageAction" ||
+         api == "sidebarAction";
 }
 
 // The tab ID among an action call's `arguments`, empty if it has none.

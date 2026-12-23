@@ -34,8 +34,9 @@ constexpr char kIdPrefix[] = "_firefox_";
 // that register() takes has one.
 constexpr char kStoreSeparator[] = " ";
 
-bool (*g_has_container)(content::BrowserContext* context,
-                        std::string_view id) = nullptr;
+std::optional<std::string> (*g_find_container)(content::BrowserContext* context,
+                                               std::string_view store) =
+    nullptr;
 
 // The cookie store of the pages in `process`, as Firefox's cookieStoreId.
 std::string StoreOfProcess(content::RenderProcessHost& process) {
@@ -45,7 +46,7 @@ std::string StoreOfProcess(content::RenderProcessHost& process) {
   const content::StoragePartitionConfig& config =
       process.GetStoragePartition()->GetConfig();
   if (content::IsContainersPartition(config)) {
-    return base::StrCat({kFirefoxContainerPrefix, config.partition_name()});
+    return FirefoxContainerStoreId(config.partition_name());
   }
   return kFirefoxDefaultCookieStore;
 }
@@ -134,13 +135,15 @@ bool HoldBackWhileLoading(content::BrowserContext* context,
   return extension && IsFirefoxAddOn(*extension);
 }
 
-bool HasContainer(content::BrowserContext* context, std::string_view id) {
-  return g_has_container && g_has_container(context, id);
+std::optional<std::string> FindContainer(content::BrowserContext* context,
+                                         std::string_view store) {
+  return g_find_container ? g_find_container(context, store) : std::nullopt;
 }
 
-void SetHasContainer(bool (*has_container)(content::BrowserContext* context,
-                                           std::string_view id)) {
-  g_has_container = has_container;
+void SetFindContainer(std::optional<std::string> (*find_container)(
+    content::BrowserContext* context,
+    std::string_view store)) {
+  g_find_container = find_container;
 }
 
 }  // namespace extensions::firefox_content_scripts

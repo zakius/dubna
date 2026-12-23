@@ -1,0 +1,85 @@
+[
+  {
+    "namespace": "dns",
+    "functions": [
+      {
+        "name": "resolve",
+        "type": "function",
+        "description": "Resolves the given hostname or IP address literal. Rejects on resolution failure. The canonical_name flag requests the final hostname from the configured resolver, respecting the browser's Secure DNS settings.",
+        "parameters": [
+          {
+            "type": "string",
+            "name": "hostname",
+            "description": "The hostname to resolve."
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "ResolveFlag"
+            },
+            "name": "flags",
+            "description": "Optional resolution flags.",
+            "optional": true
+          },
+          {
+            "type": "string",
+            "name": "requestUrl",
+            "description": "The request URL used for proxy selection. Required unless hostname is an IP literal. Resolution is skipped with ERR_DNS_DIRECT_ONLY unless proxy selection succeeds with a direct connection or SOCKS4 proxy.",
+            "optional": true
+          },
+          {
+            "type": "string",
+            "name": "requestId",
+            "description": "The webRequest ID of the blocked request for |requestUrl|. Lets the browser start the request's own lookup at the same time.",
+            "optional": true
+          }
+        ],
+        "returns_async": {
+          "parameters": [
+            {
+              "$ref": "DNSRecord",
+              "name": "record"
+            }
+          ],
+          "name": "callback"
+        }
+      }
+    ],
+    "types": [
+      {
+        "id": "ResolveFlag",
+        "description": "",
+        "type": "string",
+        "enum": [
+          {
+            "name": "canonical_name"
+          }
+        ]
+      },
+      {
+        "id": "DNSRecord",
+        "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "addresses"
+          },
+          "canonicalName": {
+            "type": "string",
+            "name": "canonicalName",
+            "optional": true,
+            "description": "The canonical hostname in lowercase without a trailing root dot. Omitted when not requested or unavailable, including an empty name."
+          }
+        },
+        "type": "object"
+      }
+    ],
+    "events": [],
+    "properties": {},
+    "description": "Use the <code>chrome.dns</code> API for dns resolution.",
+    "nodoc": false,
+    "compiler_options": {}
+  }
+]

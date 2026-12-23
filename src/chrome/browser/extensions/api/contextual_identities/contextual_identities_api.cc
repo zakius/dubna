@@ -103,30 +103,40 @@ PrefService* PrefsFor(content::BrowserContext* context) {
   return Profile::FromBrowserContext(context)->GetOriginalProfile()->GetPrefs();
 }
 
-// A container the user lists, a temporary one, which is never listed, or one
-// that sync deleted while the user decides, whose tabs stay open.
-// ContainersManager::Get() also finds a container the user deleted, until its
-// storage goes at the next start: add-ons no longer see it.
+// The container of `cookie_store_id`: one the user lists, a temporary one,
+// which is never listed, or one that sync deleted while the user decides, whose
+// tabs stay open. kContainersUsed, which lists the last two, also has a
+// container the user deleted, until its storage goes at the next start:
+// add-ons no longer see it.
 std::optional<containers::Container> LiveContainer(
-    containers::ContainersManager* service,
-    std::string_view id) {
-  for (const containers::Container& container : service->GetContainers()) {
-    if (container.id == id) {
+    content::BrowserContext* context,
+    containers::ContainersManager& service,
+    std::string_view cookie_store_id) {
+  for (const containers::Container& container : service.GetContainers()) {
+    if (FirefoxContainerStoreId(container.id) == cookie_store_id) {
       return container;
     }
   }
-  if (id.starts_with(containers::kTemporaryIdPrefix) ||
-      service->IsSyncDeleted(id)) {
-    return service->Get(id);
+  for (auto [id, value] :
+       PrefsFor(context)->GetDict(containers::kContainersUsed)) {
+    if ((id.starts_with(containers::kTemporaryIdPrefix) ||
+         service.IsSyncDeleted(id)) &&
+        FirefoxContainerStoreId(id) == cookie_store_id) {
+      return service.Get(id);
+    }
   }
   return std::nullopt;
 }
 
-// For contentScripts.register()'s cookieStoreId and the cookies API's
-// container stores: the containers that contextualIdentities.get() finds.
-bool HasContainer(content::BrowserContext* context, std::string_view id) {
+// For the other APIs' cookieStoreId: the id of the container that
+// contextualIdentities.get() finds.
+std::optional<std::string> FindContainer(content::BrowserContext* context,
+                                         std::string_view cookie_store_id) {
   containers::ContainersManager* service = ServiceFor(context);
-  return service && LiveContainer(service, id).has_value();
+  std::optional<containers::Container> container =
+      service ? LiveContainer(context, *service, cookie_store_id)
+              : std::nullopt;
+  return container ? std::make_optional(container->id) : std::nullopt;
 }
 
 // For the cookies API's container stores: what it writes there goes with the
@@ -151,8 +161,7 @@ base::DictValue Identity(const containers::Container& container) {
       .Set("iconUrl", IconUrl(container.icon))
       .Set("color", ColorOf(container).name)
       .Set("colorCode", ColorOf(container).code)
-      .Set("cookieStoreId",
-           base::StrCat({kFirefoxContainerPrefix, container.id}));
+      .Set("cookieStoreId", FirefoxContainerStoreId(container.id));
 }
 
 // The changeInfo of onCreated, onUpdated and onRemoved.
@@ -163,8 +172,9 @@ base::DictValue IdentityChange(const containers::Container& container) {
 // Firefox's SiteAssociation.
 base::DictValue Association(const std::string& site,
                             const std::string& container_id) {
-  return base::DictValue().Set("site", site).Set(
-      "cookieStoreId", base::StrCat({kFirefoxContainerPrefix, container_id}));
+  return base::DictValue()
+      .Set("site", site)
+      .Set("cookieStoreId", FirefoxContainerStoreId(container_id));
 }
 
 bool SameLook(const containers::Container& a, const containers::Container& b) {
@@ -186,13 +196,8 @@ const containers::Container* Find(
 // getContainerForCookieStoreId() finds it among its public containers.
 containers::Container* Listed(std::vector<containers::Container>& list,
                               std::string_view cookie_store_id) {
-  std::optional<std::string> id =
-      ContainerOfFirefoxCookieStore(cookie_store_id);
-  if (!id) {
-    return nullptr;
-  }
   for (containers::Container& container : list) {
-    if (container.id == *id) {
+    if (FirefoxContainerStoreId(container.id) == cookie_store_id) {
       return &container;
     }
   }
@@ -240,7 +245,7 @@ std::map<std::string, std::string> Associations(
 ContextualIdentitiesAPI::ContextualIdentitiesAPI(
     content::BrowserContext* context)
     : profile_(Profile::FromBrowserContext(context)) {
-  firefox_content_scripts::SetHasContainer(&HasContainer);
+  firefox_content_scripts::SetFindContainer(&FindContainer);
   firefox_cookie_stores::SetMarkUsed(&MarkUsed);
   containers::ContainersManager* service = ServiceFor(context);
   if (service) {
@@ -351,10 +356,8 @@ ExtensionFunction::ResponseAction ContextualIdentitiesGetFunction::Run() {
   if (!service) {
     return RespondNow(Error(kIdentitiesDisabled));
   }
-  std::optional<std::string> id =
-      ContainerOfFirefoxCookieStore(cookie_store_id);
   std::optional<containers::Container> container =
-      id ? LiveContainer(service, *id) : std::nullopt;
+      LiveContainer(browser_context(), *service, cookie_store_id);
   if (!container) {
     return RespondNow(Error(base::StrCat({kInvalidIdentity, cookie_store_id})));
   }

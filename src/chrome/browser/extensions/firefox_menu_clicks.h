@@ -24,8 +24,8 @@ class MenuItem;
 // Manifest V3 run the toolbar action as its keyboard shortcut does: its popup
 // opens, or action.onClicked fires when it has none. _execute_page_action
 // runs the page action as its shortcut does (firefox_page_action_buttons.h),
-// and _execute_sidebar_action does nothing until this browser has the
-// sidebar (#86). Returns false for any other item, extension or command: the
+// and _execute_sidebar_action toggles the sidebar (firefox_sidebar_command.h).
+// Returns false for any other item, extension or command: the
 // caller fires onClicked, as Firefox does for a command it doesn't know.
 bool RunFirefoxMenuCommand(const Extension* extension,
                            const MenuItem& item,
@@ -44,7 +44,9 @@ bool RunFirefoxMenuCommand(const Extension* extension,
 // `targetElementId`, for an add-on with Firefox's menus permission, is the
 // ID of the element that a page's menu opened on, which
 // menus.getTargetElement takes (firefox_menu_target.h). Its `bookmarkId`, in
-// a bookmark's menu, is the bookmark's (firefox_bookmark_menus.h).
+// a bookmark's menu, is the bookmark's (firefox_bookmark_menus.h). A menu for
+// a tab or a bookmark that menus.overrideContext() opened has the viewType of
+// its page (firefox_menu_override.h).
 void AddFirefoxClickData(const Extension* extension,
                          content::RenderFrameHost* frame,
                          const content::ContextMenuParams& params,

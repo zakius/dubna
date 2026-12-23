@@ -10,7 +10,6 @@
 #include "base/functional/bind.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/no_destructor.h"
-#include "base/strings/strcat.h"
 #include "base/time/time.h"
 #include "base/values.h"
 #include "components/prefs/pref_service.h"
@@ -63,7 +62,7 @@ std::string StoreIdOf(content::BrowserContext* context,
     return kFirefoxPrivateCookieStore;
   }
   if (content::IsContainersPartition(config)) {
-    return base::StrCat({kFirefoxContainerPrefix, config.partition_name()});
+    return FirefoxContainerStoreId(config.partition_name());
   }
   return kFirefoxDefaultCookieStore;
 }
@@ -119,8 +118,6 @@ network::mojom::CookieManager* ParseStore(content::BrowserContext* context,
   }
   content::BrowserContext* original = client->GetOriginalContext(context);
   content::StoragePartition* partition = nullptr;
-  std::optional<std::string> container =
-      ContainerOfFirefoxCookieStore(store_id);
   if (store_id == kFirefoxDefaultCookieStore) {
     partition = original->GetDefaultStoragePartition();
   } else if (store_id == kFirefoxPrivateCookieStore) {
@@ -141,8 +138,8 @@ network::mojom::CookieManager* ParseStore(content::BrowserContext* context,
     if (off_the_record) {
       partition = off_the_record->GetDefaultStoragePartition();
     }
-  } else if (container &&
-             firefox_content_scripts::HasContainer(original, *container)) {
+  } else if (std::optional<std::string> container =
+                 firefox_content_scripts::FindContainer(original, store_id)) {
     if (g_mark_used) {
       g_mark_used(original, *container);
     }
@@ -209,13 +206,13 @@ Event::WillDispatchCallback ForFirefoxAddOns(
   auto firefox_args = base::MakeRefCounted<EventArgs>(args.Clone());
   base::DictValue& info = firefox_args->data[0].GetDict();
   if (base::DictValue* cookie = info.FindDict("cookie")) {
-    cookie->Set("storeId",
-                container_id.empty()
-                    ? StoreIdOf(context,
-                                content::StoragePartitionConfig::CreateDefault(
-                                    context))
-                    : base::StrCat({kFirefoxContainerPrefix, container_id}));
-    firefox_cookies::AddNullPartitionKey(*cookie);
+    cookie->Set(
+        "storeId",
+        container_id.empty()
+            ? StoreIdOf(context,
+                        content::StoragePartitionConfig::CreateDefault(context))
+            : FirefoxContainerStoreId(container_id));
+    firefox_cookies::WriteFirefoxPartitionKey(*cookie);
   }
   if (change.cause == net::CookieChangeCause::OVERWRITE &&
       change.cookie.IsExpired(base::Time::Now())) {

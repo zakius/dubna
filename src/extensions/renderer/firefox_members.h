@@ -23,19 +23,23 @@ class ScriptContext;
 //   background page calls setAccessLevel(), which Firefox doesn't have.
 // - downloads.open without the downloads.open permission, where Chromium's
 //   call fails.
+// - tabs.captureTab without the <all_urls> permission, and
+//   tabs.captureVisibleTab without it and activeTab, where the calls fail.
 bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
                               std::string_view feature_name);
 
 // Firefox add-ons: a page that the add-on gets a permission in, such as
 // nativeMessaging after permissions.request(), has the permission's functions
-// at once in Firefox. Chromium gives an open page the namespaces of a new
-// permission, but no new members of a namespace the page has used, such as
-// runtime.connectNative.
+// at once in Firefox, and loses them with the permission. Chromium gives an
+// open page the namespaces of a new permission, but changes no members of a
+// namespace the page has used, such as runtime.connectNative.
 //
 // Adds to each namespace in `apis`, the ones a Firefox add-on's
-// `script_context` has used, the members it lacks. `create_api` makes a
-// namespace's object with what is available now.
-void AddNewFirefoxMembers(
+// `script_context` has used, the members it lacks, and removes the functions
+// and settings it no longer has; the same for browser's object of the namespace
+// (firefox_browser_object.h). `create_api` makes a namespace's object with what
+// is available now.
+void UpdateFirefoxMembers(
     ScriptContext& script_context,
     v8::Local<v8::Object> apis,
     base::FunctionRef<v8::Local<v8::Object>(const std::string&)> create_api);

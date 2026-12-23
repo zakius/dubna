@@ -1,0 +1,44 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#include "extensions/renderer/firefox_worker.h"
+
+#include "base/memory/scoped_refptr.h"
+#include "extensions/common/constants.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/firefox_add_on.h"
+#include "extensions/renderer/renderer_extension_registry.h"
+#include "gin/converter.h"
+#include "url/gurl.h"
+#include "v8/include/v8-context.h"
+#include "v8/include/v8-isolate.h"
+#include "v8/include/v8-local-handle.h"
+#include "v8/include/v8-microtask-queue.h"
+#include "v8/include/v8-object.h"
+
+namespace extensions {
+
+bool IsFirefoxAddOnWorker(v8::Local<v8::Context> context) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  v8::Context::Scope context_scope(context);
+  v8::MicrotasksScope microtasks_scope(
+      context, v8::MicrotasksScope::kDoNotRunMicrotasks);
+  // No script has run yet, so `origin` is Blink's own: the add-on's for a
+  // worker of its page, also one from a blob: URL. A worklet has none.
+  v8::Local<v8::Value> origin;
+  if (!context->Global()
+           ->Get(context, gin::StringToSymbol(isolate, "origin"))
+           .ToLocal(&origin) ||
+      !origin->IsString()) {
+    return false;
+  }
+  const GURL url(gin::V8ToString(isolate, origin));
+  if (!url.SchemeIs(kExtensionScheme)) {
+    return false;
+  }
+  scoped_refptr<const Extension> extension =
+      RendererExtensionRegistry::Get()->GetRefCountedExtensionOrAppByURL(url);
+  return extension && IsFirefoxAddOn(*extension);
+}
+
+}  // namespace extensions

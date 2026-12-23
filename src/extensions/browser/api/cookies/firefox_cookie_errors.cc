@@ -47,9 +47,6 @@ constexpr char kInvalidPrefixError[] =
 constexpr char kSameSiteNoneError[] =
     "Cookie “*” rejected because it has the “SameSite=None” "
     "attribute but is missing the “secure” attribute.";
-constexpr char kPartitionedError[] =
-    "Cookie “*” has been rejected because it has the “Partitioned” "
-    "attribute but is missing the “secure” attribute.";
 // ext-cookies.js's, for a cookie's host that isn't valid.
 constexpr char kInvalidDomainError[] = "Invalid domain: \"*\"";
 // ext-cookies.js's, for a URL whose host has no base domain.
@@ -134,11 +131,6 @@ std::string Rejected(const api::cookies::Set::Params::Details& details,
   if (status.HasExclusionReason(
           ExclusionReason::EXCLUDE_SAMESITE_NONE_INSECURE)) {
     return ErrorUtils::FormatErrorMessage(kSameSiteNoneError, name);
-  }
-  // Firefox's cookie service asks this of a page's cookie, not of an add-on's;
-  // Chromium's stores no partitioned cookie without it.
-  if (status.HasExclusionReason(ExclusionReason::EXCLUDE_INVALID_PARTITIONED)) {
-    return ErrorUtils::FormatErrorMessage(kPartitionedError, name);
   }
   return ErrorUtils::FormatErrorMessage(kChromiumError, name);
 }

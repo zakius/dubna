@@ -8,14 +8,20 @@
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/mojom/view_type.mojom.h"
 #include "extensions/renderer/extension_frame_helper.h"
+#include "third_party/blink/public/web/web_document.h"
 #include "third_party/blink/public/web/web_firefox_popup_width.h"
 #include "third_party/blink/public/web/web_local_frame.h"
+#include "url/gurl.h"
 
 namespace extensions {
 
 void MaybeUseFirefoxPopupWidth(blink::WebLocalFrame* frame,
                                const Extension* extension) {
-  if (!extension || !IsFirefoxAddOn(*extension) || frame->Parent()) {
+  // Only a Firefox add-on's popup shows a web page, which has no extension.
+  const bool is_firefox_popup =
+      extension ? IsFirefoxAddOn(*extension)
+                : GURL(frame->GetDocument().Url()).SchemeIsHTTPOrHTTPS();
+  if (!is_firefox_popup || frame->Parent()) {
     return;
   }
   content::RenderFrame* render_frame =

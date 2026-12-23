@@ -44,6 +44,13 @@ bool IsFirefoxAddOn(const base::DictValue& manifest,
 // manifest before an Extension exists.
 bool IsFirefoxAddOnManifest(const base::DictValue& manifest);
 
+// Whether `extension` has webRequest.filterResponseData(): a Firefox add-on, or
+// the uBlock Origin that is part of the browser (dubna#90). That one is
+// Chromium's build of uBO, whose filters of pages and responses work wherever
+// it finds the function. Its ID alone doesn't make an extension the browser's
+// own: anyone can load a folder with uBO's public key in its manifest.
+bool HasFirefoxResponseFilters(const Extension& extension);
+
 }  // namespace extensions
 
 #endif  // EXTENSIONS_COMMON_FIREFOX_ADD_ON_H_

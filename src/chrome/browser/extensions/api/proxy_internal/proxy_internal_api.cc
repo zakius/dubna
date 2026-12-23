@@ -8,26 +8,35 @@
 #include <optional>
 #include <utility>
 
+#include "base/functional/bind.h"
 #include "base/no_destructor.h"
+#include "base/numerics/safe_conversions.h"
+#include "base/one_shot_event.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
-#include "base/strings/strcat.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "content/public/browser/browser_context.h"
+#include "extensions/browser/api/web_request/firefox_proxy_request.h"
 #include "extensions/browser/event_router_factory.h"
 #include "extensions/browser/extension_event_histogram_value.h"
-#include "extensions/browser/extension_registry.h"
+#include "extensions/browser/extension_host.h"
+#include "extensions/browser/extension_prefs.h"
+#include "extensions/browser/extension_prefs_factory.h"
 #include "extensions/browser/extension_registry_factory.h"
+#include "extensions/browser/extension_system.h"
 #include "extensions/browser/extension_util.h"
 #include "extensions/browser/extensions_browser_client.h"
 #include "extensions/common/event_args.h"
 #include "extensions/common/extension.h"
-#include "extensions/common/firefox_cookie_store.h"
+#include "extensions/common/manifest_handlers/background_info.h"
+#include "extensions/common/mojom/event_dispatcher.mojom.h"
+#include "extensions/common/mojom/view_type.mojom.h"
 #include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "extensions/common/url_pattern.h"
-#include "net/base/firefox_proxy_authorization.h"
+#include "net/base/firefox_proxy_options.h"
 #include "net/base/host_port_pair.h"
 #include "net/base/proxy_chain.h"
 #include "net/base/proxy_server.h"
@@ -41,19 +50,32 @@ namespace {
 constexpr char kOnRequest[] = "proxy.onRequest";
 constexpr char kOnError[] = "proxy.onError";
 
+// In an add-on's preferences: it listened to proxy.onRequest.
+constexpr char kListenedPref[] = "firefox_proxy_on_request";
+
 // How long an add-on may take to answer before the next one is asked. Firefox
 // waits for ever; here a request whose event never reaches the add-on would
 // hang.
 constexpr base::TimeDelta kAnswerTimeout = base::Seconds(20);
 
+// How long requests may wait for the background pages of the add-ons to load
+// after the browser starts. A page whose own request holds its load up would
+// wait for itself.
+constexpr base::TimeDelta kStartTimeout = base::Seconds(20);
+
 // Firefox asks the add-ons once for each request, where the browser may
 // resolve a request's proxy twice: the first request after an add-on started
 // listening was asked twice, 1 ms apart, with one resolution in the NetLog,
-// and a preconnect looks its proxy up before its connection resolves it. So
-// an ask for a URL whose ask is still waiting for the add-ons takes its
-// answer (FirefoxProxyRequests::Ask()), and so does one that comes this soon
-// after the ask for it started.
+// a preconnect looks its proxy up before its connection resolves it, and a
+// CORS preflight has its request's key. So an ask for a request whose ask is
+// still waiting for the add-ons takes its answer (FirefoxProxyRequests::Ask()),
+// and so does one that comes this soon after the ask for it started. Requests
+// without a key are the same when their URLs are.
 constexpr base::TimeDelta kSameRequest = base::Milliseconds(50);
+
+// Firefox's failoverTimeout for a proxy without one (PROXY_TIMEOUT_SEC in
+// ProxyChannelFilter.sys.mjs).
+constexpr uint32_t kFailoverSeconds = 10;
 
 // Firefox's port as parseInt() reads it: a number, or a string's leading
 // digits.
@@ -116,7 +138,9 @@ std::string Invalid(std::string_view what, const base::Value* value) {
 
 // What Firefox's ProxyInfoData checks after a proxy's type, host and port, in
 // its order: its message for the first member it refuses, or an empty string.
-// `type` is the proxy's, in lower case.
+// `type` is the proxy's, in lower case. Text over our limits
+// (firefox_proxy_options.h) gets the message too; with a login that long,
+// Firefox's connection to the proxy fails.
 std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
   const bool masque = type == "masque";
   const bool socks = type == "socks" || type == "socks4";
@@ -132,7 +156,9 @@ std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
   }
 
   const base::Value* username = dict.Find("username");
-  if (username && !username->is_string()) {
+  if (username &&
+      (!username->is_string() ||
+       (socks && username->GetString().size() > net::kMaxFirefoxProxyLogin))) {
     return Invalid("proxy server username", username);
   }
   if (username && masque) {
@@ -140,7 +166,9 @@ std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
   }
 
   const base::Value* password = dict.Find("password");
-  if (password && !password->is_string()) {
+  if (password &&
+      (!password->is_string() ||
+       (socks && password->GetString().size() > net::kMaxFirefoxProxyLogin))) {
     return Invalid("proxy server password", password);
   }
   if (password && masque) {
@@ -165,6 +193,7 @@ std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
   if (const base::Value* header = dict.Find("proxyAuthorizationHeader")) {
     // A line break would add headers of the add-on's to the request.
     if (!header->is_string() ||
+        header->GetString().size() > net::kMaxFirefoxProxyText ||
         !net::HttpUtil::IsValidHeaderValue(header->GetString())) {
       return Invalid("proxy server authorization header", header);
     }
@@ -175,16 +204,47 @@ std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
   }
 
   const base::Value* isolation_key = dict.Find("connectionIsolationKey");
-  if (isolation_key && !isolation_key->is_string()) {
+  if (isolation_key &&
+      (!isolation_key->is_string() ||
+       isolation_key->GetString().size() > net::kMaxFirefoxProxyText)) {
     return Invalid("proxy connection isolation key", isolation_key);
   }
   return std::string();
 }
 
-// One of Firefox's ProxyInfo, as its ProxyInfoData checks it, with its
-// messages. Of what CheckOptions() reads, only proxyAuthorizationHeader is
-// followed: Chromium's SOCKS 5 client can't log in.
+// The options in `dict`, which CheckOptions() took, for a proxy of `scheme`
+// that the add-on `add_on` chose.
+// As in Firefox, an HTTP or HTTPS proxy gets no username or password. A SOCKS 5
+// proxy looks up the host whatever proxyDNS says, where Firefox's own DNS does
+// it unless proxyDNS is true. That is on purpose: the local network then sees
+// no DNS query for what goes through the proxy.
+net::FirefoxProxyOptions ReadOptions(const base::DictValue& dict,
+                                     net::ProxyServer::Scheme scheme,
+                                     const ExtensionId& add_on) {
+  auto text = [&dict](std::string_view name) {
+    const std::string* value = dict.FindString(name);
+    return value ? *value : std::string();
+  };
+  net::FirefoxProxyOptions options;
+  options.add_on = add_on;
+  options.authorization = text("proxyAuthorizationHeader");
+  options.isolation_key = text("connectionIsolationKey");
+  if (scheme == net::ProxyServer::SCHEME_SOCKS4 ||
+      scheme == net::ProxyServer::SCHEME_SOCKS5) {
+    options.username = text("username");
+    options.password = text("password");
+  }
+  options.socks4_remote_dns = scheme == net::ProxyServer::SCHEME_SOCKS4 &&
+                              dict.FindBool("proxyDNS").value_or(false);
+  options.failover_seconds = base::saturated_cast<uint32_t>(
+      dict.FindDouble("failoverTimeout").value_or(kFailoverSeconds));
+  return options;
+}
+
+// One of Firefox's ProxyInfo in an answer of `add_on`, as its ProxyInfoData
+// checks it, with its messages.
 std::optional<net::ProxyChain> ReadProxy(const base::Value& value,
+                                         const ExtensionId& add_on,
                                          std::string* error) {
   const base::DictValue* dict = value.GetIfDict();
   if (!dict) {
@@ -247,14 +307,11 @@ std::optional<net::ProxyChain> ReadProxy(const base::Value& value,
     *error = Invalid("proxy server host", host_value);
     return std::nullopt;
   }
-  const std::string* header = dict->FindString("proxyAuthorizationHeader");
-  if (header && !header->empty()) {
-    return net::ProxyChainWithFirefoxAuthorization(server, *header);
-  }
-  return net::ProxyChain(std::move(server));
+  return net::ProxyChainWithFirefoxOptions(server,
+                                           ReadOptions(*dict, scheme, add_on));
 }
 
-// Applies a listener's answer to `current`, the proxies decided so far, as
+// Applies the answer of `add_on` to `current`, the proxies decided so far, as
 // Firefox's createProxyInfoFromData() does: null is a direct connection; else
 // the answer's proxies in turn, one ProxyInfo or a list of them, up to a
 // null, which ends them. A direct one hands over to what was decided before,
@@ -264,6 +321,7 @@ std::optional<net::ProxyChain> ReadProxy(const base::Value& value,
 // with Firefox's message in `error`, for an answer it refuses, which changes
 // nothing.
 bool ApplyAnswer(const base::Value& answer,
+                 const ExtensionId& add_on,
                  net::ProxyList& current,
                  std::string* error) {
   net::ProxyList proxies;
@@ -280,15 +338,15 @@ bool ApplyAnswer(const base::Value& answer,
     single.Append(answer.Clone());
     items = &single;
   }
-  const bool decided =
-      !current.IsEmpty() && !(current.size() == 1 && current.First().is_direct());
+  const bool decided = !current.IsEmpty() &&
+                       !(current.size() == 1 && current.First().is_direct());
   bool hand_over = true;
   for (const base::Value& item : *items) {
     if (item.is_none()) {
       hand_over = false;
       break;
     }
-    std::optional<net::ProxyChain> chain = ReadProxy(item, error);
+    std::optional<net::ProxyChain> chain = ReadProxy(item, add_on, error);
     if (!chain) {
       return false;
     }
@@ -340,31 +398,56 @@ bool MaySee(const Extension& extension, const GURL& url) {
 
 }  // namespace
 
+FirefoxProxyRequests::Resolution::Resolution() = default;
+FirefoxProxyRequests::Resolution::Resolution(Resolution&&) = default;
+FirefoxProxyRequests::Resolution& FirefoxProxyRequests::Resolution::operator=(
+    Resolution&&) = default;
+FirefoxProxyRequests::Resolution::~Resolution() = default;
+
 struct FirefoxProxyRequests::Request {
-  GURL url;
+  Resolution resolution;
   bool incognito = false;
-  net::ProxyList own;
   base::TimeTicks started;
+  // What proxy.onRequest tells of it, read once: the request may be gone when
+  // a later add-on is asked.
+  FirefoxProxyRequest told;
   // The add-ons still to ask, the one asked now, and the proxies decided so
   // far, at first the browser's own.
   std::vector<ExtensionId> left;
   ExtensionId asked;
+  // For an add-on that is starting: none was asked yet.
+  bool waiting = false;
   net::ProxyList proxies;
   // Each waits for the proxies decided, kSameRequest's too.
   std::vector<Answer> answers;
   base::OneShotTimer timeout;
 
-  bool Same(const GURL& other_url,
-            bool other_incognito,
-            const net::ProxyList& other_own) const {
-    return url == other_url && incognito == other_incognito &&
-           own.Equals(other_own);
+  bool Same(const Resolution& other, bool other_incognito) const {
+    return resolution.url == other.url && resolution.key == other.key &&
+           resolution.cookie_store_id == other.cookie_store_id &&
+           resolution.own.Equals(other.own) && incognito == other_incognito;
   }
 };
 
 FirefoxProxyRequests::FirefoxProxyRequests(content::BrowserContext* context)
     : context_(context) {
   EventRouter::Get(context)->RegisterObserver(this, kOnRequest);
+  ExtensionPrefs* prefs = ExtensionPrefs::Get(context);
+  for (const ExtensionId& id : prefs->GetExtensions()) {
+    bool listened = false;
+    if (prefs->ReadPrefAsBoolean(id, kListenedPref, &listened) && listened &&
+        !prefs->IsExtensionDisabled(id)) {
+      starting_.insert(id);
+    }
+  }
+  if (starting_.empty()) {
+    return;
+  }
+  registry_observation_.Observe(ExtensionRegistry::Get(context));
+  host_observation_.Observe(ExtensionHostRegistry::Get(context));
+  ExtensionSystem::Get(context)->ready().Post(
+      FROM_HERE, base::BindOnce(&FirefoxProxyRequests::OnExtensionsReady,
+                                weak_factory_.GetWeakPtr()));
 }
 
 FirefoxProxyRequests::~FirefoxProxyRequests() = default;
@@ -385,12 +468,24 @@ FirefoxProxyRequests* FirefoxProxyRequests::Get(
 
 void FirefoxProxyRequests::Shutdown() {
   EventRouter::Get(context_)->UnregisterObserver(this);
+  registry_observation_.Reset();
+  host_observation_.Reset();
+  weak_factory_.InvalidateWeakPtrs();
+  starting_timeout_.Stop();
   while (!requests_.empty()) {
     Finish(requests_.begin()->first);
   }
 }
 
 void FirefoxProxyRequests::OnListenerAdded(const EventListenerInfo& details) {
+  ExtensionPrefs* prefs = ExtensionPrefs::Get(context_);
+  bool listened = false;
+  if (!prefs->ReadPrefAsBoolean(details.extension_id, kListenedPref,
+                                &listened) ||
+      !listened) {
+    prefs->UpdateExtensionPref(details.extension_id, kListenedPref,
+                               base::Value(true));
+  }
   listening_changed_.Notify();
 }
 
@@ -398,8 +493,87 @@ void FirefoxProxyRequests::OnListenerRemoved(const EventListenerInfo& details) {
   listening_changed_.Notify();
 }
 
+void FirefoxProxyRequests::OnExtensionUnloaded(content::BrowserContext* context,
+                                               const Extension* extension,
+                                               UnloadedExtensionReason reason) {
+  if (starting_.contains(extension->id())) {
+    Started({extension->id()});
+  }
+}
+
+void FirefoxProxyRequests::OnExtensionHostCompletedFirstLoad(
+    content::BrowserContext* context,
+    ExtensionHost* host) {
+  const ExtensionId id = host->extension_id();
+  if (host->extension_host_type() !=
+          mojom::ViewType::kExtensionBackgroundPage ||
+      !starting_.contains(id)) {
+    return;
+  }
+  // As in Firefox, a listener that the page doesn't add while it loads is
+  // forgotten. One that it adds later is remembered again.
+  if (!EventRouter::Get(context_)->ExtensionHasEventListener(id, kOnRequest)) {
+    ExtensionPrefs::Get(context_)->UpdateExtensionPref(id, kListenedPref,
+                                                       std::nullopt);
+  }
+  Started({id});
+}
+
+void FirefoxProxyRequests::OnExtensionsReady() {
+  // An event page's listeners are there already, and an event starts it.
+  const ExtensionSet& enabled =
+      ExtensionRegistry::Get(context_)->enabled_extensions();
+  std::set<ExtensionId> started;
+  for (const ExtensionId& id : starting_) {
+    const Extension* extension = enabled.GetByID(id);
+    if (!extension || !BackgroundInfo::HasPersistentBackgroundPage(extension)) {
+      started.insert(id);
+    }
+  }
+  Started(started);
+}
+
+void FirefoxProxyRequests::Started(const std::set<ExtensionId>& ids) {
+  std::erase_if(starting_,
+                [&ids](const ExtensionId& id) { return ids.contains(id); });
+  if (starting_.empty()) {
+    starting_timeout_.Stop();
+  }
+  listening_changed_.Notify();
+  std::vector<int> waiting;
+  for (const auto& [request_id, request] : requests_) {
+    if (request->waiting && !MustWait(*request)) {
+      waiting.push_back(request_id);
+    }
+  }
+  // An answer may end other requests, or ask for more.
+  for (int request_id : waiting) {
+    if (requests_.contains(request_id)) {
+      AskListeners(request_id);
+    }
+  }
+}
+
+bool FirefoxProxyRequests::MustWait(const Request& request) const {
+  const bool ready = ExtensionSystem::Get(context_)->is_ready();
+  const ExtensionSet& enabled =
+      ExtensionRegistry::Get(context_)->enabled_extensions();
+  return std::ranges::any_of(starting_, [&](const ExtensionId& id) {
+    if (request.incognito && !util::IsIncognitoEnabled(id, context_)) {
+      return false;
+    }
+    const Extension* extension = enabled.GetByID(id);
+    // Until all are loaded, one that isn't there may still come.
+    return extension ? MaySee(*extension, request.resolution.url) : !ready;
+  });
+}
+
 bool FirefoxProxyRequests::Listening(content::BrowserContext* context) const {
-  return !Listeners(context, GURL()).empty();
+  const bool incognito = context->IsOffTheRecord();
+  return !Listeners(incognito, GURL()).empty() ||
+         std::ranges::any_of(starting_, [&](const ExtensionId& id) {
+           return !incognito || util::IsIncognitoEnabled(id, context_);
+         });
 }
 
 base::CallbackListSubscription FirefoxProxyRequests::OnListeningChanged(
@@ -408,7 +582,7 @@ base::CallbackListSubscription FirefoxProxyRequests::OnListeningChanged(
 }
 
 std::vector<ExtensionId> FirefoxProxyRequests::Listeners(
-    content::BrowserContext* context,
+    bool incognito,
     const GURL& url) const {
   std::vector<ExtensionId> ids;
   const ExtensionSet& enabled =
@@ -421,7 +595,7 @@ std::vector<ExtensionId> FirefoxProxyRequests::Listeners(
     if (!extension || std::ranges::find(ids, id) != ids.end()) {
       continue;
     }
-    if (context->IsOffTheRecord() && !util::IsIncognitoEnabled(id, context)) {
+    if (incognito && !util::IsIncognitoEnabled(id, context_)) {
       continue;
     }
     // As in Firefox, an add-on sees the requests to its host permissions.
@@ -434,12 +608,11 @@ std::vector<ExtensionId> FirefoxProxyRequests::Listeners(
 }
 
 void FirefoxProxyRequests::Ask(content::BrowserContext* context,
-                               const GURL& url,
-                               net::ProxyList own,
+                               Resolution resolution,
                                Answer answer) {
   const bool incognito = context->IsOffTheRecord();
   for (auto& [id, request] : requests_) {
-    if (request->Same(url, incognito, own)) {
+    if (request->Same(resolution, incognito)) {
       request->answers.push_back(std::move(answer));
       return;
     }
@@ -449,21 +622,49 @@ void FirefoxProxyRequests::Ask(content::BrowserContext* context,
     return now - request->started >= kSameRequest;
   });
   for (const std::unique_ptr<Request>& request : answered_) {
-    if (request->Same(url, incognito, own)) {
+    if (request->Same(resolution, incognito)) {
       std::move(answer).Run(request->proxies);
       return;
     }
   }
   int request_id = next_request_id_++;
   auto request = std::make_unique<Request>();
-  request->url = url;
   request->incognito = incognito;
-  request->own = own;
-  request->started = now;
-  request->proxies = std::move(own);
-  request->left = Listeners(context, url);
+  request->told =
+      GetFirefoxProxyRequest(context, resolution.key, resolution.url);
+  request->told.details.Set("incognito", incognito);
+  request->told.details.Set("cookieStoreId", resolution.cookie_store_id);
+  // A known request has webRequest's ID, so that an add-on can tell which
+  // events are of one request. Another's must not look like one of those.
+  if (!request->told.details.contains("requestId")) {
+    request->told.details.Set(
+        "requestId",
+        base::StrCat({"proxy-", base::NumberToString(request_id)}));
+  }
+  request->proxies = resolution.own;
+  request->resolution = std::move(resolution);
   request->answers.push_back(std::move(answer));
+  request->waiting = MustWait(*request);
+  const bool waiting = request->waiting;
   requests_[request_id] = std::move(request);
+  if (!waiting) {
+    AskListeners(request_id);
+  } else if (!starting_timeout_.IsRunning()) {
+    starting_timeout_.Start(
+        FROM_HERE, kStartTimeout,
+        base::BindOnce(
+            [](FirefoxProxyRequests* self) {
+              self->Started(std::set<ExtensionId>(self->starting_));
+            },
+            base::Unretained(this)));
+  }
+}
+
+void FirefoxProxyRequests::AskListeners(int request_id) {
+  Request& request = *requests_[request_id];
+  request.waiting = false;
+  request.started = base::TimeTicks::Now();
+  request.left = Listeners(request.incognito, request.resolution.url);
   AskNext(request_id);
 }
 
@@ -475,36 +676,20 @@ void FirefoxProxyRequests::AskNext(int request_id) {
   }
   request.asked = request.left.front();
   request.left.erase(request.left.begin());
-  request.timeout.Start(
-      FROM_HERE, kAnswerTimeout,
-      base::BindOnce(&FirefoxProxyRequests::AskNext, base::Unretained(this),
-                     request_id));
-  // Firefox's details of the request, as far as the proxy resolution knows
-  // them: the URL (of an https: one only the origin), and no tab or type.
+  request.timeout.Start(FROM_HERE, kAnswerTimeout,
+                        base::BindOnce(&FirefoxProxyRequests::AskNext,
+                                       base::Unretained(this), request_id));
   base::ListValue args;
   args.Append(request_id);
-  args.Append(
-      base::DictValue()
-          .Set("requestId", base::NumberToString(request_id))
-          .Set("url", request.url.spec())
-          .Set("type", "other")
-          .Set("tabId", -1)
-          .Set("frameId", -1)
-          .Set("parentFrameId", -1)
-          .Set("timeStamp",
-               base::Time::Now().InMillisecondsFSinceUnixEpoch())
-          .Set("incognito", request.incognito)
-          .Set("thirdParty", false)
-          .Set("fromCache", false)
-          .Set("cookieStoreId", request.incognito ? kFirefoxPrivateCookieStore
-                                                  : kFirefoxDefaultCookieStore));
+  args.Append(request.told.details.Clone());
   // A stub histogram value, as theme.onUpdated's: one of our own could clash
   // with the upstreams' additions to that enum, and UNKNOWN fails a DCHECK.
-  EventRouter::Get(context_)->DispatchEventToExtension(
-      request.asked,
-      std::make_unique<Event>(
-          events::FOR_TEST, kOnRequest,
-          base::MakeRefCounted<EventArgs>(std::move(args))));
+  auto event =
+      std::make_unique<Event>(events::FOR_TEST, kOnRequest,
+                              base::MakeRefCounted<EventArgs>(std::move(args)));
+  event->filter_info->firefox_request_window_id = request.told.window_id;
+  EventRouter::Get(context_)->DispatchEventToExtension(request.asked,
+                                                       std::move(event));
 }
 
 void FirefoxProxyRequests::OnAnswer(const ExtensionId& extension_id,
@@ -523,7 +708,7 @@ void FirefoxProxyRequests::OnAnswer(const ExtensionId& extension_id,
   }
   for (const base::Value& answer : answers) {
     std::string message;
-    if (!ApplyAnswer(answer, request.proxies, &message)) {
+    if (!ApplyAnswer(answer, extension_id, request.proxies, &message)) {
       DispatchError(extension_id, message);
     }
   }
@@ -548,10 +733,9 @@ void FirefoxProxyRequests::DispatchError(const ExtensionId& extension_id,
   base::ListValue args;
   args.Append(base::DictValue().Set("message", message));
   EventRouter::Get(context_)->DispatchEventToExtension(
-      extension_id,
-      std::make_unique<Event>(
-          events::FOR_TEST, kOnError,
-          base::MakeRefCounted<EventArgs>(std::move(args))));
+      extension_id, std::make_unique<Event>(
+                        events::FOR_TEST, kOnError,
+                        base::MakeRefCounted<EventArgs>(std::move(args))));
 }
 
 template <>
@@ -559,6 +743,8 @@ void BrowserContextKeyedAPIFactory<
     FirefoxProxyRequests>::DeclareFactoryDependencies() {
   DependsOn(ExtensionsBrowserClient::Get()->GetExtensionSystemFactory());
   DependsOn(EventRouterFactory::GetInstance());
+  DependsOn(ExtensionHostRegistry::GetFactory());
+  DependsOn(ExtensionPrefsFactory::GetInstance());
   DependsOn(ExtensionRegistryFactory::GetInstance());
 }
 
@@ -572,8 +758,8 @@ ExtensionFunction::ResponseAction ProxyInternalReportResultFunction::Run() {
   }
   if (FirefoxProxyRequests* requests =
           FirefoxProxyRequests::Get(browser_context())) {
-    requests->OnAnswer(extension_id(), args()[0].GetInt(),
-                       args()[1].GetList(), errors);
+    requests->OnAnswer(extension_id(), args()[0].GetInt(), args()[1].GetList(),
+                       errors);
   }
   return RespondNow(NoArguments());
 }

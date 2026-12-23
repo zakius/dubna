@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 """site.py's release notes without the network: notes become escaped paragraphs and
 lists, a feed is valid RSS that links each release to its card, a Chromium update's
-security line, and the releases releases.html keeps."""
+security line, the releases releases.html keeps, and add-on-score.html's numbers."""
 import datetime
 import importlib.util
 import tempfile
@@ -86,6 +86,60 @@ class SiteTest(unittest.TestCase):
         tennessine = [{'b': 'ts', 'tag': 'v158.0.8127.92-1'}]
         kept = shown(newest + tennessine + updates, 158)
         self.assertEqual(kept, newest[:50] + tennessine + updates[:1])
+
+    def test_missing_apis(self):
+        ranking = """## Manifest keys
+| `container` | 1 | shortcuts |
+| `user_scripts` | 1 | tampermonkey |
+## Permissions
+| `menus` | 46 | ublock-origin, and 45 more |
+| `pkcs11` | 1 | belgium-eid |
+## APIs
+| `tabs.hide` | 7 | sidebery |
+| `tabs.printPreview` | 3 | gesturefy |
+| `tabs.queryAsync` | 2 | wikibuy |
+| `windows.onUpdated` | 1 | tile-tabs-we |
+| `pkcs11` | 2 | belgium-eid, other |
+"""
+        files = {'_api_features': '"menus": {', 'tabs': '"name": "hide"'}
+        issues = [{'title': f'Firefox add-ons: {t}'} for t in (
+            'menus and tabs.hide', "proxy.onRequest's tab and container", 'the pkcs11 API',
+            'the user_scripts manifest key', 'tabs.print, printPreview and saveAsPDF',
+            'theme.onUpdated for incognito windows')]
+        rows, others = site_py.missing_apis(ranking, files, issues)
+        self.assertEqual([(r['name'], r['kinds'], r['count'], r['which']) for r in rows],
+                         [('tabs.printPreview', ['API'], 3, 'gesturefy'),
+                          ('pkcs11', ['permission', 'API'], 2, 'belgium-eid, other'),
+                          ('user_scripts', ['manifest key'], 1, 'tampermonkey')])
+        self.assertEqual(others, 3)
+
+    def test_dubna_api_files(self):
+        """What dubna has is read from its own src/ and patches/."""
+        files = site_py.dubna_api_files()
+        for kind, name in (('APIs', 'find'), ('APIs', 'webRequest.filterResponseData'),
+                           ('APIs', 'contextualIdentities.getSupportedIcons'),
+                           ('Permissions', 'menus'), ('Permissions', 'tabHide')):
+            self.assertTrue(site_py.dubna_has(kind, name, files), name)
+        self.assertFalse(site_py.dubna_has('APIs', 'tabs.queryAsync', files))
+
+    def test_score(self):
+        def score(day, levels, addons):
+            return (f'c{day}', datetime.datetime(2026, 11, day, tzinfo=datetime.timezone.utc),
+                    {'date': f'2026-11-{day}', 'browser': 'oganesson 1 (Chromium 1)',
+                     'levels': levels, 'addons': {str(i): {'level': l} for i, l in enumerate(addons)}})
+        # The first score is from before L3 was measured.
+        page = site_py.corpus_section([
+            score(14, {'L0': 3, 'L1': 2, 'L2': 1}, ['L0', 'L1', 'L2']),
+            score(16, {'L0': 4, 'L1': 4, 'L2': 3, 'L3': 2}, ['L1', 'L2', 'L3', 'L3'])])
+        self.assertIn('4 add-ons, measured on oganesson 1, 16 Nov 2026', page)
+        cells = lambda level: page.split(f'<th scope="row">{level}<')[1].split('</tr>')[0]
+        self.assertIn('<td>4</td><td>1</td>', cells('L1'))
+        self.assertIn('<td>2</td><td>2</td>', cells('L3'))
+        self.assertIn('14 Nov 2026: L0 3, L1 2, L2 1</title>', page)
+        self.assertIn('commit/c14">14 Nov 2026</a></th><td>3</td><td>2</td><td>1</td><td>–</td>', page)
+        svg = ET.fromstring(page[page.index('<svg'):page.index('</svg>') + 6])
+        points = {line.get('class'): len(line.get('points').split()) for line in svg.iter('polyline')}
+        self.assertEqual(points, {'k0': 2, 'k1': 2, 'k2': 2, 'k3': 1})
 
 
 if __name__ == '__main__':

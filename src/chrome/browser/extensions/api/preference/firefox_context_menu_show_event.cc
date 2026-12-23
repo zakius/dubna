@@ -3,9 +3,9 @@
 
 #include "chrome/browser/extensions/api/preference/firefox_context_menu_show_event.h"
 
-#include "base/json/json_writer.h"
 #include "base/values.h"
 #include "build/build_config.h"
+#include "chrome/browser/extensions/api/preference/firefox_setting_error.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/pref_service.h"
@@ -39,10 +39,7 @@ FirefoxContextMenuShowEventTransformer::ExtensionToBrowserPref(
   if (value && *value == kMouseDown) {
     return base::Value(false);
   }
-  // Firefox's error.
-  std::string shown =
-      value ? *value : base::WriteJson(extension_pref).value_or("");
-  error = shown + " is not a valid value for contextMenuShowEvent.";
+  error = FirefoxInvalidValueError(&extension_pref, "contextMenuShowEvent");
   return std::nullopt;
 }
 

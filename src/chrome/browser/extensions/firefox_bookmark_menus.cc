@@ -25,21 +25,6 @@ namespace {
 // properties for the embedder.
 constexpr char kBookmarkIdProperty[] = "firefox_bookmark_id";
 
-// A Firefox add-on's item in the bookmark context. Firefox shows it only for
-// an add-on with the bookmarks permission. Only a Firefox add-on can create
-// such an item: the context is Firefox's.
-bool IsBookmarkItem(content::BrowserContext* context, const MenuItem* item) {
-  if (!item->firefox_add_on() ||
-      !item->contexts().Contains(MenuItem::FIREFOX_BOOKMARK)) {
-    return false;
-  }
-  const Extension* extension =
-      ExtensionRegistry::Get(context)->enabled_extensions().GetByID(
-          item->extension_id());
-  return extension && extension->permissions_data()->HasAPIPermission(
-                          mojom::APIPermissionID::kBookmark);
-}
-
 // `node`'s ID as the bookmarks API gives it to a Firefox add-on.
 std::string FirefoxBookmarkId(content::BrowserContext* context,
                               const bookmarks::BookmarkNode& node) {
@@ -54,18 +39,28 @@ std::string FirefoxBookmarkId(content::BrowserContext* context,
 
 }  // namespace
 
+bool IsFirefoxBookmarkItem(content::BrowserContext* context,
+                           const MenuItem* item) {
+  if (!item->firefox_add_on() ||
+      !item->contexts().Contains(MenuItem::FIREFOX_BOOKMARK)) {
+    return false;
+  }
+  const Extension* extension =
+      ExtensionRegistry::Get(context)->enabled_extensions().GetByID(
+          item->extension_id());
+  return extension && extension->permissions_data()->HasAPIPermission(
+                          mojom::APIPermissionID::kBookmark);
+}
+
 FirefoxBookmarkMenu::FirefoxBookmarkMenu(content::BrowserContext* context,
                                          ui::SimpleMenuModel* model,
                                          const bookmarks::BookmarkNode& node)
     : bookmark_id_(FirefoxBookmarkId(context, node)),
-      // Without a tab, an item with URL patterns matches nothing.
       matcher_(context,
                this,
                model,
-               WithFirefoxDocumentUrl(
-                   base::BindRepeating(&IsBookmarkItem,
-                                       base::Unretained(context)),
-                   /*tab=*/nullptr)) {
+               base::BindRepeating(&IsFirefoxBookmarkItem,
+                                   base::Unretained(context))) {
   // A unit test's profile has no MenuManager.
   if (!MenuManager::Get(context)) {
     return;
@@ -107,9 +102,14 @@ void FirefoxBookmarkMenu::ExecuteCommand(int command_id, int event_flags) {
   // No tab, no frame and no page: onClicked gets the bookmarkId alone
   // (AddFirefoxClickData(), FirefoxClickWithoutTab()), and no activeTab.
   content::ContextMenuParams params;
-  params.properties[kBookmarkIdProperty] = bookmark_id_;
+  SetFirefoxBookmarkClickId(bookmark_id_, params);
   matcher_.ExecuteCommand(command_id, /*web_contents=*/nullptr,
                           /*render_frame_host=*/nullptr, params, event_flags);
+}
+
+void SetFirefoxBookmarkClickId(const std::string& bookmark_id,
+                               content::ContextMenuParams& params) {
+  params.properties[kBookmarkIdProperty] = bookmark_id;
 }
 
 std::string FirefoxBookmarkClickId(const content::ContextMenuParams& params) {

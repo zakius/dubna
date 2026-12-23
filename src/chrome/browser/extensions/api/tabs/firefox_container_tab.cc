@@ -82,8 +82,9 @@ base::expected<std::string, std::string> FirefoxContainerForNewTabs(
   }
   // Not a container the user deleted, whose storage waits for the next
   // start: add-ons no longer see it.
-  std::optional<std::string> id = ContainerOfFirefoxCookieStore(cookie_store_id);
-  if (!id || !firefox_content_scripts::HasContainer(profile, *id)) {
+  std::optional<std::string> id =
+      firefox_content_scripts::FindContainer(profile, cookie_store_id);
+  if (!id) {
     return base::unexpected(
         base::StrCat({"No cookie store exists with ID ", cookie_store_id}));
   }

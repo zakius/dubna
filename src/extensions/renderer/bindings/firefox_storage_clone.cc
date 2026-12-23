@@ -1,0 +1,319 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#include "extensions/renderer/bindings/firefox_storage_clone.h"
+
+#include <stdint.h>
+
+#include <cmath>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "base/base64.h"
+#include "base/compiler_specific.h"
+#include "base/containers/heap_array.h"
+#include "base/containers/span.h"
+#include "base/memory/free_deleter.h"
+#include "base/strings/string_util.h"
+#include "extensions/common/firefox_storage_clone.h"
+#include "extensions/renderer/bindings/firefox_schema_view.h"
+#include "gin/converter.h"
+#include "v8/include/v8-container.h"
+#include "v8/include/v8-context.h"
+#include "v8/include/v8-exception.h"
+#include "v8/include/v8-isolate.h"
+#include "v8/include/v8-microtask-queue.h"
+#include "v8/include/v8-object.h"
+#include "v8/include/v8-primitive.h"
+#include "v8/include/v8-value-serializer.h"
+
+namespace extensions {
+
+namespace {
+
+// How deep a value may nest and stay JSON, the bindings' own limit
+// (v8_value_converter_impl.cc). JSON files and IPC take about twice that.
+constexpr int kMaxJsonLevels = 100;
+
+using CloneBytes = base::HeapArray<uint8_t, base::FreeDeleter>;
+
+// Without a delegate, V8 takes a DOM object for a plain one and writes {}.
+// The default WriteHostObject() refuses it.
+class CloneDelegate : public v8::ValueSerializer::Delegate {
+ public:
+  void ThrowDataCloneError(v8::Local<v8::String> message) override {
+    v8::Isolate::GetCurrent()->ThrowException(v8::Exception::Error(message));
+  }
+  bool HasCustomHostObject(v8::Isolate*) override { return true; }
+  v8::Maybe<bool> IsHostObject(v8::Isolate*,
+                               v8::Local<v8::Object> object) override {
+    return v8::Just(object->IsApiWrapper());
+  }
+};
+
+std::optional<CloneBytes> Serialize(v8::Local<v8::Context> context,
+                                    v8::Local<v8::Value> value) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  v8::TryCatch try_catch(isolate);
+  CloneDelegate delegate;
+  v8::ValueSerializer serializer(isolate, &delegate);
+  serializer.WriteHeader();
+  if (!serializer.WriteValue(context, value).FromMaybe(false)) {
+    return std::nullopt;
+  }
+  auto [data, size] = serializer.Release();
+  // SAFETY: Release() gives a buffer from realloc() that holds `size` bytes.
+  return UNSAFE_BUFFERS(CloneBytes::FromOwningPointer(data, size));
+}
+
+// The value in `bytes`, or an empty handle if they hold none.
+v8::Local<v8::Value> Deserialize(v8::Local<v8::Context> context,
+                                 base::span<const uint8_t> bytes) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  v8::TryCatch try_catch(isolate);
+  v8::ValueDeserializer deserializer(isolate, bytes.data(), bytes.size());
+  v8::Local<v8::Value> value;
+  if (!deserializer.ReadHeader(context).FromMaybe(false) ||
+      !deserializer.ReadValue(context).ToLocal(&value)) {
+    return v8::Local<v8::Value>();
+  }
+  return value;
+}
+
+// `text` in UTF-8, or nullopt if it has half of a surrogate pair, which UTF-8
+// can't hold.
+std::optional<std::string> ToUtf8(v8::Local<v8::String> text) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  std::string utf8(text->Utf8Length(isolate), '\0');
+  text->WriteUtf8(isolate, utf8.data(), utf8.size());
+  if (!base::IsStringUTF8AllowingNoncharacters(utf8)) {
+    return std::nullopt;
+  }
+  return utf8;
+}
+
+// `value` as JSON, or nullopt if JSON can't hold it as it is. `value` is a
+// primitive or what Deserialize() gave: its objects are plain or a built-in
+// type's, which their prototype tells apart, and have no getters. An object
+// that is in the value twice becomes two; one in itself runs out of `levels`.
+std::optional<base::Value> ToJson(v8::Local<v8::Context> context,
+                                  v8::Local<v8::Value> value,
+                                  int levels) {
+  if (levels == 0) {
+    return std::nullopt;
+  }
+  if (value->IsNull()) {
+    return base::Value();
+  }
+  if (value->IsBoolean()) {
+    return base::Value(value->IsTrue());
+  }
+  if (value->IsInt32()) {
+    return base::Value(value.As<v8::Int32>()->Value());
+  }
+  if (value->IsNumber()) {
+    double number = value.As<v8::Number>()->Value();
+    // This zero is -0, as 0 is an Int32. JSON files keep it as 0.
+    if (!std::isfinite(number) || number == 0) {
+      return std::nullopt;
+    }
+    return base::Value(number);
+  }
+  if (value->IsString()) {
+    std::optional<std::string> text = ToUtf8(value.As<v8::String>());
+    return text ? std::optional(base::Value(*std::move(text))) : std::nullopt;
+  }
+  if (!value->IsObject()) {
+    return std::nullopt;
+  }
+
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  v8::HandleScope handle_scope(isolate);
+  v8::Local<v8::Object> object = value.As<v8::Object>();
+  const bool is_array = value->IsArray();
+  if (!is_array &&
+      object->GetPrototype() != v8::Object::New(isolate)->GetPrototype()) {
+    return std::nullopt;
+  }
+  // An array's items are read by index below, so that a hole counts too.
+  v8::Local<v8::Array> names;
+  if (!object
+           ->GetPropertyNames(context, v8::KeyCollectionMode::kOwnOnly,
+                              static_cast<v8::PropertyFilter>(
+                                  v8::ONLY_ENUMERABLE | v8::SKIP_SYMBOLS),
+                              is_array ? v8::IndexFilter::kSkipIndices
+                                       : v8::IndexFilter::kIncludeIndices,
+                              v8::KeyConversionMode::kConvertToString)
+           .ToLocal(&names)) {
+    return std::nullopt;
+  }
+
+  if (is_array) {
+    if (names->Length() > 0) {
+      return std::nullopt;
+    }
+    base::ListValue list;
+    for (uint32_t i = 0; i < value.As<v8::Array>()->Length(); ++i) {
+      v8::HandleScope item_scope(isolate);
+      v8::Local<v8::Value> item;
+      if (!object->Get(context, i).ToLocal(&item)) {
+        return std::nullopt;
+      }
+      std::optional<base::Value> json = ToJson(context, item, levels - 1);
+      if (!json) {
+        return std::nullopt;
+      }
+      list.Append(*std::move(json));
+    }
+    return base::Value(std::move(list));
+  }
+
+  base::DictValue dict;
+  for (uint32_t i = 0; i < names->Length(); ++i) {
+    v8::HandleScope item_scope(isolate);
+    v8::Local<v8::Value> name;
+    v8::Local<v8::Value> item;
+    if (!names->Get(context, i).ToLocal(&name) ||
+        !object->Get(context, name).ToLocal(&item)) {
+      return std::nullopt;
+    }
+    std::optional<std::string> key = ToUtf8(name.As<v8::String>());
+    std::optional<base::Value> json = ToJson(context, item, levels - 1);
+    if (!key || !json) {
+      return std::nullopt;
+    }
+    dict.Set(*key, *std::move(json));
+  }
+  return base::Value(std::move(dict));
+}
+
+}  // namespace
+
+bool KeepsFirefoxStorageClones(std::string_view area) {
+  return area == "local" || area == "session";
+}
+
+std::optional<base::Value> ToFirefoxStorageValue(v8::Local<v8::Context> context,
+                                                 v8::Local<v8::Value> value) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  v8::HandleScope handle_scope(isolate);
+  v8::Context::Scope context_scope(context);
+  v8::MicrotasksScope microtasks(isolate, context->GetMicrotaskQueue(),
+                                 v8::MicrotasksScope::kDoNotRunMicrotasks);
+  // A primitive is its own clone: a long string isn't copied for nothing.
+  if (!value->IsObject()) {
+    if (std::optional<base::Value> json =
+            ToJson(context, value, kMaxJsonLevels)) {
+      return json;
+    }
+  }
+  std::optional<CloneBytes> bytes = Serialize(context, value);
+  if (!bytes) {
+    return std::nullopt;
+  }
+  // Whether JSON can hold the value is asked of its clone: the serializer has
+  // read the getters and taken a class's instances for plain objects. What
+  // can't be read back, as V8 leaves a WebAssembly.Module, isn't cloned.
+  v8::Local<v8::Value> clone = Deserialize(context, *bytes);
+  if (clone.IsEmpty()) {
+    return std::nullopt;
+  }
+  if (std::optional<base::Value> json = ToJson(context, clone, kMaxJsonLevels);
+      json && !FindFirefoxStorageClone(*json)) {
+    return json;
+  }
+  base::DictValue stored;
+  stored.Set(kFirefoxStorageCloneKey, base::Base64Encode(*bytes));
+  return base::Value(std::move(stored));
+}
+
+v8::Local<v8::Value> ReadFirefoxClone(v8::Local<v8::Context> context,
+                                      std::string_view base64) {
+  std::optional<std::vector<uint8_t>> bytes = base::Base64Decode(base64);
+  return bytes ? Deserialize(context, *bytes) : v8::Local<v8::Value>();
+}
+
+void RestoreFirefoxStorageClones(v8::Local<v8::Context> context,
+                                 v8::Local<v8::Object> items) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  v8::HandleScope handle_scope(isolate);
+  v8::Context::Scope context_scope(context);
+  v8::MicrotasksScope microtasks(isolate, context->GetMicrotaskQueue(),
+                                 v8::MicrotasksScope::kDoNotRunMicrotasks);
+  v8::TryCatch try_catch(isolate);
+  v8::Local<v8::String> clone_key =
+      gin::StringToSymbol(isolate, kFirefoxStorageCloneKey);
+  v8::Local<v8::Array> names;
+  if (!items->GetOwnPropertyNames(context).ToLocal(&names)) {
+    return;
+  }
+  for (uint32_t i = 0; i < names->Length(); ++i) {
+    v8::HandleScope item_scope(isolate);
+    v8::Local<v8::Value> name;
+    v8::Local<v8::Value> item;
+    v8::Local<v8::Value> base64;
+    if (!names->Get(context, i).ToLocal(&name) ||
+        !items->Get(context, name).ToLocal(&item) || !item->IsObject() ||
+        !item.As<v8::Object>()
+             ->HasOwnProperty(context, clone_key)
+             .FromMaybe(false) ||
+        !item.As<v8::Object>()->Get(context, clone_key).ToLocal(&base64) ||
+        !base64->IsString()) {
+      continue;
+    }
+    v8::Local<v8::Value> value =
+        ReadFirefoxClone(context, gin::V8ToString(isolate, base64));
+    // Only damaged data, or that of a later V8, has no value. It stays as it
+    // is.
+    if (!value.IsEmpty()) {
+      std::ignore = items->Set(context, name, value);
+    }
+  }
+}
+
+void RestoreFirefoxStorageChanges(v8::Local<v8::Context> context,
+                                  std::string_view event_name,
+                                  const v8::LocalVector<v8::Value>& args) {
+  if (!event_name.starts_with("storage.") || args.empty() ||
+      !args[0]->IsObject() || !firefox_schema_view::IsFirefoxContext(context)) {
+    return;
+  }
+  // storage.onChanged names the area in its second argument, and an area's
+  // own event in its name.
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  std::string area;
+  if (event_name == "storage.onChanged") {
+    if (args.size() > 1) {
+      gin::ConvertFromV8(isolate, args[1], &area);
+    }
+  } else if (event_name == "storage.local.onChanged") {
+    area = "local";
+  } else if (event_name == "storage.session.onChanged") {
+    area = "session";
+  }
+  if (!KeepsFirefoxStorageClones(area)) {
+    return;
+  }
+
+  v8::HandleScope handle_scope(isolate);
+  v8::MicrotasksScope microtasks(isolate, context->GetMicrotaskQueue(),
+                                 v8::MicrotasksScope::kDoNotRunMicrotasks);
+  v8::Local<v8::Object> changes = args[0].As<v8::Object>();
+  v8::Local<v8::Array> names;
+  if (!changes->GetOwnPropertyNames(context).ToLocal(&names)) {
+    return;
+  }
+  for (uint32_t i = 0; i < names->Length(); ++i) {
+    v8::HandleScope change_scope(isolate);
+    v8::Local<v8::Value> name;
+    v8::Local<v8::Value> change;
+    if (names->Get(context, i).ToLocal(&name) &&
+        changes->Get(context, name).ToLocal(&change) && change->IsObject()) {
+      RestoreFirefoxStorageClones(context, change.As<v8::Object>());
+    }
+  }
+}
+
+}  // namespace extensions

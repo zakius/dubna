@@ -1,0 +1,103 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+// Firefox add-ons (dubna's webextensions/README.md): the dns namespace, built in
+// place of Chromium's dns.webidl, since a .webidl file can't mark what is
+// Firefox add-ons' alone. What isn't marked is that file as Helium's
+// ublock-dns-uncloaking.patch leaves it, for the bundled uBlock Origin:
+// tools/firefox_gates.py compares them.
+[
+  {
+    "namespace": "dns",
+    "description": "Use the <code>chrome.dns</code> API for dns resolution.",
+    "properties": {
+      "dohSettings": {
+        "$ref": "types.ChromeSetting",
+        "value": ["dns.dohSettings", {"type": "any"}],
+        "firefox_only": true,
+        "description": "Firefox's DNS over HTTPS settings, a DoHConfig (firefox_doh_settings.h). The browser process checks the value, since Firefox's errors name what is wrong with it."
+      }
+    },
+    "types": [
+      {
+        "id": "ResolveFlag",
+        "type": "string",
+        "enum": [
+          {"name": "canonical_name"},
+          {"name": "allow_name_collisions", "firefox_only": true},
+          {"name": "bypass_cache", "firefox_only": true},
+          {"name": "disable_ipv4", "firefox_only": true},
+          {"name": "disable_ipv6", "firefox_only": true},
+          {"name": "disable_trr", "firefox_only": true},
+          {"name": "offline", "firefox_only": true},
+          {"name": "priority_low", "firefox_only": true},
+          {"name": "priority_medium", "firefox_only": true},
+          {"name": "speculate", "firefox_only": true}
+        ]
+      },
+      {
+        "id": "DNSRecord",
+        "type": "object",
+        "properties": {
+          "addresses": {
+            "name": "addresses",
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "canonicalName": {
+            "name": "canonicalName",
+            "type": "string",
+            "optional": true,
+            "description": "The canonical hostname in lowercase without a trailing root dot. Omitted when not requested or unavailable, including an empty name."
+          },
+          "isTRR": {
+            "type": "boolean",
+            "optional": true,
+            "firefox_only": true,
+            "description": "Firefox's: whether the record came through DNS over HTTPS."
+          }
+        }
+      }
+    ],
+    "functions": [
+      {
+        "name": "resolve",
+        "type": "function",
+        "description": "Resolves the given hostname or IP address literal. Rejects on resolution failure. The canonical_name flag requests the final hostname from the configured resolver, respecting the browser's Secure DNS settings.",
+        "parameters": [
+          {
+            "name": "hostname",
+            "type": "string",
+            "description": "The hostname to resolve."
+          },
+          {
+            "name": "flags",
+            "type": "array",
+            "items": {"$ref": "ResolveFlag"},
+            "optional": true,
+            "description": "Optional resolution flags."
+          },
+          {
+            "name": "requestUrl",
+            "type": "string",
+            "optional": true,
+            "description": "The request URL used for proxy selection. Required unless hostname is an IP literal. Resolution is skipped with ERR_DNS_DIRECT_ONLY unless proxy selection succeeds with a direct connection or SOCKS4 proxy. A Firefox add-on's lookup ignores it, as Firefox has no such parameter."
+          },
+          {
+            "name": "requestId",
+            "type": "string",
+            "optional": true,
+            "description": "The webRequest ID of the blocked request for |requestUrl|. Lets the browser start the request's own lookup at the same time."
+          }
+        ],
+        "returns_async": {
+          "name": "callback",
+          "parameters": [
+            {"name": "record", "$ref": "DNSRecord"}
+          ]
+        }
+      }
+    ],
+    "events": []
+  }
+]

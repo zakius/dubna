@@ -11,18 +11,27 @@
 #include <vector>
 
 #include "base/functional/bind.h"
+#include "base/memory/weak_ptr.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
 #include "base/values.h"
+#include "content/public/browser/browser_context.h"
+#include "extensions/browser/firefox_svg_images.h"
 #include "extensions/browser/image_loader.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/manifest_handlers/icons_handler.h"
+#include "skia/ext/image_operations.h"
+#include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/models/image_model.h"
 #include "ui/base/resource/resource_scale_factor.h"
 #include "ui/gfx/favicon_size.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/image/image.h"
+#include "ui/gfx/image/image_skia.h"
+#include "ui/gfx/image/image_skia_rep.h"
 #include "ui/menus/simple_menu_model.h"
+#include "url/gurl.h"
 
 namespace extensions {
 
@@ -56,16 +65,46 @@ std::string PreferredIconPath(const base::DictValue& icons, int size) {
   return paths.rbegin()->second;
 }
 
-void OnIconLoaded(content::BrowserContext* context,
+// The item `id` if it still has `icons`: since they began to load, it may have
+// gone or got others.
+MenuItem* ItemWithIcons(content::BrowserContext* context,
+                        const MenuItem::Id& id,
+                        const base::DictValue& icons) {
+  MenuItem* item =
+      context ? MenuManager::Get(context)->GetItemById(id) : nullptr;
+  return item && item->firefox_icons() == icons ? item : nullptr;
+}
+
+void OnIconLoaded(base::WeakPtr<content::BrowserContext> context,
                   const MenuItem::Id& id,
                   const base::DictValue& icons,
                   const gfx::Image& image) {
-  MenuItem* item = MenuManager::Get(context)->GetItemById(id);
-  // The item may have gone, or have other icons since.
-  if (!item || item->firefox_icons() != icons) {
+  if (MenuItem* item = ItemWithIcons(context.get(), id, icons)) {
+    item->set_firefox_icon(image);
+  }
+}
+
+// Adds the image of a data: URL, for one scale, to the item's icon.
+void OnDataUrlLoaded(base::WeakPtr<content::BrowserContext> context,
+                     const MenuItem::Id& id,
+                     const base::DictValue& icons,
+                     int pixels,
+                     float scale,
+                     const SkBitmap& bitmap) {
+  MenuItem* item = ItemWithIcons(context.get(), id, icons);
+  if (!item || bitmap.drawsNothing()) {
     return;
   }
-  item->set_firefox_icon(image);
+  const SkBitmap resized =
+      bitmap.width() == pixels && bitmap.height() == pixels
+          ? bitmap
+          : skia::ImageOperations::Resize(
+                bitmap, skia::ImageOperations::RESIZE_LANCZOS3, pixels, pixels);
+  // A copy: the item's image may be shared with a menu that is open.
+  gfx::ImageSkia icon = item->firefox_icon().AsImageSkia().DeepCopy();
+  icon.RemoveRepresentation(scale);
+  icon.AddRepresentation(gfx::ImageSkiaRep(resized, scale));
+  item->set_firefox_icon(gfx::Image(icon));
 }
 
 // Loads `item`'s image: at each scale, the path that Firefox picks for 16 px
@@ -74,11 +113,20 @@ void LoadIcon(content::BrowserContext* context,
               const Extension& extension,
               const MenuItem& item) {
   std::vector<ImageLoader::ImageRepresentation> representations;
-  for (ui::ResourceScaleFactor factor : ui::GetSupportedResourceScaleFactors()) {
+  for (ui::ResourceScaleFactor factor :
+       ui::GetSupportedResourceScaleFactors()) {
     float scale = ui::GetScaleForResourceScaleFactor(factor);
     int pixels = static_cast<int>(gfx::kFaviconSize * scale);
     std::string path = PreferredIconPath(item.firefox_icons(), pixels);
     if (path.empty()) {
+      continue;
+    }
+    // Not a file: a renderer draws it, whatever image it holds.
+    if (base::StartsWith(path, "data:", base::CompareCase::INSENSITIVE_ASCII)) {
+      ImageLoader::Get(context)->firefox_svg_images()->LoadDataUrl(
+          extension.id(), GURL(path), gfx::Size(pixels, pixels),
+          base::BindOnce(&OnDataUrlLoaded, context->GetWeakPtr(), item.id(),
+                         item.firefox_icons().Clone(), pixels, scale));
       continue;
     }
     representations.emplace_back(
@@ -91,7 +139,7 @@ void LoadIcon(content::BrowserContext* context,
   }
   ImageLoader::Get(context)->LoadImagesAsync(
       &extension, representations,
-      base::BindOnce(&OnIconLoaded, context, item.id(),
+      base::BindOnce(&OnIconLoaded, context->GetWeakPtr(), item.id(),
                      item.firefox_icons().Clone()));
 }
 

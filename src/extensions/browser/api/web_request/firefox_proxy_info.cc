@@ -3,6 +3,8 @@
 
 #include "extensions/browser/api/web_request/firefox_proxy_info.h"
 
+#include <utility>
+
 #include "extensions/browser/api/web_request/permission_helper.h"
 #include "extensions/browser/api/web_request/web_request_info.h"
 #include "extensions/browser/extension_registry.h"
@@ -10,6 +12,7 @@
 #include "extensions/common/extension_set.h"
 #include "extensions/common/firefox_add_on.h"
 #include "net/base/auth.h"
+#include "net/base/firefox_proxy_options.h"
 #include "net/base/proxy_chain.h"
 #include "net/base/proxy_server.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
@@ -44,7 +47,8 @@ void SetFirefoxProxy(const network::mojom::URLResponseHead& response,
     return;
   }
   if (response.proxy_chain.IsValid()) {
-    request.firefox_proxy = response.proxy_chain;
+    request.firefox_proxy =
+        request.firefox_proxy_request.WithOptions(response.proxy_chain);
   }
 }
 
@@ -57,8 +61,9 @@ void SetFirefoxProxyFromChallenge(const net::AuthChallengeInfo& challenge,
   const auto scheme = challenge.challenger.scheme() == url::kHttpsScheme
                           ? net::ProxyServer::SCHEME_HTTPS
                           : net::ProxyServer::SCHEME_HTTP;
-  request.firefox_proxy = net::ProxyChain::FromSchemeHostAndPort(
-      scheme, challenge.challenger.host(), challenge.challenger.port());
+  request.firefox_proxy = request.firefox_proxy_request.WithOptions(
+      net::ProxyChain::FromSchemeHostAndPort(
+          scheme, challenge.challenger.host(), challenge.challenger.port()));
 }
 
 void AddFirefoxProxyInfo(const net::ProxyChain& proxy,
@@ -78,25 +83,31 @@ void AddFirefoxProxyInfo(const net::ProxyChain& proxy,
     details.Set("proxyInfo", base::Value());
     return;
   }
-  // Firefox also gives failoverTimeout, proxyAuthorizationHeader and
-  // connectionIsolationKey. The ProxyChain has no timeout, and the other two
-  // are the login of the add-on that chose the proxy, which every add-on that
-  // sees the request would get.
   const net::ProxyServer& server = proxy.First();
-  details.Set(
-      "proxyInfo",
-      base::DictValue()
-          .Set("host", server.host_port_pair().host())
-          .Set("port", static_cast<int>(server.GetPort()))
-          .Set("type", ProxyType(server))
-          // Firefox's value for none: the username of a proxy.onRequest answer
-          // isn't used (ReadProxy() in proxy_internal_api.cc).
-          .Set("username", "")
-          // Whether the proxy looks up the host, which Chromium leaves to
-          // every SOCKS 5 proxy and to no SOCKS 4 one. False for an HTTP
-          // proxy, as in Firefox.
-          .Set("proxyDNS",
-               server.scheme() == net::ProxyServer::SCHEME_SOCKS5));
+  const net::FirefoxProxyOptions options = net::GetFirefoxProxyOptions(proxy);
+  // Firefox gives the login of the add-on that chose the proxy to every add-on
+  // that sees the request. Here only that add-on gets it. As in Firefox, no
+  // add-on gets the password.
+  const bool own = options.add_on == extension_id;
+  auto info = base::DictValue()
+                  .Set("host", server.host_port_pair().host())
+                  .Set("port", static_cast<int>(server.GetPort()))
+                  .Set("type", ProxyType(server))
+                  // Empty for none, as in Firefox.
+                  .Set("username", own ? options.username : "")
+                  // Whether the proxy looks up the host, which Chromium leaves
+                  // to a SOCKS 5 proxy unless proxy.settings says otherwise.
+                  // False for an HTTP proxy, as in Firefox.
+                  .Set("proxyDNS",
+                       (server.scheme() == net::ProxyServer::SCHEME_SOCKS5 &&
+                        !options.socks5_local_dns) ||
+                           options.socks4_remote_dns);
+  if (own) {
+    info.Set("proxyAuthorizationHeader", options.authorization);
+    info.Set("connectionIsolationKey", options.isolation_key);
+    info.Set("failoverTimeout", static_cast<int>(options.failover_seconds));
+  }
+  details.Set("proxyInfo", std::move(info));
 }
 
 }  // namespace extensions

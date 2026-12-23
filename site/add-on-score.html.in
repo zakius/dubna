@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firefox add-on score: oganesson &amp; tennessine</title>
+<meta name="description" content="How many of the most-used Firefox add-ons work in oganesson, how that changed, and which Firefox APIs are still missing.">
+<meta property="og:title" content="Firefox add-on score: oganesson &amp; tennessine">
+<meta property="og:description" content="How many of the most-used Firefox add-ons work in oganesson, how that changed, and which Firefox APIs are still missing.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0a0b10">
+<link rel="canonical" href="https://dubna.zakius.xyz/add-on-score.html">
+<link rel="icon" href="img/favicon.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+<style>
+.wrap{max-width:900px}
+nav .wrap,footer .wrap{max-width:1120px}
+main{padding:12px 24px 80px}
+section{margin:44px 0 56px}
+h2{font-size:28px}
+h3{font-size:19px;margin:32px 0 6px}
+main p{color:var(--dim);max-width:720px;margin:0 0 16px}
+.tbl{border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden}
+table{border-collapse:collapse;width:100%}
+th,td{padding:10px 14px;text-align:left;border-top:1px solid var(--line);font-size:14.5px;vertical-align:top;overflow-wrap:anywhere}
+thead th{border-top:0;font-size:13px;color:var(--dim);font-weight:600;overflow-wrap:normal}
+th[scope=row] small{display:block;font-weight:400;color:var(--faint);font-size:12.5px;margin-top:2px}
+.num td,.num thead th+th{text-align:right;font-variant-numeric:tabular-nums}
+code{font:12.5px var(--mono);color:#cfd3e4}
+#missing th:first-child{min-width:112px}
+details{margin-top:14px}
+summary{cursor:pointer;color:var(--dim);font-size:14px;padding:6px 0}
+details th[scope=row]{font-weight:400;white-space:nowrap}
+details a{text-decoration-color:var(--line)}
+
+/* the history charts: a colour per line, the tested add-ons in grey */
+.k0{--k:var(--faint)} .k1{--k:#3fb583} .k2{--k:#5b93f0} .k3{--k:#e0679a}
+figure{margin:18px 0 0;border:1px solid var(--line);border-radius:16px;background:var(--card);padding:16px 18px}
+figcaption{font-weight:600;font-size:14.5px}
+.legend{margin:6px 0 10px;gap:4px 18px}
+.legend i{width:14px;height:3px;border-radius:2px;background:var(--k)}
+svg{display:block;width:100%;height:auto}
+svg text{font-size:11px;fill:var(--dim)}
+svg .end{fill:var(--text)}
+svg .grid{stroke:var(--line)}
+polyline{fill:none;stroke:var(--k);stroke-width:1.5;stroke-linejoin:round}
+.dots{stroke:var(--k);stroke-width:4.5;stroke-linecap:round}
+.hit{fill:transparent}
+.hit:hover{fill:rgba(255,255,255,.12)}
+@media (max-width:600px){
+  figure{padding:14px 10px}
+  svg text{font-size:20px}
+  polyline{stroke-width:2.5}
+  .dots{stroke-width:6}
+  th,td{padding:9px 8px;font-size:13px}
+}
+</style>
+</head>
+<body class="doc">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="static"><div class="wrap">
+  <a href="index.html"><b>oganesson · tennessine</b></a>
+  <span class="links">
+    <a href="index.html#compare">Compare</a><a href="firefox-add-ons.html">Firefox add-ons</a><a href="releases.html">Releases</a><a href="everything.html">Everything</a>
+  </span>
+  <span class="sp"></span>
+  <a class="btn" href="install.html">Install</a>
+</div></nav>
+<header><div class="wrap">
+  <h1>Add-on <em>score</em></h1>
+  <p class="lede">How many of the most-used Firefox add-ons work here, how that changed, and which Firefox APIs are still missing. <a href="firefox-add-ons.html">Firefox add-ons</a> lists what each browser has.</p>
+</div></header>
+
+<main id="main" class="wrap">
+<p>The add-ons are the 1000 with the most users on addons.mozilla.org, minus those that need an account and those that Firefox refuses to install, plus Pouch, an add-on of ours. The checks are automatic, so an add-on that reaches L3 may still miss a feature.</p>
+<p>Each point in a chart is one committed score. The charts' vertical axis does not always start at 0. All lines of the add-on chart drop on 15 November 2026 because the add-ons that need an account left the list then. L3 was first measured on 16 November 2026.</p>
+__SCORES__
+<section id="missing">
+<h2>Missing APIs</h2>
+<p>Firefox APIs, permissions and manifest keys that the add-ons use and that neither Chromium nor our code has, the most used first, __SHOWN__ at most. The score above can be older than our code, so an API can be gone from this table before the score counts it.</p>
+<div class="tbl"><table><thead><tr><th scope="col">Name</th><th scope="col">Add-ons</th><th scope="col">Which</th><th scope="col">Issue</th></tr></thead>
+<tbody>
+__MISSING__</tbody></table></div>
+<p class="notes">The table is made from a <a href="https://github.com/zakius/dubna/blob/main/webextensions/ranking.md">scan of the add-ons' code</a> for names that Chromium does not have. It leaves out what our API files have by now, and lists a name only if an open issue names it. The scan has __OTHERS__ more names that we lack and that no issue names. Most of them are not in Firefox either: misspellings, names that Firefox dropped, and names from the add-ons' own code.</p>
+</section>
+</main>
+
+<footer><div class="wrap">
+  <span>oganesson · tennessine · dubna. Built on Helium, ungoogled-chromium, Brave's importer and Chromium. Thank you all.</span>
+  <span>Licenses: oganesson GPL-3.0-only · tennessine GPL-3.0 · dubna GPL-2.0-only OR GPL-3.0-only.</span>
+</div></footer>
+</body>
+</html>

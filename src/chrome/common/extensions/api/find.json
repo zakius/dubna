@@ -1,0 +1,120 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+// Firefox add-ons (dubna's webextensions/README.md): Firefox's find API
+// (chrome/browser/extensions/api/find). Firefox for Android has none.
+[
+  {
+    "namespace": "find",
+    "description": "Firefox's find API: finds text in a tab and highlights it.",
+    "types": [
+      {
+        "id": "FindParams",
+        "type": "object",
+        "description": "What to find, and what to tell about it.",
+        "properties": {
+          "tabId": {"type": "integer", "optional": true, "minimum": 0, "description": "The tab to search. Defaults to the active tab."},
+          "caseSensitive": {"type": "boolean", "optional": true, "description": "Whether upper and lower case differ."},
+          "matchDiacritics": {"type": "boolean", "optional": true, "description": "Whether letters with and without diacritics differ."},
+          "entireWord": {"type": "boolean", "optional": true, "description": "Whether to find only whole words."},
+          "includeRectData": {"type": "boolean", "optional": true, "description": "Whether to give rectData."},
+          "includeRangeData": {"type": "boolean", "optional": true, "description": "Whether to give rangeData."}
+        }
+      },
+      {
+        "id": "RangeData",
+        "type": "object",
+        "description": "Where a match is in its document.",
+        "properties": {
+          "framePos": {"type": "integer", "description": "The index of the match's frame among the frames that have matches."},
+          "text": {"type": "string", "description": "The text of the match."},
+          "startTextNodePos": {"type": "integer", "description": "The index of the text node in which the match starts."},
+          "startOffset": {"type": "integer", "description": "Where the match starts in that text node."},
+          "endTextNodePos": {"type": "integer", "description": "The index of the text node in which the match ends."},
+          "endOffset": {"type": "integer", "description": "Where the match ends in that text node."}
+        }
+      },
+      {
+        "id": "Rect",
+        "type": "object",
+        "description": "A rectangle, relative to the top left of the tab's page.",
+        "properties": {
+          "top": {"type": "number"},
+          "left": {"type": "number"},
+          "bottom": {"type": "number"},
+          "right": {"type": "number"}
+        }
+      },
+      {
+        "id": "RectsAndTexts",
+        "type": "object",
+        "properties": {
+          "rectList": {"type": "array", "items": {"$ref": "Rect"}},
+          "textList": {"type": "array", "items": {"type": "string"}, "description": "The text in each rectangle."}
+        }
+      },
+      {
+        "id": "RectData",
+        "type": "object",
+        "description": "Where a match is on the page.",
+        "properties": {
+          "text": {"type": "string", "description": "The text of the match."},
+          "rectsAndTexts": {"$ref": "RectsAndTexts", "description": "A rectangle for each line and text node of the match."}
+        }
+      },
+      {
+        "id": "FindResults",
+        "type": "object",
+        "properties": {
+          "count": {"type": "integer", "description": "The number of matches."},
+          "rangeData": {"type": "array", "optional": true, "items": {"$ref": "RangeData"}},
+          "rectData": {"type": "array", "optional": true, "items": {"$ref": "RectData"}}
+        }
+      },
+      {
+        "id": "HighlightParams",
+        "type": "object",
+        "description": "Which matches to highlight.",
+        "properties": {
+          "tabId": {"type": "integer", "optional": true, "minimum": 0, "description": "The tab. Defaults to the active tab."},
+          "rangeIndex": {"type": "integer", "optional": true, "minimum": 0, "description": "The match to highlight. Defaults to all."},
+          "noScroll": {"type": "boolean", "optional": true, "description": "Whether not to scroll to the match."}
+        }
+      }
+    ],
+    "functions": [
+      {
+        "name": "find",
+        "type": "function",
+        "description": "Finds text in a tab and its frames, for highlightResults() too.",
+        "parameters": [
+          {"name": "queryphrase", "type": "string", "description": "The text to find."},
+          {"name": "params", "$ref": "FindParams", "optional": true}
+        ],
+        "returns_async": {
+          "name": "callback",
+          "optional": true,
+          "parameters": [{"name": "results", "$ref": "FindResults"}]
+        }
+      },
+      {
+        "name": "highlightResults",
+        "type": "function",
+        "description": "Highlights what the last find() found, instead of what is highlighted now.",
+        "parameters": [
+          {"name": "params", "$ref": "HighlightParams", "optional": true}
+        ],
+        "returns_async": {"name": "callback", "optional": true, "parameters": []}
+      },
+      {
+        "name": "removeHighlighting",
+        "type": "function",
+        "description": "Removes the highlighting.",
+        "parameters": [
+          {"name": "tabId", "type": "integer", "optional": true, "minimum": 0, "description": "The tab. Defaults to the active tab."}
+        ],
+        "returns_async": {"name": "callback", "optional": true, "parameters": []}
+      }
+    ]
+  }
+]

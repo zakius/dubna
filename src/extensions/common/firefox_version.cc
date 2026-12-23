@@ -139,13 +139,9 @@ std::string FindVersion(const base::DictValue* settings, std::string_view key) {
 
 }  // namespace
 
-base::Version LoadFirefoxVersion(const std::string& version,
-                                 Extension* extension) {
-  if (!IsFirefoxAddOn(*extension)) {
-    return base::Version();
-  }
-  std::string_view numbers = std::string_view(version).substr(
-      0, version.find_first_not_of("0123456789."));
+base::Version ParseFirefoxVersion(std::string_view version) {
+  std::string_view numbers =
+      version.substr(0, version.find_first_not_of("0123456789."));
   if (numbers.empty()) {
     return base::Version();
   }
@@ -158,7 +154,18 @@ base::Version LoadFirefoxVersion(const std::string& version,
     }
     components.push_back(number);
   }
-  base::Version parsed(std::move(components));
+  return base::Version(std::move(components));
+}
+
+base::Version LoadFirefoxVersion(const std::string& version,
+                                 Extension* extension) {
+  if (!IsFirefoxAddOn(*extension)) {
+    return base::Version();
+  }
+  base::Version parsed = ParseFirefoxVersion(version);
+  if (!parsed.IsValid()) {
+    return parsed;
+  }
   // The version_name handler parses the manifest's own key later, and an
   // add-on has only one version name.
   if (parsed.GetString() != version &&
@@ -226,6 +233,15 @@ std::string FirefoxAppVersion() {
   return version_info::GetMajorVersionNumber() + ".0";
 }
 
+bool IsInFirefoxVersionRange(std::string_view min_version,
+                             std::string_view max_version) {
+  const std::string version = FirefoxAppVersion();
+  return (min_version.empty() ||
+          CompareFirefoxVersions(version, min_version) >= 0) &&
+         (max_version.empty() ||
+          CompareFirefoxVersions(version, max_version) <= 0);
+}
+
 bool CheckFirefoxVersionRange(const Extension& extension,
                               std::u16string* error) {
   if (!IsFirefoxAddOn(extension)) {
@@ -252,12 +268,7 @@ bool CheckFirefoxVersionRange(const Extension& extension,
     max_version = android_max;
   }
 #endif
-  const std::string version = FirefoxAppVersion();
-  bool above_min =
-      min_version.empty() || CompareFirefoxVersions(version, min_version) >= 0;
-  bool below_max =
-      max_version.empty() || CompareFirefoxVersions(version, max_version) <= 0;
-  if (above_min && below_max) {
+  if (IsInFirefoxVersionRange(min_version, max_version)) {
     return true;
   }
   std::string id(GeckoId(manifest));

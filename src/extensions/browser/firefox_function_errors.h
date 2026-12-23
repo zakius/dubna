@@ -20,10 +20,11 @@ class Extension;
 //
 // - "No tab with id: <id>." is Firefox's "Invalid tab ID: <id>", and
 //   "No window with id: <id>." is "Invalid window ID: <id>", in every API.
-// - tabs.executeScript(), insertCSS() and removeCSS() on a page the add-on
-//   may not script: "Missing host permission for the tab", with " or frames"
-//   unless the call is for the top frame alone (ext-tabs-base.js). A refusal
-//   of the add-on's own page stays Chromium's: Firefox allows it.
+// - executeScript(), insertCSS() and removeCSS() of the tabs and the scripting
+//   API on a page the add-on may not script: "Missing host permission for the
+//   tab", with " or frames" unless the call is for the top frame alone
+//   (ext-tabs-base.js). A refusal of the add-on's own page stays Chromium's:
+//   Firefox allows it.
 // - An action's setBadgeBackgroundColor() and setBadgeTextColor() with a
 //   string that isn't a colour: 'Invalid badge background color: "<color>"'.
 // - An action's setPopup() with a page outside the add-on: "Access denied for
@@ -34,6 +35,16 @@ class Extension;
 //   not be empty", "... an absolute path", "... contain back-references (..)"
 //   or "... contain illegal characters"; with a header that an add-on may not
 //   set: "Forbidden request header name".
+// - search.query() and search.search() with both a tabId and a disposition:
+//   Chromium's text without its full stop.
+// - windows.create() and windows.update() with a state that can't go with a
+//   position or a size: '"state": "<state>" may not be combined with "left",
+//   "top", "width", or "height"'.
+// - permissions.request(), remove() and contains() with a permission or an
+//   origin that isn't one: "Type error for parameter permissions (...)".
+// - management.get() and setEnabled() with an unknown ID: "No such addon
+//   <id>"; setEnabled() of an add-on that a policy keeps on, and what
+//   uninstallSelf() refuses: ext-management.js's texts.
 //
 // `function_name` is the function's ("tabs.executeScript"), null in tests,
 // `args` its arguments (null when it has none) and `extension` the caller,

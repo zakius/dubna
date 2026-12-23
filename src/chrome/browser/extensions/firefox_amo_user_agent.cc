@@ -13,6 +13,7 @@
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/common/firefox_user_agent.h"
 #include "extensions/common/firefox_version.h"
 #include "net/http/http_request_headers.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
@@ -24,20 +25,31 @@ namespace {
 
 constexpr char kAmoHost[] = "addons.mozilla.org";
 
-// Firefox's own platform part of its user agent.
-constexpr char kFirefoxPlatform[] =
-#if BUILDFLAG(IS_WIN)
-    "Windows NT 10.0; Win64; x64";
-#elif BUILDFLAG(IS_MAC)
-    "Macintosh; Intel Mac OS X 10.15";
-#elif BUILDFLAG(IS_ANDROID)
-    "Android 10; Mobile";
-#else
-    "X11; Linux x86_64";
-#endif
-
 bool IsAmo(const GURL& url) {
   return url.host() == kAmoHost;
+}
+
+#if BUILDFLAG(IS_ANDROID)
+// The page of Multi-Account Containers, in any language. AMO lists the add-on
+// for desktop Firefox only, as Firefox for Android has no containers.
+bool IsContainersAddOnPage(const GURL& url) {
+  return url.path().find("/addon/multi-account-containers") !=
+         std::string::npos;
+}
+#endif
+
+// The user agent for a navigation to `url` on AMO.
+std::string UserAgentFor(const GURL& url) {
+#if BUILDFLAG(IS_ANDROID)
+  // tennessine has containers, so it asks for the page as Firefox for Android's
+  // "Desktop site" does, and AMO shows its button.
+  if (IsContainersAddOnPage(url)) {
+    const std::string version = FirefoxAppVersion();
+    return base::StrCat({"Mozilla/5.0 (X11; Linux x86_64; rv:", version,
+                         ") Gecko/20100101 Firefox/", version});
+  }
+#endif
+  return FirefoxUserAgent();
 }
 
 // Ours, also one that an older version set and a restored session kept.
@@ -46,19 +58,6 @@ bool IsFirefoxUserAgent(const std::string& user_agent) {
 }
 
 }  // namespace
-
-std::string FirefoxUserAgent() {
-  const std::string version = FirefoxAppVersion();
-  // Firefox for Android puts its version where the desktop has a fixed date.
-  const std::string gecko =
-#if BUILDFLAG(IS_ANDROID)
-      version;
-#else
-      "20100101";
-#endif
-  return base::StrCat({"Mozilla/5.0 (", kFirefoxPlatform, "; rv:", version,
-                       ") Gecko/", gecko, " Firefox/", version});
-}
 
 FirefoxAmoUserAgent::FirefoxAmoUserAgent(content::WebContents* web_contents)
     : content::WebContentsObserver(web_contents),
@@ -82,7 +81,7 @@ void FirefoxAmoUserAgent::DidStartNavigation(
     }
     // No metadata: Firefox sends no user agent client hints.
     blink::UserAgentOverride ua_override;
-    ua_override.ua_string_override = FirefoxUserAgent();
+    ua_override.ua_string_override = UserAgentFor(navigation->GetURL());
     web_contents()->SetUserAgentOverride(ua_override, false);
     navigation->SetIsOverridingUserAgent(true);
   } else if (IsFirefoxUserAgent(current.ua_string_override)) {

@@ -1,0 +1,15 @@
+# uBlock Origin matches with its WebAssembly code (js/wasm/: the host name tries, the pattern trie
+# and the public suffix list), as in Firefox. Chromium lets an extension compile WebAssembly only
+# with 'wasm-unsafe-eval' in its content security policy, and uBO reads that policy to know whether
+# it can (vAPI.canWASM). uBO's own Chromium build leaves it out. The .wasm files come with uBO.
+--- a/third_party/ublock/manifest.json
++++ b/third_party/ublock/manifest.json
+@@ -78,7 +78,7 @@
+       "run_at": "document_idle"
+     }
+   ],
+-  "content_security_policy": "script-src 'self'; object-src 'self'",
++  "content_security_policy": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+   "default_locale": "en",
+   "description": "__MSG_extShortDesc__",
+   "icons": {

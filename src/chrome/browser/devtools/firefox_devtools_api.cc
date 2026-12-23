@@ -1,0 +1,159 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#include "chrome/browser/devtools/firefox_devtools_api.h"
+
+#include "chrome/browser/profiles/profile.h"
+#include "extensions/browser/extension_registry.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/extension_set.h"
+#include "extensions/common/firefox_add_on.h"
+#include "url/gurl.h"
+
+namespace extensions {
+
+namespace {
+
+// Chromium's API is the frontend's ExtensionAPI.ts. A call with a callback
+// returns nothing there, and without one a promise.
+constexpr char kScript[] = R"js(
+;(() => {
+  const {inspectedWindow, network, panels} = chrome.devtools;
+  if (panels.onThemeChanged) {
+    return;
+  }
+
+  // `method` with `adapt` applied to what its callback or promise gets.
+  const adaptResult = (method, adapt) => (...args) => {
+    if (typeof args.at(-1) !== 'function') {
+      return method(...args).then(adapt);
+    }
+    const callback = args.pop();
+    method(...args, result => callback(adapt(result)));
+  };
+
+  // Firefox's promise is of both of the callback's arguments, also when the
+  // code throws. Chromium's is of the value alone, and rejects.
+  const evaluate = inspectedWindow.eval;
+  inspectedWindow.eval = (...args) => {
+    if (typeof args.at(-1) === 'function') {
+      return evaluate(...args);
+    }
+    return new Promise(resolve => {
+      evaluate(...args, (value, exception) => resolve([value, exception]));
+    });
+  };
+
+  // Firefox gives a response's MIME type with its content, where Chromium
+  // gives the content's encoding. As in Firefox, text has its charset.
+  const mimeType = ({response}) => {
+    const type = response.content.mimeType;
+    const header = response.headers.find(
+        ({name}) => name.toLowerCase() === 'content-type');
+    const charset = header?.value.match(/;\s*charset=([^;]+)/i)?.[1];
+    return type.startsWith('text/') && charset ?
+        `${type}; charset=${charset}` : type;
+  };
+  const adaptRequest = request => {
+    const getContent = request.getContent;
+    // Not enumerable, so that a copy of the request to another page works.
+    Object.defineProperty(request, 'getContent', {
+      value: async callback => {
+        if (callback) {
+          getContent(content => callback(content, mimeType(request)));
+          return;
+        }
+        const {content} = await getContent().catch(() => {
+          throw new Error('Response no longer available');
+        });
+        return [content, mimeType(request)];
+      },
+    });
+  };
+  const {onRequestFinished} = network;
+  const addRequestListener = onRequestFinished.addListener;
+  onRequestFinished.addListener = listener => {
+    // Every listener gets the same object, so the first one adapts it.
+    addRequestListener(adaptRequest);
+    onRequestFinished.addListener = addRequestListener;
+    addRequestListener(listener);
+  };
+
+  // A path is relative to the page that gives it, as in Firefox. Chromium
+  // takes one from the add-on's root.
+  const pathFromRoot = (path, error) => {
+    const url = URL.parse(path, location.href);
+    if (url?.origin !== location.origin) {
+      throw new Error(error);
+    }
+    return url.pathname + url.search + url.hash;
+  };
+  const create = panels.create;
+  panels.create = (title, iconPath, pagePath, ...callback) => {
+    const typeError = (name, error) => `Type error for parameter ${name} (${
+        error}) for devtools.panels.create.`;
+    if (iconPath) {
+      iconPath = pathFromRoot(iconPath, typeError('iconPath',
+          'Value must either: be one of [""], or match the format ' +
+          '"strictRelativeUrl"'));
+    }
+    pagePath = pathFromRoot(pagePath, typeError('pagePath',
+        `Error processing pagePath: String "${
+            pagePath}" must be a relative URL`));
+    return create(title, iconPath, pagePath, ...callback);
+  };
+  const adaptSidebar = sidebar => {
+    const setPage = sidebar.setPage;
+    sidebar.setPage = path => setPage(pathFromRoot(
+        path, `Invalid sidebar URL: ${path} is not a valid extension URL`));
+    return sidebar;
+  };
+  const {elements} = panels;
+  elements.createSidebarPane =
+      adaptResult(elements.createSidebarPane, adaptSidebar);
+
+  // Chromium's name for the light theme is "default". It has a handler where
+  // Firefox has an event, and keeps themeName current only while there is one.
+  const firefoxTheme = name => name === 'dark' ? 'dark' : 'light';
+  let theme = panels.themeName;
+  Object.defineProperty(panels, 'themeName', {
+    get: () => firefoxTheme(theme),
+    set: name => {
+      theme = name;
+    },
+    enumerable: true,
+  });
+  const themeListeners = new Set();
+  let themeHandler = null;
+  panels.setThemeChangeHandler(name => {
+    themeHandler?.(firefoxTheme(name));
+    for (const listener of themeListeners) {
+      listener(firefoxTheme(name));
+    }
+  });
+  panels.setThemeChangeHandler = handler => {
+    themeHandler = handler;
+  };
+  panels.onThemeChanged = {
+    addListener: listener => {
+      themeListeners.add(listener);
+    },
+    removeListener: listener => {
+      themeListeners.delete(listener);
+    },
+    hasListener: listener => themeListeners.has(listener),
+  };
+})();
+)js";
+
+}  // namespace
+
+std::string_view FirefoxDevToolsApiScript(Profile* profile, const GURL& url) {
+  const Extension* extension =
+      ExtensionRegistry::Get(profile->GetOriginalProfile())
+          ->enabled_extensions()
+          .GetExtensionOrAppByURL(url);
+  return extension && IsFirefoxAddOn(*extension) ? kScript : std::string_view();
+}
+
+}  // namespace extensions

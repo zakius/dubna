@@ -14,6 +14,7 @@
 namespace extensions {
 
 class Extension;
+struct InstallWarning;
 
 // Firefox add-ons (dubna's webextensions/README.md): the one background that
 // Firefox runs, of the manifest's "background" keys. Chromium refuses a
@@ -47,6 +48,13 @@ bool PickFirefoxBackground(Extension* extension,
                            std::optional<GURL>& service_worker,
                            bool& persistent,
                            std::u16string* error);
+
+// Adds a warning, in the words of Chromium's error, for each file of
+// `extension`'s background that isn't in its package. Chromium refuses such an
+// extension. Firefox loads the add-on: its other scripts run, and a missing
+// page or service worker leaves it without a background.
+void WarnMissingFirefoxBackground(const Extension& extension,
+                                  std::vector<InstallWarning>* warnings);
 
 }  // namespace extensions
 

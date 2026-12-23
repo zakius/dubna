@@ -24,16 +24,16 @@ namespace extensions {
 // context, which Chromium's menus don't have. A Firefox add-on's items with
 // "bookmark" in their contexts show at the end of the context menu of a
 // bookmark or a folder, for an add-on with the bookmarks permission, as in
-// Firefox. An item with documentUrlPatterns or targetUrlPatterns doesn't
-// show: the menu has no page or link for them to match. As the menu opens,
+// Firefox, also with documentUrlPatterns or targetUrlPatterns: the menu has
+// no page or link, so Firefox doesn't read them. As the menu opens,
 // menus.onShown gets the bookmark context and the node's bookmarkId. A click
 // fires onClicked with the bookmarkId, and without a tab, a pageUrl or an
 // activeTab grant. The bookmarkId is the node's ID as the bookmarks API gives
 // it to the add-on (firefox_bookmark_ids.h).
 //
-// The browser's bookmark menus (the bookmark bar's, and later the bookmarks
-// side panel's and the bookmark manager's) each make one of these for the
-// node that their menu is for. The menu passes its own delegate's calls for
+// The browser's bookmark menus (the bookmark bar's, the bookmarks side
+// panel's and the bookmark manager's) each make one of these for the node
+// that their menu is for. The menu passes its own delegate's calls for
 // the items' command IDs (ContextMenuMatcher::IsExtensionsCustomCommandId())
 // to it, and calls Shown() and Hidden() as it opens and closes. It is also
 // the delegate of the items' submenus.
@@ -63,8 +63,16 @@ class FirefoxBookmarkMenu : public ui::SimpleMenuModel::Delegate {
   ContextMenuMatcher matcher_;
 };
 
-// The bookmarkId of a click in a FirefoxBookmarkMenu, which `params` carry;
-// empty for a click in another menu.
+// Whether `item` is a Firefox add-on's in the bookmark context, and the
+// add-on has the bookmarks permission. Only a Firefox add-on can create such
+// an item: the context is Firefox's.
+bool IsFirefoxBookmarkItem(content::BrowserContext* context,
+                           const MenuItem* item);
+
+// The bookmarkId of a click in a bookmark's menu, which `params` carry; empty
+// for a click in another menu.
+void SetFirefoxBookmarkClickId(const std::string& bookmark_id,
+                               content::ContextMenuParams& params);
 std::string FirefoxBookmarkClickId(const content::ContextMenuParams& params);
 
 }  // namespace extensions

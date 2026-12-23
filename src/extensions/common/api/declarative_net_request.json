@@ -1,0 +1,1507 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+// Firefox add-ons (dubna's webextensions/README.md): the declarativeNetRequest
+// namespace, built in place of Chromium's declarative_net_request.webidl, since a .webidl
+// file can't mark what is Firefox add-ons' alone. What isn't marked is that file
+// as tools/json_schema_compiler/web_idl_schema.py reads it:
+// tools/firefox_gates.py compares them.
+[
+  {
+    "namespace": "declarativeNetRequest",
+    "functions": [
+      {
+        "name": "updateDynamicRules",
+        "type": "function",
+        "description": "Modifies the current set of dynamic rules for the extension. The rules with IDs listed in <code>options.removeRuleIds</code> are first removed, and then the rules given in <code>options.addRules</code> are added. Notes: <ul> <li>This update happens as a single atomic operation: either all specified rules are added and removed, or an error is returned.</li> <li>These rules are persisted across browser sessions and across extension updates.</li> <li>Static rules specified as part of the extension package can not be removed using this function.</li> <li>$(ref:MAX_NUMBER_OF_DYNAMIC_RULES) is the maximum number of dynamic rules an extension can add. The number of <a href=\"#safe_rules\">unsafe rules</a> must not exceed $(ref:MAX_NUMBER_OF_UNSAFE_DYNAMIC_RULES).</li> </ul>",
+        "parameters": [
+          {
+            "$ref": "UpdateRuleOptions",
+            "name": "options"
+          }
+        ],
+        "returns_async": {
+          "parameters": [],
+          "description": "Promise that resolves once the update is complete. In case of an error, the promise will be rejected and no change will be made to the rule set. This can happen for multiple reasons, such as invalid rule format, duplicate rule ID, rule count limit exceeded, internal errors, and others.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "getDynamicRules",
+        "type": "function",
+        "description": "Returns the current set of dynamic rules for the extension. Callers can optionally filter the list of fetched rules by specifying a <code>filter</code>.",
+        "parameters": [
+          {
+            "$ref": "GetRulesFilter",
+            "name": "filter",
+            "description": "An object to filter the list of fetched rules.",
+            "optional": true
+          }
+        ],
+        "returns_async": {
+          "parameters": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "Rule"
+              },
+              "name": "rules"
+            }
+          ],
+          "description": "Promise that resolves with the set of dynamic rules. The Promise may be rejected in case of transient internal errors.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "updateSessionRules",
+        "type": "function",
+        "description": "Modifies the current set of session scoped rules for the extension. The rules with IDs listed in <code>options.removeRuleIds</code> are first removed, and then the rules given in <code>options.addRules</code> are added. Notes: <ul> <li>This update happens as a single atomic operation: either all specified rules are added and removed, or an error is returned.</li> <li>These rules are not persisted across sessions and are backed in memory.</li> <li>$(ref:MAX_NUMBER_OF_SESSION_RULES) is the maximum number of session rules an extension can add.</li> </ul>",
+        "parameters": [
+          {
+            "$ref": "UpdateRuleOptions",
+            "name": "options"
+          }
+        ],
+        "returns_async": {
+          "parameters": [],
+          "description": "Promise that resolves once the update is complete. In case of an error, the promise will be rejected and no change will be made to the rule set. This can happen for multiple reasons, such as invalid rule format, duplicate rule ID, rule count limit exceeded, and others.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "getSessionRules",
+        "type": "function",
+        "description": "Returns the current set of session scoped rules for the extension. Callers can optionally filter the list of fetched rules by specifying a <code>filter</code>.",
+        "parameters": [
+          {
+            "$ref": "GetRulesFilter",
+            "name": "filter",
+            "description": "An object to filter the list of fetched rules.",
+            "optional": true
+          }
+        ],
+        "returns_async": {
+          "parameters": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "Rule"
+              },
+              "name": "rules"
+            }
+          ],
+          "description": "Promise that resolves with the set of session scoped rules.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "updateEnabledRulesets",
+        "type": "function",
+        "description": "Updates the set of enabled static rulesets for the extension. The rulesets with IDs listed in <code>options.disableRulesetIds</code> are first removed, and then the rulesets listed in <code>options.enableRulesetIds</code> are added.<br/> Note that the set of enabled static rulesets is persisted across sessions but not across extension updates, i.e. the <code>rule_resources</code> manifest key will determine the set of enabled static rulesets on each extension update.",
+        "parameters": [
+          {
+            "$ref": "UpdateRulesetOptions",
+            "name": "options"
+          }
+        ],
+        "returns_async": {
+          "parameters": [],
+          "description": "Promise that resolves once the update is complete. In case of an error, the promise will be rejected and no change will be made to the set of enabled rulesets. This can happen for multiple reasons, such as invalid ruleset IDs, rule count limit exceeded, or internal errors.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "getEnabledRulesets",
+        "type": "function",
+        "description": "Returns the ids for the current set of enabled static rulesets.",
+        "parameters": [],
+        "returns_async": {
+          "parameters": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "name": "rulesetIds"
+            }
+          ],
+          "description": "Promise that resolves with a list of ids, where each id corresponds to an enabled static $(ref:Ruleset).",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "updateStaticRules",
+        "type": "function",
+        "description": "Disables and enables individual static rules in a $(ref:Ruleset). Changes to rules belonging to a disabled $(ref:Ruleset) will take effect the next time that it becomes enabled.",
+        "parameters": [
+          {
+            "$ref": "UpdateStaticRulesOptions",
+            "name": "options"
+          }
+        ],
+        "returns_async": {
+          "parameters": [],
+          "description": "Promise that resolves when the update is complete. In case of an error, the promise will be rejected and no change will be made to the enabled static rules.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "getDisabledRuleIds",
+        "type": "function",
+        "description": "Returns the list of static rules in the given $(ref:Ruleset) that are currently disabled.",
+        "parameters": [
+          {
+            "$ref": "GetDisabledRuleIdsOptions",
+            "name": "options",
+            "description": "Specifies the ruleset to query."
+          }
+        ],
+        "returns_async": {
+          "parameters": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "name": "disabledRuleIds"
+            }
+          ],
+          "description": "Promise that resolves with a list of ids that correspond to  the disabled rules in that ruleset.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "getMatchedRules",
+        "type": "function",
+        "description": "Returns all rules matched for the extension. Callers can optionally filter the list of matched rules by specifying a <code>filter</code>. This method is only available to extensions with the <code>\"declarativeNetRequestFeedback\"</code> permission or having the <code>\"activeTab\"</code> permission granted for the <code>tabId</code> specified in <code>filter</code>. Note: Rules not associated with an active document that were matched more than five minutes ago will not be returned.",
+        "parameters": [
+          {
+            "$ref": "MatchedRulesFilter",
+            "name": "filter",
+            "description": "An object to filter the list of matched rules.",
+            "optional": true
+          }
+        ],
+        "returns_async": {
+          "parameters": [
+            {
+              "$ref": "RulesMatchedDetails",
+              "name": "details"
+            }
+          ],
+          "description": "Promise that resolves once the list of matched rules has been fetched. In case of an error, the Promise will be rejected. This can happen for multiple reasons, such as insufficient permissions, or exceeding the quota.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "setExtensionActionOptions",
+        "type": "function",
+        "description": "Configures if the action count for tabs should be displayed as the extension action's badge text and provides a way for that action count to be incremented.",
+        "parameters": [
+          {
+            "$ref": "ExtensionActionOptions",
+            "name": "options"
+          }
+        ],
+        "returns_async": {
+          "parameters": [],
+          "name": "callback"
+        }
+      },
+      {
+        "name": "isRegexSupported",
+        "type": "function",
+        "description": "Checks if the given regular expression will be supported as a <code>regexFilter</code> rule condition.",
+        "parameters": [
+          {
+            "$ref": "RegexOptions",
+            "name": "regexOptions",
+            "description": "The regular expression to check."
+          }
+        ],
+        "returns_async": {
+          "parameters": [
+            {
+              "$ref": "IsRegexSupportedResult",
+              "name": "result"
+            }
+          ],
+          "description": "Promise that resolves with details consisting of whether the regular expression is supported and the reason if not.",
+          "name": "callback"
+        }
+      },
+      {
+        "name": "getAvailableStaticRuleCount",
+        "type": "function",
+        "description": "Returns the number of static rules an extension can enable before the <a href=\"#global-static-rule-limit\">global static rule limit</a> is reached.",
+        "parameters": [],
+        "returns_async": {
+          "parameters": [
+            {
+              "type": "integer",
+              "name": "count"
+            }
+          ],
+          "name": "callback"
+        }
+      },
+      {
+        "name": "testMatchOutcome",
+        "type": "function",
+        "description": "Checks if any of the extension's declarativeNetRequest rules would match a hypothetical request. Note: Only available for unpacked extensions as this is only intended to be used during extension development.",
+        "parameters": [
+          {
+            "$ref": "TestMatchRequestDetails",
+            "name": "request"
+          },
+          {
+            "name": "options",
+            "type": "object",
+            "optional": true,
+            "firefox_only": true,
+            "properties": {
+              "includeOtherExtensions": {
+                "name": "includeOtherExtensions",
+                "type": "boolean",
+                "optional": true,
+                "description": "Firefox's: whether the rules of other extensions count too."
+              }
+            }
+          }
+        ],
+        "returns_async": {
+          "parameters": [
+            {
+              "$ref": "TestMatchOutcomeResult",
+              "name": "result"
+            }
+          ],
+          "description": "Promise that resolves with the details of matched rules.",
+          "name": "callback"
+        }
+      }
+    ],
+    "types": [
+      {
+        "id": "ResourceType",
+        "description": "This describes the resource type of the network request.",
+        "type": "string",
+        "enum": [
+          {
+            "name": "main_frame"
+          },
+          {
+            "name": "sub_frame"
+          },
+          {
+            "name": "stylesheet"
+          },
+          {
+            "name": "script"
+          },
+          {
+            "name": "image"
+          },
+          {
+            "name": "font"
+          },
+          {
+            "name": "object"
+          },
+          {
+            "name": "xmlhttprequest"
+          },
+          {
+            "name": "ping"
+          },
+          {
+            "name": "csp_report"
+          },
+          {
+            "name": "media"
+          },
+          {
+            "name": "websocket"
+          },
+          {
+            "name": "webtransport"
+          },
+          {
+            "name": "webbundle"
+          },
+          {
+            "name": "other"
+          }
+        ]
+      },
+      {
+        "id": "RequestMethod",
+        "description": "This describes the HTTP request method of a network request.",
+        "type": "string",
+        "enum": [
+          {
+            "name": "connect"
+          },
+          {
+            "name": "delete"
+          },
+          {
+            "name": "get"
+          },
+          {
+            "name": "head"
+          },
+          {
+            "name": "options"
+          },
+          {
+            "name": "patch"
+          },
+          {
+            "name": "post"
+          },
+          {
+            "name": "put"
+          },
+          {
+            "name": "other"
+          }
+        ]
+      },
+      {
+        "id": "DomainType",
+        "description": "This describes whether the request is first or third party to the frame in which it originated. A request is said to be first party if it has the same domain (eTLD+1) as the frame in which the request originated.",
+        "type": "string",
+        "enum": [
+          {
+            "name": "firstParty",
+            "description": "The network request is first party to the frame in which it originated."
+          },
+          {
+            "name": "thirdParty",
+            "description": "The network request is third party to the frame in which it originated."
+          }
+        ]
+      },
+      {
+        "id": "HeaderOperation",
+        "description": "This describes the possible operations for a \"modifyHeaders\" rule.",
+        "type": "string",
+        "enum": [
+          {
+            "name": "append",
+            "description": "Adds a new entry for the specified header. When modifying the headers of a request, this operation is only supported for <a href=\"#header_modification\">specific headers</a>."
+          },
+          {
+            "name": "set",
+            "description": "Sets a new value for the specified header, removing any existing headers with the same name."
+          },
+          {
+            "name": "remove",
+            "description": "Removes all entries for the specified header."
+          }
+        ]
+      },
+      {
+        "id": "RuleActionType",
+        "description": "Describes the kind of action to take if a given RuleCondition matches.",
+        "type": "string",
+        "enum": [
+          {
+            "name": "block",
+            "description": "Block the network request."
+          },
+          {
+            "name": "redirect",
+            "description": "Redirect the network request."
+          },
+          {
+            "name": "allow",
+            "description": "Allow the network request. The request won't be intercepted if there is an allow rule which matches it."
+          },
+          {
+            "name": "upgradeScheme",
+            "description": "Upgrade the network request url's scheme to https if the request is http or ftp."
+          },
+          {
+            "name": "modifyHeaders",
+            "description": "Modify request/response headers from the network request."
+          },
+          {
+            "name": "allowAllRequests",
+            "description": "Allow all requests within a frame hierarchy, including the frame request itself."
+          }
+        ]
+      },
+      {
+        "id": "UnsupportedRegexReason",
+        "description": "Describes the reason why a given regular expression isn't supported.",
+        "type": "string",
+        "enum": [
+          {
+            "name": "syntaxError",
+            "description": "The regular expression is syntactically incorrect, or uses features not available in the <a href = \"https://github.com/google/re2/wiki/Syntax\">RE2 syntax</a>."
+          },
+          {
+            "name": "memoryLimitExceeded",
+            "description": "The regular expression exceeds the memory limit."
+          }
+        ]
+      },
+      {
+        "id": "RuleConditionKeys",
+        "description": "<!-- Lists the types of condition currently supported by RuleCondition, to aid feature detection. Must be kept consistent with the RuleCondition dictionary. -->",
+        "type": "string",
+        "enum": [
+          {
+            "name": "urlFilter"
+          },
+          {
+            "name": "regexFilter"
+          },
+          {
+            "name": "isUrlFilterCaseSensitive"
+          },
+          {
+            "name": "initiatorDomains"
+          },
+          {
+            "name": "excludedInitiatorDomains"
+          },
+          {
+            "name": "requestDomains"
+          },
+          {
+            "name": "excludedRequestDomains"
+          },
+          {
+            "name": "topDomains"
+          },
+          {
+            "name": "excludedTopDomains"
+          },
+          {
+            "name": "domains"
+          },
+          {
+            "name": "excludedDomains"
+          },
+          {
+            "name": "resourceTypes"
+          },
+          {
+            "name": "excludedResourceTypes"
+          },
+          {
+            "name": "requestMethods"
+          },
+          {
+            "name": "excludedRequestMethods"
+          },
+          {
+            "name": "domainType"
+          },
+          {
+            "name": "tabIds"
+          },
+          {
+            "name": "excludedTabIds"
+          },
+          {
+            "name": "responseHeaders"
+          },
+          {
+            "name": "excludedResponseHeaders"
+          }
+        ]
+      },
+      {
+        "id": "Ruleset",
+        "properties": {
+          "id": {
+            "type": "string",
+            "name": "id",
+            "description": "A non-empty string uniquely identifying the ruleset. IDs beginning with '_' are reserved for internal use."
+          },
+          "path": {
+            "type": "string",
+            "name": "path",
+            "description": "The path of the JSON ruleset relative to the extension directory."
+          },
+          "enabled": {
+            "type": "boolean",
+            "name": "enabled",
+            "description": "Whether the ruleset is enabled by default."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "QueryKeyValue",
+        "properties": {
+          "key": {
+            "type": "string",
+            "name": "key"
+          },
+          "value": {
+            "type": "string",
+            "name": "value"
+          },
+          "replaceOnly": {
+            "type": "boolean",
+            "name": "replaceOnly",
+            "optional": true,
+            "description": "If true, the query key is replaced only if it's already present. Otherwise, the key is also added if it's missing. Defaults to false."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "QueryTransform",
+        "properties": {
+          "removeParams": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "removeParams",
+            "optional": true,
+            "description": "The list of query keys to be removed."
+          },
+          "addOrReplaceParams": {
+            "type": "array",
+            "items": {
+              "$ref": "QueryKeyValue"
+            },
+            "name": "addOrReplaceParams",
+            "optional": true,
+            "description": "The list of query key-value pairs to be added or replaced."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "URLTransform",
+        "properties": {
+          "scheme": {
+            "type": "string",
+            "name": "scheme",
+            "optional": true,
+            "description": "The new scheme for the request. Allowed values are \"http\", \"https\", \"ftp\" and \"chrome-extension\"."
+          },
+          "host": {
+            "type": "string",
+            "name": "host",
+            "optional": true,
+            "description": "The new host for the request."
+          },
+          "port": {
+            "type": "string",
+            "name": "port",
+            "optional": true,
+            "description": "The new port for the request. If empty, the existing port is cleared."
+          },
+          "path": {
+            "type": "string",
+            "name": "path",
+            "optional": true,
+            "description": "The new path for the request. If empty, the existing path is cleared."
+          },
+          "query": {
+            "type": "string",
+            "name": "query",
+            "optional": true,
+            "description": "The new query for the request. Should be either empty, in which case the existing query is cleared; or should begin with '?'."
+          },
+          "queryTransform": {
+            "$ref": "QueryTransform",
+            "name": "queryTransform",
+            "optional": true,
+            "description": "Add, remove or replace query key-value pairs."
+          },
+          "fragment": {
+            "type": "string",
+            "name": "fragment",
+            "optional": true,
+            "description": "The new fragment for the request. Should be either empty, in which case the existing fragment is cleared; or should begin with '#'."
+          },
+          "username": {
+            "type": "string",
+            "name": "username",
+            "optional": true,
+            "description": "The new username for the request."
+          },
+          "password": {
+            "type": "string",
+            "name": "password",
+            "optional": true,
+            "description": "The new password for the request."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "Redirect",
+        "properties": {
+          "extensionPath": {
+            "type": "string",
+            "name": "extensionPath",
+            "optional": true,
+            "description": "Path relative to the extension directory. Should start with '/'."
+          },
+          "transform": {
+            "$ref": "URLTransform",
+            "name": "transform",
+            "optional": true,
+            "description": "Url transformations to perform."
+          },
+          "url": {
+            "type": "string",
+            "name": "url",
+            "optional": true,
+            "description": "The redirect url. Redirects to JavaScript urls are not allowed."
+          },
+          "regexSubstitution": {
+            "type": "string",
+            "name": "regexSubstitution",
+            "optional": true,
+            "description": "Substitution pattern for rules which specify a <code>regexFilter</code>. The first match of <code>regexFilter</code> within the url will be replaced with this pattern. Within <code>regexSubstitution</code>, backslash-escaped digits (\\1 to \\9) can be used to insert the corresponding capture groups. \\0 refers to the entire matching text."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "HeaderInfo",
+        "properties": {
+          "header": {
+            "type": "string",
+            "name": "header",
+            "description": "The name of the header. This condition matches on the name only if both `values` and `excludedValues` are not specified."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "values",
+            "optional": true,
+            "description": "<p>If specified, this condition matches if the header's value matches at least one pattern in this list. This supports case-insensitive header value matching plus the following constructs:</p><p><b>'*'</b>  : Matches any number of characters.</p><p><b>'?'</b>  : Matches zero or one character(s).</p><p>'*' and '?' can be escaped with a backslash, e.g. '\\*' and '\\?'</p>"
+          },
+          "excludedValues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "excludedValues",
+            "optional": true,
+            "description": "If specified, this condition is not matched if the header exists but its value contains at least one element in this list. This uses the same match pattern syntax as `values`."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "RuleCondition",
+        "properties": {
+          "urlFilter": {
+            "type": "string",
+            "name": "urlFilter",
+            "optional": true,
+            "description": "<p>The pattern which is matched against the network request url. Supported constructs:</p><p><b>'*'</b>  : Wildcard: Matches any number of characters.</p><p><b>'|'</b>  : Left/right anchor: If used at either end of the pattern,               specifies the beginning/end of the url respectively.</p><p><b>'||'</b> : Domain name anchor: If used at the beginning of the               pattern, specifies the start of a (sub-)domain of the URL.</p><p><b>'^'</b>  : Separator character: This matches anything except a letter,               a digit, or one of the following: <code>_</code>,               <code>-</code>, <code>.</code>, or <code>%</code>. This               also match the end of the URL.</p><p>Therefore <code>urlFilter</code> is composed of the following parts: (optional Left/Domain name anchor) + pattern + (optional Right anchor).</p><p>If omitted, all urls are matched. An empty string is not allowed.</p><p>A pattern beginning with <code>||*</code> is not allowed. Use <code>*</code> instead.</p><p>Note: Only one of <code>urlFilter</code> or <code>regexFilter</code> can be specified.</p><p>Note: The <code>urlFilter</code> must be composed of only ASCII characters. This is matched against a url where the host is encoded in the punycode format (in case of internationalized domains) and any other non-ascii characters are url encoded in utf-8. For example, when the request url is http://abc.&#x0440;&#x0444;?q=&#x0444;, the <code>urlFilter</code> will be matched against the url http://abc.xn--p1ai/?q=%D1%84.</p>"
+          },
+          "regexFilter": {
+            "type": "string",
+            "name": "regexFilter",
+            "optional": true,
+            "description": "<p>Regular expression to match against the network request url. This follows the <a href = \"https://github.com/google/re2/wiki/Syntax\">RE2 syntax</a>.</p><p>Note: Only one of <code>urlFilter</code> or <code>regexFilter</code> can be specified.</p><p>Note: The <code>regexFilter</code> must be composed of only ASCII characters. This is matched against a url where the host is encoded in the punycode format (in case of internationalized domains) and any other non-ascii characters are url encoded in utf-8.</p>"
+          },
+          "isUrlFilterCaseSensitive": {
+            "type": "boolean",
+            "name": "isUrlFilterCaseSensitive",
+            "optional": true,
+            "description": "Whether the <code>urlFilter</code> or <code>regexFilter</code> (whichever is specified) is case sensitive. Default is false."
+          },
+          "initiatorDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "initiatorDomains",
+            "optional": true,
+            "description": "<p>The rule will only match network requests originating from the list of <code>initiatorDomains</code>. If the list is omitted, the rule is applied to requests from all domains. An empty list is not allowed.</p><p>Notes: <ul>  <li>Sub-domains like \"a.example.com\" are also allowed.</li>  <li>The entries must consist of only ascii characters.</li>  <li>Use punycode encoding for internationalized domains.</li>  <li>    This matches against the request initiator and not the request url.  </li>  <li>Sub-domains of the listed domains are also matched.</li> </ul></p>"
+          },
+          "excludedInitiatorDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "excludedInitiatorDomains",
+            "optional": true,
+            "description": "<p>The rule will not match network requests originating from the list of <code>excludedInitiatorDomains</code>. If the list is empty or omitted, no domains are excluded. This takes precedence over <code>initiatorDomains</code>.</p><p>Notes: <ul>  <li>Sub-domains like \"a.example.com\" are also allowed.</li>  <li>The entries must consist of only ascii characters.</li>  <li>Use punycode encoding for internationalized domains.</li>  <li>    This matches against the request initiator and not the request url.  </li>  <li>Sub-domains of the listed domains are also excluded.</li> </ul></p>"
+          },
+          "requestDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "requestDomains",
+            "optional": true,
+            "description": "<p>The rule will only match network requests when the domain matches one from the list of <code>requestDomains</code>. If the list is omitted, the rule is applied to requests from all domains. An empty list is not allowed.</p><p>Notes: <ul>  <li>Sub-domains like \"a.example.com\" are also allowed.</li>  <li>The entries must consist of only ascii characters.</li>  <li>Use punycode encoding for internationalized domains.</li>  <li>Sub-domains of the listed domains are also matched.</li> </ul></p>"
+          },
+          "excludedRequestDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "excludedRequestDomains",
+            "optional": true,
+            "description": "<p>The rule will not match network requests when the domains matches one from the list of <code>excludedRequestDomains</code>. If the list is empty or omitted, no domains are excluded. This takes precedence over <code>requestDomains</code>.</p><p>Notes: <ul>  <li>Sub-domains like \"a.example.com\" are also allowed.</li>  <li>The entries must consist of only ascii characters.</li>  <li>Use punycode encoding for internationalized domains.</li>  <li>Sub-domains of the listed domains are also excluded.</li> </ul></p>"
+          },
+          "topDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "topDomains",
+            "optional": true,
+            "description": "<p>The rule will only match network requests when the associated top-level frame's domain matches one from the list of <code>topDomains</code>. If the list is omitted, the rule is applied to requests associated with all top-level frame domains. An empty list is not allowed.</p><p>Notes: <ul>  <li>Sub-domains like \"a.example.com\" are also allowed.</li>  <li>The entries must consist of only ascii characters.</li>  <li>Use punycode encoding for internationalized domains.</li>  <li>Sub-domains of the listed domains are also matched.</li>  <li>For requests with no associated top-level frame (e.g. ServiceWorker      initiated requests, the request initiator's domain is considered      instead.</li> </ul></p>"
+          },
+          "excludedTopDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "excludedTopDomains",
+            "optional": true,
+            "description": "<p>The rule will not match network requests when the associated top-level frame's domain matches one from the list of <code>excludedTopDomains</code>. If the list is empty or omitted, no domains are excluded. This takes precedence over <code>topDomains</code>.</p><p>Notes: <ul>  <li>Sub-domains like \"a.example.com\" are also allowed.</li>  <li>The entries must consist of only ascii characters.</li>  <li>Use punycode encoding for internationalized domains.</li>  <li>Sub-domains of the listed domains are also excluded.</li>  <li>For requests with no associated top-level frame (e.g. ServiceWorker      initiated requests, the request initiator's domain is considered      instead.</li> </ul></p>"
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "domains",
+            "optional": true,
+            "deprecated": "Use $(ref:initiatorDomains) instead",
+            "description": "The rule will only match network requests originating from the list of <code>domains</code>."
+          },
+          "excludedDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "excludedDomains",
+            "optional": true,
+            "deprecated": "Use $(ref:excludedInitiatorDomains) instead",
+            "description": "The rule will not match network requests originating from the list of <code>excludedDomains</code>."
+          },
+          "resourceTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "ResourceType"
+            },
+            "name": "resourceTypes",
+            "optional": true,
+            "description": "<p>List of resource types which the rule can match. An empty list is not allowed.</p><p>Note: this must be specified for <code>allowAllRequests</code> rules and may only include the <code>sub_frame</code> and <code>main_frame</code> resource types.</p>"
+          },
+          "excludedResourceTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "ResourceType"
+            },
+            "name": "excludedResourceTypes",
+            "optional": true,
+            "description": "List of resource types which the rule won't match. Only one of <code>resourceTypes</code> and <code>excludedResourceTypes</code> should be specified. If neither of them is specified, all resource types except \"main_frame\" are blocked."
+          },
+          "requestMethods": {
+            "type": "array",
+            "items": {
+              "$ref": "RequestMethod"
+            },
+            "name": "requestMethods",
+            "optional": true,
+            "description": "<p>List of HTTP request methods which the rule can match. An empty list is not allowed.</p><p>Note: Specifying a <code>requestMethods</code> rule condition will also exclude non-HTTP(s) requests, whereas specifying <code>excludedRequestMethods</code> will not.</p>"
+          },
+          "excludedRequestMethods": {
+            "type": "array",
+            "items": {
+              "$ref": "RequestMethod"
+            },
+            "name": "excludedRequestMethods",
+            "optional": true,
+            "description": "List of request methods which the rule won't match. Only one of <code>requestMethods</code> and <code>excludedRequestMethods</code> should be specified. If neither of them is specified, all request methods are matched."
+          },
+          "domainType": {
+            "$ref": "DomainType",
+            "name": "domainType",
+            "optional": true,
+            "description": "Specifies whether the network request is first-party or third-party to the domain from which it originated. If omitted, all requests are accepted."
+          },
+          "tabIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "name": "tabIds",
+            "optional": true,
+            "description": "List of $(ref:tabs.Tab.id) which the rule should match. An ID of $(ref:tabs.TAB_ID_NONE) matches requests which don't originate from a tab. An empty list is not allowed. Only supported for session-scoped rules."
+          },
+          "excludedTabIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "name": "excludedTabIds",
+            "optional": true,
+            "description": "List of $(ref:tabs.Tab.id) which the rule should not match. An ID of $(ref:tabs.TAB_ID_NONE) excludes requests which don't originate from a tab. Only supported for session-scoped rules."
+          },
+          "responseHeaders": {
+            "type": "array",
+            "items": {
+              "$ref": "HeaderInfo"
+            },
+            "name": "responseHeaders",
+            "optional": true,
+            "description": "Rule matches if the request matches any response header condition in this list (if specified)."
+          },
+          "excludedResponseHeaders": {
+            "type": "array",
+            "items": {
+              "$ref": "HeaderInfo"
+            },
+            "name": "excludedResponseHeaders",
+            "optional": true,
+            "description": "Rule does not match if the request matches any response header condition in this list (if specified). If both `excludedResponseHeaders` and `responseHeaders` are specified, then the `excludedResponseHeaders` property takes precedence."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "HeaderRegexOptions",
+        "properties": {
+          "matchAll": {
+            "type": "boolean",
+            "name": "matchAll",
+            "optional": true,
+            "description": "Whether the regex should match all groups for the value. This is only relevant if a regex substitution is present and would thus need to be applied onto all matching groups. Equivalent to the \"g\" flag. Defaults to false."
+          }
+        },
+        "type": "object",
+        "nodoc": true
+      },
+      {
+        "id": "ModifyHeaderInfo",
+        "properties": {
+          "header": {
+            "type": "string",
+            "name": "header",
+            "description": "The name of the header to be modified."
+          },
+          "operation": {
+            "$ref": "HeaderOperation",
+            "name": "operation",
+            "description": "The operation to be performed on a header. <!-- TODO(crbug.com/352093575): Make this field optional: It is ignored if `regexSubstitution` is specified but is required otherwise. -->"
+          },
+          "value": {
+            "type": "string",
+            "name": "value",
+            "optional": true,
+            "description": "The new value for the header. Must be specified for <code>append</code> and <code>set</code> operations. <!-- TODO(crbug.com/352093575): Ignored if `regexSubstitution` is specified, -->"
+          },
+          "regexFilter": {
+            "type": "string",
+            "name": "regexFilter",
+            "optional": true,
+            "nodoc": true,
+            "description": "A regular expression to match against the header value. This follows the RE2 syntax for consistency with the rest of the API."
+          },
+          "regexSubstitution": {
+            "type": "string",
+            "name": "regexSubstitution",
+            "optional": true,
+            "nodoc": true,
+            "description": "Substitution pattern for the response header. `regexFilter` must be specified for this to be valid. Takes precedence over `value` and `operation` if specified and valid."
+          },
+          "regexOptions": {
+            "$ref": "HeaderRegexOptions",
+            "name": "regexOptions",
+            "optional": true,
+            "nodoc": true,
+            "description": "Options for the regex filter. If not specified, all options will be default."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "RuleAction",
+        "properties": {
+          "type": {
+            "$ref": "RuleActionType",
+            "name": "type",
+            "description": "The type of action to perform."
+          },
+          "redirect": {
+            "$ref": "Redirect",
+            "name": "redirect",
+            "optional": true,
+            "description": "Describes how the redirect should be performed. Only valid for redirect rules."
+          },
+          "requestHeaders": {
+            "type": "array",
+            "items": {
+              "$ref": "ModifyHeaderInfo"
+            },
+            "name": "requestHeaders",
+            "optional": true,
+            "description": "The request headers to modify for the request. Only valid if RuleActionType is \"modifyHeaders\"."
+          },
+          "responseHeaders": {
+            "type": "array",
+            "items": {
+              "$ref": "ModifyHeaderInfo"
+            },
+            "name": "responseHeaders",
+            "optional": true,
+            "description": "The response headers to modify for the request. Only valid if RuleActionType is \"modifyHeaders\"."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "Rule",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "name": "id",
+            "description": "An id which uniquely identifies a rule. Mandatory and should be >= 1."
+          },
+          "priority": {
+            "type": "integer",
+            "name": "priority",
+            "optional": true,
+            "description": "Rule priority. Defaults to 1. When specified, should be >= 1."
+          },
+          "condition": {
+            "$ref": "RuleCondition",
+            "name": "condition",
+            "description": "The condition under which this rule is triggered."
+          },
+          "action": {
+            "$ref": "RuleAction",
+            "name": "action",
+            "description": "The action to take if this rule is matched."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "MatchedRule",
+        "properties": {
+          "ruleId": {
+            "type": "integer",
+            "name": "ruleId",
+            "description": "A matching rule's ID."
+          },
+          "rulesetId": {
+            "type": "string",
+            "name": "rulesetId",
+            "description": "ID of the $(ref:Ruleset) this rule belongs to. For a rule originating from the set of dynamic rules, this will be equal to $(ref:DYNAMIC_RULESET_ID)."
+          },
+          "extensionId": {
+            "name": "extensionId",
+            "type": "string",
+            "optional": true,
+            "firefox_only": true,
+            "description": "Firefox's: the extension that has the rule, if it isn't the caller."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "GetRulesFilter",
+        "properties": {
+          "ruleIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "name": "ruleIds",
+            "optional": true,
+            "description": "If specified, only rules with matching IDs are included."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "MatchedRuleInfo",
+        "properties": {
+          "rule": {
+            "$ref": "MatchedRule",
+            "name": "rule"
+          },
+          "timeStamp": {
+            "type": "number",
+            "name": "timeStamp",
+            "description": "The time the rule was matched. Timestamps will correspond to the Javascript convention for times, i.e. number of milliseconds since the epoch."
+          },
+          "tabId": {
+            "type": "integer",
+            "name": "tabId",
+            "description": "The tabId of the tab from which the request originated if the tab is still active. Else -1."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "MatchedRulesFilter",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "name": "tabId",
+            "optional": true,
+            "description": "If specified, only matches rules for the given tab. Matches rules not associated with any active tab if set to -1."
+          },
+          "minTimeStamp": {
+            "type": "number",
+            "name": "minTimeStamp",
+            "optional": true,
+            "description": "If specified, only matches rules after the given timestamp."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "RulesMatchedDetails",
+        "properties": {
+          "rulesMatchedInfo": {
+            "type": "array",
+            "items": {
+              "$ref": "MatchedRuleInfo"
+            },
+            "name": "rulesMatchedInfo",
+            "description": "Rules matching the given filter."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "RequestDetails",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "name": "requestId",
+            "description": "The ID of the request. Request IDs are unique within a browser session."
+          },
+          "url": {
+            "type": "string",
+            "name": "url",
+            "description": "The URL of the request."
+          },
+          "initiator": {
+            "type": "string",
+            "name": "initiator",
+            "optional": true,
+            "description": "The origin where the request was initiated. This does not change through redirects. If this is an opaque origin, the string 'null' will be used."
+          },
+          "method": {
+            "type": "string",
+            "name": "method",
+            "description": "Standard HTTP method."
+          },
+          "frameId": {
+            "type": "integer",
+            "name": "frameId",
+            "description": "The value 0 indicates that the request happens in the main frame; a positive value indicates the ID of a subframe in which the request happens. If the document of a (sub-)frame is loaded (<code>type</code> is <code>main_frame</code> or <code>sub_frame</code>), <code>frameId</code> indicates the ID of this frame, not the ID of the outer frame. Frame IDs are unique within a tab."
+          },
+          "documentId": {
+            "type": "string",
+            "name": "documentId",
+            "optional": true,
+            "description": "The unique identifier for the frame's document, if this request is for a frame."
+          },
+          "frameType": {
+            "$ref": "extensionTypes.FrameType",
+            "name": "frameType",
+            "optional": true,
+            "description": "The type of the frame, if this request is for a frame."
+          },
+          "documentLifecycle": {
+            "$ref": "extensionTypes.DocumentLifecycle",
+            "name": "documentLifecycle",
+            "optional": true,
+            "description": "The lifecycle of the frame's document, if this request is for a frame."
+          },
+          "parentFrameId": {
+            "type": "integer",
+            "name": "parentFrameId",
+            "description": "ID of frame that wraps the frame which sent the request. Set to -1 if no parent frame exists."
+          },
+          "parentDocumentId": {
+            "type": "string",
+            "name": "parentDocumentId",
+            "optional": true,
+            "description": "The unique identifier for the frame's parent document, if this request is for a frame and has a parent."
+          },
+          "tabId": {
+            "type": "integer",
+            "name": "tabId",
+            "description": "The ID of the tab in which the request takes place. Set to -1 if the request isn't related to a tab."
+          },
+          "type": {
+            "$ref": "ResourceType",
+            "name": "type",
+            "description": "The resource type of the request."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "TestMatchRequestDetails",
+        "properties": {
+          "url": {
+            "type": "string",
+            "name": "url",
+            "description": "The URL of the hypothetical request."
+          },
+          "initiator": {
+            "type": "string",
+            "name": "initiator",
+            "optional": true,
+            "description": "The initiator URL (if any) for the hypothetical request."
+          },
+          "method": {
+            "$ref": "RequestMethod",
+            "name": "method",
+            "optional": true,
+            "description": "Standard HTTP method of the hypothetical request. Defaults to \"get\" for HTTP requests and is ignored for non-HTTP requests."
+          },
+          "type": {
+            "$ref": "ResourceType",
+            "name": "type",
+            "description": "The resource type of the hypothetical request."
+          },
+          "tabId": {
+            "type": "integer",
+            "name": "tabId",
+            "optional": true,
+            "description": "The ID of the tab in which the hypothetical request takes place. Does not need to correspond to a real tab ID. Default is -1, meaning that the request isn't related to a tab."
+          },
+          "topUrl": {
+            "type": "string",
+            "name": "topUrl",
+            "optional": true,
+            "description": "The associated top-level frame URL (if any) for the request."
+          },
+          "responseHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "any"
+            },
+            "name": "responseHeaders",
+            "optional": true,
+            "description": "The headers provided by a hypothetical response if the request does not get blocked or redirected before it is sent. Represented as an object which maps a header name to a list of string values. If not specified, the hypothetical response would return empty response headers, which can match rules which match on the non-existence of headers. E.g. <code>{\"content-type\": [\"text/html; charset=utf-8\", \"multipart/form-data\"]}</code>"
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "MatchedRuleInfoDebug",
+        "properties": {
+          "rule": {
+            "$ref": "MatchedRule",
+            "name": "rule"
+          },
+          "request": {
+            "$ref": "RequestDetails",
+            "name": "request",
+            "description": "Details about the request for which the rule was matched."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "DNRInfo",
+        "properties": {
+          "rule_resources": {
+            "type": "array",
+            "items": {
+              "$ref": "Ruleset"
+            },
+            "name": "rule_resources"
+          }
+        },
+        "type": "object",
+        "nodoc": true
+      },
+      {
+        "id": "RegexOptions",
+        "properties": {
+          "regex": {
+            "type": "string",
+            "name": "regex",
+            "description": "The regular expresson to check."
+          },
+          "isCaseSensitive": {
+            "type": "boolean",
+            "name": "isCaseSensitive",
+            "optional": true,
+            "description": "Whether the <code>regex</code> specified is case sensitive. Default is true."
+          },
+          "requireCapturing": {
+            "type": "boolean",
+            "name": "requireCapturing",
+            "optional": true,
+            "description": "Whether the <code>regex</code> specified requires capturing. Capturing is only required for redirect rules which specify a <code>regexSubstition</code> action. The default is false."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "IsRegexSupportedResult",
+        "properties": {
+          "isSupported": {
+            "type": "boolean",
+            "name": "isSupported"
+          },
+          "reason": {
+            "$ref": "UnsupportedRegexReason",
+            "name": "reason",
+            "optional": true,
+            "description": "Specifies the reason why the regular expression is not supported. Only provided if <code>isSupported</code> is false."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "TestMatchOutcomeResult",
+        "properties": {
+          "matchedRules": {
+            "type": "array",
+            "items": {
+              "$ref": "MatchedRule"
+            },
+            "name": "matchedRules",
+            "description": "The rules (if any) that match the hypothetical request."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "UpdateRuleOptions",
+        "properties": {
+          "removeRuleIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "name": "removeRuleIds",
+            "optional": true,
+            "description": "IDs of the rules to remove. Any invalid IDs will be ignored."
+          },
+          "addRules": {
+            "type": "array",
+            "items": {
+              "$ref": "Rule"
+            },
+            "name": "addRules",
+            "optional": true,
+            "description": "Rules to add."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "UpdateRulesetOptions",
+        "properties": {
+          "disableRulesetIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "disableRulesetIds",
+            "optional": true,
+            "description": "The set of ids corresponding to a static $(ref:Ruleset) that should be disabled."
+          },
+          "enableRulesetIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "name": "enableRulesetIds",
+            "optional": true,
+            "description": "The set of ids corresponding to a static $(ref:Ruleset) that should be enabled."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "UpdateStaticRulesOptions",
+        "properties": {
+          "rulesetId": {
+            "type": "string",
+            "name": "rulesetId",
+            "description": "The id corresponding to a static $(ref:Ruleset)."
+          },
+          "disableRuleIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "name": "disableRuleIds",
+            "optional": true,
+            "description": "Set of ids corresponding to rules in the $(ref:Ruleset) to disable."
+          },
+          "enableRuleIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "name": "enableRuleIds",
+            "optional": true,
+            "description": "Set of ids corresponding to rules in the $(ref:Ruleset) to enable."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "GetDisabledRuleIdsOptions",
+        "properties": {
+          "rulesetId": {
+            "type": "string",
+            "name": "rulesetId",
+            "description": "The id corresponding to a static $(ref:Ruleset)."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "TabActionCountUpdate",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "name": "tabId",
+            "description": "The tab for which to update the action count."
+          },
+          "increment": {
+            "type": "integer",
+            "name": "increment",
+            "description": "The amount to increment the tab's action count by. Negative values will decrement the count."
+          }
+        },
+        "type": "object"
+      },
+      {
+        "id": "ExtensionActionOptions",
+        "properties": {
+          "displayActionCountAsBadgeText": {
+            "type": "boolean",
+            "name": "displayActionCountAsBadgeText",
+            "optional": true,
+            "description": "Whether to automatically display the action count for a page as the extension's badge text. This preference is persisted across sessions."
+          },
+          "tabUpdate": {
+            "$ref": "TabActionCountUpdate",
+            "name": "tabUpdate",
+            "optional": true,
+            "description": "Details of how the tab's action count should be adjusted."
+          }
+        },
+        "type": "object"
+      }
+    ],
+    "events": [
+      {
+        "name": "onRuleMatchedDebug",
+        "type": "function",
+        "description": "Fired when a rule is matched with a request. Only available for unpacked extensions with the <code>\"declarativeNetRequestFeedback\"</code> permission as this is intended to be used for debugging purposes only.",
+        "parameters": [
+          {
+            "$ref": "MatchedRuleInfoDebug",
+            "name": "info",
+            "description": "The rule that has been matched along with information about the associated request."
+          }
+        ]
+      }
+    ],
+    "properties": {
+      "GUARANTEED_MINIMUM_STATIC_RULES": {
+        "type": "integer",
+        "value": 30000,
+        "description": "The minimum number of static rules guaranteed to an extension across its enabled static rulesets. Any rules above this limit will count towards the <a href=\"#global-static-rule-limit\">global static rule limit</a>."
+      },
+      "MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES": {
+        "type": "integer",
+        "value": 5000,
+        "description": "The maximum number of combined dynamic and session scoped rules an extension can add.",
+        "deprecated": "There is no longer a combined limit. See $(ref:MAX_NUMBER_OF_DYNAMIC_RULES) and $(ref:MAX_NUMBER_OF_SESSION_RULES).",
+        "nodoc": true
+      },
+      "MAX_NUMBER_OF_DYNAMIC_RULES": {
+        "type": "integer",
+        "value": 30000,
+        "description": "The maximum number of dynamic rules that an extension can add."
+      },
+      "MAX_NUMBER_OF_UNSAFE_DYNAMIC_RULES": {
+        "type": "integer",
+        "value": 5000,
+        "description": "The maximum number of \"unsafe\" dynamic rules that an extension can add."
+      },
+      "MAX_NUMBER_OF_SESSION_RULES": {
+        "type": "integer",
+        "value": 5000,
+        "description": "The maximum number of session scoped rules that an extension can add."
+      },
+      "MAX_NUMBER_OF_UNSAFE_SESSION_RULES": {
+        "type": "integer",
+        "value": 5000,
+        "description": "The maximum number of \"unsafe\" session scoped rules that an extension can add."
+      },
+      "GETMATCHEDRULES_QUOTA_INTERVAL": {
+        "type": "integer",
+        "value": 10,
+        "description": "Time interval within which <code>MAX_GETMATCHEDRULES_CALLS_PER_INTERVAL getMatchedRules</code> calls can be made, specified in minutes. Additional calls will fail immediately and set $(ref:runtime.lastError). Note: <code>getMatchedRules</code> calls associated with a user gesture are exempt from the quota."
+      },
+      "MAX_GETMATCHEDRULES_CALLS_PER_INTERVAL": {
+        "type": "integer",
+        "value": 20,
+        "description": "The number of times <code>getMatchedRules</code> can be called within a period of <code>GETMATCHEDRULES_QUOTA_INTERVAL</code>."
+      },
+      "MAX_NUMBER_OF_REGEX_RULES": {
+        "type": "integer",
+        "value": 1000,
+        "description": "The maximum number of regular expression rules that an extension can add. This limit is evaluated separately for the set of dynamic rules and those specified in the rule resources file."
+      },
+      "MAX_NUMBER_OF_STATIC_RULESETS": {
+        "type": "integer",
+        "value": 100,
+        "description": "The maximum number of static <code>Rulesets</code> an extension can specify as part of the <code>\"rule_resources\"</code> manifest key."
+      },
+      "MAX_NUMBER_OF_ENABLED_STATIC_RULESETS": {
+        "type": "integer",
+        "value": 50,
+        "description": "The maximum number of static <code>Rulesets</code> an extension can enable at any one time."
+      },
+      "DYNAMIC_RULESET_ID": {
+        "type": "string",
+        "value": "_dynamic",
+        "description": "Ruleset ID for the dynamic rules added by the extension."
+      },
+      "SESSION_RULESET_ID": {
+        "type": "string",
+        "value": "_session",
+        "description": "Ruleset ID for the session-scoped rules added by the extension."
+      }
+    },
+    "manifest_keys": {
+      "declarative_net_request": {
+        "$ref": "DNRInfo",
+        "name": "declarative_net_request",
+        "optional": true
+      }
+    },
+    "description": "The <code>chrome.declarativeNetRequest</code> API is used to block or modify network requests by specifying declarative rules. This lets extensions modify network requests without intercepting them and viewing their content, thus providing more privacy.",
+    "nodoc": false,
+    "compiler_options": {
+      "generate_error_messages": true
+    }
+  }
+]

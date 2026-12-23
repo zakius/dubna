@@ -52,7 +52,10 @@ bool IsFirefoxContext(v8::Local<v8::Context> context);
 // cookieStoreId, unless `context` is a Firefox add-on's. The browser sends
 // them to every extension. The bindings system sets the filter
 // (RemoveFirefoxOnlyResults), which needs the schemas. A Firefox add-on gets
-// the documentIds in `values` in Firefox's form (firefox_document_ids.h).
+// the documentIds in `values` in Firefox's form (firefox_document_ids.h), and
+// storage's changes with what the stored clones hold
+// (firefox_storage_clone.h), and a cookie's partitionKey in Firefox's order
+// (firefox_cookie_partition_keys.h).
 using ResultFilter = void (*)(v8::Local<v8::Context> context,
                               std::string_view name,
                               bool is_event,

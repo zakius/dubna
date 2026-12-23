@@ -4,7 +4,9 @@ needs an update.
 
   site/site.py build      everything.html from everything.html.in and items.json,
                           and releases.html with its RSS feeds from the browsers'
-                          GitHub releases (through gh),
+                          GitHub releases (through gh), and add-on-score.html
+                          from webextensions/score/ with its Git history and
+                          webextensions/ranking.md,
                           into site/www with the other pages and site/img; the
                           pages' {{name}}s get the current versions, dates and
                           minimum systems (facts())
@@ -326,16 +328,20 @@ def fill(text, values):
     return re.sub(r'\{\{(\w+)\}\}', lambda m: html.escape(values[m.group(1)]), text)
 
 
-def climb_steps():
-    """firefox-add-ons.html's "Not yet" rows: the open climb issues for Firefox add-on
-    APIs and behaviour, read through gh, so the page lists every known gap."""
-    e = html.escape
-    found = json.loads(subprocess.run(
+def climb_issues():
+    """The open climb issues of every repo, read through gh."""
+    return json.loads(subprocess.run(
         ['gh', 'search', 'issues', '--owner', 'zakius', '--label', 'climb', '--state', 'open',
          '--limit', '500', '--json', 'repository,number,title,url,body'],
         check=True, capture_output=True, text=True).stdout)
+
+
+def climb_steps(issues):
+    """firefox-add-ons.html's "Not yet" rows: the open climb issues for Firefox add-on
+    APIs and behaviour, so the page lists every known gap."""
+    e = html.escape
     rows = ''
-    for issue in sorted(found, key=lambda i: i['title'].lower()):
+    for issue in sorted(issues, key=lambda i: i['title'].lower()):
         if not issue['title'].startswith('Firefox add-ons: '):
             continue
         what = issue['title'].removeprefix('Firefox add-ons: ')
@@ -356,6 +362,216 @@ def climb_steps():
     return rows
 
 
+# add-on-score.html: what each corpus level means (webextensions/README.md, "Corpus score"), and
+# the lines of its charts, as (key in the score file, label, CSS class).
+LEVELS = {
+    'L0': 'its manifest can be read',
+    'L1': 'it installs',
+    'L2': 'its background starts, with no error about a missing API or manifest key',
+    'L3': 'its popup opens and its content scripts run',
+    'L4': 'it passes a test written for it',
+}
+LEVEL_LINES = [('L0', 'L0, the add-ons tested', 'k0'), ('L1', 'L1', 'k1'), ('L2', 'L2', 'k2'),
+               ('L3', 'L3', 'k3')]
+TEST_LINES = [('ported', 'run here', 'k2'), ('passing', 'pass', 'k1')]
+MISSING_SHOWN = 20
+
+
+def date_text(date):
+    return f'{date.day} {MONTHS[date.month - 1]} {date.year}'
+
+
+def score_history(path):
+    """Every committed version of the score file PATH, oldest first, as (commit, its time,
+    the score). It needs Git's full history, which the checkout that publishes has."""
+    out = []
+    for line in git(DUBNA, 'log', '--reverse', '--format=%H %cI', '--', path).splitlines():
+        commit, stamp = line.split()
+        out.append((commit, datetime.datetime.fromisoformat(stamp),
+                    json.loads(git(DUBNA, 'show', f'{commit}:{path}'))))
+    return out
+
+
+def chart(name, lines, points):
+    """A line chart as inline SVG, called NAME. POINTS are (time, {key: count}), oldest first;
+    LINES as LEVEL_LINES. A key that the first points lack starts its line later."""
+    e = html.escape
+    left, right, top, bottom = 58, 510, 12, 258
+    counts = [v[key] for _, v in points for key, _, _ in lines if key in v]
+    step = next(s for s in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000)
+                if max(counts) - min(counts) <= 4 * s)
+    low, high = min(counts) // step * step, -(-max(counts) // step) * step
+    start, end = points[0][0], points[-1][0]
+    x = lambda t: left + (right - left) * ((t - start) / (end - start) if end > start else 1)
+    y = lambda n: bottom - (bottom - top) * (n - low) / ((high - low) or 1)
+    out = ''
+    for n in range(low, high + 1, step):
+        out += (f'<path class="grid" d="M{left} {y(n):.1f}H{right}"/>'
+                f'<text x="{left - 8}" y="{y(n):.1f}" dy=".35em" text-anchor="end">{n}</text>')
+    for i in range(4):
+        t = start + (end - start) * i / 3
+        out += (f'<text x="{x(t):.1f}" y="{bottom + 34}" text-anchor="middle">'
+                f'{t.day} {MONTHS[t.month - 1]}</text>')
+    ends = []
+    for key, _, css in lines:
+        dots = [(x(t), y(v[key])) for t, v in points if key in v]
+        out += (f'<polyline class="{css}" points="{" ".join(f"{a:.1f},{b:.1f}" for a, b in dots)}"/>'
+                f'<path class="dots {css}" d="{"".join(f"M{a:.1f} {b:.1f}h0" for a, b in dots)}"/>')
+        ends.append((dots[-1][1], key, points[-1][1][key]))
+    # The labels at the lines' ends, from the bottom up, each clear of the one below it.
+    below = bottom + 22
+    for at, key, n in sorted(ends, reverse=True):
+        below = min(at, below - 22)
+        label = key if key in LEVELS else dict((k, l) for k, l, _ in lines)[key]
+        out += f'<text class="end" x="{right + 10}" y="{below:.1f}" dy=".35em">{e(label)} {n}</text>'
+    # A tooltip for each point, over the whole height and halfway to its neighbours.
+    xs = [x(t) for t, _ in points]
+    edges = [left] + [(a + b) / 2 for a, b in zip(xs, xs[1:])] + [right]
+    for (t, v), a, b in zip(points, edges, edges[1:]):
+        says = ', '.join(f'{label.split(",")[0]} {v[key]}' for key, label, _ in lines if key in v)
+        out += (f'<rect class="hit" x="{a:.1f}" y="{top}" width="{b - a:.1f}" height="{bottom - top}">'
+                f'<title>{date_text(t)}: {says}</title></rect>')
+    legend = ''.join(f'<span><i class="{css}"></i>{e(label)}</span>' for _, label, css in lines)
+    title = f'{name}, {date_text(start)} to {date_text(end)}'
+    return (f'<figure><figcaption>{e(name)}</figcaption><div class="legend" aria-hidden="true">{legend}</div>'
+            f'<svg viewBox="0 0 640 300" role="img" aria-label="{e(title)}"><title>{e(title)}</title>'
+            f'{out}</svg></figure>')
+
+
+def history_table(columns, history, values):
+    """The numbers of a chart, newest first. VALUES gives a score's {column: count}."""
+    head = ''.join(f'<th scope="col">{c}</th>' for c in columns)
+    rows = ''
+    for commit, _, score in reversed(history):
+        found = values(score)
+        date = date_text(datetime.date.fromisoformat(score['date']))
+        rows += (f'<tr><th scope="row"><a href="https://github.com/zakius/dubna/commit/{commit}">{date}</a></th>'
+                 + ''.join(f'<td>{found.get(c, "–")}</td>' for c in columns) + '</tr>\n')
+    return (f'<details><summary>All {len(history)} scores as a table</summary><div class="tbl"><table class="num">'
+            f'<thead><tr><th scope="col">Measured</th>{head}</tr></thead><tbody>\n{rows}</tbody></table></div></details>')
+
+
+def corpus_section(history):
+    """A browser's corpus score: its newest counts for each level, and how they moved."""
+    e = html.escape
+    score = history[-1][2]
+    stops = [addon['level'] for addon in score['addons'].values()]
+    rows = ''.join(
+        f'<tr><th scope="row">{level}<small>{e(what)}</small></th>'
+        f'<td>{score["levels"].get(level, 0)}</td><td>{stops.count(level)}</td></tr>\n'
+        for level, what in LEVELS.items())
+    date = date_text(datetime.date.fromisoformat(score['date']))
+    return (f'<h3>Add-ons</h3><p>{len(stops)} add-ons, measured on {e(score["browser"].split(" (")[0])}, {date}. '
+            'Each level includes the ones below it.</p>'
+            '<div class="tbl"><table class="num"><thead><tr><th scope="col">Level</th>'
+            '<th scope="col">Reach it</th><th scope="col">Stop there</th></tr></thead>'
+            f'<tbody>\n{rows}</tbody></table></div>'
+            + chart('Add-ons that reach each level', LEVEL_LINES,
+                    [(when, s['levels']) for _, when, s in history])
+            + history_table(LEVELS, history, lambda s: s['levels']))
+
+
+def tests_section(history):
+    """A browser's Firefox test score, and how it moved."""
+    e = html.escape
+    score = history[-1][2]
+    date = date_text(datetime.date.fromisoformat(score['date']))
+    names = {'passing': 'Pass', 'ported': 'Run here', 'total': 'In Firefox'}
+    return (f'<h3>Firefox\'s own tests</h3><p>{score["passing"]} test files pass, of {score["ported"]} that run here. '
+            f'Firefox has {score["total"]} that test what add-ons see; the rest are not ported yet. '
+            f'Measured on {e(score["browser"].split(" (")[0])}, {date}.</p>'
+            + chart('Firefox test files', TEST_LINES, [(when, s) for _, when, s in history])
+            + history_table(names.values(), history,
+                            lambda s: {label: s[key] for key, label in names.items()}))
+
+
+def dubna_api_files():
+    """The text that dubna adds to Chromium's extension API files (schemas and _*_features.json),
+    by file name without its extension: new files in src/ and the lines its patches add."""
+    folder = re.compile(r'extensions/(common/)?api/[^/]+\.(json|idl|webidl)$')
+    files = {}
+    for path in (DUBNA / 'src').rglob('*'):
+        if folder.search(path.as_posix()):
+            files[path.stem] = files.get(path.stem, '') + path.read_text()
+    for patch in (DUBNA / 'patches').glob('*.patch'):
+        name = None
+        for line in patch.read_text().splitlines():
+            if line.startswith('+++ '):
+                name = Path(line[4:]).stem if folder.search(line) else None
+            elif name and line.startswith('+'):
+                files[name] = files.get(name, '') + line[1:] + '\n'
+    return files
+
+
+def dubna_has(kind, name, files):
+    """Whether dubna adds NAME, a row of ranking.md's section KIND. FILES: dubna_api_files()."""
+    quoted = lambda file: f'"{name}"' in files.get(file, '')
+    if kind == 'Manifest keys':
+        return quoted('_manifest_features')
+    # An API that is an alias, such as menus, brings its permission along.
+    if quoted('_api_features') or (kind == 'Permissions' and quoted('_permission_features')):
+        return True
+    namespace, _, member = name.partition('.')
+    schema = files.get(re.sub(r'([A-Z])', r'_\1', namespace).lower(), '')
+    return bool(kind == 'APIs' and member and re.search(rf'\b{member}\b', schema))
+
+
+def names(title, kind, name):
+    """Whether an issue's TITLE names NAME, a row of ranking.md's section KIND. A title can name
+    an API's members in short: "tabs.print, printPreview and saveAsPDF"."""
+    words = set(re.findall(r'\w+(?:\.\w+)*', title))
+    if kind == 'Manifest keys':  # "container" in a title is a manifest key only if it says so
+        return {name, 'key'} <= words
+    namespace, _, member = name.partition('.')
+    return name in words or (member in words and namespace in {w.split('.')[0] for w in words})
+
+
+def missing_apis(ranking, files, issues):
+    """The rows of RANKING (ranking.md's text) that dubna lacks and an open climb issue names,
+    the most add-ons first, and how many names dubna lacks without an issue. ranking.md is a scan
+    of plain Chromium and matches names in scripts, so it also lists misspellings and add-ons' own
+    names; the climb files an issue for each one that is a Firefox API."""
+    rows, others, kind = {}, set(), ''
+    for line in ranking.splitlines():
+        if line.startswith('## '):
+            kind = line[3:]
+        row = re.match(r'\| `(.+?)` \| (\d+) \| (.*) \|$', line)
+        if not row or dubna_has(kind, row[1], files):
+            continue
+        name, count = row[1], int(row[2])
+        issue = next((i for i in issues if names(i['title'], kind, name)), None)
+        if not issue:
+            others.add(name)
+            continue
+        found = rows.setdefault(name, {'name': name, 'kinds': [], 'count': 0, 'issue': issue})
+        found['kinds'].append({'Manifest keys': 'manifest key', 'Permissions': 'permission',
+                               'APIs': 'API'}[kind])
+        if count > found['count']:
+            found.update(count=count, which=row[3])
+    return sorted(rows.values(), key=lambda r: (-r['count'], r['name'])), len(others)
+
+
+def score_page(issues):
+    """add-on-score.html, from the committed scores and ranking.md."""
+    e = html.escape
+    scores = ''
+    for name in BROWSER.values():
+        corpus = score_history(f'webextensions/score/{name}.json')
+        tests = score_history(f'webextensions/score/{name}-firefox-tests.json')
+        found = (corpus_section(corpus) if corpus else '') + (tests_section(tests) if tests else '')
+        scores += f'<section><h2>{name}</h2>{found or "<p>Not measured yet.</p>"}</section>\n'
+    rows, others = missing_apis((DUBNA / 'webextensions/ranking.md').read_text(),
+                                dubna_api_files(), issues)
+    missing = ''.join(
+        f'<tr><th scope="row"><code>{e(r["name"])}</code><small>{" and ".join(r["kinds"])}</small></th>'
+        f'<td>{r["count"]}</td><td>{e(r["which"])}</td><td><a href="{e(r["issue"]["url"])}">'
+        f'{e(r["issue"]["repository"]["name"])}#{r["issue"]["number"]}</a></td></tr>\n'
+        for r in rows[:MISSING_SHOWN]) or '<tr><td colspan="4">None.</td></tr>\n'
+    page = (SITE / 'add-on-score.html.in').read_text()
+    return (page.replace('__SCORES__', scores).replace('__MISSING__', missing)
+            .replace('__SHOWN__', str(MISSING_SHOWN)).replace('__OTHERS__', str(others)))
+
+
 def build():
     www = SITE / 'www'
     www.mkdir(exist_ok=True)
@@ -365,13 +581,15 @@ def build():
         page = page.replace(k, v)
     (www / 'everything.html').write_text(page)
     values = facts()
+    issues = climb_issues()
     for page in PAGES:
         text = fill((SITE / page).read_text(), values)
         if page == 'firefox-add-ons.html':
-            text = text.replace('__CLIMB__', climb_steps())
+            text = text.replace('__CLIMB__', climb_steps(issues))
         if page == 'index.html':
             text = re.sub(r'id="count">\d+ →', f'id="count">{len(items)} →', text)
         (www / page).write_text(text)
+    (www / 'add-on-score.html').write_text(score_page(issues))
     build_releases(www)
     shutil.copy2(SITE / 'style.css', www / 'style.css')
     shutil.copytree(SITE / 'img', www / 'img', dirs_exist_ok=True)

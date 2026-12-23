@@ -16,13 +16,14 @@ class ProxyChain;
 // Firefox add-ons (dubna's webextensions/README.md): proxyInfo in the details
 // of webRequest's events, the proxy that a request went through.
 //
-// The network service picks the proxy after onBeforeSendHeaders, and tells the
-// browser with the response or with the proxy's login challenge. The events
-// before that have no proxyInfo, where Firefox's have one. Nor has
-// onHeadersReceived while any extension listens with extraHeaders: it then
-// comes from network.mojom.TrustedHeaderClient, which doesn't name the proxy.
-// A response from the cache has none either, nor has a WebSocket without a
-// proxy login, whose handshake response doesn't name the proxy.
+// Before the first event it is the first proxy that the add-ons or the
+// browser's fixed settings give the request (firefox_proxy_request.h), as in
+// Firefox. The network service then tells which one it used, with the response
+// or with the proxy's login challenge; it doesn't for a response from the
+// cache, for a WebSocket, or for onHeadersReceived while any extension listens
+// with extraHeaders. When only the network service can tell the proxy, from
+// the user's PAC script or auto-detection, the events before have no
+// proxyInfo.
 namespace extensions {
 
 class PermissionHelper;

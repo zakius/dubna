@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -19,6 +20,7 @@
 #include "chrome/browser/extensions/firefox_menu_errors.h"
 #include "chrome/common/extensions/api/context_menus.h"
 #include "content/public/browser/context_menu_params.h"
+#include "extensions/common/constants.h"
 #include "extensions/common/error_utils.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
@@ -106,8 +108,8 @@ bool ContextsMatch(const content::ContextMenuParams& params,
                    const MenuItem::ContextList& contexts) {
   bool on_link =
       !params.link_url.is_empty() || !params.invalid_link_url.empty();
-  bool has_selection = !params.selection_text.empty() ||
-                       !params.firefox_selection_text.empty();
+  bool has_selection =
+      !params.selection_text.empty() || !params.firefox_selection_text.empty();
   if (contexts.Contains(MenuItem::ALL) ||
       (has_selection && contexts.Contains(MenuItem::SELECTION)) ||
       (params.is_editable && contexts.Contains(MenuItem::EDITABLE)) ||
@@ -211,10 +213,25 @@ bool SetFirefoxTargetUrlPatterns(const std::vector<std::string>& patterns,
   return true;
 }
 
+std::optional<std::vector<std::string>> MenuDocumentUrlPatterns(
+    const Extension* extension,
+    const std::optional<std::vector<std::string>>& patterns) {
+  if (!patterns || !extension || !IsFirefoxAddOn(*extension)) {
+    return patterns;
+  }
+  std::vector<std::string> result;
+  for (const std::string& pattern : *patterns) {
+    std::optional<std::string_view> rest =
+        base::RemovePrefix(pattern, "moz-extension:");
+    result.push_back(rest ? base::StrCat({kExtensionScheme, ":", *rest})
+                          : pattern);
+  }
+  return result;
+}
+
 bool FirefoxMenuItemMatchesContext(const content::ContextMenuParams& params,
                                    const MenuItem& item) {
-  const std::vector<std::string>& patterns =
-      item.firefox_target_url_patterns();
+  const std::vector<std::string>& patterns = item.firefox_target_url_patterns();
   if (!patterns.empty()) {
     bool on_media =
         params.media_type == blink::mojom::ContextMenuDataMediaType::kImage ||

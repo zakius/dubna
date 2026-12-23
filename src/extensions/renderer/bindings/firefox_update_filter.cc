@@ -11,6 +11,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "extensions/renderer/bindings/firefox_schema_view.h"
+#include "gin/arguments.h"
 #include "gin/converter.h"
 #include "url/gurl.h"
 #include "v8/include/v8-container.h"
@@ -32,6 +33,14 @@ constexpr std::string_view kPropertyNames[] = {
     "sharingState", "splitViewId", "status",          "title",     "url"};
 
 constexpr char kProxyOnRequest[] = "proxy.onRequest";
+
+// Firefox's webRequest.ResourceType (toolkit/components/extensions/schemas/
+// web_request.json).
+constexpr std::string_view kResourceTypes[] = {
+    "main_frame", "sub_frame",      "stylesheet",  "script",    "image",
+    "object",     "xmlhttprequest", "xslt",        "ping",      "beacon",
+    "xml_dtd",    "font",           "media",       "websocket", "csp_report",
+    "imageset",   "web_manifest",   "speculative", "json",      "other"};
 
 // windows.WINDOW_ID_CURRENT (extension_misc::kCurrentWindowId, which the
 // bindings' DEPS keep out).
@@ -131,6 +140,21 @@ class FilterReader {
     return strings;
   }
 
+  // The same, each one of `known`, an enumeration of Firefox's schema.
+  std::optional<std::vector<std::string>> Names(
+      std::string_view key,
+      base::span<const std::string_view> known) {
+    std::optional<std::vector<std::string>> names = Strings(key);
+    for (size_t i = 0; names && i < names->size(); ++i) {
+      if (std::ranges::find(known, (*names)[i]) == known.end()) {
+        Fail(base::StrCat(
+            {"Error processing ", key, ".", base::NumberToString(i),
+             ": Invalid enumeration value \"", (*names)[i], "\""}));
+      }
+    }
+    return names;
+  }
+
   std::optional<int> Integer(std::string_view key) {
     v8::Local<v8::Value> value = Get(key);
     if (value.IsEmpty()) {
@@ -199,6 +223,7 @@ struct Update {
   // The window of windows.WINDOW_ID_CURRENT.
   std::optional<int> current_window_id;
   // proxy.onRequest's.
+  std::optional<std::string> type;
   std::optional<bool> incognito;
 };
 
@@ -240,9 +265,14 @@ std::optional<std::string> OwnString(v8::Local<v8::Context> context,
 
 // proxy.onRequest's details, read as an update is.
 Update ReadRequest(v8::Local<v8::Context> context,
-                   v8::Local<v8::Object> details) {
+                   v8::Local<v8::Object> details,
+                   std::optional<int> window_id) {
   Update request;
-  request.url = GURL(OwnString(context, details, "url").value_or(std::string()));
+  request.tab_id = OwnInteger(context, details, "tabId");
+  request.window_id = window_id;
+  request.type = OwnString(context, details, "type");
+  request.url =
+      GURL(OwnString(context, details, "url").value_or(std::string()));
   v8::Local<v8::Value> incognito = Own(context, details, "incognito");
   if (!incognito.IsEmpty() && incognito->IsBoolean()) {
     request.incognito = incognito.As<v8::Boolean>()->Value();
@@ -252,9 +282,10 @@ Update ReadRequest(v8::Local<v8::Context> context,
 
 // nullopt for arguments of another shape, for which every listener runs.
 std::optional<Update> ReadUpdate(v8::Local<v8::Context> context,
-                                 const v8::LocalVector<v8::Value>& args) {
+                                 const v8::LocalVector<v8::Value>& args,
+                                 std::optional<int> request_window_id) {
   if (args.size() == 1 && args[0]->IsObject()) {
-    return ReadRequest(context, args[0].As<v8::Object>());
+    return ReadRequest(context, args[0].As<v8::Object>(), request_window_id);
   }
   if (args.size() < 3 || !args[1]->IsObject() || !args[2]->IsObject()) {
     return std::nullopt;
@@ -298,8 +329,13 @@ bool Matches(const FirefoxUpdateFilters::Filter& filter, const Update& update) {
       (filter.incognito && update.incognito != filter.incognito)) {
     return false;
   }
+  if (filter.types &&
+      (!update.type ||
+       std::ranges::find(*filter.types, *update.type) == filter.types->end())) {
+    return false;
+  }
   // As in Firefox, WINDOW_ID_CURRENT names a window at each update, not when
-  // the listener was added.
+  // the listener was added. For a request it names none, as in Firefox.
   if (filter.window_id) {
     std::optional<int> window_id = filter.window_id;
     if (*window_id == kCurrentWindowId) {
@@ -310,8 +346,8 @@ bool Matches(const FirefoxUpdateFilters::Filter& filter, const Update& update) {
     }
   }
   // As in Firefox, a listener for some properties runs when one of them
-  // changed. Firefox's names that Chromium's changes don't have (`hidden`,
-  // `isArticle`, `attention`, `sharingState`) never match.
+  // changed. Firefox's names that this browser's changes don't have
+  // (`attention`, `sharingState`) never match.
   if (filter.properties &&
       std::ranges::none_of(*filter.properties, [&](const std::string& name) {
         return std::ranges::find(update.changed, name) != update.changed.end();
@@ -346,8 +382,8 @@ v8::Local<v8::Object> OnlyProperties(
     if (value.IsEmpty()) {
       continue;
     }
-    changes->CreateDataProperty(context, gin::StringToSymbol(isolate, name),
-                                value)
+    changes
+        ->CreateDataProperty(context, gin::StringToSymbol(isolate, name), value)
         .Check();
   }
   return changes;
@@ -365,6 +401,13 @@ FirefoxUpdateFilters::FirefoxUpdateFilters() = default;
 FirefoxUpdateFilters::~FirefoxUpdateFilters() = default;
 
 // static
+bool FirefoxUpdateFilters::IsNextEmpty(const gin::Arguments& arguments) {
+  v8::Local<v8::Value> next = arguments.PeekNext();
+  return !next.IsEmpty() && next->IsNullOrUndefined() &&
+         firefox_schema_view::IsFirefoxContext(
+             arguments.GetHolderCreationContext());
+}
+
 bool FirefoxUpdateFilters::Takes(std::string_view event_name,
                                  v8::Local<v8::Context> context) {
   return (event_name == "tabs.onUpdated" || event_name == kProxyOnRequest) &&
@@ -402,26 +445,12 @@ std::optional<FirefoxUpdateFilters::Filter> FirefoxUpdateFilters::Read(
     if (!filter.urls) {
       reader.Fail("Property \"urls\" is required");
     }
-    // The proxy resolution doesn't know a request's type, tab or window
-    // (proxy_internal_api.h). These are checked as Firefox checks them, but
-    // filter nothing, rather than keep the listener from every request.
-    reader.Strings("types");
-    reader.Integer("tabId");
-    reader.Integer("windowId");
+    filter.types = reader.Names("types", kResourceTypes);
+    filter.tab_id = reader.Integer("tabId");
+    filter.window_id = reader.Integer("windowId");
     filter.incognito = reader.Boolean("incognito");
   } else {
-    filter.properties = reader.Strings("properties");
-    if (filter.properties) {
-      for (size_t i = 0; i < filter.properties->size(); ++i) {
-        const std::string& name = (*filter.properties)[i];
-        if (std::ranges::find(kPropertyNames, name) ==
-            std::end(kPropertyNames)) {
-          reader.Fail(base::StrCat(
-              {"Error processing properties.", base::NumberToString(i),
-               ": Invalid enumeration value \"", name, "\""}));
-        }
-      }
-    }
+    filter.properties = reader.Names("properties", kPropertyNames);
     filter.tab_id = reader.Integer("tabId");
     filter.window_id = reader.Integer("windowId");
     filter.cookie_store_id = reader.String("cookieStoreId");
@@ -453,13 +482,14 @@ std::vector<std::optional<v8::LocalVector<v8::Value>>>
 FirefoxUpdateFilters::Arguments(const v8::LocalVector<v8::Function>& listeners,
                                 v8::Local<v8::Context> context,
                                 const v8::LocalVector<v8::Value>& args,
-                                std::optional<int> current_window_id) const {
+                                std::optional<int> current_window_id,
+                                std::optional<int> request_window_id) const {
+  if (entries_.empty()) {
+    return {};
+  }
   std::vector<std::optional<v8::LocalVector<v8::Value>>> listener_args(
       listeners.size(), args);
-  if (entries_.empty()) {
-    return listener_args;
-  }
-  std::optional<Update> update = ReadUpdate(context, args);
+  std::optional<Update> update = ReadUpdate(context, args, request_window_id);
   if (!update) {
     return listener_args;
   }
