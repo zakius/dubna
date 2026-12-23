@@ -65,7 +65,10 @@ std::string EventName(std::string_view key) {
 // The prefs behind a read-only setting's value; empty for the others.
 std::vector<std::string> ReadOnlyPrefs(std::string_view key) {
   if (key == kHomepage) {
-    return {prefs::kHomePage, prefs::kHomePageIsNewTabPage};
+    // Android's Settings write these too, as they change its own home page,
+    // which is the new tab page while the Home button is off.
+    return {prefs::kHomePage, prefs::kHomePageIsNewTabPage,
+            prefs::kShowHomeButton};
   }
   if (key == kNewTabPage) {
     return {ExtensionUrlOverrides::kExtensionURLOverrides};

@@ -29,6 +29,10 @@
 #include "extensions/common/api/types.h"
 #include "url/gurl.h"
 
+#if BUILDFLAG(IS_ANDROID)
+#include "chrome/browser/extensions/api/preference/firefox_home_page.h"
+#endif
+
 namespace extensions {
 
 namespace {
@@ -148,16 +152,18 @@ std::optional<base::Value> CurrentValue(Profile& profile,
     return prefs.GetValue(stored).Clone();
   }
   if (name == "homepageOverride") {
-    // On Android, the user's home page is in Java (HomepageManager), and this
-    // is the policy's or the new tab page: zakius/tennessine#44.
+#if BUILDFLAG(IS_ANDROID)
+    const GURL home = AndroidHomePage();
+#else
     const GURL home = profile.GetHomePage();
+#endif
     // The new tab page by Firefox's name for it, about:newtab, which Firefox
     // gives when the user sets it as the home page (its default home page,
     // about:home, has no page here). Chromium's URL would be the page of an
     // add-on that overrides the new tab page, so one that opens the home
     // page there (New Tab Homepage) opened itself again, forever, in
     // whichever tab was active; such an add-on stops at about:newtab.
-    if (home == GURL(chrome::kChromeUINewTabURL)) {
+    if (home.is_empty() || home == GURL(chrome::kChromeUINewTabURL)) {
       return base::Value("about:newtab");
     }
     return base::Value(home.spec());
