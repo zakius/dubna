@@ -75,6 +75,7 @@ ALLOWED_CHANGES = {
         'browserSettings': 'the browserSettings namespace is Firefox add-ons\' alone',
         'theme': 'the theme namespace is Firefox add-ons\' alone',
         'contextualIdentities': 'the contextualIdentities namespace is Firefox add-ons\' alone',
+        'find': 'the find namespace is Firefox add-ons\' alone',
         'scripting': 'the scripting namespace in Manifest V2 is Firefox add-ons\' alone',
     },
     'extensions/common/api/_manifest_features.json': {

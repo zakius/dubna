@@ -1,0 +1,34 @@
+# Copyright 2026 The oganesson Authors
+# SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+import("//extensions/buildflags/buildflags.gni")
+
+assert(enable_extensions)
+
+# Firefox add-ons (dubna's webextensions/README.md): Firefox's find API. Firefox
+# for Android has none.
+source_set("find") {
+  sources = [
+    "find_api.cc",
+    "find_api.h",
+    "find_script.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//content/public/browser",
+    "//extensions/browser",
+  ]
+
+  deps = [
+    "//chrome/browser/extensions",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/common",
+    "//chrome/common/extensions/api",
+    "//components/tabs:public",
+    "//extensions/common",
+    "//mojo/public/cpp/bindings",
+    "//url",
+  ]
+}

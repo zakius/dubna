@@ -22,6 +22,7 @@ constexpr auto kFeatures = std::to_array<std::string_view>({
     "browserSettings",
     "contentScripts",
     "contextualIdentities",
+    "find",
     "menus",
     "notifications.onShown",
     "pageAction",
