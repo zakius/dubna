@@ -1418,7 +1418,7 @@
        management_policy->UserMayModifySettings(&extension, nullptr);
 --- a/chrome/browser/extensions/api/extension_action/BUILD.gn
 +++ b/chrome/browser/extensions/api/extension_action/BUILD.gn
-@@ -10,6 +10,14 @@ source_set("extension_action") {
+@@ -10,6 +10,16 @@ source_set("extension_action") {
    sources = [
      "extension_action_api.cc",
      "extension_action_api.h",
@@ -1428,11 +1428,29 @@
 +    "firefox_action_window.cc",
 +    "firefox_action_window.h",
 +    "firefox_browser_action.h",
++    "firefox_open_popup.cc",
++    "firefox_open_popup.h",
 +    "firefox_page_action_api.cc",
 +    "firefox_page_action_api.h",
    ]
  
    public_deps = [
+@@ -29,6 +39,7 @@ source_set("extension_action") {
+     "//content/public/common",
+     "//extensions/common:common_constants",
+     "//extensions/common:mojom",
++    "//ui/base",
+     "//ui/gfx",
+     "//url",
+   ]
+@@ -37,6 +48,7 @@ source_set("extension_action") {
+     deps += [
+       "//chrome/browser/ui:browser_window_header",
+       "//chrome/browser/ui/window_feature_controller",
++      "//ui/views",
+     ]
+   }
+ }
 --- a/chrome/browser/extensions/api/extension_action/extension_action_api.cc
 +++ b/chrome/browser/extensions/api/extension_action/extension_action_api.cc
 @@ -9,6 +9,7 @@
@@ -1443,16 +1461,17 @@
  #include <utility>
  
  #include "base/check.h"
-@@ -18,6 +19,8 @@
+@@ -18,6 +19,9 @@
  #include "base/metrics/histogram_functions.h"
  #include "base/strings/string_number_conversions.h"
  #include "base/strings/stringprintf.h"
 +#include "chrome/browser/extensions/api/extension_action/firefox_action_popup.h"
 +#include "chrome/browser/extensions/api/extension_action/firefox_action_window.h"
++#include "chrome/browser/extensions/api/extension_action/firefox_open_popup.h"
  #include "chrome/browser/extensions/browser_window_util.h"
  #include "chrome/browser/extensions/extension_action_dispatcher.h"
  #include "chrome/browser/extensions/extension_tab_util.h"
-@@ -38,11 +41,13 @@
+@@ -38,11 +42,14 @@
  #include "extensions/browser/extension_event_histogram_value.h"
  #include "extensions/browser/extension_host.h"
  #include "extensions/browser/extension_prefs.h"
@@ -1462,11 +1481,23 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
 +#include "extensions/common/firefox_web_popup.h"
  #include "extensions/common/image_util.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/mojom/view_type.mojom.h"
-@@ -184,6 +189,11 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -160,6 +167,10 @@ bool OpenPopupInBrowser(BrowserWindowInterface& browser,
+       !extensions_container->ShowToolbarActionPopupForAPICall(
+           extension.id(), std::move(callback))) {
+     *error = kFailedToOpenPopupGenericError;
++    // Firefox add-ons (dubna): another popup, which doesn't show yet.
++    if (IsFirefoxAddOn(extension)) {
++      *error = kFirefoxPanelIsOpen;
++    }
+     return false;
+   }
+ 
+@@ -184,6 +195,11 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
    ExtensionActionManager* manager =
        ExtensionActionManager::Get(browser_context());
    extension_action_ = manager->GetExtensionAction(*extension());
@@ -1478,7 +1509,7 @@
    if (!extension_action_) {
      // TODO(kalman): Ideally the browserAction/pageAction APIs wouldn't even
      // exist for extensions that don't have one declared. This should come as
-@@ -194,6 +204,13 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -194,6 +210,13 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
    // Populates the tab_id_ and details_ members.
    EXTENSION_FUNCTION_VALIDATE(ExtractDataFromArguments());
  
@@ -1492,7 +1523,7 @@
    // Find the WebContents that contains this tab id if one is required.
    if (tab_id_ != ExtensionAction::kDefaultTabId) {
      content::WebContents* contents_out_param = nullptr;
-@@ -210,7 +227,8 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -210,7 +233,8 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
      EXTENSION_FUNCTION_VALIDATE(extension_action_->action_type() !=
                                  ActionInfo::Type::kPage);
    }
@@ -1502,7 +1533,7 @@
  }
  
  bool ExtensionActionFunction::ExtractDataFromArguments() {
-@@ -267,6 +285,12 @@ void ExtensionActionFunction::NotifyChange() {
+@@ -267,6 +291,12 @@ void ExtensionActionFunction::NotifyChange() {
  }
  
  void ExtensionActionFunction::SetVisible(bool visible) {
@@ -1515,7 +1546,7 @@
    if (extension_action_->GetIsVisible(tab_id_) == visible) {
      return;
    }
-@@ -362,8 +386,12 @@ ExtensionActionSetPopupFunction::RunExtensionAction() {
+@@ -362,8 +392,12 @@ ExtensionActionSetPopupFunction::RunExtensionAction() {
    // back to an empty string (URL) will cause no popup to be shown (even if
    // one is specified in the manifest).
    if (!popup_string->empty()) {
@@ -1530,7 +1561,7 @@
        return RespondNow(Error(manifest_errors::kInvalidExtensionPopupPath));
      }
    }
-@@ -464,7 +492,9 @@ ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
+@@ -464,7 +498,9 @@ ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
  ExtensionFunction::ResponseAction
  ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
    base::ListValue list;
@@ -1541,7 +1572,7 @@
    list.Append(static_cast<int>(SkColorGetR(color)));
    list.Append(static_cast<int>(SkColorGetG(color)));
    list.Append(static_cast<int>(SkColorGetB(color)));
-@@ -475,7 +505,10 @@ ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
+@@ -475,7 +511,10 @@ ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
  ExtensionFunction::ResponseAction
  ActionGetBadgeTextColorFunction::RunExtensionAction() {
    base::ListValue list;
@@ -1553,7 +1584,7 @@
    list.Append(static_cast<int>(SkColorGetR(color)));
    list.Append(static_cast<int>(SkColorGetG(color)));
    list.Append(static_cast<int>(SkColorGetB(color)));
-@@ -496,7 +529,8 @@ ExtensionFunction::ResponseAction ActionGetUserSettingsFunction::Run() {
+@@ -496,7 +535,8 @@ ExtensionFunction::ResponseAction ActionGetUserSettingsFunction::Run() {
    // This API is only available to extensions with the "action" key in the
    // manifest, so they should always have an action.
    CHECK(action, base::NotFatalUntil::M161);
@@ -1563,6 +1594,36 @@
             base::NotFatalUntil::M161);
  
    const bool is_pinned =
+@@ -523,6 +563,14 @@ ExtensionFunction::ResponseAction ActionOpenPopupFunction::Run() {
+   EXTENSION_FUNCTION_VALIDATE(extension());
+   const base::Value& options = args()[0];
+ 
++  // Firefox add-ons (dubna): when Firefox refuses to open the popup.
++  if (IsFirefoxAddOn(*extension())) {
++    std::string error = FirefoxOpenPopupError(*this, args());
++    if (!error.empty()) {
++      return RespondNow(Error(std::move(error)));
++    }
++  }
++
+   // TODO(crbug.com/40057101): Support specifying the tab ID? This is
+   // kind of racy (because really what the extension probably cares about is
+   // the document ID; tab ID persists across pages, whereas document ID would
+@@ -606,6 +654,14 @@ BrowserActionOpenPopupFunction::BrowserActionOpenPopupFunction() = default;
+ BrowserActionOpenPopupFunction::~BrowserActionOpenPopupFunction() = default;
+ 
+ ExtensionFunction::ResponseAction BrowserActionOpenPopupFunction::Run() {
++  // Firefox add-ons (dubna): when Firefox refuses to open the popup.
++  if (IsFirefoxAddOn(*extension())) {
++    std::string error = FirefoxOpenPopupError(*this, args());
++    if (!error.empty()) {
++      return RespondNow(Error(std::move(error)));
++    }
++  }
++
+   // We only allow the popup in the active window.
+   Profile* profile = Profile::FromBrowserContext(browser_context());
+   BrowserWindowInterface* browser =
 --- a/chrome/browser/extensions/api/extension_action/extension_action_api.h
 +++ b/chrome/browser/extensions/api/extension_action/extension_action_api.h
 @@ -43,6 +43,9 @@ class ExtensionActionFunction : public ExtensionFunction {
@@ -6640,7 +6701,28 @@
        {
          "name": "enable",
          "type": "function",
-@@ -304,6 +415,44 @@
+@@ -280,7 +391,19 @@
+         "type": "function",
+         "description": "Opens the extension popup window in the active window but does not grant tab permissions.",
+         "nodoc": true,
+-        "parameters": [],
++        "parameters": [
++          // Firefox add-ons (dubna): Firefox's window ID, a number of any size:
++          // Firefox rejects one that no window has (firefox_open_popup.h).
++          {
++            "name": "options",
++            "firefox_only": true,
++            "optional": true,
++            "type": "object",
++            "properties": {
++              "windowId": {"type": "number", "optional": true, "minimum": -2, "description": "The window to open the popup in, which must be the focused one."}
++            }
++          }
++        ],
+         "returns_async": {
+           "name": "callback",
+           "parameters": [
+@@ -304,6 +427,44 @@
            {
              "name": "tab",
              "$ref": "tabs.Tab"
@@ -8187,6 +8269,26 @@
      "declarative_content_custom_bindings.js",
      "desktop_capture_custom_bindings.js",
      "developer_private_custom_bindings.js",
+--- a/chrome/renderer/resources/extensions/browser_action_custom_bindings.js
++++ b/chrome/renderer/resources/extensions/browser_action_custom_bindings.js
+@@ -6,6 +6,7 @@
+ 
+ const getSetIconHandler = require('setIcon').getSetIconHandler;
+ const getExtensionViews = requireNative('runtime').GetExtensionViews;
++const IsFirefoxAddOn = requireNative('setIcon').IsFirefoxAddOn;
+ 
+ apiBridge.registerCustomHook(function(bindingsAPI) {
+   const apiFunctions = bindingsAPI.apiFunctions;
+@@ -18,7 +19,8 @@ apiBridge.registerCustomHook(function(bindingsAPI) {
+       return;
+     }
+ 
+-    if (bindingUtil.hasLastError()) {
++    // Firefox add-ons (dubna): Firefox's openPopup() gives no window.
++    if (bindingUtil.hasLastError() || IsFirefoxAddOn()) {
+       callback();
+     } else {
+       const views = getExtensionViews(-1, -1, 'POPUP');
 --- a/components/bookmarks/browser/BUILD.gn
 +++ b/components/bookmarks/browser/BUILD.gn
 @@ -59,6 +59,10 @@ static_library("browser") {
@@ -12224,7 +12326,7 @@
    int background_solution_sum =
        (background_url_.is_valid() ? 1 : 0) +
        (!background_scripts_.empty() ? 1 : 0) +
-@@ -328,6 +344,14 @@ bool BackgroundInfo::LoadBackgroundPersistent(const Extension* extension,
+@@ -328,8 +344,17 @@ bool BackgroundInfo::LoadBackgroundPersistent(const Extension* extension,
      return false;
    }
    is_persistent_ = background_persistent->GetBool();
@@ -12237,8 +12339,26 @@
 +    is_persistent_ = true;
 +  }
  
-   if (!has_background_page()) {
+-  if (!has_background_page()) {
++  // Firefox add-ons (dubna): Firefox ignores "persistent" without a page.
++  if (!has_background_page() && !IsFirefoxAddOn(*extension)) {
      *error = errors::kInvalidBackgroundPersistentNoPage;
+     return false;
+   }
+@@ -414,6 +439,13 @@ bool BackgroundManifestHandler::Validate(
+     const Extension& extension,
+     std::string* error,
+     std::vector<InstallWarning>* warnings) const {
++  // Firefox add-ons (dubna): Firefox loads an add-on without its background's
++  // files.
++  if (IsFirefoxAddOn(extension)) {
++    WarnMissingFirefoxBackground(extension, warnings);
++    return true;
++  }
++
+   // Validate that background scripts exist.
+   const std::vector<ExtensionResource>& background_scripts =
+       BackgroundInfo::GetBackgroundScripts(&extension);
 --- a/extensions/common/manifest_handlers/csp_info.cc
 +++ b/extensions/common/manifest_handlers/csp_info.cc
 @@ -19,6 +19,7 @@
@@ -14077,9 +14197,45 @@
        }
        if (detailKeyCount == 0) {
          throw new Error('The path property must not be empty.');
-@@ -164,10 +174,51 @@ function setIcon(details, callback, failureCallback) {
+@@ -159,15 +169,87 @@ function setIcon(details, callback, failureCallback) {
+   throw new Error('Either the path or imageData property must be specified.');
+ }
+ 
++// Firefox add-ons (dubna): Firefox's schema takes only whole numbers above 0,
++// written plainly, as the sizes of `imageData` and `path`. Throws its error for
++// another key in either.
++function checkFirefoxIconSizes(methodName, details) {
++  const check = function(name, otherChoice) {
++    const icons = details[name];
++    if (icons === null || typeof icons != 'object' ||
++        imageUtil.smellsLikeImageData(icons)) {
++      return;
++    }
++    const wrong = Object.keys(icons).filter(function(size) {
++      return !/^[1-9]\d*$/.test(size);
++    });
++    if (wrong.length === 0) {
++      return;
++    }
++    const unexpected = wrong.length === 1 ?
++        `an unexpected "${wrong[0]}" property` :
++        `the unexpected properties [${wrong.sort().join(', ')}]`;
++    throw new Error(
++        `Type error for parameter details (Error processing ${name}: Value ` +
++        `must either: ${otherChoice}, or not contain ${unexpected}) for ` +
++        `${methodName}.`);
++  };
++  check('imageData', 'be an instance of ImageData');
++  check('path', 'be a string value');
++}
++
+ // Returns a common handler function used by several extension APIs when setting
+ // the extension icon.
  function getSetIconHandler(methodName) {
    return function(details, successCallback, failureCallback) {
++    if (IsFirefoxAddOn()) {
++      checkFirefoxIconSizes(methodName, details);
++    }
      var onIconRetrieved = function(iconSpec) {
 +      // Firefox add-ons (dubna): for a Firefox add-on, the browser's error
 +      // fails the call, so that its promise rejects, as in Firefox; a

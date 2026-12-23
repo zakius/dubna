@@ -7,16 +7,22 @@
 
 #include <string_view>
 
+#include "base/files/file_path.h"
+#include "base/files/file_util.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
 #include "extensions/common/extension.h"
+#include "extensions/common/file_util.h"
 #include "extensions/common/install_warning.h"
 #include "extensions/common/manifest.h"
 #include "extensions/common/manifest_constants.h"
+#include "extensions/common/manifest_handlers/background_info.h"
 #include "extensions/common/manifest_handlers/permissions_parser.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
+#include "extensions/strings/grit/extensions_strings.h"
+#include "ui/base/l10n/l10n_util.h"
 
 namespace extensions {
 
@@ -47,6 +53,10 @@ bool AsksForOptionalWebRequest(const Manifest& manifest) {
     }
   }
   return false;
+}
+
+bool IsMissing(const base::FilePath& path) {
+  return path.empty() || !base::PathExists(path);
 }
 
 }  // namespace
@@ -86,11 +96,11 @@ bool PickFirefoxBackground(Extension* extension,
         }
         continue;
       }
-      Warn(extension, kPreferredEnvironment,
-           base::StrCat({"Error processing ", kPreferredEnvironment, ".",
-                         base::NumberToString(i),
-                         ": Invalid enumeration value \"", *environment,
-                         "\""}));
+      Warn(
+          extension, kPreferredEnvironment,
+          base::StrCat({"Error processing ", kPreferredEnvironment, ".",
+                        base::NumberToString(i),
+                        ": Invalid enumeration value \"", *environment, "\""}));
     }
   }
 
@@ -127,6 +137,44 @@ bool PickFirefoxBackground(Extension* extension,
     service_worker.reset();
   }
   return true;
+}
+
+void WarnMissingFirefoxBackground(const Extension& extension,
+                                  std::vector<InstallWarning>* warnings) {
+  const std::vector<ExtensionResource>& scripts =
+      BackgroundInfo::GetBackgroundScripts(&extension);
+  for (const ExtensionResource& script : scripts) {
+    if (IsMissing(script.GetFilePath())) {
+      warnings->emplace_back(
+          l10n_util::GetStringFUTF8(IDS_EXTENSION_LOAD_BACKGROUND_SCRIPT_FAILED,
+                                    script.relative_path().AsUTF16Unsafe()),
+          manifest_keys::kBackgroundScripts);
+    }
+  }
+
+  if (BackgroundInfo::IsServiceWorkerBased(&extension)) {
+    base::FilePath path = file_util::ExtensionURLToAbsoluteFilePath(
+        extension,
+        BackgroundInfo::GetBackgroundServiceWorkerScriptURL(&extension));
+    if (IsMissing(path)) {
+      warnings->emplace_back(
+          l10n_util::GetStringFUTF8(IDS_EXTENSION_LOAD_BACKGROUND_SCRIPT_FAILED,
+                                    path.LossyDisplayName()),
+          manifest_keys::kBackgroundServiceWorkerScript);
+    }
+  }
+
+  // The page of the scripts is made by the browser.
+  if (BackgroundInfo::HasBackgroundPage(&extension) && scripts.empty()) {
+    base::FilePath path = file_util::ExtensionURLToAbsoluteFilePath(
+        extension, BackgroundInfo::GetBackgroundURL(&extension));
+    if (IsMissing(path)) {
+      warnings->emplace_back(
+          l10n_util::GetStringFUTF8(IDS_EXTENSION_LOAD_BACKGROUND_PAGE_FAILED,
+                                    path.LossyDisplayName()),
+          manifest_keys::kBackgroundPage);
+    }
+  }
 }
 
 }  // namespace extensions

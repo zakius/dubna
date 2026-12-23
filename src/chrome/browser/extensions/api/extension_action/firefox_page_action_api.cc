@@ -3,6 +3,10 @@
 
 #include "chrome/browser/extensions/api/extension_action/firefox_page_action_api.h"
 
+#include <string>
+#include <utility>
+
+#include "chrome/browser/extensions/api/extension_action/firefox_open_popup.h"
 #include "chrome/browser/extensions/api/tabs/windows_util.h"
 #include "chrome/browser/extensions/browser_extension_window_controller.h"
 #include "chrome/browser/extensions/firefox_page_action_buttons.h"
@@ -36,6 +40,11 @@ ExtensionFunction::ResponseAction PageActionOpenPopupFunction::Run() {
         top_window = browser;
         return false;
       });
+  std::string panel_error =
+      top_window ? FirefoxOpenPanelError(*top_window) : std::string();
+  if (!panel_error.empty()) {
+    return RespondNow(Error(std::move(panel_error)));
+  }
   FirefoxPageActionButtons* buttons =
       top_window ? FirefoxPageActionButtons::From(*top_window) : nullptr;
   if (!buttons || !buttons->RunPageAction(*extension())) {
