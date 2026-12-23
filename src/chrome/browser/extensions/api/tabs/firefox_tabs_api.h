@@ -6,10 +6,16 @@
 
 #include <optional>
 
+#include "build/build_config.h"
 #include "chrome/browser/extensions/api/tabs/tabs_api.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "extensions/browser/extension_function.h"
 #include "extensions/common/api/extension_types.h"
+
+// tabs.print, printPreview and saveAsPDF.
+#if !BUILDFLAG(IS_ANDROID)
+#include "chrome/browser/extensions/api/tabs/firefox_tab_print.h"
+#endif
 
 namespace content {
 class NavigationHandle;

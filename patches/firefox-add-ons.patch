@@ -699,10 +699,15 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +908,20 @@ source_set("extensions") {
+@@ -736,6 +908,25 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
++
++      # Firefox add-ons (dubna): Firefox's tabs.print, printPreview and
++      # saveAsPDF.
++      "api/tabs/firefox_tab_print.cc",
++      "api/tabs/firefox_tab_print.h",
 +
 +      # Firefox add-ons (dubna): windows.create() resolves with the window
 +      # current.
@@ -5724,7 +5729,7 @@
      "events": [
 --- a/chrome/common/extensions/api/tabs.json
 +++ b/chrome/common/extensions/api/tabs.json
-@@ -6,6 +6,10 @@
+@@ -6,7 +6,45 @@
    {
      "namespace": "tabs",
      "description": "Use the <code>chrome.tabs</code> API to interact with the browser's tab system. You can use this API to create, modify, and rearrange tabs in the browser.",
@@ -5733,9 +5738,44 @@
 +      "implemented_in": "chrome/browser/extensions/api/tabs/firefox_tabs_api.h"
 +    },
      "types": [
++      // Firefox add-ons (dubna): Firefox's settings of saveAsPDF
++      // (firefox_tab_print.h).
++      {
++        "firefox_only": true,
++        "id": "PageSettings",
++        "type": "object",
++        "nodoc": true,
++        "description": "Firefox's: the page settings of a page that is saved as a PDF file.",
++        "properties": {
++          "toFileName": {"type": "string", "optional": true, "description": "The name of the file. May include optional .pdf extension."},
++          "paperSizeUnit": {"type": "integer", "optional": true, "description": "The page size unit: 0 = inches, 1 = millimeters. Default: 0."},
++          "paperWidth": {"type": "number", "optional": true, "description": "The paper width in paper size units. Default: 8.5."},
++          "paperHeight": {"type": "number", "optional": true, "description": "The paper height in paper size units. Default: 11.0."},
++          "orientation": {"type": "integer", "optional": true, "description": "The page content orientation: 0 = portrait, 1 = landscape. Default: 0."},
++          "scaling": {"type": "number", "optional": true, "description": "The page content scaling factor: 1.0 = 100% = normal size. Default: 1.0."},
++          "shrinkToFit": {"type": "boolean", "optional": true, "description": "Whether the page content should shrink to fit the page width (overrides scaling). Default: true."},
++          "showBackgroundColors": {"type": "boolean", "optional": true, "description": "Whether the page background colors should be shown. Default: false."},
++          "showBackgroundImages": {"type": "boolean", "optional": true, "description": "Whether the page background images should be shown. Default: false."},
++          "edgeLeft": {"type": "number", "optional": true, "description": "The spacing between the left header/footer and the left edge of the paper (inches). Default: 0."},
++          "edgeRight": {"type": "number", "optional": true, "description": "The spacing between the right header/footer and the right edge of the paper (inches). Default: 0."},
++          "edgeTop": {"type": "number", "optional": true, "description": "The spacing between the top of the headers and the top edge of the paper (inches). Default: 0"},
++          "edgeBottom": {"type": "number", "optional": true, "description": "The spacing between the bottom of the footers and the bottom edge of the paper (inches). Default: 0."},
++          "marginLeft": {"type": "number", "optional": true, "description": "The margin between the page content and the left edge of the paper (inches). Default: 0.5."},
++          "marginRight": {"type": "number", "optional": true, "description": "The margin between the page content and the right edge of the paper (inches). Default: 0.5."},
++          "marginTop": {"type": "number", "optional": true, "description": "The margin between the page content and the top edge of the paper (inches). Default: 0.5."},
++          "marginBottom": {"type": "number", "optional": true, "description": "The margin between the page content and the bottom edge of the paper (inches). Default: 0.5."},
++          "headerLeft": {"type": "string", "optional": true, "description": "The text for the page's left header. Default: '&T'."},
++          "headerCenter": {"type": "string", "optional": true, "description": "The text for the page's center header. Default: ''."},
++          "headerRight": {"type": "string", "optional": true, "description": "The text for the page's right header. Default: '&U'."},
++          "footerLeft": {"type": "string", "optional": true, "description": "The text for the page's left footer. Default: '&PT'."},
++          "footerCenter": {"type": "string", "optional": true, "description": "The text for the page's center footer. Default: ''."},
++          "footerRight": {"type": "string", "optional": true, "description": "The text for the page's right footer. Default: '&D'."}
++        }
++      },
        {
          "id": "TabStatus",
-@@ -82,7 +86,12 @@
+         "type": "string",
+@@ -82,7 +120,12 @@
            "incognito": {"type": "boolean", "description": "Whether the tab is in an incognito window."},
            "width": {"type": "integer", "optional": true, "description": "The width of the tab in pixels."},
            "height": {"type": "integer", "optional": true, "description": "The height of the tab in pixels."},
@@ -5749,7 +5789,7 @@
          }
        },
        {
-@@ -409,6 +418,31 @@
+@@ -409,6 +452,31 @@
                  "minimum": 0,
                  "optional": true,
                  "description": "The ID of an existing tab to create a split view with. If specified, the split-with tab must meet the following conditions: <ul><li>It must not be an already split tab.</li><li>It must be in the same window as the newly created tab.</li><li>If <var>windowId</var> is specified, it must be the same as the split-with tab's window ID.</li><li>If <var>index</var> is specified, it must be an index adjacent to the split-with tab and will affect the relative positioning of the newly created tab.</li></ul>"
@@ -5781,7 +5821,7 @@
                }
              }
            }
-@@ -580,6 +614,18 @@
+@@ -580,6 +648,18 @@
                  "optional": true,
                  "minimum": 0,
                  "description": "The position of the tabs within their windows."
@@ -5800,7 +5840,7 @@
                }
              }
            }
-@@ -691,6 +737,22 @@
+@@ -691,6 +771,22 @@
                  "type": "boolean",
                  "optional": true,
                  "description": "Whether the tab should be discarded automatically by the browser when resources are low."
@@ -5823,7 +5863,7 @@
                }
              }
            }
-@@ -708,6 +770,49 @@
+@@ -708,6 +804,49 @@
            ]
          }
        },
@@ -5873,7 +5913,7 @@
        {
          "name": "move",
          "type": "function",
-@@ -929,6 +1034,59 @@
+@@ -929,6 +1068,110 @@
            ]
          }
        },
@@ -5928,6 +5968,57 @@
 +          "name": "callback",
 +          "optional": true,
 +          "parameters": []
++        }
++      },
++      // Firefox add-ons (dubna): Firefox's print functions, which Firefox for
++      // Android doesn't have (firefox_tab_print.h).
++      {
++        "firefox_only": true,
++        "name": "print",
++        "type": "function",
++        "nodoc": true,
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: opens the print dialog for the active tab.",
++        "parameters": []
++      },
++      {
++        "firefox_only": true,
++        "name": "printPreview",
++        "type": "function",
++        "nodoc": true,
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: opens the print dialog for the active tab.",
++        "parameters": [],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
++      {
++        "firefox_only": true,
++        "name": "saveAsPDF",
++        "type": "function",
++        "nodoc": true,
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: saves the page in the active tab as a PDF file that the user chooses.",
++        "parameters": [
++          {
++            "$ref": "PageSettings",
++            "name": "pageSettings",
++            "description": "The settings of the PDF file."
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": [
++            {
++              "type": "string",
++              "name": "status",
++              "description": "saved, replaced, canceled, not_saved or not_replaced."
++            }
++          ]
 +        }
 +      },
        {
