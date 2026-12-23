@@ -12,7 +12,6 @@
 #include "base/containers/adapters.h"
 #include "base/functional/bind.h"
 #include "base/no_destructor.h"
-#include "base/strings/strcat.h"
 #include "base/time/time.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/containers_partition.h"
@@ -81,7 +80,7 @@ std::string CookieStoreOf(const WebRequestInfo& info,
     config = process->GetStoragePartition()->GetConfig();
   }
   if (config && content::IsContainersPartition(*config)) {
-    return base::StrCat({kFirefoxContainerPrefix, config->partition_name()});
+    return FirefoxContainerStoreId(config->partition_name());
   }
   return kFirefoxDefaultCookieStore;
 }

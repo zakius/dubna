@@ -4,6 +4,7 @@
 #ifndef EXTENSIONS_BROWSER_FIREFOX_CONTENT_SCRIPT_STORES_H_
 #define EXTENSIONS_BROWSER_FIREFOX_CONTENT_SCRIPT_STORES_H_
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -48,18 +49,19 @@ bool ScriptsForProcess(content::RenderProcessHost& process,
 bool HoldBackWhileLoading(content::BrowserContext* context,
                           const mojom::HostID& host);
 
-// Whether the profile of `context` has the container `id`
-// (//chrome/browser/containers): one of the user's, a temporary one, or a
-// deleted one that a tab is still in, as contextualIdentities.get() finds.
-// False until SetHasContainer() is called, as in a Firefox without
-// containers.
-bool HasContainer(content::BrowserContext* context, std::string_view id);
+// The id of the container (//chrome/browser/containers) in the profile of
+// `context` that has the cookieStoreId `store`: one of the user's, a temporary
+// one, or a deleted one that a tab is still in, as contextualIdentities.get()
+// finds. Nullopt for another store, and until SetFindContainer() is called, as
+// in a Firefox without containers.
+std::optional<std::string> FindContainer(content::BrowserContext* context,
+                                         std::string_view store);
 
-// Sets the function that HasContainer() asks, which needs the browser's
+// Sets the function that FindContainer() asks, which needs the browser's
 // containers. The contextualIdentities API sets it with each profile
 // (contextual_identities_api.cc).
-void SetHasContainer(bool (*has_container)(content::BrowserContext* context,
-                                           std::string_view id));
+void SetFindContainer(std::optional<std::string> (
+    *find_container)(content::BrowserContext* context, std::string_view store));
 
 }  // namespace extensions::firefox_content_scripts
 

@@ -329,11 +329,9 @@ ExtensionFunction::ResponseAction ContentScriptsRegisterFunction::Run() {
   // As in Firefox, a store is the default one, private windows' or an
   // existing container's.
   for (const std::string& store : stores) {
-    std::optional<std::string> container = ContainerOfFirefoxCookieStore(store);
     if (store != kFirefoxDefaultCookieStore &&
         store != kFirefoxPrivateCookieStore &&
-        !(container && firefox_content_scripts::HasContainer(browser_context(),
-                                                             *container))) {
+        !firefox_content_scripts::FindContainer(browser_context(), store)) {
       // Firefox's message.
       return RespondNow(Error("Invalid cookieStoreId"));
     }

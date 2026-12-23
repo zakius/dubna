@@ -6,12 +6,15 @@
 #include <optional>
 #include <string>
 
+#include "base/strings/strcat.h"
+#include "build/build_config.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/reload_type.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/common/firefox_user_agent.h"
+#include "extensions/common/firefox_version.h"
 #include "net/http/http_request_headers.h"
 #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
 #include "url/gurl.h"
@@ -24,6 +27,29 @@ constexpr char kAmoHost[] = "addons.mozilla.org";
 
 bool IsAmo(const GURL& url) {
   return url.host() == kAmoHost;
+}
+
+#if BUILDFLAG(IS_ANDROID)
+// The page of Multi-Account Containers, in any language. AMO lists the add-on
+// for desktop Firefox only, as Firefox for Android has no containers.
+bool IsContainersAddOnPage(const GURL& url) {
+  return url.path().find("/addon/multi-account-containers") !=
+         std::string::npos;
+}
+#endif
+
+// The user agent for a navigation to `url` on AMO.
+std::string UserAgentFor(const GURL& url) {
+#if BUILDFLAG(IS_ANDROID)
+  // tennessine has containers, so it asks for the page as Firefox for Android's
+  // "Desktop site" does, and AMO shows its button.
+  if (IsContainersAddOnPage(url)) {
+    const std::string version = FirefoxAppVersion();
+    return base::StrCat({"Mozilla/5.0 (X11; Linux x86_64; rv:", version,
+                         ") Gecko/20100101 Firefox/", version});
+  }
+#endif
+  return FirefoxUserAgent();
 }
 
 // Ours, also one that an older version set and a restored session kept.
@@ -55,7 +81,7 @@ void FirefoxAmoUserAgent::DidStartNavigation(
     }
     // No metadata: Firefox sends no user agent client hints.
     blink::UserAgentOverride ua_override;
-    ua_override.ua_string_override = FirefoxUserAgent();
+    ua_override.ua_string_override = UserAgentFor(navigation->GetURL());
     web_contents()->SetUserAgentOverride(ua_override, false);
     navigation->SetIsOverridingUserAgent(true);
   } else if (IsFirefoxUserAgent(current.ua_string_override)) {

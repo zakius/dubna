@@ -231,12 +231,10 @@ std::string FirefoxRemovalError(const ExtensionFunction& function,
         return ErrorUtils::FormatErrorMessage(kCookieStoreIdTypeError, type);
       }
     }
-    std::optional<std::string> container =
-        ContainerOfFirefoxCookieStore(*store_id);
     bool exists = *store_id == kFirefoxDefaultCookieStore ||
                   *store_id == kFirefoxPrivateCookieStore ||
-                  (container && firefox_content_scripts::HasContainer(
-                                    function.browser_context(), *container));
+                  firefox_content_scripts::FindContainer(
+                      function.browser_context(), *store_id);
     if (!exists) {
       return ErrorUtils::FormatErrorMessage(kInvalidCookieStoreIdError,
                                             *store_id);
@@ -298,19 +296,16 @@ void RemoveFirefoxStores(const ExtensionFunction& function,
     return;
   }
 
-  // The container to clear, or nullopt for all of them. Only the containers
-  // whose storage may be on disk: a removal loads the partition, and creates
-  // it if it isn't. Not a container the user deleted, whose storage
+  // The container to clear, or without a store all of them. Only the
+  // containers whose storage may be on disk: a removal loads the partition, and
+  // creates it if it isn't. Not a container the user deleted, whose storage
   // ContainersManager deletes, unloaded.
-  std::optional<std::string> only;
-  if (store_id) {
-    only = ContainerOfFirefoxCookieStore(*store_id);
-  }
   std::vector<std::string> containers;
   for (auto [id, value] :
        profile->GetPrefs()->GetDict(containers::kContainersUsed)) {
-    if ((!store_id || only == id) &&
-        firefox_content_scripts::HasContainer(profile, id)) {
+    std::string store = FirefoxContainerStoreId(id);
+    if ((!store_id || *store_id == store) &&
+        firefox_content_scripts::FindContainer(profile, store)) {
       containers.push_back(id);
     }
   }

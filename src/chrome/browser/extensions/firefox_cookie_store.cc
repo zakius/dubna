@@ -3,7 +3,6 @@
 
 #include "chrome/browser/extensions/firefox_cookie_store.h"
 
-#include "base/strings/strcat.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/containers_partition.h"
 #include "content/public/browser/security_principal.h"
@@ -22,7 +21,7 @@ std::string FirefoxCookieStoreId(content::WebContents* contents) {
           ->GetSecurityPrincipal()
           .GetStoragePartitionConfig();
   if (content::IsContainersPartition(config)) {
-    return base::StrCat({kFirefoxContainerPrefix, config.partition_name()});
+    return FirefoxContainerStoreId(config.partition_name());
   }
   return kFirefoxDefaultCookieStore;
 }

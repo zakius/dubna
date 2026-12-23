@@ -237,8 +237,7 @@ class ConfigService : public net::ProxyConfigService,
               partition->GetConfig();
           if (content::IsContainersPartition(config) &&
               partition->GetPath() == partition_path) {
-            id = base::StrCat(
-                {kFirefoxContainerPrefix, config.partition_name()});
+            id = FirefoxContainerStoreId(config.partition_name());
           }
         });
     return id;

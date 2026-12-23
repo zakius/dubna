@@ -20,6 +20,8 @@ namespace extensions {
 // Chromium's, or the override that Firefox's replaced, such as Android's
 // desktop site. AMO's page that a redirect or a prerender commits with
 // Chromium's loads again; a redirect from AMO to another host keeps Firefox's.
+// On Android, the page of Multi-Account Containers gets desktop Firefox's, as
+// AMO shows Firefox for Android no button there.
 class FirefoxAmoUserAgent
     : public content::WebContentsObserver,
       public content::WebContentsUserData<FirefoxAmoUserAgent> {
