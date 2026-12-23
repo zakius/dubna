@@ -3,7 +3,9 @@
 # buffer (biditrie.js) and the filter data (static-net-filtering.js) grew one page at a time,
 # copying everything each time: ~160 and ~50 growths, 550 and 100 ms before uBO was ready, while
 # it holds the network requests of every page. They now grow by half again; the trie's buffer
-# shrinks back when uBO writes its selfie, the filter data when it optimizes.
+# shrinks back when uBO writes its selfie, the filter data when it optimizes. With WebAssembly
+# (ublock-wasm.patch) the trie's memory still grows by the page needed: that copies nothing, and
+# WebAssembly memory can't shrink.
 --- a/third_party/ublock/js/static-net-filtering.js
 +++ b/third_party/ublock/js/static-net-filtering.js
 @@ -492,7 +492,11 @@
@@ -21,7 +23,7 @@
      filterData = newBuf;
 --- a/third_party/ublock/js/biditrie.js
 +++ b/third_party/ublock/js/biditrie.js
-@@ -828,11 +828,17 @@
+@@ -828,11 +828,20 @@
              this.buf32[CHAR0_SLOT]
          );
          const char1 = char0 + this.buf32[CHAR1_SLOT] - this.buf32[CHAR0_SLOT];
@@ -33,10 +35,13 @@
          if ( bufLen > this.buf8.length ) {
 +            // dubna: by half again, not by the page needed, as each growth
 +            // copies all of it (~160 times, 550 ms, when uBO rebuilds its
-+            // engine at start); shrinkBuf() gives the rest back.
-+            bufLen = roundToPageSize(
-+                Math.max(bufLen, this.buf8.length + (this.buf8.length >>> 1))
-+            );
++            // engine at start); shrinkBuf() gives the rest back. WebAssembly
++            // memory grows without a copy, and can't shrink.
++            if ( this.wasmMemory === null ) {
++                bufLen = roundToPageSize(
++                    Math.max(bufLen, this.buf8.length + (this.buf8.length >>> 1))
++                );
++            }
              this.reallocateBuf(bufLen);
          }
          if ( char0 !== this.buf32[CHAR0_SLOT] ) {
