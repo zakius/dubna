@@ -741,7 +741,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +934,34 @@ source_set("extensions") {
+@@ -736,6 +934,38 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -773,10 +773,14 @@
 +      # Firefox add-ons (dubna): Firefox's tabs.hide() and tabs.show().
 +      "api/tabs/firefox_hide_tabs.cc",
 +      "api/tabs/firefox_hide_tabs.h",
++
++      # Firefox add-ons (dubna): what add-ons set with Firefox's sidebarAction.
++      "api/sidebar_action/firefox_sidebars.cc",
++      "api/sidebar_action/firefox_sidebars.h",
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +969,7 @@ source_set("extensions") {
+@@ -743,6 +973,7 @@ source_set("extensions") {
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -784,7 +788,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -1082,6 +1309,7 @@ source_set("extensions") {
+@@ -1082,6 +1313,7 @@ source_set("extensions") {
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -810,17 +814,20 @@
    if (enable_extensions) {
      # APIs supported on Win/Mac/Linux but NOT desktop Android go here.
      public_deps += [
-@@ -83,6 +92,9 @@ group("api_implementations") {
+@@ -83,6 +92,12 @@ group("api_implementations") {
        "//chrome/browser/extensions/api/webrtc_desktop_capture_private",
      ]
  
 +    # Firefox add-ons (dubna): Firefox's find API.
 +    public_deps += [ "//chrome/browser/extensions/api/find" ]
 +
++    # Firefox add-ons (dubna): Firefox's sidebarAction API.
++    public_deps += [ "//chrome/browser/extensions/api/sidebar_action" ]
++
      if (enable_pdf) {
        public_deps += [ "//chrome/browser/extensions/api/pdf_viewer_private" ]
      }
-@@ -173,6 +185,13 @@ function_registration("api_registration") {
+@@ -173,6 +188,13 @@ function_registration("api_registration") {
      "web_view/chrome_web_view_internal_api.h",
    ]
  
@@ -836,17 +843,18 @@
      # to avoid cyclic dependency chain related to private_membership
 --- a/chrome/browser/extensions/api/api_browser_context_keyed_service_factories.cc
 +++ b/chrome/browser/extensions/api/api_browser_context_keyed_service_factories.cc
-@@ -23,6 +23,9 @@
+@@ -23,6 +23,10 @@
  #include "chrome/browser/extensions/api/tab_capture/tab_capture_registry.h"
  #include "chrome/browser/extensions/api/tab_groups/tab_groups_event_router_factory.h"
  #include "chrome/browser/extensions/api/tabs/tabs_windows_api.h"
 +#include "chrome/browser/extensions/api/theme/theme_api.h"
 +#include "chrome/browser/extensions/api/contextual_identities/contextual_identities_api.h"
 +#include "chrome/browser/extensions/api/proxy_internal/proxy_internal_api.h"
++#include "chrome/browser/extensions/api/sidebar_action/firefox_sidebars.h"
  #include "chrome/browser/extensions/api/web_navigation/web_navigation_api.h"
  #include "chrome/browser/extensions/commands/command_service.h"
  #include "chrome/common/buildflags.h"
-@@ -107,6 +110,12 @@ void EnsureApiBrowserContextKeyedServiceFactoriesBuilt() {
+@@ -107,6 +111,16 @@ void EnsureApiBrowserContextKeyedServiceFactoriesBuilt() {
    extensions::TabCaptureRegistry::GetFactoryInstance();
    extensions::TabGroupsEventRouterFactory::GetInstance();
    extensions::TabsWindowsAPI::GetFactoryInstance();
@@ -856,6 +864,10 @@
 +  extensions::ContextualIdentitiesAPI::GetFactoryInstance();
 +  // Firefox add-ons (dubna): Firefox's proxy.onRequest.
 +  extensions::FirefoxProxyRequests::GetFactoryInstance();
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  // Firefox add-ons (dubna): Firefox's sidebarAction API.
++  extensions::FirefoxSidebars::GetFactoryInstance();
++#endif
    extensions::WebNavigationAPI::GetFactoryInstance();
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
@@ -5554,7 +5566,23 @@
    "settingsPrivate": [{
      "dependencies": ["permission:settingsPrivate"],
      "contexts": ["privileged_extension"]
-@@ -787,12 +923,29 @@
+@@ -733,6 +869,15 @@
+     "dependencies": ["permission:sidePanel"],
+     "contexts": ["privileged_extension"]
+   },
++  // Firefox add-ons (dubna): Firefox's sidebarAction API, for add-ons with a
++  // sidebar_action. oganesson has that manifest key; Firefox for Android has
++  // neither.
++  "sidebarAction": {
++    "requires_delegated_availability_check": true,
++    "dependencies": ["manifest:sidebar_action"],
++    "contexts": ["privileged_extension"],
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  },
+   "systemPrivate": {
+     "dependencies": ["permission:systemPrivate"],
+     "contexts": ["privileged_extension"]
+@@ -787,12 +932,29 @@
    "tabs.getSelected": {
      "max_manifest_version": 2
    },
@@ -5807,16 +5835,20 @@
  ]
  
  # Some APIs rely on types and headers from other APIs.
-@@ -98,6 +111,9 @@ if (enable_extensions) {
-     "webrtc_desktop_capture_private.idl",
+@@ -75,6 +88,13 @@ if (enable_extensions) {
+     "accessibility_features.json",
+     "proxy_override_rules_private.json",
    ]
- 
++
 +  # Firefox add-ons (dubna): Firefox's find API.
 +  schema_sources_ += [ "find.json" ]
 +
-   if (is_win || is_mac || is_linux) {
-     schema_sources_ += [
-       "sync_vault_provider.webidl",
++  # Firefox add-ons (dubna): Firefox's sidebarAction API.
++  schema_sources_ += [ "sidebar_action.json" ]
++
+   schema_sources_ += [
+     "autofill_private.idl",
+     "bookmark_manager_private.json",
 --- a/chrome/common/extensions/api/bookmarks.json
 +++ b/chrome/common/extensions/api/bookmarks.json
 @@ -106,6 +106,12 @@
@@ -7316,16 +7348,17 @@
              "optional": true
 --- a/chrome/common/extensions/chrome_extensions_client.cc
 +++ b/chrome/common/extensions/chrome_extensions_client.cc
-@@ -29,6 +29,8 @@
+@@ -29,6 +29,9 @@
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_api.h"
  #include "extensions/common/extension_urls.h"
 +#include "extensions/common/firefox_page_action.h"
++#include "extensions/common/firefox_sidebar_icons.h"
 +#include "extensions/common/firefox_svg_icons.h"
  #include "extensions/common/icons/extension_icon_set.h"
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
-@@ -228,6 +230,12 @@ std::set<base::FilePath> ChromeExtensionsClient::GetBrowserImagePaths(
+@@ -228,6 +231,14 @@ std::set<base::FilePath> ChromeExtensionsClient::GetBrowserImagePaths(
    if (action && !action->default_icon.empty()) {
      action->default_icon.GetPaths(&image_paths);
    }
@@ -7333,6 +7366,8 @@
 +  if (const ActionInfo* page_action = GetFirefoxPageActionInfo(*extension)) {
 +    page_action->default_icon.GetPaths(&image_paths);
 +  }
++  // Firefox add-ons (dubna): the sidebar's icon.
++  GetFirefoxSidebarIcons(*extension).GetPaths(&image_paths);
 +  // Firefox add-ons (dubna): SVG icons aren't decoded (firefox_svg_icons.h).
 +  EraseFirefoxSvgImagePaths(*extension, image_paths);
  
@@ -7471,7 +7506,7 @@
      "google_accounts_private_api_extension.h",
 --- a/chrome/renderer/extensions/api/chrome_extensions_renderer_api_provider.cc
 +++ b/chrome/renderer/extensions/api/chrome_extensions_renderer_api_provider.cc
-@@ -140,6 +140,14 @@ void ChromeExtensionsRendererAPIProvider::PopulateSourceMap(
+@@ -140,6 +140,17 @@ void ChromeExtensionsRendererAPIProvider::PopulateSourceMap(
        {"action", IDR_RENDERER_RESOURCES_EXTENSIONS_ACTION_CUSTOM_BINDINGS_JS},
        {"browserAction",
         IDR_RENDERER_RESOURCES_EXTENSIONS_BROWSER_ACTION_CUSTOM_BINDINGS_JS},
@@ -7483,12 +7518,15 @@
 +      // Firefox add-ons (dubna): SVG action icons.
 +      {"firefoxSvgIcons",
 +       IDR_RENDERER_RESOURCES_EXTENSIONS_FIREFOX_SVG_ICONS_JS},
++      // Firefox add-ons (dubna): Firefox's sidebarAction API.
++      {"sidebarAction",
++       IDR_RENDERER_RESOURCES_EXTENSIONS_SIDEBAR_ACTION_CUSTOM_BINDINGS_JS},
        {"declarativeContent",
         IDR_RENDERER_RESOURCES_EXTENSIONS_DECLARATIVE_CONTENT_CUSTOM_BINDINGS_JS},
        {"desktopCapture",
 --- a/chrome/renderer/resources/BUILD.gn
 +++ b/chrome/renderer/resources/BUILD.gn
-@@ -76,6 +76,15 @@ grit("resources") {
+@@ -76,6 +76,18 @@ grit("resources") {
      "controlled_frame/html_controlled_frame_element.js",
      "extensions/action_custom_bindings.js",
      "extensions/browser_action_custom_bindings.js",
@@ -7501,12 +7539,15 @@
 +
 +    # Firefox add-ons (dubna): SVG action icons.
 +    "extensions/firefox_svg_icons.js",
++
++    # Firefox add-ons (dubna): Firefox's sidebarAction API.
++    "extensions/sidebar_action_custom_bindings.js",
      "extensions/declarative_content_custom_bindings.js",
      "extensions/desktop_capture_custom_bindings.js",
      "extensions/developer_private_custom_bindings.js",
 --- a/chrome/renderer/resources/extensions/BUILD.gn
 +++ b/chrome/renderer/resources/extensions/BUILD.gn
-@@ -15,6 +15,15 @@ generate_grd("build_grdp") {
+@@ -15,6 +15,18 @@ generate_grd("build_grdp") {
    input_files = [
      "action_custom_bindings.js",
      "browser_action_custom_bindings.js",
@@ -7519,6 +7560,9 @@
 +
 +    # Firefox add-ons (dubna): SVG action icons.
 +    "firefox_svg_icons.js",
++
++    # Firefox add-ons (dubna): Firefox's sidebarAction API.
++    "sidebar_action_custom_bindings.js",
      "declarative_content_custom_bindings.js",
      "desktop_capture_custom_bindings.js",
      "developer_private_custom_bindings.js",
@@ -10127,7 +10171,7 @@
      "mojom/frame.mojom",
      "mojom/host_id.mojom",
      "mojom/injection_type.mojom",
-@@ -402,6 +405,42 @@ static_library("common") {
+@@ -402,6 +405,44 @@ static_library("common") {
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -10158,6 +10202,8 @@
 +    "firefox_menus_permission.h",
 +    "firefox_page_action.cc",
 +    "firefox_page_action.h",
++    "firefox_sidebar_icons.cc",
++    "firefox_sidebar_icons.h",
 +    "firefox_storage_clone.h",
 +    "firefox_svg_icons.cc",
 +    "firefox_svg_icons.h",
@@ -10870,7 +10916,7 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/message_bundle.h"
-@@ -66,16 +68,27 @@
+@@ -66,16 +68,27 @@ std::optional<base::DictValue> LoadMessageFile(
      const LanguageTag& locale,
      std::string* error,
      extension_l10n_util::GzippedMessagesPermission gzip_permission) {
@@ -10901,7 +10947,7 @@
      }
    } else if (gzip_permission == extension_l10n_util::GzippedMessagesPermission::
                                      kAllowForTrustedSource ||
-@@ -201,6 +214,10 @@
+@@ -201,6 +214,10 @@ namespace extension_l10n_util {
  
  GzippedMessagesPermission GetGzippedMessagesPermissionForExtension(
      const extensions::Extension* extension) {
@@ -10912,7 +10958,7 @@
    return extension
               ? GetGzippedMessagesPermissionForLocation(extension->location())
               : GzippedMessagesPermission::kDisallow;
-@@ -271,6 +288,19 @@
+@@ -271,6 +288,26 @@ bool LocalizeManifest(const extensions::MessageBundle& messages,
    if (!LocalizeManifestValue(keys::kDescription, messages, manifest, error))
      return false;
  
@@ -10928,11 +10974,18 @@
 +      return false;
 +    }
 +  }
++  // Firefox add-ons (dubna): and the sidebar's title and page. A message that
++  // isn't there is no reason to refuse the extension, in Firefox and Chromium.
++  for (const char* key :
++       {"sidebar_action.default_title", "sidebar_action.default_panel"}) {
++    std::string ignored;
++    LocalizeManifestValue(key, messages, manifest, &ignored);
++  }
 +
    // Returns the key for the "default_title" entry in the given
    // `action_key`'s manifest entry.
    auto get_title_key = [](const char* action_key) {
-@@ -527,11 +557,27 @@
+@@ -527,11 +564,27 @@ extensions::MessageBundle* LoadMessageCatalogs(
      // Skip all parent locales that are not supplied.
      base::FilePath this_locale_path =
          locale_path.AppendASCII(fallback_locale.ToLegacyICUFormat());
@@ -10960,7 +11013,7 @@
      if (!catalog.has_value()) {
        // If locale is valid, but messages.json is corrupted or missing, return
        // an error.
-@@ -602,7 +648,8 @@
+@@ -602,7 +655,8 @@ extensions::MessageBundle* LoadComponentMessageCatalogs(
  
  bool ValidateExtensionLocales(const base::FilePath& extension_path,
                                const base::DictValue& manifest,
@@ -10970,7 +11023,7 @@
    // TODO(crbug.com/41317803): Continue removing std::string errors and
    // replacing with std::u16string.
    std::string utf8_error;
-@@ -618,9 +665,18 @@
+@@ -618,9 +672,18 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
  
    std::set<LanguageTag> valid_locales =
        GetValidLocales(locale_path, &utf8_error);
@@ -10989,7 +11042,7 @@
      *error = base::UTF8ToUTF16(utf8_error);
      return false;
    }
-@@ -630,9 +686,17 @@
+@@ -630,9 +693,17 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
    // Performance thus isn't of utmost importance here, but gathering all errors
    // in all languages at once provides a comprehensive view to extension devs.
    for (const auto& locale : valid_locales) {

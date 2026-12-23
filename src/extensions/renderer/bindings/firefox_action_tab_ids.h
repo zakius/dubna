@@ -27,10 +27,10 @@ class APISignature;
 // (firefox_function_errors.h).
 //
 // When a Firefox add-on's call of `method` ("browserAction.enable") in
-// `context`, in the action, browserAction or pageAction namespace, has such a
-// tab ID, `arguments`' first or its tabId, this answers the call of `call`
-// with Firefox's error, as a rejected promise or runtime.lastError, and
-// returns true. Else the call goes on as Chromium's.
+// `context`, in the action, browserAction, pageAction or sidebarAction
+// namespace, has such a tab ID, `arguments`' first or its tabId, this answers
+// the call of `call` with Firefox's error, as a rejected promise or
+// runtime.lastError, and returns true. Else the call goes on as Chromium's.
 bool RefuseFirefoxActionTabId(v8::Local<v8::Context> context,
                               std::string_view method,
                               const APISignature& signature,

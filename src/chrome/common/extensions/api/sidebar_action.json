@@ -1,0 +1,155 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+// Firefox add-ons (dubna's webextensions/README.md): Firefox's sidebarAction
+// API (chrome/browser/extensions/api/sidebar_action). Firefox for Android has
+// none.
+[
+  {
+    "namespace": "sidebarAction",
+    "description": "Firefox's sidebarAction API: the add-on's sidebar, a side panel in this browser.",
+    "types": [
+      {
+        "id": "TargetDetails",
+        "type": "object",
+        "description": "Whose value to get.",
+        "properties": {
+          "tabId": {"type": "integer", "optional": true, "description": "The tab. Without a tab or a window, the global value."},
+          "windowId": {"type": "integer", "optional": true, "minimum": -2, "description": "The window."}
+        }
+      }
+    ],
+    "functions": [
+      {
+        "name": "setTitle",
+        "type": "function",
+        "description": "Sets the sidebar's title.",
+        "parameters": [
+          {
+            "name": "details",
+            "type": "object",
+            "properties": {
+              // Firefox has null, which clears the value: the bindings take a
+              // null only for an optional property.
+              "title": {"type": "string", "optional": true, "description": "The title, or null to go back to the window's, the global or the manifest's."},
+              "tabId": {"type": "integer", "optional": true, "description": "Sets it for this tab only."},
+              "windowId": {"type": "integer", "optional": true, "minimum": -2, "description": "Sets it for the tabs of this window, under a tab's own."}
+            }
+          }
+        ],
+        "returns_async": {"name": "callback", "optional": true, "parameters": []}
+      },
+      {
+        "name": "getTitle",
+        "type": "function",
+        "description": "Gets the sidebar's title.",
+        "parameters": [{"name": "details", "$ref": "TargetDetails"}],
+        "returns_async": {
+          "name": "callback",
+          "optional": true,
+          "parameters": [{"name": "result", "type": "string"}]
+        }
+      },
+      {
+        "name": "setIcon",
+        "type": "function",
+        "description": "Sets the sidebar's icon.",
+        "parameters": [
+          {
+            "name": "details",
+            "type": "object",
+            "properties": {
+              "imageData": {
+                "choices": [
+                  {"$ref": "extensionTypes.ImageDataType"},
+                  {"type": "object", "additionalProperties": {"type": "any"}}
+                ],
+                "optional": true,
+                "description": "An ImageData, or an object of sizes and ImageData."
+              },
+              "path": {
+                "choices": [
+                  {"type": "string"},
+                  {"type": "object", "additionalProperties": {"type": "any"}}
+                ],
+                "optional": true,
+                "description": "An image's path, or an object of sizes and paths. Null goes back to the window's, the global or the manifest's icon."
+              },
+              "tabId": {"type": "integer", "optional": true, "description": "Sets it for this tab only."},
+              "windowId": {"type": "integer", "optional": true, "minimum": -2, "description": "Sets it for the tabs of this window, under a tab's own."}
+            }
+          }
+        ],
+        "returns_async": {"name": "callback", "optional": true, "parameters": []}
+      },
+      {
+        "name": "setPanel",
+        "type": "function",
+        "description": "Sets the page that the sidebar shows.",
+        "parameters": [
+          {
+            "name": "details",
+            "type": "object",
+            "properties": {
+              "panel": {"type": "string", "optional": true, "description": "The page's URL, or null or an empty string to go back to the window's, the global or the manifest's."},
+              "tabId": {"type": "integer", "optional": true, "minimum": 0, "description": "Sets it for this tab only."},
+              "windowId": {"type": "integer", "optional": true, "minimum": -2, "description": "Sets it for the tabs of this window, under a tab's own."}
+            }
+          }
+        ],
+        "returns_async": {"name": "callback", "optional": true, "parameters": []}
+      },
+      {
+        "name": "getPanel",
+        "type": "function",
+        "description": "Gets the URL of the page that the sidebar shows.",
+        "parameters": [{"name": "details", "$ref": "TargetDetails"}],
+        "returns_async": {
+          "name": "callback",
+          "optional": true,
+          "parameters": [{"name": "result", "type": "string"}]
+        }
+      },
+      {
+        "name": "open",
+        "type": "function",
+        "description": "Opens the sidebar in the active window. Only on a user action.",
+        "parameters": [],
+        "returns_async": {"name": "callback", "optional": true, "parameters": []}
+      },
+      {
+        "name": "close",
+        "type": "function",
+        "description": "Closes the sidebar in the active window if it is the add-on's. Only on a user action.",
+        "parameters": [],
+        "returns_async": {"name": "callback", "optional": true, "parameters": []}
+      },
+      {
+        "name": "toggle",
+        "type": "function",
+        "description": "Opens or closes the sidebar in the active window. Only on a user action.",
+        "parameters": [],
+        "returns_async": {"name": "callback", "optional": true, "parameters": []}
+      },
+      {
+        "name": "isOpen",
+        "type": "function",
+        "description": "Whether the add-on's sidebar is open in a window.",
+        "parameters": [
+          {
+            "name": "details",
+            "type": "object",
+            "properties": {
+              "windowId": {"type": "integer", "minimum": -2, "optional": true, "description": "The window. Defaults to the current one."}
+            }
+          }
+        ],
+        "returns_async": {
+          "name": "callback",
+          "optional": true,
+          "parameters": [{"name": "result", "type": "boolean"}]
+        }
+      }
+    ]
+  }
+]
