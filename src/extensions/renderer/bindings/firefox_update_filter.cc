@@ -346,8 +346,8 @@ bool Matches(const FirefoxUpdateFilters::Filter& filter, const Update& update) {
     }
   }
   // As in Firefox, a listener for some properties runs when one of them
-  // changed. Firefox's names that Chromium's changes don't have (`hidden`,
-  // `isArticle`, `attention`, `sharingState`) never match.
+  // changed. Firefox's names that this browser's changes don't have (`hidden`,
+  // `attention`, `sharingState`) never match.
   if (filter.properties &&
       std::ranges::none_of(*filter.properties, [&](const std::string& name) {
         return std::ranges::find(update.changed, name) != update.changed.end();

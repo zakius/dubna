@@ -737,7 +737,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +930,25 @@ source_set("extensions") {
+@@ -736,6 +930,30 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -746,6 +746,11 @@
 +      # saveAsPDF.
 +      "api/tabs/firefox_tab_print.cc",
 +      "api/tabs/firefox_tab_print.h",
++
++      # Firefox add-ons (dubna): tabs.toggleReaderMode(), isArticle and
++      # isInReaderMode.
++      "api/tabs/firefox_reader_mode.cc",
++      "api/tabs/firefox_reader_mode.h",
 +
 +      # Firefox add-ons (dubna): windows.create() resolves with the window
 +      # current.
@@ -763,6 +768,14 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
+@@ -743,6 +961,7 @@ source_set("extensions") {
+     ]
+     deps += [
+       "//chrome/browser/indigo",
++      "//chrome/browser/reader_mode",
+       "//chrome/browser/ui:browser_commands",
+       "//chrome/browser/ui:browser_init_state",
+       "//chrome/browser/ui:browser_tabstrip",
 --- a/chrome/browser/extensions/api/BUILD.gn
 +++ b/chrome/browser/extensions/api/BUILD.gn
 @@ -66,6 +66,15 @@ group("api_implementations") {
@@ -2263,7 +2276,7 @@
  #include "chrome/browser/extensions/api/tabs/tabs_api.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/extension_tab_util.h"
-@@ -23,7 +25,9 @@
+@@ -23,18 +25,25 @@
  #include "components/tab_groups/tab_group_id.h"
  #include "content/public/browser/favicon_status.h"
  #include "content/public/browser/navigation_controller.h"
@@ -2273,7 +2286,15 @@
  #include "content/public/browser/web_contents.h"
  #include "extensions/browser/event_router.h"
  #include "extensions/common/event_args.h"
-@@ -35,6 +39,7 @@ namespace {
+ #include "third_party/blink/public/common/page/page_zoom.h"
+ 
++#if !BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/api/tabs/firefox_reader_mode.h"
++#endif
++
+ namespace extensions {
+ 
+ namespace {
  
  constexpr char kAudibleKey[] = "audible";
  constexpr char kAutoDiscardableKey[] = "autoDiscardable";
@@ -2281,7 +2302,7 @@
  constexpr char kFromIndexKey[] = "fromIndex";
  constexpr char kGroupIdKey[] = "groupId";
  constexpr char kMutedInfoKey[] = "mutedInfo";
-@@ -54,6 +59,7 @@ constexpr char kToIndexKey[] = "toIndex";
+@@ -54,6 +63,7 @@ constexpr char kToIndexKey[] = "toIndex";
  bool WillDispatchTabUpdatedEvent(
      content::WebContents* contents,
      const std::set<std::string>& changed_property_names,
@@ -2289,7 +2310,7 @@
      content::BrowserContext* browser_context,
      mojom::ContextType target_context,
      const Extension* extension,
-@@ -61,6 +67,11 @@ bool WillDispatchTabUpdatedEvent(
+@@ -61,6 +71,11 @@ bool WillDispatchTabUpdatedEvent(
      std::optional<base::ListValue>& event_args_out,
      mojom::EventFilteringInfoPtr& event_filtering_info_out,
      bool* dispatch_separate_event_out) {
@@ -2301,7 +2322,7 @@
    auto scrub_tab_behavior = ExtensionTabUtil::GetScrubTabBehavior(
        extension, target_context, contents);
    api::tabs::Tab tab_object = ExtensionTabUtil::CreateTabObject(
-@@ -79,6 +90,10 @@ bool WillDispatchTabUpdatedEvent(
+@@ -79,6 +94,10 @@ bool WillDispatchTabUpdatedEvent(
    event_args_out->Append(ExtensionTabUtil::GetTabId(contents));
    event_args_out->Append(std::move(changed_properties));
    event_args_out->Append(std::move(tab_value));
@@ -2312,7 +2333,7 @@
    return true;
  }
  
-@@ -123,6 +138,8 @@ TabsEventRouter::TabEntry::TabEntry(TabsEventRouter& router,
+@@ -123,6 +142,8 @@ TabsEventRouter::TabEntry::TabEntry(TabsEventRouter& router,
    pinned_state_subscription_ =
        tab->RegisterPinnedStateChanged(base::BindRepeating(
            &TabEntry::OnPinnedStateChanged, weak_factory_.GetWeakPtr()));
@@ -2321,10 +2342,19 @@
  
    group_changed_subscription_ = tab->RegisterGroupChanged(base::BindRepeating(
        &TabEntry::OnGroupChanged, weak_factory_.GetWeakPtr()));
-@@ -132,10 +149,34 @@ TabsEventRouter::TabEntry::TabEntry(TabsEventRouter& router,
+@@ -132,10 +153,43 @@ TabsEventRouter::TabEntry::TabEntry(TabsEventRouter& router,
        audible_helper->RegisterRecentlyAudibleChangedCallback(
            base::BindRepeating(&TabEntry::OnRecentlyAudibleStateChanged,
                                weak_factory_.GetWeakPtr()));
++
++#if !BUILDFLAG(IS_ANDROID)
++  // Firefox add-ons (dubna): isArticle.
++  if (auto* reader_mode = FirefoxReaderMode::FromWebContents(&contents)) {
++    firefox_is_article_subscription_ =
++        reader_mode->RegisterIsArticle(base::BindRepeating(
++            &TabEntry::OnFirefoxIsArticle, weak_factory_.GetWeakPtr()));
++  }
++#endif
 +
 +  // Firefox add-ons: a new tab's first "loading" (firefox_tab_status.h).
 +  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
@@ -2356,7 +2386,7 @@
  void TabsEventRouter::TabEntry::NavigationEntryCommitted(
      const content::LoadCommittedDetails& load_details) {
    // Send 'status' of tab change. Expecting 'loading' is fired.
-@@ -147,14 +188,17 @@ void TabsEventRouter::TabEntry::NavigationEntryCommitted(
+@@ -147,14 +201,17 @@ void TabsEventRouter::TabEntry::NavigationEntryCommitted(
      changed_property_names.insert(tabs_constants::kUrlKey);
    }
  
@@ -2376,7 +2406,7 @@
      return;
    }
  
-@@ -171,7 +215,7 @@ void TabsEventRouter::TabEntry::DidStopLoading() {
+@@ -171,7 +228,7 @@ void TabsEventRouter::TabEntry::DidStopLoading() {
      changed_property_names.insert(tabs_constants::kUrlKey);
    }
  
@@ -2385,7 +2415,7 @@
  }
  
  void TabsEventRouter::TabEntry::TitleWasSet(content::NavigationEntry* entry) {
-@@ -184,6 +228,13 @@ void TabsEventRouter::TabEntry::DidUpdateAudioMutingState(bool muted) {
+@@ -184,6 +241,13 @@ void TabsEventRouter::TabEntry::DidUpdateAudioMutingState(bool muted) {
    router_->TabUpdated(this, {kMutedInfoKey});
  }
  
@@ -2399,8 +2429,15 @@
  void TabsEventRouter::TabEntry::WebContentsDestroyed() {
    int tab_id = ExtensionTabUtil::GetTabId(web_contents());
    if (!SessionID::IsValidValue(tab_id)) {
-@@ -206,7 +257,7 @@ void TabsEventRouter::TabEntry::OnRecentlyAudibleStateChanged(
+@@ -204,9 +268,14 @@ void TabsEventRouter::TabEntry::OnRecentlyAudibleStateChanged(
+   router_->TabUpdated(this, {kAudibleKey});
+ }
  
++void TabsEventRouter::TabEntry::OnFirefoxIsArticle() {
++  router_->TabUpdated(this, {"isArticle"},
++                      FirefoxTabStatus::Audience::kFirefoxAddOns);
++}
++
  void TabsEventRouter::TabEntry::OnPinnedStateChanged(tabs::TabInterface* tab,
                                                       bool new_pinned_state) {
 -  router_->TabUpdated(this, {kPinnedKey});
@@ -2408,7 +2445,7 @@
  }
  
  void TabsEventRouter::TabEntry::OnGroupChanged(
-@@ -302,15 +353,17 @@ TabsEventRouter::TabEntry* TabsEventRouter::GetTabEntry(
+@@ -302,15 +371,17 @@ TabsEventRouter::TabEntry* TabsEventRouter::GetTabEntry(
  }
  
  void TabsEventRouter::TabUpdated(TabEntry* entry,
@@ -2429,7 +2466,7 @@
    CHECK(!changed_property_names.empty(), base::NotFatalUntil::M161);
    CHECK(contents, base::NotFatalUntil::M161);
  
-@@ -324,7 +377,7 @@ void TabsEventRouter::DispatchTabUpdatedEvent(
+@@ -324,7 +395,7 @@ void TabsEventRouter::DispatchTabUpdatedEvent(
    event->user_gesture = EventRouter::UserGestureState::kNotEnabled;
    event->will_dispatch_callback =
        base::BindRepeating(&WillDispatchTabUpdatedEvent, contents,
@@ -2465,7 +2502,7 @@
      void WebContentsDestroyed() override;
  
      int last_known_index() const { return last_known_index_; }
-@@ -107,6 +113,10 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -107,9 +113,16 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      }
  
     private:
@@ -2476,7 +2513,13 @@
      // Called when the recently-audible state for the tab changed.
      void OnRecentlyAudibleStateChanged(bool was_recently_audible);
  
-@@ -124,6 +134,12 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
++    // Firefox add-ons (dubna): isArticle (firefox_reader_mode.h).
++    void OnFirefoxIsArticle();
++
+     // Called when the pin state has changed for the given tab.
+     void OnPinnedStateChanged(tabs::TabInterface* tab, bool new_pinned_state);
+ 
+@@ -124,6 +137,12 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      // changes.
      bool complete_waiting_on_load_ = false;
  
@@ -2489,7 +2532,17 @@
      GURL url_;
  
      // Callback subscription to be notified as the "pinned" state changes.
-@@ -168,13 +184,17 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -136,6 +155,9 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+     // changes.
+     base::CallbackListSubscription recently_audible_subscription_;
+ 
++    // Firefox add-ons (dubna): see OnFirefoxIsArticle().
++    base::CallbackListSubscription firefox_is_article_subscription_;
++
+     // Event router that the WebContents's notifications are forwarded to.
+     raw_ref<TabsEventRouter> router_;
+ 
+@@ -168,13 +190,17 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
  
    // Internal processing of tab updated events. Intended to be called when
    // there's any changed property.
@@ -3437,15 +3490,16 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/options_page_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -73,6 +77,7 @@
+@@ -73,6 +77,8 @@
  #include "chrome/browser/ui/android/tab_model/tab_model.h"
  #include "chrome/browser/ui/android/tab_model/tab_model_list.h"
  #else
++#include "chrome/browser/extensions/api/tabs/firefox_reader_mode.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_tab_succession.h"
  #include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
  // nogncheck
  #include "chrome/browser/ui/navigator/browser_navigator_params.h"  // nogncheck
-@@ -434,15 +439,28 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
+@@ -434,15 +440,28 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
                        tab_lifecycle_unit_external->GetTabState() ==
                            ::mojom::LifecycleUnitState::FROZEN;
  #endif  // BUILDFLAG(IS_ANDROID)
@@ -3474,7 +3528,7 @@
    NavigationEntry* pending_entry = contents->GetController().GetPendingEntry();
    if (pending_entry) {
      tab_object.pending_url = pending_entry->GetVirtualURL().spec();
-@@ -465,6 +483,16 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
+@@ -465,6 +484,21 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
      }
    }
  
@@ -3487,11 +3541,16 @@
 +    tab_object.successor_tab_id = FirefoxSuccessorTabId(tab_interface);
 +#endif
 +  }
++#if !BUILDFLAG(IS_ANDROID)
++  // Firefox add-ons (dubna): Firefox's isArticle, isInReaderMode and
++  // about:reader URL.
++  SetFirefoxReaderMode(*contents, extension, tab_object);
++#endif
 +
    ScrubTabForExtension(extension, contents, &tab_object, scrub_tab_behavior);
    return tab_object;
  }
-@@ -488,6 +516,12 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
+@@ -488,6 +522,12 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
    ScrubTabBehavior behavior;
    behavior.committed_info = GetScrubTabBehaviorImpl(
        extension, context, contents->GetLastCommittedURL(), tab_id);
@@ -4249,6 +4308,34 @@
  
  #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
    // The Platform Runtime header block is global rather than per-profile, so
+--- a/chrome/browser/reader_mode/profile_utils.cc
++++ b/chrome/browser/reader_mode/profile_utils.cc
+@@ -7,22 +7,18 @@
+ #include <memory>
+ #include <utility>
+ 
+-#include "base/command_line.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/reader_mode/lazy_reader_mode_service.h"
+ #include "chrome/common/chrome_isolated_world_ids.h"
+-#include "chrome/common/chrome_switches.h"
+ #include "components/web_distiller/content/browser/distiller_javascript_utils.h"
+ #include "components/web_distiller/content/browser/web_distiller_viewer_source.h"
+-#include "components/web_distiller/core/web_distiller_features.h"
+ 
+ namespace reader_mode {
+ 
+ void RegisterViewerSource(Profile* profile) {
+-  if (!web_distiller::IsWebDistillerEnabled()) {
+-    return;
+-  }
+-
++  // Firefox add-ons (dubna): without upstream's check of the switch
++  // --enable-dom-distiller, which only Android sets. tabs.toggleReaderMode()
++  // shows the viewer, and a restored tab may show it before any add-on runs.
+   LazyReaderModeService* lazy_service = LazyReaderModeService::Create(profile);
+ 
+   // Set the JavaScript world ID.
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 @@ -1190,6 +1190,12 @@ RenderViewContextMenu::RenderViewContextMenu(
@@ -4714,24 +4801,28 @@
  #include "chrome/browser/sessions/session_tab_helper_factory.h"
  #include "chrome/browser/signin/identity_manager_factory.h"
  #include "chrome/browser/site_protection/site_protection_metrics_observer.h"
-@@ -360,6 +361,7 @@
+@@ -359,7 +360,9 @@
+ #endif
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++#include "chrome/browser/extensions/api/tabs/firefox_reader_mode.h"
  #include "chrome/browser/extensions/api/web_navigation/web_navigation_tab_observer.h"
 +#include "chrome/browser/extensions/firefox_amo_user_agent.h"
  #include "chrome/browser/extensions/navigation_extension_enabler.h"
  #include "chrome/browser/extensions/tab_helper.h"
  #include "extensions/browser/view_type_utils.h"
-@@ -1192,6 +1194,8 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
+@@ -1192,6 +1195,10 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
    }
    extensions::WebNavigationTabObserver::CreateForWebContents(tab.GetContents());
    extensions::TabHelper::CreateForWebContents(tab.GetContents());
 +  // Firefox add-ons (dubna): Firefox's user agent on addons.mozilla.org.
 +  extensions::FirefoxAmoUserAgent::CreateForWebContents(tab.GetContents());
++  // Firefox add-ons (dubna): whether the tab's page is an article.
++  extensions::FirefoxReaderMode::CreateForWebContents(tab.GetContents());
    navigation_extension_enabler_ =
        std::make_unique<extensions::NavigationExtensionEnabler>(
            tab.GetContents());
-@@ -1529,6 +1533,8 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
+@@ -1529,6 +1536,8 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
    Profile* profile = tab->GetBrowserWindowInterface()->GetProfile();
  
    CreateSessionServiceTabHelper(new_contents);
@@ -4740,11 +4831,12 @@
  
    zoom::ZoomController::CreateForWebContents(new_contents);
  
-@@ -1872,6 +1878,7 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
+@@ -1872,6 +1881,8 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
    }
    extensions::WebNavigationTabObserver::CreateForWebContents(new_contents);
    extensions::TabHelper::CreateForWebContents(new_contents);
 +  extensions::FirefoxAmoUserAgent::CreateForWebContents(new_contents);
++  extensions::FirefoxReaderMode::CreateForWebContents(new_contents);
    navigation_extension_enabler_ =
        std::make_unique<extensions::NavigationExtensionEnabler>(new_contents);
  #endif
@@ -6678,7 +6770,7 @@
        {
          "id": "TabStatus",
          "type": "string",
-@@ -82,7 +120,12 @@
+@@ -82,7 +120,16 @@
            "incognito": {"type": "boolean", "description": "Whether the tab is in an incognito window."},
            "width": {"type": "integer", "optional": true, "description": "The width of the tab in pixels."},
            "height": {"type": "integer", "optional": true, "description": "The height of the tab in pixels."},
@@ -6688,11 +6780,15 @@
 +          "cookieStoreId": {"firefox_only": true, "type": "string", "optional": true, "description": "Firefox's: the tab's cookie store, firefox-default, firefox-private or a container's."},
 +          // Firefox add-ons (dubna): Firefox's successor of the tab
 +          // (firefox_tab_successors.h).
-+          "successorTabId": {"firefox_only": true, "type": "integer", "minimum": -1, "optional": true, "description": "Firefox's: the ID of the tab that becomes active when this tab closes while active, or -1 for none."}
++          "successorTabId": {"firefox_only": true, "type": "integer", "minimum": -1, "optional": true, "description": "Firefox's: the ID of the tab that becomes active when this tab closes while active, or -1 for none."},
++          // Firefox add-ons (dubna): Firefox's reader mode
++          // (firefox_reader_mode.h).
++          "isArticle": {"firefox_only": true, "type": "boolean", "optional": true, "description": "Firefox's: whether the tab's page is an article, which reader mode can show."},
++          "isInReaderMode": {"firefox_only": true, "type": "boolean", "optional": true, "description": "Firefox's: whether the tab shows its page in reader mode."}
          }
        },
        {
-@@ -409,6 +452,31 @@
+@@ -409,6 +456,31 @@
                  "minimum": 0,
                  "optional": true,
                  "description": "The ID of an existing tab to create a split view with. If specified, the split-with tab must meet the following conditions: <ul><li>It must not be an already split tab.</li><li>It must be in the same window as the newly created tab.</li><li>If <var>windowId</var> is specified, it must be the same as the split-with tab's window ID.</li><li>If <var>index</var> is specified, it must be an index adjacent to the split-with tab and will affect the relative positioning of the newly created tab.</li></ul>"
@@ -6724,7 +6820,7 @@
                }
              }
            }
-@@ -580,6 +648,18 @@
+@@ -580,6 +652,18 @@
                  "optional": true,
                  "minimum": 0,
                  "description": "The position of the tabs within their windows."
@@ -6743,7 +6839,7 @@
                }
              }
            }
-@@ -691,6 +771,22 @@
+@@ -691,6 +775,22 @@
                  "type": "boolean",
                  "optional": true,
                  "description": "Whether the tab should be discarded automatically by the browser when resources are low."
@@ -6766,7 +6862,7 @@
                }
              }
            }
-@@ -708,6 +804,49 @@
+@@ -708,6 +808,49 @@
            ]
          }
        },
@@ -6816,7 +6912,7 @@
        {
          "name": "move",
          "type": "function",
-@@ -929,6 +1068,110 @@
+@@ -929,6 +1072,134 @@
            ]
          }
        },
@@ -6924,10 +7020,34 @@
 +          ]
 +        }
 +      },
++      // Firefox add-ons (dubna): Firefox's reader mode (firefox_reader_mode.h).
++      // Firefox for Android has no toggleReaderMode.
++      {
++        "firefox_only": true,
++        "name": "toggleReaderMode",
++        "type": "function",
++        "nodoc": true,
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: shows the article of the tab's page in reader mode, or the page again.",
++        "parameters": [
++          {
++            "type": "integer",
++            "name": "tabId",
++            "minimum": 0,
++            "optional": true,
++            "description": "The tab to toggle. Defaults to the active tab of the current window."
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
        {
          "name": "executeScript",
          "deprecated": "Replaced by $(ref:scripting.executeScript) in Manifest V3.",
-@@ -1109,10 +1352,14 @@
+@@ -1109,10 +1380,14 @@
          "description": "Discards a tab from memory. Discarded tabs are still visible on the tab strip and are reloaded when activated.",
          "parameters": [
            {
@@ -6944,6 +7064,20 @@
              "description": "The ID of the tab to be discarded. If specified, the tab is discarded unless it is active or already discarded. If omitted, the browser discards the least important tab. This can fail if no discardable tabs exist."
            }
          ],
+@@ -1254,6 +1529,13 @@
+                 "type": "string",
+                 "optional": true,
+                 "description": "The tab's new title."
++              },
++              // Firefox add-ons (dubna): see Tab's isArticle.
++              "isArticle": {
++                "firefox_only": true,
++                "type": "boolean",
++                "optional": true,
++                "description": "Firefox's: whether the tab's page is an article."
+               }
+             }
+           },
 --- a/chrome/common/extensions/api/top_sites.json
 +++ b/chrome/common/extensions/api/top_sites.json
 @@ -13,7 +13,10 @@
@@ -7565,6 +7699,61 @@
  }
  
  void TabRestoreServiceImpl::RemoveLeastRecentlyUsedEntries(int num_to_remove) {
+--- a/components/web_distiller/core/html/web_distiller_viewer.html
++++ b/components/web_distiller/core/html/web_distiller_viewer.html
+@@ -31,10 +31,12 @@ found in the LICENSE file.
+ <body class="$3">
+   <div id="content-wrap">
+     <div id="main-content">
++      <!-- Firefox add-ons (dubna): plain characters for the icons of Material
++        Icons, a web font that the page's own CSP blocks. -->
+       <div id="settings-container" class="desktop-only">
+         <button id="settings-toggle" type="button"
+             aria-label="$i18n{customizeAppearance}" tabindex=0>
+-          <i class="material-icons">&#xE165</i>
++          <span class="material-icons">Aa</span>
+         </button>
+         <div id="dialog-backdrop"></div>
+         <dialog id="settings-dialog">
+@@ -51,7 +53,7 @@ found in the LICENSE file.
+                 <option value="serif">$i18n{serifFont}</option>
+                 <option value="monospace">$i18n{monospaceFont}</option>
+               </select>
+-              <i class="material-icons" id="arrow-drop-down">&#xe5c5</i>
++              <span class="material-icons" id="arrow-drop-down">&#x25BE;</span>
+             </div>
+             <div class="setting">
+               <fieldset id="theme-selection">
+@@ -62,17 +64,17 @@ found in the LICENSE file.
+                   <li class="theme-option">
+                     <input type="radio" name="theme" value="light"
+                        aria-label="$i18n{light}" id="theme-option-light" class="light" checked>
+-                    <div class="checkmark"><i class="material-icons" aria-hidden="true">&#xE86c</i></div>
++                    <div class="checkmark"><span class="material-icons" aria-hidden="true">&#x2713;</span></div>
+                   </li>
+                   <li class="theme-option">
+                     <input type="radio" name="theme" value="sepia"
+                        aria-label="$i18n{sepia}" id="theme-option-sepia" class="sepia">
+-                    <div class="checkmark"><i class="material-icons" aria-hidden="true">&#xE86c</i></div>
++                    <div class="checkmark"><span class="material-icons" aria-hidden="true">&#x2713;</span></div>
+                   </li>
+                   <li class="theme-option">
+                     <input type="radio" name="theme" value="dark"
+                        aria-label="$i18n{dark}" id="theme-option-dark" class="dark">
+-                    <div class="checkmark"><i class="material-icons" aria-hidden="true">&#xE86c</i></div>
++                    <div class="checkmark"><span class="material-icons" aria-hidden="true">&#x2713;</span></div>
+                   </li>
+                 </ul>
+               </fieldset>
+@@ -97,7 +99,7 @@ found in the LICENSE file.
+           </div>
+             <button id="close-settings-button" type="button"
+                 aria-label="$i18n{close}" tabindex=0>
+-              <i class="material-icons">close</i>
++              <span class="material-icons">&#x2715;</span>
+             </button>
+         </dialog>
+       </div>
 --- a/content/browser/BUILD.gn
 +++ b/content/browser/BUILD.gn
 @@ -994,6 +994,9 @@ source_set("browser") {
@@ -11545,7 +11734,25 @@
    }
    if (!source.document_lifecycle.empty()) {
      sender_builder.Set("documentLifecycle", source.document_lifecycle);
-@@ -807,6 +861,10 @@ void NativeRendererMessagingService::DispatchOnDisconnectToListeners(
+@@ -699,8 +753,15 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+   const Extension* extension = script_context->extension();
+   if (extension) {
+     if (!source.tab.empty() && !extension->is_platform_app()) {
+-      sender_builder.Set("tab", content::V8ValueConverter::Create()->ToV8Value(
+-                                    source.tab, v8_context));
++      // Firefox add-ons (dubna): the tab has the properties of Firefox's Tab,
++      // which other extensions don't get (firefox_schema_view.h). It is what
++      // tabs.get() resolves to.
++      v8::LocalVector<v8::Value> tab(isolate);
++      tab.push_back(content::V8ValueConverter::Create()->ToV8Value(
++          source.tab, v8_context));
++      firefox_schema_view::FilterResults(v8_context, "tabs.get",
++                                         /*is_event=*/false, tab);
++      sender_builder.Set("tab", tab[0]);
+     }
+ 
+     const ExternallyConnectableInfo* externally_connectable =
+@@ -807,6 +868,10 @@ void NativeRendererMessagingService::DispatchOnDisconnectToListeners(
      bindings_system_->api_system()->request_handler()->last_error()->SetError(
          v8_context, error_message);
    }
@@ -11556,7 +11763,7 @@
  
    port->DispatchOnDisconnect(v8_context);
    // Note: Arbitrary JS may have run; the context may now be deleted.
-@@ -858,6 +916,8 @@ GinPort* NativeRendererMessagingService::CreatePort(
+@@ -858,6 +923,8 @@ GinPort* NativeRendererMessagingService::CreatePort(
  
    v8::Local<v8::Object> port_object = port->GetWrapper(isolate).ToLocalChecked();
    data->ports[port_id].Reset(isolate, port_object);

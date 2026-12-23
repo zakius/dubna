@@ -67,6 +67,23 @@ class TabsWarmupFunction : public ExtensionFunction {
   ResponseAction Run() override;
 };
 
+#if !BUILDFLAG(IS_ANDROID)
+// tabs.toggleReaderMode(tabId) (firefox_reader_mode.h).
+class TabsToggleReaderModeFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("tabs.toggleReaderMode", UNKNOWN)
+
+ protected:
+  ~TabsToggleReaderModeFunction() override = default;
+
+  // ExtensionFunction:
+  ResponseAction Run() override;
+
+ private:
+  void OnToggled(bool toggled);
+};
+#endif  // !BUILDFLAG(IS_ANDROID)
+
 }  // namespace extensions
 
 #endif  // CHROME_BROWSER_EXTENSIONS_API_TABS_FIREFOX_TABS_API_H_

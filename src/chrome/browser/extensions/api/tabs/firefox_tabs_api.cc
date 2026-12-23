@@ -18,6 +18,10 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 
+#if !BUILDFLAG(IS_ANDROID)
+#include "chrome/browser/extensions/api/tabs/firefox_reader_mode.h"
+#endif
+
 namespace extensions {
 
 namespace tabs = api::tabs;
@@ -131,5 +135,28 @@ ExtensionFunction::ResponseAction TabsWarmupFunction::Run() {
   }
   return RespondNow(NoArguments());
 }
+
+#if !BUILDFLAG(IS_ANDROID)
+ExtensionFunction::ResponseAction TabsToggleReaderModeFunction::Run() {
+  std::optional<tabs::ToggleReaderMode::Params> params =
+      tabs::ToggleReaderMode::Params::Create(args());
+  EXTENSION_FUNCTION_VALIDATE(params);
+  std::string error;
+  content::WebContents* contents = GetTab(*this, params->tab_id, &error);
+  if (!contents) {
+    return RespondNow(Error(std::move(error)));
+  }
+  ToggleFirefoxReaderMode(
+      *contents, base::BindOnce(&TabsToggleReaderModeFunction::OnToggled,
+                                base::WrapRefCounted(this)));
+  return did_respond() ? AlreadyResponded() : RespondLater();
+}
+
+void TabsToggleReaderModeFunction::OnToggled(bool toggled) {
+  Respond(toggled ? NoArguments()
+                  : Error("The specified tab cannot be placed into reader "
+                          "mode."));
+}
+#endif  // !BUILDFLAG(IS_ANDROID)
 
 }  // namespace extensions
