@@ -2278,7 +2278,7 @@
  }
  
  void TabsCaptureVisibleTabFunction::OnCaptureSuccess(const SkBitmap& bitmap) {
-@@ -3120,13 +3220,31 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3120,13 +3220,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
    std::optional<tabs::Discard::Params> params =
        tabs::Discard::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
@@ -2299,6 +2299,7 @@
 +    }
 +    return did_respond() ? AlreadyResponded() : RespondLater();
 +  }
++  EXTENSION_FUNCTION_VALIDATE(!params->tab_id || params->tab_id->as_integer);
 +
    WindowController* window = nullptr;
    content::WebContents* contents = nullptr;
@@ -2311,7 +2312,7 @@
      std::string error;
  
      int tab_index = -1;
-@@ -3177,7 +3295,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3177,7 +3296,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
      return RespondNow(Error(params->tab_id
                                  ? ErrorUtils::FormatErrorMessage(
                                        tabs_constants::kCannotDiscardTab,
@@ -2321,7 +2322,7 @@
                                  : kCannotFindTabToDiscard));
    }
  
-@@ -3186,6 +3305,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3186,6 +3306,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
            contents, extension(), source_context_type(), nullptr, -1))));
  }
  
