@@ -26,6 +26,10 @@ struct InstallWarning;
 // - browser_action or applications in Manifest V3, or action in Manifest V2,
 //   which Firefox ignores: Firefox's warning replaces Chromium's.
 //
+// Takes away Chromium's warning on Linux that chrome_settings_overrides isn't
+// for this platform, when the add-on only brings a search engine with it, which
+// works (firefox_search_engines.h).
+//
 // Other extensions keep Chromium's warnings.
 void AddFirefoxManifestWarnings(const Manifest& manifest,
                                 std::vector<InstallWarning>* warnings);

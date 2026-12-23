@@ -8,6 +8,7 @@
 
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/task/cancelable_task_tracker.h"
 #include "chrome/browser/extensions/api/search/search_api.h"
 #include "chrome/common/extensions/api/search.h"
@@ -21,7 +22,8 @@ namespace extensions {
 
 // Each engine's icon is a data: URL, as in Firefox, when the browser has it.
 // Otherwise it is the icon's web address, where Firefox, which ships its
-// engines' icons, has none.
+// engines' icons, has none. The add-on's own engine has the icon's address in
+// the add-on.
 class SearchGetFunction : public ExtensionFunction {
  public:
   DECLARE_EXTENSION_FUNCTION("search.get", UNKNOWN)
@@ -32,8 +34,10 @@ class SearchGetFunction : public ExtensionFunction {
   ResponseAction Run() override;
 
  private:
+  void OnEnginesLoaded();
   void OnIcon(size_t index, const favicon_base::FaviconRawBitmapResult& icon);
 
+  base::CallbackListSubscription engines_loaded_;
   std::vector<api::search::SearchEngine> engines_;
   // The icons still to come.
   size_t left_ = 0;
@@ -44,11 +48,16 @@ class SearchGetFunction : public ExtensionFunction {
 class SearchSearchFunction : public SearchQueryFunction {
  public:
   DECLARE_EXTENSION_FUNCTION("search.search", UNKNOWN)
-  SearchSearchFunction() = default;
+  SearchSearchFunction();
 
  protected:
-  ~SearchSearchFunction() override = default;
+  ~SearchSearchFunction() override;
   ResponseAction Run() override;
+
+ private:
+  void OnEnginesLoaded();
+
+  base::CallbackListSubscription engines_loaded_;
 };
 
 }  // namespace extensions

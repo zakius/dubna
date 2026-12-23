@@ -159,6 +159,15 @@ void AddFirefoxManifestWarnings(const Manifest& manifest,
 
   WarnUnexpectedAt(value, "page_action", kPageAction, warnings);
 
+  const base::DictValue* overrides =
+      value.FindDict("chrome_settings_overrides");
+  if (overrides && overrides->Find("search_provider") &&
+      !overrides->Find("homepage")) {
+    std::erase_if(*warnings, [](const InstallWarning& warning) {
+      return warning.key == "chrome_settings_overrides";
+    });
+  }
+
   // Firefox checks the name after its schema.
   AddFirefoxNameWarning(manifest, warnings);
 }
