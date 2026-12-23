@@ -5,12 +5,15 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 
 #include "base/functional/callback.h"
 #include "base/strings/string_util.h"
+#include "base/values.h"
 #include "components/prefs/pref_service.h"
+#include "components/proxy_config/firefox_proxy_settings.h"
 #include "components/proxy_config/proxy_config_dictionary.h"
 #include "components/proxy_config/proxy_config_pref_names.h"
 #include "components/user_prefs/user_prefs.h"
@@ -48,26 +51,38 @@ constexpr char kUnknownHost[] = "NS_ERROR_UNKNOWN_HOST";
 // looks up the names itself, so that a lookup here would tell this network's
 // DNS server what goes through the proxy.
 bool ProxyResolvesNames(content::BrowserContext& context) {
-  const ProxyConfigDictionary config(user_prefs::UserPrefs::Get(&context)
-                                         ->GetDict(proxy_config::prefs::kProxy)
-                                         .Clone());
+  const base::DictValue& pref = user_prefs::UserPrefs::Get(&context)->GetDict(
+      proxy_config::prefs::kProxy);
+  const ProxyConfigDictionary config(pref.Clone());
   std::string servers;
   if (!config.GetProxyServer(&servers)) {
     return false;
   }
   net::ProxyConfig::ProxyRules rules;
   rules.ParseFromString(servers);
-  const auto has_socks5 = [](const net::ProxyList& proxies) {
-    return std::ranges::any_of(
-        proxies.AllChains(), [](const net::ProxyChain& chain) {
-          return !chain.is_direct() &&
-                 chain.First().scheme() == net::ProxyServer::SCHEME_SOCKS5;
-        });
+  // Without an add-on's proxyDNS, a SOCKS 5 proxy gets the names and a SOCKS 4
+  // proxy gets addresses.
+  const std::optional<bool> proxy_dns = proxy_config::GetFirefoxProxyDns(pref);
+  const auto gets_names = [&](const net::ProxyList& proxies) {
+    return std::ranges::any_of(proxies.AllChains(),
+                               [&](const net::ProxyChain& chain) {
+                                 if (chain.is_direct()) {
+                                   return false;
+                                 }
+                                 switch (chain.First().scheme()) {
+                                   case net::ProxyServer::SCHEME_SOCKS5:
+                                     return proxy_dns.value_or(true);
+                                   case net::ProxyServer::SCHEME_SOCKS4:
+                                     return proxy_dns.value_or(false);
+                                   default:
+                                     return false;
+                                 }
+                               });
   };
-  return has_socks5(rules.single_proxies) ||
-         has_socks5(rules.proxies_for_http) ||
-         has_socks5(rules.proxies_for_https) ||
-         has_socks5(rules.fallback_proxies);
+  return gets_names(rules.single_proxies) ||
+         gets_names(rules.proxies_for_http) ||
+         gets_names(rules.proxies_for_https) ||
+         gets_names(rules.fallback_proxies);
 }
 
 // Takes the answer of one lookup. Its pipe owns it, so it goes away with the
