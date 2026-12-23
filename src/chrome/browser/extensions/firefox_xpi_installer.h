@@ -42,9 +42,10 @@ class InstallPromptData;
 // install prompt opens and again when the install happens, after the user
 // accepts it (CrxInstaller's install check). It installs packed after the
 // install prompt, with the ID from its Gecko ID, as a .crx from another site
-// does when the user allows it. One that fails, a broken signature among
-// them, gets a load error, with Firefox's reason: loading it unpacked would
-// skip the prompt.
+// does when the user allows it. On Android only what Firefox for Android runs
+// gets that far (firefox_xpi_platform.h). One that fails, a broken signature
+// among them, gets a load error, with Firefox's reason: loading it unpacked
+// would skip the prompt.
 bool InstallXpiDownload(Profile* profile, const download::DownloadItem& item);
 
 // Adds the warning of an unsigned .xpi that InstallXpiDownload() installs to

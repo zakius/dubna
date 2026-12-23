@@ -49,7 +49,9 @@
 #include "ui/base/l10n/l10n_util.h"
 
 #if BUILDFLAG(IS_ANDROID)
+#include "chrome/browser/extensions/firefox_xpi_platform.h"
 #include "chrome/browser/ui/extensions/extension_install_ui.h"
+#include "content/public/browser/storage_partition.h"
 #endif
 
 namespace extensions {
@@ -78,11 +80,13 @@ bool IsUnsignedXpi(content::BrowserContext* context,
          is_unsigned;
 }
 
-// A .xpi that CheckXpi() takes: its add-on's Gecko ID, and whether it is
-// unsigned.
+// A .xpi that CheckXpi() takes: its add-on's Gecko ID, whether it is
+// unsigned, and whether its manifest has Firefox for Android's key,
+// browser_specific_settings.gecko_android.
 struct CheckedXpi {
   std::string gecko_id;
   bool is_unsigned = false;
+  bool has_gecko_android = false;
 };
 
 // The add-on unzipped in `unzip_dir` once its AMO signature checks out as in
@@ -104,6 +108,8 @@ base::expected<CheckedXpi, std::u16string> CheckXpi(
     return base::unexpected(kCorruptError);
   }
   std::string gecko_id(GeckoId(manifest->GetDict()));
+  const bool has_gecko_android = manifest->GetDict().FindDictByDottedPath(
+      "browser_specific_settings.gecko_android");
   std::string signer_id;
   switch (CheckXpiSignature(unzip_dir,
                             Manifest::GetTypeFromManifestValue(
@@ -117,7 +123,9 @@ base::expected<CheckedXpi, std::u16string> CheckXpi(
       if (gecko_id.empty()) {
         return base::unexpected(kCorruptError);
       }
-      return CheckedXpi{.gecko_id = gecko_id, .is_unsigned = true};
+      return CheckedXpi{.gecko_id = gecko_id,
+                        .is_unsigned = true,
+                        .has_gecko_android = has_gecko_android};
     case XpiSignature::kInvalid:
       return base::unexpected(kCorruptError);
   }
@@ -130,7 +138,8 @@ base::expected<CheckedXpi, std::u16string> CheckXpi(
     if (signer_id != signed_id) {
       return base::unexpected(kCorruptError);
     }
-    return CheckedXpi{.gecko_id = gecko_id};
+    return CheckedXpi{.gecko_id = gecko_id,
+                      .has_gecko_android = has_gecko_android};
   }
   if (ExtensionIdFromGeckoId(signer_id).empty()) {
     return base::unexpected(kCorruptError);
@@ -147,7 +156,8 @@ base::expected<CheckedXpi, std::u16string> CheckXpi(
   if (!written || !base::WriteFile(manifest_path, *written)) {
     return base::unexpected(kCorruptError);
   }
-  return CheckedXpi{.gecko_id = signer_id};
+  return CheckedXpi{.gecko_id = signer_id,
+                    .has_gecko_android = has_gecko_android};
 }
 
 // Reports `error` for the .xpi at `xpi`. Android shows no load error, so there
@@ -268,6 +278,38 @@ void InstallUnzipped(scoped_refptr<CrxInstaller> installer,
   ReportError(profile.get(), xpi, checked.error());
 }
 
+#if BUILDFLAG(IS_ANDROID)
+// Runs `install`, InstallUnzipped(), with `checked`, or with the platform's
+// reason to refuse the add-on (firefox_xpi_platform.h).
+void AskPlatform(
+    base::WeakPtr<Profile> profile,
+    base::OnceCallback<void(base::expected<CheckedXpi, std::u16string>)>
+        install,
+    base::expected<CheckedXpi, std::u16string> checked) {
+  if (!profile || !checked.has_value()) {
+    std::move(install).Run(std::move(checked));
+    return;
+  }
+  const std::string gecko_id = checked->gecko_id;
+  const bool has_gecko_android = checked->has_gecko_android;
+  CheckXpiAllowed(
+      profile->GetDefaultStoragePartition()
+          ->GetURLLoaderFactoryForBrowserProcess(),
+      gecko_id, has_gecko_android,
+      base::BindOnce(
+          [](base::OnceCallback<void(
+                 base::expected<CheckedXpi, std::u16string>)> install,
+             base::expected<CheckedXpi, std::u16string> checked,
+             std::optional<std::u16string> refusal) {
+            if (refusal) {
+              checked = base::unexpected(*refusal);
+            }
+            std::move(install).Run(std::move(checked));
+          },
+          std::move(install), std::move(checked)));
+}
+#endif
+
 void OnUnzipped(scoped_refptr<CrxInstaller> installer,
                 base::WeakPtr<Profile> profile,
                 base::ScopedClosureRunner hold_garbage_collection,
@@ -281,10 +323,14 @@ void OnUnzipped(scoped_refptr<CrxInstaller> installer,
     ReportError(profile.get(), xpi, base::UTF8ToUTF16(error));
     return;
   }
-  GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(
-      FROM_HERE, base::BindOnce(&CheckXpi, unzip_dir),
+  auto install =
       base::BindOnce(&InstallUnzipped, installer, profile,
-                     std::move(hold_garbage_collection), xpi, unzip_dir));
+                     std::move(hold_garbage_collection), xpi, unzip_dir);
+#if BUILDFLAG(IS_ANDROID)
+  install = base::BindOnce(&AskPlatform, profile, std::move(install));
+#endif
+  GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(
+      FROM_HERE, base::BindOnce(&CheckXpi, unzip_dir), std::move(install));
 }
 
 // As for a .crx: not a file the user chose to save ("Save link as"). And only
