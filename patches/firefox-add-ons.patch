@@ -776,6 +776,14 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
+@@ -1082,6 +1301,7 @@ source_set("extensions") {
+       "//components/unified_consent",
+       "//components/url_formatter",
+       "//components/url_matcher",
++      "//components/web_distiller/content/browser",
+       "//components/web_distiller/core",
+       "//components/web_modal",
+       "//components/zoom",
 --- a/chrome/browser/extensions/api/BUILD.gn
 +++ b/chrome/browser/extensions/api/BUILD.gn
 @@ -66,6 +66,15 @@ group("api_implementations") {
@@ -7699,6 +7707,78 @@
  }
  
  void TabRestoreServiceImpl::RemoveLeastRecentlyUsedEntries(int num_to_remove) {
+--- a/components/web_distiller/content/browser/BUILD.gn
++++ b/components/web_distiller/content/browser/BUILD.gn
+@@ -20,6 +20,10 @@ static_library("browser") {
+     "distiller_page_web_contents.h",
+     "distiller_referrer_throttle.cc",
+     "distiller_referrer_throttle.h",
++
++    # Firefox add-ons (dubna): a tab's own article in reader mode.
++    "firefox_tab_article.cc",
++    "firefox_tab_article.h",
+     "uma_helper.cc",
+     "uma_helper.h",
+     "web_distiller_viewer_source.cc",
+--- a/components/web_distiller/content/browser/web_distiller_viewer_source.cc
++++ b/components/web_distiller/content/browser/web_distiller_viewer_source.cc
+@@ -21,12 +21,14 @@
+ #include "components/back_forward_cache/back_forward_cache_disable.h"
+ #include "components/strings/grit/components_strings.h"
+ #include "components/web_distiller/content/browser/distiller_javascript_utils.h"
++#include "components/web_distiller/content/browser/firefox_tab_article.h"
+ #include "components/web_distiller/core/distilled_page_prefs.h"
+ #include "components/web_distiller/core/experiments.h"
+ #include "components/web_distiller/core/task_tracker.h"
+ #include "components/web_distiller/core/url_constants.h"
+ #include "components/web_distiller/core/url_utils.h"
+ #include "components/web_distiller/core/viewer.h"
++#include "components/web_distiller/core/web_distiller_features.h"
+ #include "components/web_distiller/core/web_distiller_request_view_base.h"
+ #include "components/web_distiller/core/web_distiller_service.h"
+ #include "content/public/browser/back_forward_cache.h"
+@@ -263,12 +265,26 @@ void WebDistillerViewerSource::StartDataRequest(
+   if (request_url.GetQuery() != query || request_url.GetPath() != "/") {
+     request_url = GURL();
+   }
++  // Firefox add-ons (dubna): tabs.toggleReaderMode()'s article, or without it
++  // the page, unless Chromium's own reader mode is on (firefox_tab_article.h).
++  const GURL page_url = url_utils::GetOriginalUrlFromDistillerUrl(request_url);
++  const DistilledArticleProto* tab_article =
++      FirefoxTabArticle::Get(*web_contents, page_url);
++  if (!tab_article && !IsWebDistillerEnabled() &&
++      url_utils::IsUrlDistillable(page_url)) {
++    std::move(callback).Run(base::MakeRefCounted<base::RefCountedString>(
++        GetFirefoxOriginalPageHtml(page_url)));
++    return;
++  }
+   RequestViewerHandle* request_viewer_handle =
+       new RequestViewerHandle(web_contents, request_url,
+                               web_distiller_service_->GetDistilledPagePrefs());
+-  std::unique_ptr<ViewerHandle> viewer_handle = viewer::CreateViewRequest(
+-      web_distiller_service_, request_url, request_viewer_handle,
+-      web_contents->GetContainerBounds().size());
++  std::unique_ptr<ViewerHandle> viewer_handle;
++  if (!tab_article) {
++    viewer_handle = viewer::CreateViewRequest(
++        web_distiller_service_, request_url, request_viewer_handle,
++        web_contents->GetContainerBounds().size());
++  }
+ 
+   GURL current_url(url_utils::GetOriginalUrlFromDistillerUrl(request_url));
+ 
+@@ -278,7 +294,10 @@ void WebDistillerViewerSource::StartDataRequest(
+       web_distiller_service_->GetDistilledPagePrefs()->GetFontFamily(),
+       std::string());
+ 
+-  if (viewer_handle) {
++  if (tab_article) {
++    request_viewer_handle->TakeViewerHandle(nullptr);
++    request_viewer_handle->OnArticleReady(tab_article);
++  } else if (viewer_handle) {
+     // The service returned a |ViewerHandle| and guarantees it will call
+     // the |RequestViewerHandle|, so passing ownership to it, to ensure the
+     // request is not cancelled. The |RequestViewerHandle| will delete itself
 --- a/components/web_distiller/core/html/web_distiller_viewer.html
 +++ b/components/web_distiller/core/html/web_distiller_viewer.html
 @@ -31,10 +31,12 @@ found in the LICENSE file.

@@ -4,6 +4,8 @@
 #ifndef CHROME_BROWSER_EXTENSIONS_API_TABS_FIREFOX_READER_MODE_H_
 #define CHROME_BROWSER_EXTENSIONS_API_TABS_FIREFOX_READER_MODE_H_
 
+#include <memory>
+
 #include "base/callback_list.h"
 #include "base/functional/callback_forward.h"
 #include "base/memory/weak_ptr.h"
@@ -16,6 +18,12 @@ class Page;
 class RenderFrameHost;
 class WebContents;
 }  // namespace content
+
+namespace web_distiller {
+class DistilledArticleProto;
+class Distiller;
+enum class DistillationParseResult;
+}  // namespace web_distiller
 
 namespace extensions {
 
@@ -48,6 +56,10 @@ class FirefoxReaderMode
   base::CallbackListSubscription RegisterIsArticle(
       base::RepeatingClosure callback);
 
+  // Takes the page's article and shows it in the tab. `callback` gets whether
+  // the page has one.
+  void ShowArticle(base::OnceCallback<void(bool)> callback);
+
   // content::WebContentsObserver:
   void PrimaryPageChanged(content::Page& page) override;
   void DOMContentLoaded(content::RenderFrameHost* frame) override;
@@ -60,11 +72,18 @@ class FirefoxReaderMode
 
   void CheckPage();
   void SetIsArticle(bool is_article);
+  void OnDistilled(
+      const GURL& url,
+      base::OnceCallback<void(bool)> callback,
+      std::unique_ptr<web_distiller::DistilledArticleProto> article,
+      web_distiller::DistillationParseResult result);
 
   bool is_article_ = false;
   // Runs from DOMContentLoaded until the page is checked.
   base::OneShotTimer timer_;
   base::RepeatingClosureList callbacks_;
+  // Takes the article, from ShowArticle() to OnDistilled().
+  std::unique_ptr<web_distiller::Distiller> distiller_;
   base::WeakPtrFactory<FirefoxReaderMode> weak_factory_{this};
 
   WEB_CONTENTS_USER_DATA_KEY_DECL();

@@ -4,15 +4,24 @@
 #include "chrome/browser/extensions/api/tabs/firefox_reader_mode.h"
 
 #include <algorithm>
+#include <string>
 #include <utility>
 
 #include "base/functional/bind.h"
 #include "base/location.h"
 #include "base/strings/escape.h"
 #include "base/strings/strcat.h"
+#include "base/strings/utf_string_conversions.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "chrome/browser/reader_mode/tab_utils.h"
 #include "chrome/common/extensions/api/tabs.h"
+#include "components/web_distiller/content/browser/distiller_page_web_contents.h"
+#include "components/web_distiller/content/browser/firefox_tab_article.h"
+#include "components/web_distiller/core/distiller.h"
+#include "components/web_distiller/core/distiller_options.h"
+#include "components/web_distiller/core/proto/distilled_article.pb.h"
+#include "components/web_distiller/core/url_constants.h"
 #include "components/web_distiller/core/url_utils.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
@@ -22,6 +31,9 @@
 #include "extensions/browser/extension_registry.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
+#include "ui/base/page_transition_types.h"
+#include "ui/gfx/geometry/size.h"
 #include "url/gurl.h"
 
 namespace extensions {
@@ -98,6 +110,50 @@ void FirefoxReaderMode::SetIsArticle(bool is_article) {
   callbacks_.Notify();
 }
 
+void FirefoxReaderMode::ShowArticle(base::OnceCallback<void(bool)> callback) {
+  // Without the distiller's service, whose articles all windows share
+  // (firefox_tab_article.h).
+  distiller_ =
+      web_distiller::DistillerFactoryImpl(web_distiller::DistillerOptions())
+          .CreateDistiller();
+  const GURL& url = web_contents()->GetLastCommittedURL();
+  // If the tab closes or leaves the page first, `callback` gets false.
+  distiller_->DistillPage(
+      url,
+      std::make_unique<web_distiller::DistillerPageWebContents>(
+          web_contents()->GetBrowserContext(), gfx::Size(),
+          std::make_unique<web_distiller::SourcePageHandleWebContents>(
+              web_contents(), /*owned=*/false)),
+      base::BindOnce(&FirefoxReaderMode::OnDistilled,
+                     weak_factory_.GetWeakPtr(), url,
+                     mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+                         std::move(callback), false)));
+}
+
+void FirefoxReaderMode::OnDistilled(
+    const GURL& url,
+    base::OnceCallback<void(bool)> callback,
+    std::unique_ptr<web_distiller::DistilledArticleProto> article,
+    web_distiller::DistillationParseResult result) {
+  // It is the caller.
+  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(
+      FROM_HERE, std::move(distiller_));
+  const bool has_article =
+      result == web_distiller::DistillationParseResult::kSuccess &&
+      article->pages_size() > 0 && !article->pages(0).html().empty();
+  if (has_article) {
+    web_distiller::FirefoxTabArticle::Set(*web_contents(), url,
+                                          std::move(article));
+    content::NavigationController::LoadURLParams params(
+        web_distiller::url_utils::GetDistillerViewUrlFromUrl(
+            web_distiller::kWebDistillerScheme, url,
+            base::UTF16ToUTF8(web_contents()->GetTitle())));
+    params.transition_type = ui::PAGE_TRANSITION_AUTO_BOOKMARK;
+    web_contents()->GetController().LoadURLWithParams(params);
+  }
+  std::move(callback).Run(has_article);
+}
+
 WEB_CONTENTS_USER_DATA_KEY_IMPL(FirefoxReaderMode);
 
 void SetFirefoxReaderMode(content::WebContents& contents,
@@ -150,9 +206,11 @@ void ToggleFirefoxReaderMode(content::WebContents& contents,
       base::BindOnce(
           [](base::WeakPtr<content::WebContents> contents,
              base::OnceCallback<void(bool)> callback, bool is_article) {
-            if (contents && is_article) {
-              DistillCurrentPageAndViewIfSuccessful(contents.get(),
-                                                    std::move(callback));
+            FirefoxReaderMode* reader_mode =
+                contents ? FirefoxReaderMode::FromWebContents(contents.get())
+                         : nullptr;
+            if (reader_mode && is_article) {
+              reader_mode->ShowArticle(std::move(callback));
             } else {
               std::move(callback).Run(false);
             }
