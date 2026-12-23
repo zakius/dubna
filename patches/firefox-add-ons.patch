@@ -6269,7 +6269,7 @@
      "i18n_api.cc",
      "i18n_api.h",
    ]
-@@ -17,9 +19,19 @@ source_set("i18n") {
+@@ -17,9 +19,22 @@ source_set("i18n") {
  
    deps = [
      "//base",
@@ -6283,7 +6283,10 @@
 +  # Firefox add-ons (dubna): getPreferredSystemLanguages() reads the system's
 +  # languages.
 +  if (is_win) {
-+    deps += [ "//base/i18n:win_i18n" ]
++    deps += [
++      "//base/i18n:win_i18n",
++      "//third_party/icu",
++    ]
 +  }
 +  if (is_android) {
 +    deps += [ "//base:base_jni" ]
