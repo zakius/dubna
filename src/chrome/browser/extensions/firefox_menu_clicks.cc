@@ -6,6 +6,7 @@
 #include <string>
 
 #include "chrome/browser/extensions/browser_window_util.h"
+#include "chrome/browser/extensions/commands/firefox_sidebar_command.h"
 #include "chrome/browser/extensions/context_menu_matcher.h"
 #include "chrome/browser/extensions/firefox_action_click.h"
 #include "chrome/browser/extensions/firefox_bookmark_menus.h"
@@ -26,8 +27,6 @@
 namespace extensions {
 
 namespace {
-
-constexpr char kSidebarActionCommand[] = "_execute_sidebar_action";
 
 // The toolbar action of `extension` in the window of `web_contents`, run as
 // its keyboard shortcut runs it.
@@ -79,7 +78,11 @@ bool RunFirefoxMenuCommand(const Extension* extension,
     RunPageAction(*extension, *web_contents);
     return true;
   }
-  return command == kSidebarActionCommand;
+  if (IsFirefoxSidebarCommand(*extension, command)) {
+    ToggleFirefoxSidebar(*extension, web_contents);
+    return true;
+  }
+  return false;
 }
 
 void AddFirefoxClickData(const Extension* extension,

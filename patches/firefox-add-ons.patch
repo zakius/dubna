@@ -594,7 +594,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +351,47 @@ source_set("extensions") {
+@@ -265,6 +351,51 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -639,10 +639,14 @@
 +    # Firefox add-ons (dubna): Firefox's commands.update() and reset().
 +    "commands/firefox_shortcuts.cc",
 +    "commands/firefox_shortcuts.h",
++
++    # Firefox add-ons (dubna): Firefox's _execute_sidebar_action.
++    "commands/firefox_sidebar_command.cc",
++    "commands/firefox_sidebar_command.h",
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +456,38 @@ source_set("extensions") {
+@@ -329,6 +460,38 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -681,7 +685,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +548,30 @@ source_set("extensions") {
+@@ -389,6 +552,30 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -712,7 +716,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +819,9 @@ source_set("extensions") {
+@@ -636,6 +823,9 @@ source_set("extensions") {
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -722,7 +726,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +844,18 @@ source_set("extensions") {
+@@ -658,6 +848,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -741,7 +745,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +934,38 @@ source_set("extensions") {
+@@ -736,6 +938,38 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -780,7 +784,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +973,7 @@ source_set("extensions") {
+@@ -743,6 +977,7 @@ source_set("extensions") {
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -788,7 +792,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -1082,6 +1313,7 @@ source_set("extensions") {
+@@ -1082,6 +1317,7 @@ source_set("extensions") {
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -3545,6 +3549,40 @@
    if (permissions_to_display) {
      prompt_->AddPermissionSet(*permissions_to_display);
    }
+--- a/chrome/browser/extensions/extension_keybinding_registry.cc
++++ b/chrome/browser/extensions/extension_keybinding_registry.cc
+@@ -11,6 +11,7 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/values.h"
+ #include "build/chromeos_buildflags.h"
++#include "chrome/browser/extensions/commands/firefox_sidebar_command.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
+ #include "chrome/browser/extensions/tab_helper.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -290,6 +291,12 @@ void ExtensionKeybindingRegistry::CommandExecuted(
+     web_contents = active_tab ? active_tab->GetContents() : nullptr;
+   }
+ 
++  // Firefox add-ons (dubna): toggles the sidebar, without an event.
++  if (IsFirefoxSidebarCommand(*extension, command)) {
++    ToggleFirefoxSidebar(*extension, web_contents);
++    return;
++  }
++
+   // Grant before sending the event so that the permission is granted before
+   // the extension acts on the command. NOTE: The Global Commands handler does
+   // not set the TabListInterface as it deals only with named commands (not
+@@ -473,7 +480,9 @@ bool ExtensionKeybindingRegistry::ExecuteCommands(
+   for (TargetList::const_iterator it = targets->second.begin();
+        it != targets->second.end(); it++) {
+     if (!EventRouter::Get(browser_context_)
+-             ->ExtensionHasEventListener(it->first, kOnCommandEventName)) {
++             ->ExtensionHasEventListener(it->first, kOnCommandEventName) &&
++        // Firefox add-ons (dubna): toggles the sidebar, without an event.
++        !IsFirefoxSidebarCommand(*browser_context_, it->first, it->second)) {
+       continue;
+     }
+ 
 --- a/chrome/browser/extensions/extension_tab_util.cc
 +++ b/chrome/browser/extensions/extension_tab_util.cc
 @@ -21,10 +21,14 @@
