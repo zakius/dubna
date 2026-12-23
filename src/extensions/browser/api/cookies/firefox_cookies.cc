@@ -231,6 +231,20 @@ GURL SourceUrl(const GURL& url) {
   return url.ReplaceComponents(https);
 }
 
+void TakeDottedHost(GURL& url, std::optional<std::string>& domain) {
+  std::string host(url.host());
+  if (host.size() < 2 || !host.starts_with('.')) {
+    return;
+  }
+  host.erase(0, 1);
+  GURL::Replacements without_dot;
+  without_dot.SetHostStr(host);
+  url = url.ReplaceComponents(without_dot);
+  if (!domain || domain->empty()) {
+    domain = std::move(host);
+  }
+}
+
 std::unique_ptr<net::CanonicalCookie> Partitioned(
     const net::CanonicalCookie& cookie,
     const net::CookiePartitionKey& partition_key) {

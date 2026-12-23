@@ -6090,7 +6090,7 @@
    } else {
      // TODO(devlin): When can |extension()| be null for this function?
      Respond(NoArguments());
-@@ -510,16 +604,58 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
+@@ -510,16 +604,59 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
  
    // Read/validate input parameters.
    std::string error;
@@ -6144,6 +6144,7 @@
 +        Error(firefox_cookie_errors::PermissionDenied(args()[0])));
 +  }
 +  if (IsFirefoxAddOn(*extension())) {
++    firefox_cookies::TakeDottedHost(url_, parsed_args_->details.domain);
 +    error = firefox_cookie_errors::InvalidHost(parsed_args_->details, url_);
 +    if (!error.empty()) {
 +      return RespondNow(Error(std::move(error)));
@@ -6152,7 +6153,7 @@
  
    // cookies.set api allows for an partitionKey with a `top_level_site` present
    // but no value for `has_cross_site_ancestor`. If that is the case, the
-@@ -585,9 +721,20 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
+@@ -585,9 +722,20 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
        break;
    }
  
@@ -6174,7 +6175,7 @@
            parsed_args_->details.name.value_or(std::string()),    //
            parsed_args_->details.value.value_or(std::string()),   //
            parsed_args_->details.domain.value_or(std::string()),  //
-@@ -599,8 +746,11 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
+@@ -599,8 +747,11 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
            parsed_args_->details.http_only.value_or(false),       //
            same_site,                                             //
            net::COOKIE_PRIORITY_DEFAULT,                          //
@@ -6188,7 +6189,7 @@
    if (!cc) {
      // Return error through callbacks so that the proper error message
      // is generated.
-@@ -620,7 +770,7 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
+@@ -620,7 +771,7 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
        net::CookieOptions::SameSiteCookieContext::MakeInclusive());
    DCHECK(!url_.is_empty() && url_.is_valid());
    cookie_manager->SetCanonicalCookie(
@@ -6197,7 +6198,7 @@
        mojo::WrapCallbackWithDefaultInvokeIfNotRun(
            base::BindOnce(&CookiesSetFunction::SetCanonicalCookieCallback, this),
            net::CookieAccessResult()));
-@@ -639,6 +789,7 @@ void CookiesSetFunction::SetCanonicalCookieCallback(
+@@ -639,6 +790,7 @@ void CookiesSetFunction::SetCanonicalCookieCallback(
    DCHECK_EQ(NO_RESPONSE, state_);
    state_ = SET_COMPLETED;
    success_ = set_cookie_result.status.IsInclude();
@@ -6205,7 +6206,7 @@
  }
  
  void CookiesSetFunction::GetCookieListCallback(
-@@ -649,11 +800,26 @@ void CookiesSetFunction::GetCookieListCallback(
+@@ -649,11 +801,26 @@ void CookiesSetFunction::GetCookieListCallback(
    state_ = GET_COMPLETED;
  
    if (!success_) {
@@ -6232,7 +6233,7 @@
    std::optional<ResponseValue> value;
    for (const net::CookieWithAccessResult& cookie_with_access_result :
         cookie_list) {
-@@ -692,14 +858,41 @@ ExtensionFunction::ResponseAction CookiesRemoveFunction::Run() {
+@@ -692,14 +859,41 @@ ExtensionFunction::ResponseAction CookiesRemoveFunction::Run() {
  
    // Read/validate input parameters.
    std::string error;
@@ -6277,7 +6278,7 @@
      return RespondNow(Error(std::move(error)));
    }
  
-@@ -714,6 +907,22 @@ ExtensionFunction::ResponseAction CookiesRemoveFunction::Run() {
+@@ -714,6 +908,22 @@ ExtensionFunction::ResponseAction CookiesRemoveFunction::Run() {
      parsed_args_->details.store_id = store_id;
    }
  
@@ -6300,7 +6301,7 @@
    network::mojom::CookieDeletionFilterPtr filter(
        network::mojom::CookieDeletionFilter::New());
  
-@@ -862,6 +1071,13 @@ ExtensionFunction::ResponseAction CookiesGetPartitionKeyFunction::Run() {
+@@ -862,6 +1072,13 @@ ExtensionFunction::ResponseAction CookiesGetPartitionKeyFunction::Run() {
  }
  
  ExtensionFunction::ResponseAction CookiesGetAllCookieStoresFunction::Run() {

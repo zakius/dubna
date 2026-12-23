@@ -76,6 +76,12 @@ void RemoveFoundCookie(scoped_refptr<const Extension> extension,
 // add-on's permission for `url`.
 GURL SourceUrl(const GURL& url);
 
+// Firefox makes cookies.set() with the URL "http://.example.com/" and no domain
+// a cookie of the whole domain, as with the domain "example.com"; Chromium
+// refuses such a host. Takes the host's leading dot from `url` and gives
+// `domain` the host, unless it has one.
+void TakeDottedHost(GURL& url, std::optional<std::string>& domain);
+
 // `cookie`, unpartitioned and without Secure, in the partition `partition_key`.
 // Firefox takes such a cookie from an add-on, and not from a page. Chromium's
 // checks, which cookies.set() runs on it before, take neither. The cookie store
