@@ -24,8 +24,8 @@ namespace extensions {
 // context, which Chromium's menus don't have. A Firefox add-on's items with
 // "bookmark" in their contexts show at the end of the context menu of a
 // bookmark or a folder, for an add-on with the bookmarks permission, as in
-// Firefox. An item with documentUrlPatterns or targetUrlPatterns doesn't
-// show: the menu has no page or link for them to match. As the menu opens,
+// Firefox, also with documentUrlPatterns or targetUrlPatterns: the menu has
+// no page or link, so Firefox doesn't read them. As the menu opens,
 // menus.onShown gets the bookmark context and the node's bookmarkId. A click
 // fires onClicked with the bookmarkId, and without a tab, a pageUrl or an
 // activeTab grant. The bookmarkId is the node's ID as the bookmarks API gives
@@ -62,6 +62,12 @@ class FirefoxBookmarkMenu : public ui::SimpleMenuModel::Delegate {
   std::string bookmark_id_;
   ContextMenuMatcher matcher_;
 };
+
+// Whether `item` is a Firefox add-on's in the bookmark context, and the
+// add-on has the bookmarks permission. Only a Firefox add-on can create such
+// an item: the context is Firefox's.
+bool IsFirefoxBookmarkItem(content::BrowserContext* context,
+                           const MenuItem* item);
 
 // The bookmarkId of a click in a FirefoxBookmarkMenu, which `params` carry;
 // empty for a click in another menu.
