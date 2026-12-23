@@ -10,6 +10,7 @@
 
 #include "base/functional/bind.h"
 #include "base/no_destructor.h"
+#include "base/numerics/safe_conversions.h"
 #include "base/one_shot_event.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
@@ -35,7 +36,7 @@
 #include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "extensions/common/url_pattern.h"
-#include "net/base/firefox_proxy_authorization.h"
+#include "net/base/firefox_proxy_options.h"
 #include "net/base/host_port_pair.h"
 #include "net/base/proxy_chain.h"
 #include "net/base/proxy_server.h"
@@ -71,6 +72,10 @@ constexpr base::TimeDelta kStartTimeout = base::Seconds(20);
 // and so does one that comes this soon after the ask for it started. Requests
 // without a key are the same when their URLs are.
 constexpr base::TimeDelta kSameRequest = base::Milliseconds(50);
+
+// Firefox's failoverTimeout for a proxy without one (PROXY_TIMEOUT_SEC in
+// ProxyChannelFilter.sys.mjs).
+constexpr uint32_t kFailoverSeconds = 10;
 
 // Firefox's port as parseInt() reads it: a number, or a string's leading
 // digits.
@@ -133,7 +138,9 @@ std::string Invalid(std::string_view what, const base::Value* value) {
 
 // What Firefox's ProxyInfoData checks after a proxy's type, host and port, in
 // its order: its message for the first member it refuses, or an empty string.
-// `type` is the proxy's, in lower case.
+// `type` is the proxy's, in lower case. Text over our limits
+// (firefox_proxy_options.h) gets the message too; with a login that long,
+// Firefox's connection to the proxy fails.
 std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
   const bool masque = type == "masque";
   const bool socks = type == "socks" || type == "socks4";
@@ -149,7 +156,9 @@ std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
   }
 
   const base::Value* username = dict.Find("username");
-  if (username && !username->is_string()) {
+  if (username &&
+      (!username->is_string() ||
+       (socks && username->GetString().size() > net::kMaxFirefoxProxyLogin))) {
     return Invalid("proxy server username", username);
   }
   if (username && masque) {
@@ -157,7 +166,9 @@ std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
   }
 
   const base::Value* password = dict.Find("password");
-  if (password && !password->is_string()) {
+  if (password &&
+      (!password->is_string() ||
+       (socks && password->GetString().size() > net::kMaxFirefoxProxyLogin))) {
     return Invalid("proxy server password", password);
   }
   if (password && masque) {
@@ -182,6 +193,7 @@ std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
   if (const base::Value* header = dict.Find("proxyAuthorizationHeader")) {
     // A line break would add headers of the add-on's to the request.
     if (!header->is_string() ||
+        header->GetString().size() > net::kMaxFirefoxProxyText ||
         !net::HttpUtil::IsValidHeaderValue(header->GetString())) {
       return Invalid("proxy server authorization header", header);
     }
@@ -192,15 +204,40 @@ std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
   }
 
   const base::Value* isolation_key = dict.Find("connectionIsolationKey");
-  if (isolation_key && !isolation_key->is_string()) {
+  if (isolation_key &&
+      (!isolation_key->is_string() ||
+       isolation_key->GetString().size() > net::kMaxFirefoxProxyText)) {
     return Invalid("proxy connection isolation key", isolation_key);
   }
   return std::string();
 }
 
+// The options in `dict`, which CheckOptions() took, for a proxy of `scheme`.
+// As in Firefox, an HTTP or HTTPS proxy gets no username or password. A SOCKS 5
+// proxy looks up the host whatever proxyDNS says: Chromium's always does.
+net::FirefoxProxyOptions ReadOptions(const base::DictValue& dict,
+                                     net::ProxyServer::Scheme scheme) {
+  auto text = [&dict](std::string_view name) {
+    const std::string* value = dict.FindString(name);
+    return value ? *value : std::string();
+  };
+  net::FirefoxProxyOptions options;
+  options.authorization = text("proxyAuthorizationHeader");
+  options.isolation_key = text("connectionIsolationKey");
+  if (scheme == net::ProxyServer::SCHEME_SOCKS4 ||
+      scheme == net::ProxyServer::SCHEME_SOCKS5) {
+    options.username = text("username");
+    options.password = text("password");
+  }
+  options.socks4_remote_dns = scheme == net::ProxyServer::SCHEME_SOCKS4 &&
+                              dict.FindBool("proxyDNS").value_or(false);
+  options.failover_seconds = base::saturated_cast<uint32_t>(
+      dict.FindDouble("failoverTimeout").value_or(kFailoverSeconds));
+  return options;
+}
+
 // One of Firefox's ProxyInfo, as its ProxyInfoData checks it, with its
-// messages. Of what CheckOptions() reads, only proxyAuthorizationHeader is
-// followed: Chromium's SOCKS 5 client can't log in.
+// messages.
 std::optional<net::ProxyChain> ReadProxy(const base::Value& value,
                                          std::string* error) {
   const base::DictValue* dict = value.GetIfDict();
@@ -264,11 +301,7 @@ std::optional<net::ProxyChain> ReadProxy(const base::Value& value,
     *error = Invalid("proxy server host", host_value);
     return std::nullopt;
   }
-  const std::string* header = dict->FindString("proxyAuthorizationHeader");
-  if (header && !header->empty()) {
-    return net::ProxyChainWithFirefoxAuthorization(server, *header);
-  }
-  return net::ProxyChain(std::move(server));
+  return net::ProxyChainWithFirefoxOptions(server, ReadOptions(*dict, scheme));
 }
 
 // Applies a listener's answer to `current`, the proxies decided so far, as

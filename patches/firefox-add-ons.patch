@@ -9292,6 +9292,341 @@
   private:
    // Reset proxy and config settings.
    void Reset();
+--- a/net/proxy_resolution/proxy_list.cc
++++ b/net/proxy_resolution/proxy_list.cc
+@@ -19,6 +19,9 @@
+ #include "net/log/net_log_event_type.h"
+ #include "net/log/net_log_with_source.h"
+ 
++// Firefox add-ons (dubna): the failoverTimeout of proxy.onRequest's proxies.
++#include "net/base/firefox_proxy_options.h"
++
+ using base::TimeTicks;
+ 
+ namespace net {
+@@ -211,7 +214,10 @@ bool ProxyList::Fallback(ProxyRetryInfoMap* proxy_retry_info,
+ 
+     // By default, proxy chains are not retried for 5 minutes.
+     static constexpr base::TimeDelta kDefaultRetryDelay = base::Minutes(5);
+-    TimeTicks bad_until = TimeTicks::Now() + kDefaultRetryDelay;
++    // Firefox add-ons (dubna): proxy.onRequest's failoverTimeout.
++    TimeTicks bad_until =
++        TimeTicks::Now() +
++        GetFirefoxProxyRetryDelay(first_chain, kDefaultRetryDelay);
+     auto iter = proxy_retry_info->find(first_chain);
+     if (iter == proxy_retry_info->end() || bad_until > iter->second.bad_until) {
+       ProxyRetryInfo retry_info;
+--- a/net/socket/connect_job_params_factory.cc
++++ b/net/socket/connect_job_params_factory.cc
+@@ -269,7 +269,9 @@ ConnectJobParams CreateProxyParams(
+     params = ConnectJobParams(base::MakeRefCounted<SOCKSSocketParams>(
+         std::move(params), proxy_server.scheme() == ProxyServer::SCHEME_SOCKS5,
+         ToHostPortPair(endpoint), network_anonymization_key,
+-        *proxy_annotation_tag));
++        *proxy_annotation_tag,
++        // Firefox add-ons (dubna): the login of proxy.onRequest's proxies.
++        proxy_chain));
+   }
+ 
+   return params;
+--- a/net/socket/socks5_client_socket.cc
++++ b/net/socket/socks5_client_socket.cc
+@@ -38,13 +38,15 @@ static_assert(sizeof(struct in6_addr) == 16, "incorrect system size of IPv6");
+ SOCKS5ClientSocket::SOCKS5ClientSocket(
+     std::unique_ptr<StreamSocket> transport_socket,
+     const HostPortPair& destination,
+-    const NetworkTrafficAnnotationTag& traffic_annotation)
++    const NetworkTrafficAnnotationTag& traffic_annotation,
++    const ProxyChain& proxy_chain)
+     : io_callback_(base::BindRepeating(&SOCKS5ClientSocket::OnIOComplete,
+                                        base::Unretained(this))),
+       transport_socket_(std::move(transport_socket)),
+       destination_(destination),
+       net_log_(transport_socket_->NetLog()),
+-      traffic_annotation_(traffic_annotation) {}
++      traffic_annotation_(traffic_annotation),
++      firefox_login_(FirefoxSocks5Login::Create(proxy_chain)) {}
+ 
+ SOCKS5ClientSocket::~SOCKS5ClientSocket() {
+   Disconnect();
+@@ -224,6 +226,18 @@ int SOCKS5ClientSocket::DoLoop(int last_io_result) {
+         net_log_.EndEventWithNetErrorCode(NetLogEventType::SOCKS5_GREET_READ,
+                                           rv);
+         break;
++      // Firefox add-ons (dubna): the login of proxy.onRequest's proxy.
++      case STATE_FIREFOX_LOGIN:
++        DCHECK_EQ(OK, rv);
++        next_state_ = STATE_FIREFOX_LOGIN_COMPLETE;
++        rv = firefox_login_->Start(transport_socket_.get(), traffic_annotation_,
++                                   io_callback_);
++        break;
++      case STATE_FIREFOX_LOGIN_COMPLETE:
++        if (rv == OK) {
++          next_state_ = STATE_HANDSHAKE_WRITE;
++        }
++        break;
+       case STATE_HANDSHAKE_WRITE:
+         DCHECK_EQ(OK, rv);
+         net_log_.BeginEvent(NetLogEventType::SOCKS5_HANDSHAKE_WRITE);
+@@ -263,8 +277,9 @@ int SOCKS5ClientSocket::DoGreetWrite() {
+   }
+ 
+   if (!write_buf_) {
+-    auto greet_buffer =
+-        base::MakeRefCounted<WrappedIOBuffer>(kSOCKS5GreetWriteData);
++    // Firefox add-ons (dubna): with a login, the greeting asks for one.
++    auto greet_buffer = base::MakeRefCounted<WrappedIOBuffer>(
++        firefox_login_ ? kFirefoxSocks5LoginGreeting : kSOCKS5GreetWriteData);
+     write_buf_ = base::MakeRefCounted<DrainableIOBuffer>(
+         std::move(greet_buffer), greet_buffer->size());
+   }
+@@ -323,14 +338,16 @@ int SOCKS5ClientSocket::DoGreetReadComplete(int result) {
+                                    "version", read_data[0]);
+     return ERR_SOCKS_CONNECTION_FAILED;
+   }
+-  if (read_data[1] != 0x00) {
++  // Firefox add-ons (dubna): with a login, the proxy must take one.
++  if (read_data[1] != (firefox_login_ ? kFirefoxSocks5LoginMethod : 0x00)) {
+     net_log_.AddEventWithIntParams(NetLogEventType::SOCKS_UNEXPECTED_AUTH,
+                                    "method", read_data[1]);
+     return ERR_SOCKS_CONNECTION_FAILED;
+   }
+ 
+   read_buf_.reset();
+-  next_state_ = STATE_HANDSHAKE_WRITE;
++  // Firefox add-ons (dubna)
++  next_state_ = firefox_login_ ? STATE_FIREFOX_LOGIN : STATE_HANDSHAKE_WRITE;
+   return OK;
+ }
+ 
+--- a/net/socket/socks5_client_socket.h
++++ b/net/socket/socks5_client_socket.h
+@@ -22,13 +22,18 @@
+ #include "net/socket/stream_socket.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+ 
++// Firefox add-ons (dubna): the login of proxy.onRequest's proxies.
++#include "net/base/proxy_chain.h"
++#include "net/socket/firefox_socks_login.h"
++
+ namespace net {
+ 
+ class DrainableIOBuffer;
+ class GrowableIOBuffer;
+ 
+ // This StreamSocket is used to setup a SOCKSv5 handshake with a socks proxy.
+-// Currently no SOCKSv5 authentication is supported.
++// Currently no SOCKSv5 authentication is supported, but for the proxies of
++// Firefox add-ons (dubna): firefox_socks_login.h.
+ class NET_EXPORT_PRIVATE SOCKS5ClientSocket : public StreamSocket {
+  public:
+   // |destination| contains the hostname and port to which the socket above will
+@@ -39,7 +44,8 @@ class NET_EXPORT_PRIVATE SOCKS5ClientSocket : public StreamSocket {
+   // proxy side.
+   SOCKS5ClientSocket(std::unique_ptr<StreamSocket> transport_socket,
+                      const HostPortPair& destination,
+-                     const NetworkTrafficAnnotationTag& traffic_annotation);
++                     const NetworkTrafficAnnotationTag& traffic_annotation,
++                     const ProxyChain& proxy_chain = ProxyChain());
+ 
+   SOCKS5ClientSocket(const SOCKS5ClientSocket&) = delete;
+   SOCKS5ClientSocket& operator=(const SOCKS5ClientSocket&) = delete;
+@@ -82,6 +88,9 @@ class NET_EXPORT_PRIVATE SOCKS5ClientSocket : public StreamSocket {
+     STATE_GREET_WRITE_COMPLETE,
+     STATE_GREET_READ,
+     STATE_GREET_READ_COMPLETE,
++    // Firefox add-ons (dubna): after the greeting, if there is a login.
++    STATE_FIREFOX_LOGIN,
++    STATE_FIREFOX_LOGIN_COMPLETE,
+     STATE_HANDSHAKE_WRITE,
+     STATE_HANDSHAKE_WRITE_COMPLETE,
+     STATE_HANDSHAKE_READ,
+@@ -149,6 +158,10 @@ class NET_EXPORT_PRIVATE SOCKS5ClientSocket : public StreamSocket {
+ 
+   // Traffic annotation for socket control.
+   NetworkTrafficAnnotationTag traffic_annotation_;
++
++  // Firefox add-ons (dubna): null for a proxy without a login. After
++  // `transport_socket_`, which it uses.
++  std::unique_ptr<FirefoxSocks5Login> firefox_login_;
+ };
+ 
+ }  // namespace net
+--- a/net/socket/socks_client_socket.cc
++++ b/net/socket/socks_client_socket.cc
+@@ -20,6 +20,11 @@
+ #include "net/log/net_log_event_type.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+ 
++// Firefox add-ons (dubna): the username and proxyDNS of proxy.onRequest's
++// proxies.
++#include "net/base/firefox_proxy_options.h"
++#include "net/socket/firefox_socks_login.h"
++
+ namespace net {
+ 
+ // For SOCKS4, the client sends 8 bytes  plus the size of the user-id.
+@@ -65,7 +70,8 @@ SOCKSClientSocket::SOCKSClientSocket(
+     RequestPriority priority,
+     HostResolver* host_resolver,
+     SecureDnsPolicy secure_dns_policy,
+-    const NetworkTrafficAnnotationTag& traffic_annotation)
++    const NetworkTrafficAnnotationTag& traffic_annotation,
++    const ProxyChain& proxy_chain)
+     : transport_socket_(std::move(transport_socket)),
+       host_resolver_(host_resolver),
+       secure_dns_policy_(secure_dns_policy),
+@@ -73,7 +79,8 @@ SOCKSClientSocket::SOCKSClientSocket(
+       network_anonymization_key_(network_anonymization_key),
+       priority_(priority),
+       net_log_(transport_socket_->NetLog()),
+-      traffic_annotation_(traffic_annotation) {}
++      traffic_annotation_(traffic_annotation),
++      proxy_chain_(proxy_chain) {}
+ 
+ SOCKSClientSocket::~SOCKSClientSocket() {
+   Disconnect();
+@@ -89,6 +96,11 @@ int SOCKSClientSocket::Connect(CompletionOnceCallback callback) {
+     return OK;
+ 
+   next_state_ = STATE_RESOLVE_HOST;
++  // Firefox add-ons (dubna): proxy.onRequest's proxyDNS leaves the lookup to
++  // the proxy.
++  if (GetFirefoxProxyOptions(proxy_chain_).socks4_remote_dns) {
++    next_state_ = STATE_HANDSHAKE_WRITE;
++  }
+ 
+   net_log_.BeginEvent(NetLogEventType::SOCKS_CONNECT);
+ 
+@@ -314,6 +326,12 @@ int SOCKSClientSocket::DoResolveHostComplete(int result) {
+ 
+ // Builds the buffer that is to be sent to the server.
+ std::vector<uint8_t> SOCKSClientSocket::BuildHandshakeWriteBuffer() const {
++  // Firefox add-ons (dubna): proxy.onRequest's username and proxyDNS.
++  const std::string user_id = GetFirefoxProxyOptions(proxy_chain_).username;
++  if (!resolve_host_request_) {
++    return FirefoxSocks4aRequest(user_id, destination_);
++  }
++
+   SOCKS4ServerRequest request;
+   request.version = kSOCKSVersion4;
+   request.command = kSOCKSStreamRequest;
+@@ -339,6 +357,8 @@ std::vector<uint8_t> SOCKSClientSocket::BuildHandshakeWriteBuffer() const {
+   handshake_data.reserve(request_as_span.size() + 1u);
+   handshake_data.insert(handshake_data.end(), request_as_span.begin(),
+                         request_as_span.end());
++  // Firefox add-ons (dubna)
++  handshake_data.insert(handshake_data.end(), user_id.begin(), user_id.end());
+   // Append an empty user ID, which is a nul-terminated string.
+   handshake_data.push_back(0);
+ 
+--- a/net/socket/socks_client_socket.h
++++ b/net/socket/socks_client_socket.h
+@@ -27,6 +27,9 @@
+ #include "net/socket/stream_socket.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+ 
++// Firefox add-ons (dubna): net/base/firefox_proxy_options.h.
++#include "net/base/proxy_chain.h"
++
+ namespace net {
+ 
+ // The SOCKS client socket implementation
+@@ -41,7 +44,8 @@ class NET_EXPORT_PRIVATE SOCKSClientSocket : public StreamSocket {
+                     RequestPriority priority,
+                     HostResolver* host_resolver,
+                     SecureDnsPolicy secure_dns_policy,
+-                    const NetworkTrafficAnnotationTag& traffic_annotation);
++                    const NetworkTrafficAnnotationTag& traffic_annotation,
++                    const ProxyChain& proxy_chain = ProxyChain());
+ 
+   SOCKSClientSocket(const SOCKSClientSocket&) = delete;
+   SOCKSClientSocket& operator=(const SOCKSClientSocket&) = delete;
+@@ -149,6 +153,9 @@ class NET_EXPORT_PRIVATE SOCKSClientSocket : public StreamSocket {
+ 
+   // Traffic annotation for socket control.
+   NetworkTrafficAnnotationTag traffic_annotation_;
++
++  // Firefox add-ons (dubna): net/base/firefox_proxy_options.h.
++  const ProxyChain proxy_chain_;
+ };
+ 
+ }  // namespace net
+--- a/net/socket/socks_connect_job.cc
++++ b/net/socket/socks_connect_job.cc
+@@ -28,12 +28,14 @@ SOCKSSocketParams::SOCKSSocketParams(
+     bool socks_v5,
+     const HostPortPair& host_port_pair,
+     const NetworkAnonymizationKey& network_anonymization_key,
+-    const NetworkTrafficAnnotationTag& traffic_annotation)
++    const NetworkTrafficAnnotationTag& traffic_annotation,
++    const ProxyChain& proxy_chain)
+     : transport_params_(nested_params.take_transport()),
+       destination_(host_port_pair),
+       socks_v5_(socks_v5),
+       network_anonymization_key_(network_anonymization_key),
+-      traffic_annotation_(traffic_annotation) {}
++      traffic_annotation_(traffic_annotation),
++      proxy_chain_(proxy_chain) {}
+ 
+ SOCKSSocketParams::~SOCKSSocketParams() = default;
+ 
+@@ -178,13 +180,13 @@ int SOCKSConnectJob::DoSOCKSConnect() {
+   if (socks_params_->is_socks_v5()) {
+     socket_ = std::make_unique<SOCKS5ClientSocket>(
+         transport_connect_job_->PassSocket(), socks_params_->destination(),
+-        socks_params_->traffic_annotation());
++        socks_params_->traffic_annotation(), socks_params_->proxy_chain());
+   } else {
+     auto socks_socket = std::make_unique<SOCKSClientSocket>(
+         transport_connect_job_->PassSocket(), socks_params_->destination(),
+         socks_params_->network_anonymization_key(), priority(), host_resolver(),
+         socks_params_->transport_params()->secure_dns_policy(),
+-        socks_params_->traffic_annotation());
++        socks_params_->traffic_annotation(), socks_params_->proxy_chain());
+     socks_socket_ptr_ = socks_socket.get();
+     socket_ = std::move(socks_socket);
+   }
+--- a/net/socket/socks_connect_job.h
++++ b/net/socket/socks_connect_job.h
+@@ -21,6 +21,9 @@
+ #include "net/socket/socks_client_socket.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+ 
++// Firefox add-ons (dubna): net/base/firefox_proxy_options.h.
++#include "net/base/proxy_chain.h"
++
+ namespace net {
+ 
+ class SocketTag;
+@@ -34,7 +37,8 @@ class NET_EXPORT_PRIVATE SOCKSSocketParams
+                     bool socks_v5,
+                     const HostPortPair& host_port_pair,
+                     const NetworkAnonymizationKey& network_anonymization_key,
+-                    const NetworkTrafficAnnotationTag& traffic_annotation);
++                    const NetworkTrafficAnnotationTag& traffic_annotation,
++                    const ProxyChain& proxy_chain = ProxyChain());
+ 
+   SOCKSSocketParams(const SOCKSSocketParams&) = delete;
+   SOCKSSocketParams& operator=(const SOCKSSocketParams&) = delete;
+@@ -52,6 +56,9 @@ class NET_EXPORT_PRIVATE SOCKSSocketParams
+     return traffic_annotation_;
+   }
+ 
++  // Firefox add-ons (dubna): net/base/firefox_proxy_options.h.
++  const ProxyChain& proxy_chain() const { return proxy_chain_; }
++
+  private:
+   friend class base::RefCounted<SOCKSSocketParams>;
+   ~SOCKSSocketParams();
+@@ -64,6 +71,7 @@ class NET_EXPORT_PRIVATE SOCKSSocketParams
+   const NetworkAnonymizationKey network_anonymization_key_;
+ 
+   NetworkTrafficAnnotationTag traffic_annotation_;
++  const ProxyChain proxy_chain_;
+ };
+ 
+ // SOCKSConnectJob handles establishing a connection to a SOCKS4 or SOCKS5 proxy
 --- a/net/url_request/url_request_http_job.cc
 +++ b/net/url_request/url_request_http_job.cc
 @@ -40,6 +40,7 @@
@@ -9390,6 +9725,36 @@
  
    void DeleteJob(Job* job);
  
+--- a/services/proxy_resolver/public/cpp/BUILD.gn
++++ b/services/proxy_resolver/public/cpp/BUILD.gn
+@@ -4,6 +4,9 @@
+ 
+ component("proxy_resolver_mojom_support") {
+   sources = [
++    # Firefox add-ons (dubna): the options of proxy.onRequest's proxies.
++    "firefox_proxy_options_mojom_traits.cc",
++    "firefox_proxy_options_mojom_traits.h",
+     "mojo_host_mojom_traits.cc",
+     "mojo_host_mojom_traits.h",
+     "proxy_resolver_mojom_traits.cc",
+--- a/services/proxy_resolver/public/mojom/BUILD.gn
++++ b/services/proxy_resolver/public/mojom/BUILD.gn
+@@ -33,8 +33,15 @@ mojom("mojom") {
+           mojom = "proxy_resolver.mojom.ProxyInfo"
+           cpp = "::net::ProxyInfo"
+         },
++
++        # Firefox add-ons (dubna): the options of proxy.onRequest's proxies.
++        {
++          mojom = "proxy_resolver.mojom.FirefoxProxyOptions"
++          cpp = "::net::FirefoxProxyOptions"
++        },
+       ]
+       traits_headers = [
++        "//services/proxy_resolver/public/cpp/firefox_proxy_options_mojom_traits.h",
+         "//services/proxy_resolver/public/cpp/mojo_host_mojom_traits.h",
+         "//services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.h",
+       ]
 --- a/third_party/blink/common/context_menu_data/context_menu_mojom_traits.cc
 +++ b/third_party/blink/common/context_menu_data/context_menu_mojom_traits.cc
 @@ -17,6 +17,8 @@ bool StructTraits<blink::mojom::UntrustworthyContextMenuParamsDataView,
@@ -10242,17 +10607,21 @@
  }
 --- a/net/BUILD.gn
 +++ b/net/BUILD.gn
-@@ -1256,6 +1256,15 @@ component("net") {
+@@ -1256,6 +1256,19 @@ component("net") {
      "url_request/websocket_handshake_userdata_key.h",
    ]
  
-+  # Firefox add-ons (dubna): the header of proxy.onRequest's proxies, and the
-+  # request a proxy is resolved for.
++  # Firefox add-ons (dubna): the options of proxy.onRequest's proxies, their
++  # login among them, and the request a proxy is resolved for.
 +  sources += [
 +    "base/firefox_proxy_authorization.cc",
 +    "base/firefox_proxy_authorization.h",
++    "base/firefox_proxy_options.cc",
++    "base/firefox_proxy_options.h",
 +    "base/firefox_proxy_request.cc",
 +    "base/firefox_proxy_request.h",
++    "socket/firefox_socks_login.cc",
++    "socket/firefox_socks_login.h",
 +  ]
 +
    if (is_posix || is_fuchsia) {
@@ -10327,50 +10696,50 @@
                       &request_line, &request_.extra_headers);
 --- a/services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.cc
 +++ b/services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.cc
-@@ -7,8 +7,22 @@
+@@ -7,8 +7,21 @@
  #include "net/base/proxy_server.h"
  #include "services/network/public/cpp/network_param_mojom_traits.h"
  
-+// Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
-+#include "net/base/firefox_proxy_authorization.h"
-+#include "net/http/http_util.h"
++// Firefox add-ons (dubna): the options of proxy.onRequest's proxies.
++#include "services/proxy_resolver/public/cpp/firefox_proxy_options_mojom_traits.h"
 +
  namespace mojo {
  
-+std::vector<std::string>
-+StructTraits<proxy_resolver::mojom::ProxyInfoDataView, net::ProxyInfo>::
-+    firefox_authorizations(const net::ProxyInfo& info) {
-+  std::vector<std::string> values;
++std::vector<net::FirefoxProxyOptions>
++StructTraits<proxy_resolver::mojom::ProxyInfoDataView,
++             net::ProxyInfo>::firefox_options(const net::ProxyInfo& info) {
++  std::vector<net::FirefoxProxyOptions> options;
 +  for (const net::ProxyChain& chain : info.proxy_list().AllChains()) {
-+    values.push_back(net::GetFirefoxProxyAuthorization(chain));
++    options.push_back(net::GetFirefoxProxyOptions(chain));
 +  }
-+  return values;
++  return options;
 +}
 +
  bool StructTraits<proxy_resolver::mojom::ProxyInfoDataView, net::ProxyInfo>::
      Read(proxy_resolver::mojom::ProxyInfoDataView data, net::ProxyInfo* out) {
    std::vector<net::ProxyChain> proxy_chains;
-@@ -16,6 +30,25 @@
+@@ -16,6 +29,26 @@ bool StructTraits<proxy_resolver::mojom::ProxyInfoDataView, net::ProxyInfo>::
      return false;
    }
  
-+  // Firefox add-ons (dubna): the chains that have a header carry this
-+  // process's number for it.
-+  std::vector<std::string> authorizations;
-+  if (!data.ReadFirefoxAuthorizations(&authorizations) ||
-+      authorizations.size() != proxy_chains.size()) {
++  // Firefox add-ons (dubna): the chains that have options carry this process's
++  // number for them.
++  std::vector<net::FirefoxProxyOptions> options;
++  if (!data.ReadFirefoxOptions(&options) ||
++      options.size() != proxy_chains.size()) {
 +    return false;
 +  }
 +  for (size_t i = 0; i < proxy_chains.size(); ++i) {
-+    if (authorizations[i].empty()) {
++    if (options[i] == net::FirefoxProxyOptions()) {
 +      continue;
 +    }
-+    if (!proxy_chains[i].is_get_to_proxy_allowed() ||
-+        !net::HttpUtil::IsValidHeaderValue(authorizations[i])) {
++    if (!proxy_chains[i].is_single_proxy() ||
++        !net::AreFirefoxProxyOptionsValid(proxy_chains[i].First(),
++                                          options[i])) {
 +      return false;
 +    }
-+    proxy_chains[i] = net::ProxyChainWithFirefoxAuthorization(
-+        proxy_chains[i].First(), authorizations[i]);
++    proxy_chains[i] =
++        net::ProxyChainWithFirefoxOptions(proxy_chains[i].First(), options[i]);
 +  }
 +
    net::ProxyList proxy_list;
@@ -10378,12 +10747,22 @@
      proxy_list.AddProxyChain(std::move(chain));
 --- a/services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.h
 +++ b/services/proxy_resolver/public/cpp/proxy_resolver_mojom_traits.h
-@@ -20,6 +20,10 @@
+@@ -10,6 +10,9 @@
+ #include "net/proxy_resolution/proxy_list.h"
+ #include "services/proxy_resolver/public/mojom/proxy_resolver.mojom-shared.h"
+ 
++// Firefox add-ons (dubna): the options of proxy.onRequest's proxies.
++#include "net/base/firefox_proxy_options.h"
++
+ namespace mojo {
+ 
+ template <>
+@@ -20,6 +23,10 @@ struct COMPONENT_EXPORT(PROXY_RESOLVER_CPP)
      return info.proxy_list().AllChains();
    }
  
-+  // Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
-+  static std::vector<std::string> firefox_authorizations(
++  // Firefox add-ons (dubna): the options of proxy.onRequest's proxies.
++  static std::vector<net::FirefoxProxyOptions> firefox_options(
 +      const net::ProxyInfo& info);
 +
    static bool Read(proxy_resolver::mojom::ProxyInfoDataView data,
@@ -10391,19 +10770,30 @@
  };
 --- a/services/proxy_resolver/public/mojom/proxy_resolver.mojom
 +++ b/services/proxy_resolver/public/mojom/proxy_resolver.mojom
-@@ -29,6 +29,11 @@ interface HostResolverRequestClient {
+@@ -27,8 +27,22 @@ interface HostResolverRequestClient {
+   ReportResult(int32 error, array<network.mojom.IPAddress> result);
+ };
  
++// Firefox add-ons (dubna): net/base/firefox_proxy_options.h.
++struct FirefoxProxyOptions {
++  string authorization;
++  string username;
++  string password;
++  bool socks4_remote_dns;
++  string isolation_key;
++  uint32 failover_seconds;
++};
++
  struct ProxyInfo {
    array<network.mojom.ProxyChain> proxy_chains;
 +
-+  // Firefox add-ons (dubna): for each of `proxy_chains`, the
-+  // Proxy-Authorization header its proxy gets
-+  // (net/base/firefox_proxy_authorization.h), or an empty string.
-+  array<string> firefox_authorizations;
++  // Firefox add-ons (dubna): for each of `proxy_chains`, its proxy's options,
++  // empty ones for a proxy that isn't proxy.onRequest's.
++  array<FirefoxProxyOptions> firefox_options;
  };
  
  interface ProxyResolver {
-@@ -37,9 +42,13 @@ interface ProxyResolver {
+@@ -37,9 +51,13 @@ interface ProxyResolver {
    //
    // The request's NetworkAnonymizationKey is intentionally not passed to the
    // proxy resolver. See ProxyResolverRequestClient::ResolveDns().

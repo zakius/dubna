@@ -1,0 +1,89 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#ifndef NET_BASE_FIREFOX_PROXY_OPTIONS_H_
+#define NET_BASE_FIREFOX_PROXY_OPTIONS_H_
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <string>
+
+#include "base/time/time.h"
+#include "net/base/net_export.h"
+#include "net/base/proxy_chain.h"
+#include "net/base/proxy_server.h"
+
+// Firefox add-ons (dubna's webextensions/README.md): what an add-on's
+// proxy.onRequest says of a proxy (proxy_internal_api.h) besides its type, host
+// and port, its login among it.
+//
+// The proxy's ProxyChain carries a number for the options as its opaque data,
+// which the socket pools, HTTP/2 sessions and the list of failed proxies
+// compare. So a connection opened with one login or isolation key never serves
+// a request with another or with none. The options themselves stay in this
+// process's table, away from the NetLog and from the renderers, which get a
+// response's ProxyChain. The number means nothing in another process: mojo's
+// proxy_resolver.mojom.ProxyInfo sends the options.
+namespace net {
+
+struct NET_EXPORT FirefoxProxyOptions {
+  FirefoxProxyOptions();
+  FirefoxProxyOptions(const FirefoxProxyOptions&);
+  FirefoxProxyOptions(FirefoxProxyOptions&&);
+  FirefoxProxyOptions& operator=(const FirefoxProxyOptions&);
+  FirefoxProxyOptions& operator=(FirefoxProxyOptions&&);
+  ~FirefoxProxyOptions();
+
+  friend bool operator==(const FirefoxProxyOptions&,
+                         const FirefoxProxyOptions&) = default;
+
+  // The Proxy-Authorization header of an HTTP or HTTPS proxy.
+  std::string authorization;
+
+  // The login of a SOCKS proxy. As in Firefox, a SOCKS 5 proxy is asked for a
+  // login only when there is a username, and a SOCKS 4 one gets the username
+  // alone.
+  std::string username;
+  std::string password;
+
+  // Whether a SOCKS 4 proxy looks up the host itself (SOCKS 4a). A SOCKS 5 one
+  // always does.
+  bool socks4_remote_dns = false;
+
+  // Never sent: it only keeps connections apart.
+  std::string isolation_key;
+
+  // How long the proxy is passed over once it failed, or 0 for Chromium's own
+  // delay.
+  uint32_t failover_seconds = 0;
+};
+
+// The longest username and password that SOCKS 5 can send (RFC 1929).
+inline constexpr size_t kMaxFirefoxProxyLogin = 255;
+
+// The longest header and isolation key. The table keeps them for a while, so
+// an add-on mustn't fill the memory with them. Common proxies refuse a request
+// with a header this long.
+inline constexpr size_t kMaxFirefoxProxyText = 16 * 1024;
+
+// Whether the options fit the kind of `proxy` and the limits above.
+NET_EXPORT bool AreFirefoxProxyOptionsValid(const ProxyServer& proxy,
+                                            const FirefoxProxyOptions& options);
+
+// A chain of `proxy` with `options`, which must be valid for it.
+NET_EXPORT ProxyChain
+ProxyChainWithFirefoxOptions(const ProxyServer& proxy,
+                             const FirefoxProxyOptions& options);
+
+// The options of the proxy of `chain`, or empty ones.
+NET_EXPORT FirefoxProxyOptions GetFirefoxProxyOptions(const ProxyChain& chain);
+
+// How long the failed proxy of `chain` is passed over: `delay`, Chromium's own,
+// unless its options say.
+base::TimeDelta GetFirefoxProxyRetryDelay(const ProxyChain& chain,
+                                          base::TimeDelta delay);
+
+}  // namespace net
+
+#endif  // NET_BASE_FIREFOX_PROXY_OPTIONS_H_
