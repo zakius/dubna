@@ -233,6 +233,15 @@ std::string FirefoxAppVersion() {
   return version_info::GetMajorVersionNumber() + ".0";
 }
 
+bool IsInFirefoxVersionRange(std::string_view min_version,
+                             std::string_view max_version) {
+  const std::string version = FirefoxAppVersion();
+  return (min_version.empty() ||
+          CompareFirefoxVersions(version, min_version) >= 0) &&
+         (max_version.empty() ||
+          CompareFirefoxVersions(version, max_version) <= 0);
+}
+
 bool CheckFirefoxVersionRange(const Extension& extension,
                               std::u16string* error) {
   if (!IsFirefoxAddOn(extension)) {
@@ -259,12 +268,7 @@ bool CheckFirefoxVersionRange(const Extension& extension,
     max_version = android_max;
   }
 #endif
-  const std::string version = FirefoxAppVersion();
-  bool above_min =
-      min_version.empty() || CompareFirefoxVersions(version, min_version) >= 0;
-  bool below_max =
-      max_version.empty() || CompareFirefoxVersions(version, max_version) <= 0;
-  if (above_min && below_max) {
+  if (IsInFirefoxVersionRange(min_version, max_version)) {
     return true;
   }
   std::string id(GeckoId(manifest));

@@ -13,11 +13,15 @@
 class Profile;
 
 // Firefox add-ons (dubna's webextensions/README.md): an add-on installed from
-// a .xpi updates from addons.mozilla.org (AMO), as in Firefox, unless its
-// manifest has a gecko.update_url. AMO gets the add-on's Gecko ID and nothing
-// about the user: no cookies, and no Accept-Language of the user's. Its answer
-// names the current version and its .xpi, which has to come from AMO too, also
-// after redirects. A higher version installs as firefox_xpi_installer.h says.
+// a .xpi updates from addons.mozilla.org (AMO), as in Firefox, or from the
+// server that its manifest names in gecko.update_url
+// (firefox_update_manifest.h). AMO gets the add-on's Gecko ID and nothing
+// about the user: no cookies, and no Accept-Language of the user's; an
+// add-on's own server gets only the request. AMO's answer names the current
+// version and its .xpi, which has to come from AMO too, also after redirects;
+// an add-on's own server and its files need https throughout. A higher version
+// installs as firefox_xpi_installer.h says, from either only with AMO's
+// signature, which add-ons that AMO doesn't list have too.
 //
 // ExtensionUpdater runs the checks, with those of Chrome Web Store extensions.
 // The ones the user didn't ask for follow browser traffic's own row,
@@ -27,7 +31,7 @@ namespace extensions {
 // For ExtensionUpdater::CheckNow(). Takes the Firefox add-ons out of `ids`,
 // the extensions that a check with `params` covers: Chromium's update
 // protocols deliver a .crx, which no Firefox add-on can take. `ids` has no
-// unpacked add-on. Asks AMO about each that it may update, and returns those;
+// unpacked add-on. Asks about each that it may update, and returns those;
 // `done` runs for each of them, later, once it has updated or won't.
 std::set<ExtensionId> CheckFirefoxAddOns(
     Profile* profile,

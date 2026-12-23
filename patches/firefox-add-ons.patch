@@ -627,7 +627,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +450,35 @@ source_set("extensions") {
+@@ -329,6 +450,38 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -644,9 +644,12 @@
 +    "firefox_show_matches.cc",
 +    "firefox_show_matches.h",
 +
-+    # Firefox add-ons (dubna): updates from addons.mozilla.org.
++    # Firefox add-ons (dubna): updates from addons.mozilla.org or an add-on's
++    # own server.
 +    "firefox_amo_updater.cc",
 +    "firefox_amo_updater.h",
++    "firefox_update_manifest.cc",
++    "firefox_update_manifest.h",
 +
 +    # Firefox add-ons (dubna): a downloaded .xpi installs.
 +    "firefox_xpi_installer.cc",
@@ -663,7 +666,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +539,26 @@ source_set("extensions") {
+@@ -389,6 +542,26 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -690,7 +693,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +806,9 @@ source_set("extensions") {
+@@ -636,6 +809,9 @@ source_set("extensions") {
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -700,7 +703,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +831,18 @@ source_set("extensions") {
+@@ -658,6 +834,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -719,7 +722,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +921,25 @@ source_set("extensions") {
+@@ -736,6 +924,25 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1238,15 +1241,16 @@
  
 --- a/chrome/browser/extensions/api/developer_private/extension_info_generator.cc
 +++ b/chrome/browser/extensions/api/developer_private/extension_info_generator.cc
-@@ -27,6 +27,7 @@
+@@ -27,6 +27,8 @@
  #include "chrome/browser/extensions/extension_service.h"
  #include "chrome/browser/extensions/extension_ui_util.h"
  #include "chrome/browser/extensions/extension_util.h"
++#include "chrome/browser/extensions/firefox_update_manifest.h"
 +#include "chrome/browser/extensions/firefox_xpi_installer.h"
  #include "chrome/browser/extensions/shared_module_service_factory.h"
  #include "chrome/browser/extensions/sync/account_extension_tracker.h"
  #include "chrome/browser/profiles/profile.h"
-@@ -865,6 +866,9 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
+@@ -865,6 +867,9 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
    for (const std::string& warning : warnings) {
      info.runtime_warnings.push_back(warning);
    }
@@ -1256,6 +1260,17 @@
  
    info.state = state;
  
+@@ -872,6 +877,10 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
+ 
+   info.update_url =
+       extension_management->GetEffectiveUpdateURL(extension).spec();
++  // Firefox add-ons (dubna): the update server that the add-on names.
++  if (const std::string* gecko_url = FindGeckoUpdateUrl(extension)) {
++    info.update_url = *gecko_url;
++  }
+ 
+   info.user_may_modify =
+       management_policy->UserMayModifySettings(&extension, nullptr);
 --- a/chrome/browser/extensions/api/extension_action/BUILD.gn
 +++ b/chrome/browser/extensions/api/extension_action/BUILD.gn
 @@ -10,6 +10,16 @@ source_set("extension_action") {
