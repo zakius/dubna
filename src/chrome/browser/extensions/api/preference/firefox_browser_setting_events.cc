@@ -52,6 +52,7 @@ constexpr std::string_view kSettings[] = {
     "browserSettings.webNotificationsDisabled",
     "browserSettings.zoomFullPage",
     "browserSettings.zoomSiteSpecific",
+    "privacy.network.peerConnectionEnabled",
     "privacy.websites.cookieConfig",
 };
 

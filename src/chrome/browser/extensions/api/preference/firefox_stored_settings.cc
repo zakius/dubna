@@ -9,6 +9,7 @@
 #include "base/containers/fixed_flat_map.h"
 #include "base/strings/strcat.h"
 #include "base/values.h"
+#include "chrome/common/firefox_peer_connection.h"
 #include "components/prefs/pref_registry_simple.h"
 
 namespace extensions {
@@ -53,6 +54,7 @@ void RegisterFirefoxStoredSettings(PrefRegistrySimple* registry) {
                                kColorManagementModes[0]);
   registry->RegisterStringPref(PrefName(kColorScheme), kColorSchemes[0]);
   registry->RegisterStringPref(kFirefoxCookieBehavior, std::string());
+  registry->RegisterBooleanPref(kFirefoxPeerConnectionEnabled, true);
 }
 
 std::string FirefoxStoredSettingPref(std::string_view name) {

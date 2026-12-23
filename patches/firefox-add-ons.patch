@@ -385,7 +385,7 @@
        web_contents);
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -693,6 +693,7 @@
+@@ -694,6 +694,7 @@
  #endif
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
@@ -393,7 +393,16 @@
  #include "chrome/browser/extensions/chrome_content_browser_client_extensions_part.h"
  #include "chrome/browser/extensions/chrome_extension_cookies.h"
  #include "chrome/browser/extensions/extension_util.h"
-@@ -6989,6 +6990,8 @@ void ChromeContentBrowserClient::
+@@ -6288,6 +6289,8 @@ std::unique_ptr<blink::URLLoaderThrottle> CreateGoogleURLLoaderThrottle(
+               policy::policy_prefs::kForceGoogleSafeSearch),
+           profile->GetPrefs()->GetInteger(
+               policy::policy_prefs::kForceYouTubeRestrict),
++          // Firefox add-ons (dubna): only the renderers' copy matters.
++          /*peer_connection_enabled=*/true,
+           profile->GetPrefs()->GetString(prefs::kAllowedDomainsForApps)
+ #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
+               ,
+@@ -6998,6 +7001,8 @@ void ChromeContentBrowserClient::
    if (extension) {
      InitializeFileURLLoaderFactoryForExtension(
          render_process_id, browser_context, extension, factories);
@@ -3947,6 +3956,55 @@
  
  #endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  
+--- a/chrome/browser/profiles/renderer_updater.cc
++++ b/chrome/browser/profiles/renderer_updater.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/global_features.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/common/firefox_peer_connection.h"
+ #include "chrome/common/pref_names.h"
+ #include "chrome/common/renderer_configuration.mojom.h"
+ #include "chrome/common/request_header_integrity/buildflags.h"
+@@ -82,6 +83,8 @@ RendererUpdater::RendererUpdater(Profile* profile)
+   force_youtube_restrict_.Init(policy::policy_prefs::kForceYouTubeRestrict,
+                                pref_service);
+   allowed_domains_for_apps_.Init(prefs::kAllowedDomainsForApps, pref_service);
++  // Firefox add-ons (dubna): WebRTC that an add-on turned off.
++  peer_connection_enabled_.Init(kFirefoxPeerConnectionEnabled, pref_service);
+ 
+   pref_change_registrar_.Init(pref_service);
+   pref_change_registrar_.Add(
+@@ -96,6 +99,10 @@ RendererUpdater::RendererUpdater(Profile* profile)
+       prefs::kAllowedDomainsForApps,
+       base::BindRepeating(&RendererUpdater::UpdateAllRenderers,
+                           base::Unretained(this)));
++  pref_change_registrar_.Add(
++      kFirefoxPeerConnectionEnabled,
++      base::BindRepeating(&RendererUpdater::UpdateAllRenderers,
++                          base::Unretained(this)));
+ 
+ #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
+   if (auto* platform_runtime_host =
+@@ -251,6 +258,7 @@ chrome::mojom::DynamicParamsPtr RendererUpdater::CreateRendererDynamicParams()
+       GetBoundSessionThrottlerParams(),
+ #endif
+       force_google_safesearch_.GetValue(), force_youtube_restrict_.GetValue(),
++      peer_connection_enabled_.GetValue(),
+       allowed_domains_for_apps_.GetValue()
+ #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
+           ,
+--- a/chrome/browser/profiles/renderer_updater.h
++++ b/chrome/browser/profiles/renderer_updater.h
+@@ -118,6 +118,8 @@ class RendererUpdater : public KeyedService
+   BooleanPrefMember force_google_safesearch_;
+   IntegerPrefMember force_youtube_restrict_;
+   StringPrefMember allowed_domains_for_apps_;
++  // Firefox add-ons (dubna): privacy.network.peerConnectionEnabled.
++  BooleanPrefMember peer_connection_enabled_;
+ 
+ #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
+   // The Platform Runtime header block is global rather than per-profile, so
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 @@ -1190,6 +1190,11 @@ RenderViewContextMenu::RenderViewContextMenu(
@@ -4775,6 +4833,17 @@
  
    // A lock to keep the MenuButton pressed when a menu or popup is visible.
    std::unique_ptr<views::MenuButtonController::PressedLock> pressed_lock_;
+--- a/chrome/common/BUILD.gn
++++ b/chrome/common/BUILD.gn
+@@ -558,6 +558,8 @@ static_library("constants") {
+     "chrome_result_codes.h",
+     "pref_font_script_names-inl.h",
+     "pref_font_webkit_names.h",
++    # Firefox add-ons (dubna): privacy.network.peerConnectionEnabled's pref.
++    "firefox_peer_connection.h",
+     "pref_names.h",
+   ]
+ 
 --- a/chrome/common/extensions/api/BUILD.gn
 +++ b/chrome/common/extensions/api/BUILD.gn
 @@ -49,6 +49,9 @@ generated_json_strings("generated_api_json_strings") {
@@ -5911,13 +5980,13 @@
              "value": ["webRTCIPHandlingPolicy", {"$ref":"IPHandlingPolicy"}],
              "description": "Allow users to specify the media performance/privacy tradeoffs which impacts how WebRTC traffic will be routed and how much local address information is exposed. This preference's value is of type IPHandlingPolicy, defaulting to <code>default</code>."
 +          },
-+          // Firefox add-ons (dubna): Firefox's setting, read-only and always
-+          // true (firefox_browser_settings.h).
++          // Firefox add-ons (dubna): Firefox's setting
++          // (firefox_peer_connection.h).
 +          "peerConnectionEnabled": {
 +            "firefox_only": true,
 +            "$ref": "types.ChromeSetting",
 +            "value": ["privacy.network.peerConnectionEnabled", {"type":"boolean"}],
-+            "description": "Firefox's: whether WebRTC's RTCPeerConnection is on. Read-only: always <code>true</code>."
++            "description": "Firefox's: whether pages have WebRTC's RTCPeerConnection."
 +          },
 +          // Firefox add-ons (dubna): Firefox's settings, read-only as in
 +          // Firefox, which keeps tlsVersionRestriction for its own add-ons:
@@ -6633,6 +6702,18 @@
        {IDS_EXTENSION_PROMPT_WARNING_SYNCFILESYSTEM,
         {APIPermissionID::kSyncFileSystem},
         {}},
+--- a/chrome/common/renderer_configuration.mojom
++++ b/chrome/common/renderer_configuration.mojom
+@@ -32,6 +32,9 @@ struct DynamicParams {
+   array<BoundSessionThrottlerParams> bound_session_throttler_params;
+   bool force_safe_search = true;
+   int32 youtube_restrict = 0;
++  // Firefox add-ons (dubna): off while an add-on turned WebRTC off
++  // (firefox_peer_connection.h).
++  bool peer_connection_enabled = true;
+   string allowed_domains_for_apps;
+ 
+   // Request headers produced by the Platform Runtime library. Empty until the
 --- a/chrome/common/scoped_chrome_extensions_client.cc
 +++ b/chrome/common/scoped_chrome_extensions_client.cc
 @@ -14,6 +14,7 @@
@@ -6652,6 +6733,19 @@
    };
    Feature::FeatureDelegatedAvailabilityCheckMap result;
  
+--- a/chrome/renderer/BUILD.gn
++++ b/chrome/renderer/BUILD.gn
+@@ -76,6 +76,10 @@ static_library("renderer") {
+     "chrome_render_frame_observer.h",
+     "chrome_render_thread_observer.cc",
+     "chrome_render_thread_observer.h",
++
++    # Firefox add-ons (dubna): WebRTC that an add-on turned off.
++    "firefox_peer_connection.cc",
++    "firefox_peer_connection.h",
+     "custom_menu_commands.h",
+     "google_accounts_private_api_extension.cc",
+     "google_accounts_private_api_extension.h",
 --- a/chrome/renderer/extensions/api/chrome_extensions_renderer_api_provider.cc
 +++ b/chrome/renderer/extensions/api/chrome_extensions_renderer_api_provider.cc
 @@ -140,6 +140,14 @@ void ChromeExtensionsRendererAPIProvider::PopulateSourceMap(
@@ -13279,7 +13373,15 @@
        return hasModifier(e, false);
 --- a/chrome/renderer/chrome_content_renderer_client.cc
 +++ b/chrome/renderer/chrome_content_renderer_client.cc
-@@ -229,6 +229,7 @@
+@@ -58,6 +58,7 @@
+ #include "chrome/renderer/chrome_render_frame_observer.h"
+ #include "chrome/renderer/chrome_render_thread_observer.h"
+ #include "chrome/renderer/controlled_frame/controlled_frame_extensions_renderer_api_provider.h"
++#include "chrome/renderer/firefox_peer_connection.h"
+ #include "chrome/renderer/google_accounts_private_api_extension.h"
+ #include "chrome/renderer/loadtimes_bindings.h"
+ #include "chrome/renderer/media/flash_embed_rewrite.h"
+@@ -229,6 +230,7 @@
  #include "extensions/common/switches.h"
  #include "extensions/renderer/api/core_extensions_renderer_api_provider.h"
  #include "extensions/renderer/dispatcher.h"
@@ -13287,7 +13389,17 @@
  #include "extensions/renderer/renderer_extension_registry.h"
  #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom.h"
  #include "third_party/blink/public/web/web_settings.h"
-@@ -1662,6 +1663,15 @@
+@@ -657,6 +659,9 @@ void ChromeContentRendererClient::RenderFrameCreated(
+ 
+   new prerender::NoStatePrefetchRenderFrameObserver(render_frame);
+ 
++  // Firefox add-ons (dubna): WebRTC that an add-on turned off.
++  new FirefoxPeerConnection(render_frame, *chrome_observer_);
++
+   auto content_settings_delegate =
+       std::make_unique<ChromeContentSettingsAgentDelegate>(render_frame);
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+@@ -1662,6 +1667,15 @@ void ChromeContentRendererClient::WillDestroyServiceWorkerContextOnWorkerThread(
  #endif
  }
  

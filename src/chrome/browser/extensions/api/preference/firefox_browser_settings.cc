@@ -17,6 +17,7 @@
 #include "chrome/browser/extensions/extension_url_overrides.h"
 #include "chrome/browser/extensions/preference/preference_helpers.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/common/firefox_peer_connection.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/common/webui_url_constants.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
@@ -40,6 +41,8 @@ constexpr std::string_view kContextMenuShowEvent =
     "browserSettings.contextMenuShowEvent";
 #endif
 constexpr std::string_view kCookieConfig = "websites.cookieConfig";
+constexpr std::string_view kPeerConnectionEnabled =
+    "network.peerConnectionEnabled";
 
 // oganesson's tab behavior prefs (its docs/tab-behavior.md), its equals of
 // Firefox's browser.tabs.insertAfterCurrent and insertRelatedAfterCurrent.
@@ -194,9 +197,8 @@ std::optional<base::Value> CurrentValue(Profile& profile,
   if (name == "network.httpsOnlyMode") {
     return base::Value(HttpsOnlyMode(prefs));
   }
-  if (name == "network.peerConnectionEnabled") {
-    // WebRTC is on: turning it off is a later step.
-    return base::Value(true);
+  if (name == kPeerConnectionEnabled) {
+    return base::Value(prefs.GetBoolean(kFirefoxPeerConnectionEnabled));
   }
   if (name == "websites.firstPartyIsolate" ||
       name == "websites.resistFingerprinting") {
@@ -239,6 +241,12 @@ std::vector<base::Value> PrefValues(const PrefService& prefs,
       const int horizontal =
           user_layout == kVerticalLayout ? kClassicLayout : user_layout;
       values.emplace_back(value.GetBool() ? kVerticalLayout : horizontal);
+    }
+    return values;
+  }
+  if (name == kPeerConnectionEnabled) {
+    if (value.is_bool()) {
+      values.push_back(value.Clone());
     }
     return values;
   }
@@ -441,6 +449,8 @@ std::vector<std::string> FirefoxBrowserSettingPrefs(const PrefService& prefs,
     names = {NotificationsPref()};
   } else if (name == kCookieConfig) {
     names = FirefoxCookieConfigPrefs();
+  } else if (name == kPeerConnectionEnabled) {
+    names = {kFirefoxPeerConnectionEnabled};
   } else if (std::string stored = FirefoxStoredSettingPref(name);
              !stored.empty()) {
     names = {std::move(stored)};

@@ -32,11 +32,12 @@ namespace extensions {
 //
 // Firefox's privacy settings that Chromium's privacy lacks (privacy.json) go
 // the same way, with keys that start "privacy.". An add-on sets cookieConfig
-// (firefox_cookie_config.h). The others are read-only: globalPrivacyControl and
-// httpsOnlyMode as in Firefox, and firstPartyIsolate, peerConnectionEnabled,
-// resistFingerprinting and trackingProtectionMode with the value that describes
-// this browser, since an add-on that sets one tells its user of a protection
-// that wouldn't be there.
+// (firefox_cookie_config.h) and peerConnectionEnabled
+// (firefox_peer_connection.h). The others are read-only: globalPrivacyControl
+// and httpsOnlyMode as in Firefox, and firstPartyIsolate, resistFingerprinting
+// and trackingProtectionMode with the value that describes this browser, since
+// an add-on that sets one tells its user of a protection that wouldn't be
+// there.
 bool IsFirefoxBrowserSetting(std::string_view key);
 
 // The permission that the setting needs: privacy for the privacy settings,
