@@ -67,16 +67,16 @@ All hold: append `round <N>` (2 for the chain's second round) and start its task
 
 ### A climb until a set time
 
-When the maintainer asks for the climb to run without a break until some time, that time goes in `work/climb-until` (UTC, written as in the log; a second line may give the reason). While the file exists, these rules replace "Rounds" and the 18-hour deadline:
+When the maintainer asks for the climb to run without a break until some time, that time goes in `work/climb-until` (UTC, written as in the log; a second line may give the reason). While the file exists and the rounds aren't paused, the rules below go before "Rounds", and before what the router's and the climb's own prompts say about the deadline, the headroom and the tasks stage:
 
-- The deadline, for every stage, is the file's time.
-- Before that time, the router starts no tasks, release or site stage: it starts a climb, and another one after each climb, with its `round <N>` line. Of the checks above only the first (a pause) counts. An update stage that is due still goes first and releases by itself, and a security run still stops the climb. Then the climb goes on.
-- The usage pace doesn't count, but a session that hits the 5-hour limit dies. With that window 90% used or more, wait for its reset before starting the next climb, as check 4 waits.
-- The 18:00 run carries the open chain on. It doesn't begin a new one.
-- A climb that `died` or ended `stopped` is started again. After two in a row, or a climb that ended `nothing`, append `rounds done <why>`, delete the file and go on to the release.
-- Once the time has passed, delete the file and append `rounds done climb-until passed`. The release and the site follow as usual.
+- Before the file's time, the router starts a climb, and another one after each climb, with its `round <N>` line. It starts no tasks stage. The deadline, for every stage, is 4 hours after the file's time, so that a climb started just before it can land.
+- An update stage that is due goes first, with the release and site stages that belong to it: a retry when its release failed or lacks a platform, and the site after it. A security run stops the climb as always. Then the climb goes on.
+- The usage pace doesn't count, for the climb's batch size either. But a session that hits the 5-hour limit dies without an end line. With that window 75% used or more, wait for its reset before starting the next climb, as check 4 waits.
+- The 18:00 run doesn't begin a new chain while one is open. It checks space and the upstreams, as after a `begin`, appends the `finding` and `space` lines, and carries the open chain on.
+- A climb that `died`, `stopped` or was `skipped` is started again. After two of these in a row, or one that ended `nothing`, the climb is over. `stopped security` doesn't count.
+- When the file's time has passed or the climb is over, delete the file and append `rounds done <why>`. The release and the site follow as usual.
 
-The performance rule, the reviews and the pull requests hold as always.
+A pause ends it too: delete the file with the `rounds done` line. The performance rule, the reviews and the pull requests hold as always.
 
 ## Security runs
 
