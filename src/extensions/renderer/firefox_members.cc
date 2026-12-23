@@ -11,6 +11,8 @@
 #include "base/strings/strcat.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_api.h"
+#include "extensions/common/features/feature.h"
+#include "extensions/common/features/feature_provider.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 #include "extensions/common/mojom/context_type.mojom.h"
@@ -57,15 +59,18 @@ bool HasAllUrls(const PermissionsData& permissions) {
 }
 
 // Deletes from `object`, the namespace `api_name`, the functions and objects,
-// such as dns.dohSettings, that the context's add-on lost the permission for. A
-// namespace that went as a whole keeps them, as in Chromium, and they throw
-// when called.
+// such as dns.dohSettings, that the context's add-on lost the permission for:
+// management keeps getSelf(), which needs none. A namespace that went as a
+// whole keeps them, as in Chromium, and they throw when called.
 void DeleteUnavailable(ScriptContext& script_context,
                        v8::Local<v8::Context> context,
                        const std::string& api_name,
                        v8::Local<v8::Object> object) {
+  const Feature* api = FeatureProvider::GetAPIFeature(api_name);
   v8::Local<v8::Array> names;
-  if (!script_context.GetAvailability(api_name).is_available() ||
+  if (!api ||
+      !script_context.IsAnyFeatureAvailableToContext(
+          *api, CheckAliasStatus::NOT_ALLOWED) ||
       !object->GetOwnPropertyNames(context).ToLocal(&names)) {
     return;
   }

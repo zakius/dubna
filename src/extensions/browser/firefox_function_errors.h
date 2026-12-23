@@ -39,6 +39,11 @@ class Extension;
 // - windows.create() and windows.update() with a state that can't go with a
 //   position or a size: '"state": "<state>" may not be combined with "left",
 //   "top", "width", or "height"'.
+// - permissions.request(), remove() and contains() with a permission or an
+//   origin that isn't one: "Type error for parameter permissions (...)".
+// - management.get() and setEnabled() with an unknown ID: "No such addon
+//   <id>"; setEnabled() of an add-on that a policy keeps on, and what
+//   uninstallSelf() refuses: ext-management.js's texts.
 //
 // `function_name` is the function's ("tabs.executeScript"), null in tests,
 // `args` its arguments (null when it has none) and `extension` the caller,

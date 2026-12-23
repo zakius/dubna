@@ -2394,7 +2394,19 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/incognito_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -791,6 +797,14 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -497,6 +503,11 @@ ExtensionFunction::ResponseAction TabsGetCurrentFunction::Run() {
+   // a tab, return nothing (making the returned value undefined to the
+   // extension), rather than an error.
+   content::WebContents* caller_contents = GetSenderWebContents();
++  // Firefox add-ons (dubna): an options page in chrome://extensions is in
++  // that tab, as one in about:addons is in Firefox.
++  if (caller_contents && extension() && IsFirefoxAddOn(*extension())) {
++    caller_contents = caller_contents->GetOutermostWebContents();
++  }
+   if (caller_contents && ExtensionTabUtil::GetTabId(caller_contents) >= 0) {
+     return RespondNow(ArgumentList(tabs::Get::Results::Create(
+         CreateTabObjectHelper(caller_contents, extension(),
+@@ -791,6 +802,14 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
      return false;
    }
  
@@ -2409,7 +2421,7 @@
  #if BUILDFLAG(ENABLE_EXTENSIONS)
    auto* tab_lifecycle_unit_external =
        resource_coordinator::TabLifecycleUnitExternal::FromWebContents(
-@@ -804,7 +818,8 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -804,7 +823,8 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
      return false;
    }
  
@@ -2419,7 +2431,7 @@
                     tab_lifecycle_unit_external->GetTabState() ==
                         ::mojom::LifecycleUnitState::DISCARDED)) {
      return false;
-@@ -820,6 +835,18 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -820,6 +840,18 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
      return false;
    }
  
@@ -2438,7 +2450,7 @@
    // "title" and "url" properties are considered privileged data and can
    // only be checked if the extension has access to the tab's data.
    // Otherwise, this tab is considered not matched.
-@@ -911,6 +938,19 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+@@ -911,6 +943,19 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
    }
  #endif
  
@@ -2458,7 +2470,7 @@
    opener_tab_id_ = create_properties.opener_tab_id;
  
    // TODO(jstritar): Add a constant, chrome.tabs.TAB_ID_ACTIVE, that
-@@ -1148,8 +1188,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+@@ -1148,8 +1193,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
                                            content::WebContents* opener_tab) {
    OpenTabHelper::Params options;
  
@@ -2483,7 +2495,7 @@
    options.index = index_;
    options.split_with_tab_id = split_with_tab_id_;
  
-@@ -1526,6 +1582,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1526,6 +1587,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
      }
    }
  
@@ -2500,7 +2512,7 @@
    // TODO(rafaelw): handle setting remaining tab properties:
    // -title
    // -favIconUrl
-@@ -1544,6 +1610,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1544,6 +1615,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
                                    ? contents->GetVisibleURL().spec()
                                    : std::string();
  
@@ -2509,7 +2521,7 @@
      if (!UpdateURL(original_contents, updated_url, tab_id, &error)) {
        return RespondNow(Error(std::move(error)));
      }
-@@ -1756,6 +1824,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
+@@ -1756,6 +1829,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
    // will stay in the omnibox - see https://crbug.com/40693812.
    load_params.transition_type = ui::PAGE_TRANSITION_FROM_API;
  
@@ -2519,7 +2531,7 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1828,7 +1899,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
+@@ -1828,7 +1904,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
    if (num_tabs == 0) {
      return RespondNow(Error("No tabs given."));
    }
@@ -2529,7 +2541,7 @@
      CHECK_EQ(1u, tab_values.size());
      return RespondNow(WithArguments(std::move(tab_values[0])));
    }
-@@ -2676,6 +2748,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
+@@ -2676,6 +2753,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
    }
    content::WebContents* contents = tab->GetContents();
  
@@ -2545,7 +2557,7 @@
    if (!extension()->permissions_data()->CanCaptureVisiblePage(
            contents->GetLastCommittedURL(),
            sessions::SessionTabHelper::IdForTab(contents).id(), error,
-@@ -2717,6 +2798,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
+@@ -2717,6 +2803,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
        /*new_url=*/std::string(), js_callstack());
  #endif
  
@@ -2569,7 +2581,7 @@
    // NOTE: CaptureAsync() may invoke its callback from a background thread,
    // hence the BindPostTask().
    const CaptureResult capture_result = CaptureAsync(
-@@ -2743,7 +2841,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
+@@ -2743,7 +2846,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
  }
  
  bool TabsCaptureVisibleTabFunction::ShouldSkipQuotaLimiting() const {
@@ -2580,7 +2592,7 @@
  }
  
  void TabsCaptureVisibleTabFunction::OnCaptureSuccess(const SkBitmap& bitmap) {
-@@ -3120,13 +3220,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3120,13 +3225,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
    std::optional<tabs::Discard::Params> params =
        tabs::Discard::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
@@ -2614,7 +2626,7 @@
      std::string error;
  
      int tab_index = -1;
-@@ -3177,7 +3296,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3177,7 +3301,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
      return RespondNow(Error(params->tab_id
                                  ? ErrorUtils::FormatErrorMessage(
                                        tabs_constants::kCannotDiscardTab,
@@ -2624,7 +2636,7 @@
                                  : kCannotFindTabToDiscard));
    }
  
-@@ -3186,6 +3306,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3186,6 +3311,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
            contents, extension(), source_context_type(), nullptr, -1))));
  }
  
@@ -10413,6 +10425,260 @@
 +#include "extensions/browser/api/i18n/firefox_i18n_api.h"  // IWYU pragma: export
 +
  #endif  // EXTENSIONS_BROWSER_API_I18N_I18N_API_H_
+--- a/extensions/browser/api/management/BUILD.gn
++++ b/extensions/browser/api/management/BUILD.gn
+@@ -9,6 +9,8 @@ assert(enable_extensions_core,
+ 
+ source_set("management") {
+   sources = [
++    "firefox_management.cc",
++    "firefox_management.h",
+     "management_api.cc",
+     "management_api.h",
+     "management_api_constants.h",
+--- a/extensions/browser/api/management/management_api.cc
++++ b/extensions/browser/api/management/management_api.cc
+@@ -30,6 +30,7 @@
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/common/url_constants.h"
+ #include "extensions/browser/api/extensions_api_client.h"
++#include "extensions/browser/api/management/firefox_management.h"
+ #include "extensions/browser/api/management/management_api_constants.h"
+ #include "extensions/browser/blocklist_extension_prefs.h"
+ #include "extensions/browser/disable_reason.h"
+@@ -44,6 +45,7 @@
+ #include "extensions/browser/supervised_extension_approval_result.h"
+ #include "extensions/browser/supervised_user_extensions_delegate.h"
+ #include "extensions/browser/uninstall_reason.h"
++#include "extensions/browser/unloaded_extension_reason.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/api/management.h"
+ #include "extensions/common/error_utils.h"
+@@ -284,6 +286,8 @@ management::ExtensionInfo CreateExtensionInfo(
+     info.available_launch_types = GetAvailableLaunchTypes(extension);
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's values (firefox_management.h).
++  SetFirefoxExtensionInfo(source_extension, extension, info);
+   return info;
+ }
+ 
+@@ -326,8 +330,10 @@ ExtensionFunction::ResponseAction ManagementGetFunction::Run() {
+   EXTENSION_FUNCTION_VALIDATE(params);
+   ExtensionRegistry* registry = ExtensionRegistry::Get(browser_context());
+ 
+-  const Extension* target_extension =
+-      registry->GetExtensionById(params->id, ExtensionRegistry::EVERYTHING);
++  // Firefox add-ons (dubna): an add-on's Gecko ID names it too.
++  const Extension* target_extension = registry->GetExtensionById(
++      FirefoxManagementTarget(browser_context(), extension(), params->id),
++      ExtensionRegistry::EVERYTHING);
+   if (!target_extension) {
+     return RespondNow(Error(keys::kNoExtensionError, params->id));
+   }
+@@ -430,7 +436,9 @@ ExtensionFunction::ResponseAction ManagementSetEnabledFunction::Run() {
+   std::optional<management::SetEnabled::Params> params =
+       management::SetEnabled::Params::Create(args());
+   EXTENSION_FUNCTION_VALIDATE(params);
+-  extension_id_ = params->id;
++  // Firefox add-ons (dubna): an add-on's Gecko ID names it too.
++  extension_id_ =
++      FirefoxManagementTarget(browser_context(), extension(), params->id);
+   base::UmaHistogramBoolean(kSetEnabledHasUserGestureHistogramName,
+                             user_gesture());
+ 
+@@ -444,6 +452,11 @@ ExtensionFunction::ResponseAction ManagementSetEnabledFunction::Run() {
+     return RespondNow(Error(keys::kNoExtensionError, extension_id_));
+   }
+ 
++  // Firefox add-ons (dubna): themes only, as in Firefox.
++  if (IsSetEnabledRefused(extension(), *target_extension)) {
++    return RespondNow(Error(kFirefoxSetEnabledError));
++  }
++
+   const ManagementPolicy* policy =
+       ExtensionSystem::Get(browser_context())->management_policy();
+   if (!policy->ExtensionMayModifySettings(extension(), target_extension,
+@@ -1146,11 +1159,20 @@ ManagementEventRouter::ManagementEventRouter(content::BrowserContext* context)
+ 
+ ManagementEventRouter::~ManagementEventRouter() = default;
+ 
++void ManagementEventRouter::OnExtensionWillBeInstalled(
++    content::BrowserContext* browser_context,
++    const Extension* extension,
++    bool is_update,
++    const std::string& old_name) {
++  installing_.insert(extension->id());
++}
++
+ void ManagementEventRouter::OnExtensionLoaded(
+     content::BrowserContext* browser_context,
+     const Extension* extension) {
+   BroadcastEvent(extension, events::MANAGEMENT_ON_ENABLED,
+-                 management::OnEnabled::kEventName);
++                 management::OnEnabled::kEventName,
++                 !installing_.contains(extension->id()));
+ }
+ 
+ void ManagementEventRouter::OnExtensionUnloaded(
+@@ -1158,13 +1180,15 @@ void ManagementEventRouter::OnExtensionUnloaded(
+     const Extension* extension,
+     UnloadedExtensionReason reason) {
+   BroadcastEvent(extension, events::MANAGEMENT_ON_DISABLED,
+-                 management::OnDisabled::kEventName);
++                 management::OnDisabled::kEventName,
++                 reason == UnloadedExtensionReason::DISABLE);
+ }
+ 
+ void ManagementEventRouter::OnExtensionInstalled(
+     content::BrowserContext* browser_context,
+     const Extension* extension,
+     bool is_update) {
++  installing_.erase(extension->id());
+   BroadcastEvent(extension, events::MANAGEMENT_ON_INSTALLED,
+                  management::OnInstalled::kEventName);
+ }
+@@ -1180,7 +1204,8 @@ void ManagementEventRouter::OnExtensionUninstalled(
+ void ManagementEventRouter::BroadcastEvent(
+     const Extension* extension,
+     events::HistogramValue histogram_value,
+-    const char* event_name) {
++    const char* event_name,
++    bool firefox_has_it) {
+   if (!ShouldExposeViaManagementAPI(*extension)) {
+     return;
+   }
+@@ -1192,9 +1217,16 @@ void ManagementEventRouter::BroadcastEvent(
+         CreateExtensionInfo(nullptr, *extension, browser_context_).ToValue());
+   }
+ 
+-  EventRouter::Get(browser_context_)
+-      ->BroadcastEvent(std::make_unique<Event>(histogram_value, event_name,
+-                                               std::move(args)));
++  auto event =
++      std::make_unique<Event>(histogram_value, event_name, std::move(args));
++  // Firefox add-ons (dubna): onUninstalled gives Firefox's ExtensionInfo.
++  if (event_name == management::OnUninstalled::kEventName) {
++    event->will_dispatch_callback = FirefoxUninstalledInfo(
++        CreateExtensionInfo(nullptr, *extension, browser_context_).ToValue());
++  } else if (!firefox_has_it) {
++    event->will_dispatch_callback = NotForFirefoxAddOns();
++  }
++  EventRouter::Get(browser_context_)->BroadcastEvent(std::move(event));
+ }
+ 
+ ManagementAPI::ManagementAPI(content::BrowserContext* context)
+--- a/extensions/browser/api/management/management_api.h
++++ b/extensions/browser/api/management/management_api.h
+@@ -6,6 +6,7 @@
+ #define EXTENSIONS_BROWSER_API_MANAGEMENT_MANAGEMENT_API_H_
+ 
+ #include <memory>
++#include <set>
+ #include <string>
+ 
+ #include "base/compiler_specific.h"
+@@ -292,6 +293,10 @@ class ManagementEventRouter : public ExtensionRegistryObserver {
+ 
+  private:
+   // ExtensionRegistryObserver implementation.
++  void OnExtensionWillBeInstalled(content::BrowserContext* browser_context,
++                                  const Extension* extension,
++                                  bool is_update,
++                                  const std::string& old_name) override;
+   void OnExtensionLoaded(content::BrowserContext* browser_context,
+                          const Extension* extension) override;
+   void OnExtensionUnloaded(content::BrowserContext* browser_context,
+@@ -305,9 +310,16 @@ class ManagementEventRouter : public ExtensionRegistryObserver {
+                               extensions::UninstallReason reason) override;
+ 
+   // Dispatches management api events to listening extensions.
++  // Firefox add-ons (dubna): `firefox_has_it` is false where Firefox has no
++  // such event: an add-on that is installed, updated or removed gives no
++  // onEnabled or onDisabled there.
+   void BroadcastEvent(const Extension* extension,
+                       events::HistogramValue histogram_value,
+-                      const char* event_name);
++                      const char* event_name,
++                      bool firefox_has_it = true);
++
++  // Firefox add-ons (dubna): the extensions that load as they are installed.
++  std::set<ExtensionId> installing_;
+ 
+   raw_ptr<content::BrowserContext> browser_context_;
+ 
+--- a/extensions/browser/api/permissions/BUILD.gn
++++ b/extensions/browser/api/permissions/BUILD.gn
+@@ -9,6 +9,8 @@ assert(enable_extensions_core,
+ 
+ source_set("permissions") {
+   sources = [
++    "firefox_permissions.cc",
++    "firefox_permissions.h",
+     "permissions_api.cc",
+     "permissions_api.h",
+     "permissions_api_helpers.cc",
+--- a/extensions/browser/api/permissions/permissions_api.cc
++++ b/extensions/browser/api/permissions/permissions_api.cc
+@@ -14,6 +14,7 @@
+ #include "base/strings/string_number_conversions.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/browser/api/constants.h"
++#include "extensions/browser/api/permissions/firefox_permissions.h"
+ #include "extensions/browser/api/permissions/permissions_api_helpers.h"
+ #include "extensions/browser/extension_api_frame_id_map.h"
+ #include "extensions/browser/extension_function.h"
+@@ -164,6 +165,12 @@ ExtensionFunction::ResponseAction PermissionsContainsFunction::Run() {
+     return RespondNow(Error(std::move(error)));
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's rules (firefox_permissions.h).
++  DropContentScriptOrigins(*extension(), *unpack_result);
++  if (HasDataCollection(*extension(), params->permissions)) {
++    return RespondNow(WithArguments(false));
++  }
++
+   const PermissionSet& active_permissions =
+       extension()->permissions_data()->active_permissions();
+ 
+@@ -201,6 +208,10 @@ ExtensionFunction::ResponseAction PermissionsGetAllFunction::Run() {
+   std::unique_ptr<Permissions> permissions =
+       permissions_api_helpers::PackPermissionSet(
+           extension()->permissions_data()->active_permissions());
++  // Firefox add-ons (dubna): Firefox's values (firefox_permissions.h).
++  SetFirefoxPermissions(*extension(),
++                        extension()->permissions_data()->active_permissions(),
++                        *permissions);
+   return RespondNow(
+       ArgumentList(api::permissions::GetAll::Results::Create(*permissions)));
+ }
+@@ -224,6 +235,9 @@ ExtensionFunction::ResponseAction PermissionsRemoveFunction::Run() {
+     return RespondNow(Error(std::move(error)));
+   }
+ 
++  // Firefox add-ons (dubna): what Firefox would remove.
++  KeepRemovablePermissions(*extension(), *unpack_result);
++
+   // We can't remove any permissions that weren't specified in the manifest.
+   if (!unpack_result->unlisted_apis.empty() ||
+       !unpack_result->unlisted_hosts.is_empty()) {
+@@ -344,6 +358,16 @@ ExtensionFunction::ResponseAction PermissionsRequestFunction::Run() {
+     return RespondNow(Error(std::move(error)));
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's rules (firefox_permissions.h).
++  DropContentScriptOrigins(*extension(), *unpack_result);
++  if (std::optional<std::string> firefox_error = FirefoxPermissionsRequestError(
++          *extension(), params->permissions, *unpack_result)) {
++    return RespondNow(Error(std::move(*firefox_error)));
++  }
++  if (HasDataCollection(*extension(), params->permissions)) {
++    return RespondNow(WithArguments(false));
++  }
++
+   // Don't allow the extension to request any permissions that weren't specified
+   // in the manifest.
+   if (!unpack_result->unlisted_apis.empty() ||
 --- a/extensions/browser/api/permissions/permissions_api_helpers.cc
 +++ b/extensions/browser/api/permissions/permissions_api_helpers.cc
 @@ -127,7 +127,9 @@ bool UnpackAPIPermissions(const std::vector<std::string>& permissions_input,
@@ -10426,6 +10692,25 @@
  
      result->optional_apis.insert(api_permission->Clone());
    }
+--- a/extensions/browser/api/permissions/permissions_event_router.cc
++++ b/extensions/browser/api/permissions/permissions_event_router.cc
+@@ -9,6 +9,7 @@
+ #include "base/memory/scoped_refptr.h"
+ #include "base/scoped_observation.h"
+ #include "base/values.h"
++#include "extensions/browser/api/permissions/firefox_permissions.h"
+ #include "extensions/browser/api/permissions/permissions_api_helpers.h"
+ #include "extensions/browser/event_router.h"
+ #include "extensions/common/api/permissions.h"
+@@ -59,6 +60,8 @@ void PermissionsEventRouter::OnExtensionPermissionsUpdated(
+   auto event_args = base::MakeRefCounted<EventArgs>();
+   std::unique_ptr<api::permissions::Permissions> packed_permissions =
+       permissions_api_helpers::PackPermissionSet(permissions);
++  // Firefox add-ons (dubna): Firefox's values (firefox_permissions.h).
++  SetFirefoxPermissions(extension, permissions, *packed_permissions);
+   event_args->data.Append(packed_permissions->ToValue());
+   auto event = std::make_unique<Event>(histogram_value, event_name,
+                                        std::move(event_args), browser_context_);
 --- a/extensions/browser/api/runtime/BUILD.gn
 +++ b/extensions/browser/api/runtime/BUILD.gn
 @@ -9,6 +9,8 @@ assert(enable_extensions_core,
@@ -12448,6 +12733,37 @@
        {
          "name": "getMessage",
          "nocompile": true,
+--- a/extensions/common/api/management.json
++++ b/extensions/common/api/management.json
+@@ -170,6 +170,12 @@
+             "type": "boolean",
+             "optional": true,
+             "description": "Whether or not a confirm-uninstall dialog should prompt the user. Defaults to false for self uninstalls. If an extension uninstalls another extension, this parameter is ignored and the dialog is always shown."
++          },
++          "dialogMessage": {
++            "firefox_only": true,
++            "type": "string",
++            "optional": true,
++            "description": "Firefox add-ons (dubna): the add-on's own text for Firefox's dialog. The dialog here doesn't show it."
+           }
+         }
+       }
+--- a/extensions/common/api/permissions.json
++++ b/extensions/common/api/permissions.json
+@@ -22,6 +22,13 @@
+             "items": {"type": "string"},
+             "optional": true,
+             "description": "The list of host permissions, including those specified in the <code>optional_permissions</code> or <code>permissions</code> keys in the manifest, and those associated with <a href='/docs/extensions/develop/concepts/content-scripts'>Content Scripts</a>."
++          },
++          "data_collection": {
++            "firefox_only": true,
++            "type": "array",
++            "items": {"type": "string"},
++            "optional": true,
++            "description": "Firefox add-ons (dubna): Firefox's data collection permissions."
+           }
+         }
+       }
 --- a/extensions/common/api/proxy.json
 +++ b/extensions/common/api/proxy.json
 @@ -70,7 +70,9 @@

@@ -6,6 +6,9 @@
 #include <optional>
 
 #include "base/files/file_path.h"
+#include "base/json/json_writer.h"
+#include "base/strings/strcat.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/error_utils.h"
@@ -20,7 +23,8 @@ namespace {
 
 // Chromium's texts that aren't in a header this target may include:
 // extensions/browser/api/constants.h, ExtensionTabUtil's, permissions_api.cc's,
-// download_extension_errors.h's, search_api.cc's and tabs_constants.h.
+// download_extension_errors.h's, search_api.cc's, tabs_constants.h's,
+// permissions_api_helpers.cc's and management_api_constants.h's.
 constexpr char kTabNotFoundError[] = "No tab with id: *.";
 constexpr char kWindowNotFoundError[] = "No window with id: *.";
 constexpr char kUserGestureRequiredError[] =
@@ -31,6 +35,15 @@ constexpr char kDownloadUnsafeHeaderError[] = "Unsafe request header name";
 constexpr char kSearchTabAndDispositionError[] =
     "Cannot set both 'disposition' and 'tabId'.";
 constexpr char kInvalidWindowStateError[] = "Invalid value for state";
+constexpr char kUnknownPermissionSuffix[] = "' is not a recognized permission.";
+constexpr char kInvalidOriginPrefix[] = "Invalid value for origin pattern ";
+constexpr char kNoExtensionError[] = "Failed to find extension with id *.";
+constexpr char kUserCantModifyError[] =
+    "Extension * cannot be modified by user.";
+constexpr char kUninstallCanceledError[] =
+    "Extension * uninstall canceled by user.";
+constexpr char kUninstallGestureError[] =
+    "chrome.management.uninstall requires a user gesture.";
 
 // Firefox's texts.
 constexpr char kFirefoxInvalidTabIdError[] = "Invalid tab ID: *";
@@ -136,6 +149,63 @@ std::string DownloadFilenameError(std::string_view filename) {
   return "filename must not contain illegal characters";
 }
 
+// Firefox's schema refuses an unknown permission, or an origin that isn't a
+// match pattern, before the call: the text for the first entry of
+// `details`' list `key` that Chromium's `error` names with `prefix` before it.
+std::optional<std::string> PermissionTypeError(std::string_view function_name,
+                                               const base::DictValue& details,
+                                               std::string_view key,
+                                               std::string_view prefix,
+                                               std::string_view suffix,
+                                               std::string_view error) {
+  const base::ListValue* list = details.FindList(key);
+  if (!list) {
+    return std::nullopt;
+  }
+  for (size_t i = 0; i < list->size(); ++i) {
+    const std::string* value = (*list)[i].GetIfString();
+    if (value &&
+        base::StartsWith(error, base::StrCat({prefix, *value, suffix}))) {
+      return base::StrCat(
+          {"Type error for parameter permissions (Error processing ", key, ".",
+           base::NumberToString(i), ": Invalid enumeration value ",
+           base::WriteJson((*list)[i]).value_or(std::string()), ") for ",
+           function_name, "."});
+    }
+  }
+  return std::nullopt;
+}
+
+// Firefox's text for the `error` of a management function, or null.
+std::optional<std::string> ManagementError(std::string_view function_name,
+                                           const base::ListValue* args,
+                                           std::string_view error) {
+  if (std::optional<std::string_view> id =
+          FormatArgument(kNoExtensionError, error)) {
+    return base::StrCat({"No such addon ", *id});
+  }
+  if (function_name == "management.uninstallSelf") {
+    if (error == kUninstallGestureError) {
+      return ErrorUtils::FormatErrorMessage(kFirefoxUserInputError,
+                                            function_name);
+    }
+    if (FormatArgument(kUninstallCanceledError, error)) {
+      return "User cancelled uninstall of extension";
+    }
+    if (FormatArgument(kUserCantModifyError, error)) {
+      return "The add-on cannot be uninstalled";
+    }
+  }
+  // setEnabled(id, false) by an add-on that a policy installed.
+  if (function_name == "management.setEnabled" && args && args->size() == 2 &&
+      (*args)[0].is_string() && (*args)[1] == base::Value(false) &&
+      FormatArgument(kUserCantModifyError, error)) {
+    return base::StrCat({"Cannot disable add-on ", (*args)[0].GetString(),
+                         ": disallowed by enterprise policy"});
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 void SetFirefoxFunctionError(const Extension* extension,
@@ -168,7 +238,23 @@ void SetFirefoxFunctionError(const Extension* extension,
     return;
   }
 
+  if (base::StartsWith(name, "management.")) {
+    error = ManagementError(name, args, error).value_or(error);
+    return;
+  }
+
   const base::DictValue* details = FindDetails(args);
+  if (base::StartsWith(name, "permissions.") && details) {
+    std::optional<std::string> type_error = PermissionTypeError(
+        name, *details, "permissions", "'", kUnknownPermissionSuffix, error);
+    if (!type_error) {
+      type_error = PermissionTypeError(name, *details, "origins",
+                                       kInvalidOriginPrefix, ": ", error);
+    }
+    error = type_error.value_or(error);
+    return;
+  }
+
   if (IsTabsInjection(name) && IsHostPermissionError(*extension, error)) {
     error = MissingHostPermissionError(details);
     return;

@@ -105,6 +105,8 @@
   "extensions/browser/api/cookies/cookies_api.cc#6a1f65c319d0": "Plumbing: passes onChanged's dispatch callback, ForFirefoxAddOns(), which changes the event for Firefox add-ons alone and gives other extensions Chromium's (firefox_cookie_stores.h)",
   "extensions/browser/api/cookies/cookies_api.cc#ddb46c9f458f": "Plumbing: sets onChanged's dispatch callback, ForFirefoxAddOns(), which changes the event for Firefox add-ons alone and gives other extensions Chromium's (firefox_cookie_stores.h)",
   "extensions/browser/api/cookies/cookies_helpers.cc#1ab28274fb7d": "Cookie.firstPartyDomain is marked firefox_only, so other extensions' bindings drop it from results and events (firefox_schema_view.h)",
+  "extensions/browser/api/management/management_api.cc#42d1cbf2b98d": "Passes on that Firefox add-ons don't get onDisabled for an update or a removal (NotForFirefoxAddOns()); Chrome extensions still get every event",
+  "extensions/browser/api/management/management_api.cc#af09029f5ed9": "Remembers which extensions load as they are installed, so that Firefox add-ons don't get onEnabled for them (NotForFirefoxAddOns()); Chrome extensions still get every event",
   "extensions/browser/api/permissions/permissions_api_helpers.cc#b5a3eeca5262": "A DCHECK of what the manifest's parser left in: proxy, for a Firefox add-on alone (firefox_optional_permission.h)",
   "extensions/browser/api/runtime/runtime_api.cc#c2a58f868ed4": "Only a Manifest V3 background page gets here, which only a Firefox add-on has (BackgroundInfo::Parse())",
   "extensions/browser/api/runtime/runtime_api.cc#f3946233b50e": "Registers the prefs of runtime.getBrowserInfo, which only Firefox add-ons' schema has",
