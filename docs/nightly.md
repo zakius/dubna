@@ -65,6 +65,19 @@ After a round's climb, the router starts the next round only when all of these h
 
 All hold: append `round <N>` (2 for the chain's second round) and start its tasks. Other active T3 threads don't hold up a round, but one that measures performance holds up its builds and tests ("While a thread measures performance"). One fails: append `rounds done <why>`. That is final for the chain, so usage that comes back during the release doesn't open the day again.
 
+### A climb until a set time
+
+When the maintainer asks for the climb to run without a break until some time, that time goes in `work/climb-until` (UTC, written as in the log; a second line may give the reason). While the file exists and the rounds aren't paused, the rules below go before "Rounds", and before what the router's and the climb's own prompts say about the deadline, the headroom and the tasks stage:
+
+- Before the file's time, the router starts a climb, and another one after each climb, with its `round <N>` line. It starts no tasks stage. The deadline, for every stage, is 4 hours after the file's time, so that a climb started just before it can land.
+- An update stage that is due goes first, with the release and site stages that belong to it: a retry when its release failed or lacks a platform, and the site after it. A security run stops the climb as always. Then the climb goes on.
+- The usage pace doesn't count, for the climb's batch size either. But a session that hits the 5-hour limit dies without an end line. With that window 75% used or more (`five_hour` in tools/usage_pace.py), the router waits for its reset before starting the next climb, as check 4 waits. The climb looks between steps: at 85% it starts no new step, lands what is done and ends. With the week 88% used or more (`seven_day`), the climb is over: the rest is for security updates and the release.
+- No run begins a new chain while one is open. Instead, any router run that finds no `space` line in the log since the last 18:00 (local time) first checks space and the upstreams, as after a `begin`, and appends the `finding` and `space` lines. The 18:00 run itself often ends at once, since another run is queued behind it.
+- A climb that `died`, `stopped` or was `skipped` is started again. After two of these in a row, or one that ended `nothing`, the climb is over. `stopped security` doesn't count when a `finding` line came after it; without one, the security run died: append its lines as "Security runs" does, delete `work/security-pending`, and go on.
+- When the file's time has passed or the climb is over, delete the file and append `rounds done <why>`. The release and the site follow as usual.
+
+A pause ends it too: delete the file with the `rounds done` line. The performance rule, the reviews and the pull requests hold as always.
+
 ## Security runs
 
 Every Chromium release in our milestone carries security fixes, so an upstream release that the policy takes now (an `update` or `zeroday` finding) doesn't wait for 18:00. A systemd user timer (tools/systemd/) runs tools/security_watch.py at half past every hour. The script runs tools/upstream_status.py and keeps its `update` and `zeroday` lines. A line is new when no `finding` line in the log has it and the script hasn't sent it before (`work/security-sent`). For new lines it posts to the `security` stage's webhook. When nothing is new, no agent runs. A `milestone` finding still waits for 18:00. The policy is unchanged: we take the upstream's release, and bump Chromium ourselves only for a zero-day (rule 3).
