@@ -56,9 +56,10 @@ bool HasAllUrls(const PermissionsData& permissions) {
                              &URLPattern::match_all_urls);
 }
 
-// Deletes from `object`, the namespace `api_name`, the functions that the
-// context's add-on lost the permission for. A namespace that went as a whole
-// keeps them, as in Chromium, and they throw when called.
+// Deletes from `object`, the namespace `api_name`, the functions and objects,
+// such as dns.dohSettings, that the context's add-on lost the permission for. A
+// namespace that went as a whole keeps them, as in Chromium, and they throw
+// when called.
 void DeleteUnavailable(ScriptContext& script_context,
                        v8::Local<v8::Context> context,
                        const std::string& api_name,
@@ -72,7 +73,7 @@ void DeleteUnavailable(ScriptContext& script_context,
     v8::Local<v8::Value> name;
     v8::Local<v8::Value> member;
     if (!names->Get(context, i).ToLocal(&name) || !name->IsString() ||
-        !object->Get(context, name).ToLocal(&member) || !member->IsFunction()) {
+        !object->Get(context, name).ToLocal(&member) || !member->IsObject()) {
       continue;
     }
     std::string feature = base::StrCat(

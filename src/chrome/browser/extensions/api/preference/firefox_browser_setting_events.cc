@@ -12,6 +12,7 @@
 #include "base/strings/strcat.h"
 #include "base/task/single_thread_task_runner.h"
 #include "chrome/browser/extensions/api/preference/firefox_browser_settings.h"
+#include "chrome/browser/extensions/api/preference/firefox_doh_settings.h"
 #include "chrome/browser/extensions/extension_url_overrides.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/pref_names.h"
@@ -52,6 +53,7 @@ constexpr std::string_view kSettings[] = {
     "browserSettings.webNotificationsDisabled",
     "browserSettings.zoomFullPage",
     "browserSettings.zoomSiteSpecific",
+    kFirefoxDohSettingsKey,
     "privacy.network.peerConnectionEnabled",
     "privacy.websites.cookieConfig",
 };
@@ -96,6 +98,11 @@ FirefoxBrowserSettingEvents::FirefoxBrowserSettingEvents(Profile* profile)
 }
 
 FirefoxBrowserSettingEvents::~FirefoxBrowserSettingEvents() = default;
+
+// static
+base::span<const std::string_view> FirefoxBrowserSettingEvents::Keys() {
+  return kSettings;
+}
 
 // static
 std::vector<std::string> FirefoxBrowserSettingEvents::EventNames() {

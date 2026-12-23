@@ -55,6 +55,11 @@ void RegisterFirefoxStoredSettings(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(PrefName(kColorScheme), kColorSchemes[0]);
   registry->RegisterStringPref(kFirefoxCookieBehavior, std::string());
   registry->RegisterBooleanPref(kFirefoxPeerConnectionEnabled, true);
+  registry->RegisterDictionaryPref(kFirefoxDohSettings);
+}
+
+void RegisterFirefoxSettingsLocalState(PrefRegistrySimple* registry) {
+  registry->RegisterDictionaryPref(kFirefoxDohState);
 }
 
 std::string FirefoxStoredSettingPref(std::string_view name) {

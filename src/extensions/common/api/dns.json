@@ -10,7 +10,14 @@
   {
     "namespace": "dns",
     "description": "Use the <code>chrome.dns</code> API for dns resolution.",
-    "properties": {},
+    "properties": {
+      "dohSettings": {
+        "$ref": "types.ChromeSetting",
+        "value": ["dns.dohSettings", {"type": "any"}],
+        "firefox_only": true,
+        "description": "Firefox's DNS over HTTPS settings, a DoHConfig (firefox_doh_settings.h). The browser process checks the value, since Firefox's errors name what is wrong with it."
+      }
+    },
     "types": [
       {
         "id": "ResolveFlag",

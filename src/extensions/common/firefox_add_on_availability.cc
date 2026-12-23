@@ -23,6 +23,7 @@ constexpr auto kFeatures = std::to_array<std::string_view>({
     "contentScripts",
     "contextMenus.overrideContext",
     "contextualIdentities",
+    "dns.dohSettings",
     "find",
     "menus",
     "menus.overrideContext",

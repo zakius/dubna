@@ -29,10 +29,20 @@ namespace extensions {
 // (firefox_browser_settings.h).
 void RegisterFirefoxStoredSettings(PrefRegistrySimple* registry);
 
+// The same for the browser's Local State.
+void RegisterFirefoxSettingsLocalState(PrefRegistrySimple* registry);
+
 // The add-on's cookieConfig behavior where this browser's cookie settings are
 // stricter than it (firefox_cookie_config.h); empty for the others.
 inline constexpr char kFirefoxCookieBehavior[] =
     "firefox_add_ons.privacy.cookie_behavior";
+
+// An add-on's dns.dohSettings, Firefox's DoHConfig, in its profile; and in
+// Local State, whose value is the browser's now, and the user's own
+// (firefox_doh_settings.h).
+inline constexpr char kFirefoxDohSettings[] =
+    "firefox_add_ons.dns.doh_settings";
+inline constexpr char kFirefoxDohState[] = "firefox_add_ons.dns.doh_state";
 
 // The pref of the setting, by its name without "browserSettings."; empty for a
 // setting that isn't one of these.

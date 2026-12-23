@@ -1606,7 +1606,7 @@
    return RespondNow(WithArguments(std::move(result)));
 --- a/chrome/browser/extensions/api/preference/BUILD.gn
 +++ b/chrome/browser/extensions/api/preference/BUILD.gn
-@@ -10,12 +10,21 @@ assert(enable_extensions_core,
+@@ -10,14 +10,30 @@ assert(enable_extensions_core,
  
  source_set("preference") {
    sources = [
@@ -1616,6 +1616,10 @@
 +    "firefox_browser_settings.h",
 +    "firefox_cookie_config.cc",
 +    "firefox_cookie_config.h",
++    "firefox_doh_settings.cc",
++    "firefox_doh_settings.h",
++    "firefox_setting_permissions.cc",
++    "firefox_setting_permissions.h",
 +    "firefox_setting_scope.cc",
 +    "firefox_setting_scope.h",
      "preference_api.cc",
@@ -1624,10 +1628,24 @@
  
    deps = [
      "//base",
++    "//chrome/browser:browser_process",
 +    "//chrome/browser/content_settings:content_settings_factory",
      "//chrome/browser/extensions",
++    "//chrome/browser/net",
      "//chrome/browser/profiles",
++    "//chrome/browser/profiles:profile_util",
      "//components/autofill/core/common",
+     "//components/prefs",
+     "//components/privacy_sandbox:features",
+@@ -25,6 +41,8 @@ source_set("preference") {
+     "//extensions/browser/api/content_settings",
+     "//extensions/common",
+     "//extensions/common/api",
++    "//net",
+     "//skia",
++    "//url",
+   ]
+ }
 --- a/chrome/browser/extensions/api/preference/network_prediction_transformer.cc
 +++ b/chrome/browser/extensions/api/preference/network_prediction_transformer.cc
 @@ -25,8 +25,9 @@ std::optional<base::Value> NetworkPredictionTransformer::ExtensionToBrowserPref(
@@ -1643,18 +1661,27 @@
        static_cast<int>(prefetch::NetworkPredictionOptions::kDisabled));
 --- a/chrome/browser/extensions/api/preference/preference_api.cc
 +++ b/chrome/browser/extensions/api/preference/preference_api.cc
-@@ -19,6 +19,10 @@
+@@ -19,6 +19,12 @@
  #include "base/notreached.h"
  #include "base/values.h"
  #include "build/build_config.h"
 +#include "chrome/browser/extensions/api/preference/firefox_browser_setting_events.h"
 +#include "chrome/browser/extensions/api/preference/firefox_browser_settings.h"
++#include "chrome/browser/extensions/api/preference/firefox_doh_settings.h"
 +#include "chrome/browser/extensions/api/preference/firefox_proxy_transformer.h"
++#include "chrome/browser/extensions/api/preference/firefox_setting_permissions.h"
 +#include "chrome/browser/extensions/api/preference/firefox_setting_scope.h"
  #include "chrome/browser/extensions/extension_service.h"
  #include "chrome/browser/extensions/pref_mapping.h"
  #include "chrome/browser/extensions/preference/preference_helpers.h"
-@@ -41,9 +45,11 @@
+@@ -35,15 +41,18 @@
+ #include "extensions/browser/extension_prefs_helper.h"
+ #include "extensions/browser/extension_system_provider.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/permissions_manager.h"
+ #include "extensions/browser/pref_names.h"
+ #include "extensions/browser/pref_transformer_interface.h"
+ #include "extensions/common/api/types.h"
  #include "extensions/common/constants.h"
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension_id.h"
@@ -1666,7 +1693,7 @@
  #include "third_party/blink/public/mojom/devtools/inspector_issue.mojom.h"
  
  using extensions::mojom::APIPermissionID;
-@@ -77,7 +83,8 @@ bool StringToScope(const std::string& s, ChromeSettingScope& scope) {
+@@ -77,7 +86,8 @@ bool StringToScope(const std::string& s, ChromeSettingScope& scope) {
  }  // namespace
  
  PreferenceEventRouter::PreferenceEventRouter(Profile* profile)
@@ -1676,7 +1703,7 @@
    registrar_.Init(profile_->GetPrefs());
    for (const auto& pref : PrefMapping::GetMappings()) {
      registrar_.Add(
-@@ -191,6 +198,11 @@ PreferenceAPI::PreferenceAPI(content::BrowserContext* context)
+@@ -191,12 +201,25 @@ PreferenceAPI::PreferenceAPI(content::BrowserContext* context)
      CHECK(rv, base::NotFatalUntil::M161);
      EventRouter::Get(profile_)->RegisterObserver(this, event_name);
    }
@@ -1685,10 +1712,33 @@
 +       FirefoxBrowserSettingEvents::EventNames()) {
 +    EventRouter::Get(profile_)->RegisterObserver(this, event_name);
 +  }
++  firefox_setting_permissions_ =
++      std::make_unique<FirefoxSettingPermissions>(*profile_);
++#if !BUILDFLAG(IS_ANDROID)
++  firefox_doh_settings_ = std::make_unique<FirefoxDohSettings>(*profile_);
++#endif
    content_settings_store()->AddObserver(this);
  }
  
-@@ -277,11 +289,46 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
+ PreferenceAPI::~PreferenceAPI() = default;
+ 
+ void PreferenceAPI::Shutdown() {
++  // Firefox add-ons (dubna).
++  firefox_setting_permissions_.reset();
++  firefox_doh_settings_.reset();
+   EventRouter::Get(profile_)->UnregisterObserver(this);
+   if (!ExtensionPrefs::Get(profile_)->extensions_disabled()) {
+     ClearIncognitoSessionOnlyContentSettings();
+@@ -263,6 +286,8 @@ BrowserContextKeyedAPIFactory<PreferenceAPI>::DeclareFactoryDependencies() {
+   DependsOn(ExtensionPrefsFactory::GetInstance());
+   DependsOn(ExtensionPrefValueMapFactory::GetInstance());
+   DependsOn(ExtensionsBrowserClient::Get()->GetExtensionSystemFactory());
++  // Firefox add-ons (dubna): firefox_setting_permissions.h.
++  DependsOn(PermissionsManager::GetFactory());
+ }
+ 
+ PreferenceFunction::~PreferenceFunction() = default;
+@@ -277,11 +302,46 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
    const std::string& pref_key = args()[0].GetString();
    const base::Value& details = args()[1];
  
@@ -1735,7 +1785,7 @@
    // Check incognito access.
    if (incognito) {
      // Extensions are only allowed to modify incognito preferences if they are
-@@ -318,6 +365,9 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
+@@ -318,6 +378,9 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
    std::string level_of_control =
        extensions::preference_helpers::GetLevelOfControl(
            profile, extension_id(), browser_pref, incognito);
@@ -1745,7 +1795,7 @@
  
    base::DictValue result;
    ProduceGetResult(&result, pref->GetValue(), level_of_control, browser_pref,
-@@ -334,6 +384,9 @@ void GetPreferenceFunction::ProduceGetResult(
+@@ -334,6 +397,9 @@ void GetPreferenceFunction::ProduceGetResult(
      bool incognito) {
    PrefTransformerInterface* transformer =
        PrefMapping::GetInstance()->FindTransformerForBrowserPref(browser_pref);
@@ -1755,7 +1805,7 @@
    std::optional<base::Value> transformed_value =
        transformer->BrowserToExtensionPref(*pref_value, incognito);
    if (!transformed_value) {
-@@ -367,6 +420,30 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -367,6 +433,30 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    const base::Value* value = details.Find(kValue);
    EXTENSION_FUNCTION_VALIDATE(value);
  
@@ -1786,7 +1836,7 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
-@@ -425,6 +502,14 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -425,6 +515,14 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    PrefTransformerInterface* transformer =
        PrefMapping::GetInstance()->FindTransformerForBrowserPref(browser_pref);
    CHECK(transformer);
@@ -1801,7 +1851,7 @@
    if (!transformer->IsExtensionModifiable(profile)) {
      return RespondNow(Error(kNotControllableErrorMessage, pref_key));
    }
-@@ -463,6 +548,12 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -463,6 +561,12 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    prefs_helper->SetExtensionControlledPref(extension_id(), browser_pref, scope,
                                             browser_pref_value->Clone());
  
@@ -1814,7 +1864,7 @@
    return RespondNow(NoArguments());
  }
  
-@@ -476,6 +567,26 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
+@@ -476,6 +580,26 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
    std::string pref_key = args()[0].GetString();
    const base::DictValue& details = args()[1].GetDict();
  
@@ -1841,7 +1891,7 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
-@@ -506,6 +617,21 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
+@@ -506,6 +630,21 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
  
    auto* prefs_helper = ExtensionPrefsHelper::Get(browser_context());
  
@@ -1865,17 +1915,19 @@
  
 --- a/chrome/browser/extensions/api/preference/preference_api.h
 +++ b/chrome/browser/extensions/api/preference/preference_api.h
-@@ -31,6 +31,9 @@ class Value;
+@@ -31,6 +31,11 @@ class Value;
  
  namespace extensions {
  
 +// Firefox add-ons (dubna): browserSettings' and privacy's onChange.
 +class FirefoxBrowserSettingEvents;
++class FirefoxDohSettings;
++class FirefoxSettingPermissions;
 +
  class PreferenceEventRouter : public ProfileObserver {
   public:
    explicit PreferenceEventRouter(Profile* profile);
-@@ -52,6 +55,7 @@ class PreferenceEventRouter : public ProfileObserver {
+@@ -52,6 +57,7 @@ class PreferenceEventRouter : public ProfileObserver {
  
    PrefChangeRegistrar registrar_;
    std::unique_ptr<PrefChangeRegistrar> incognito_registrar_;
@@ -1883,6 +1935,18 @@
  
    // Weak, owns us (transitively via ExtensionService).
    raw_ptr<Profile> profile_;
+@@ -108,6 +114,11 @@ class PreferenceAPI : public BrowserContextKeyedAPI,
+   static const bool kServiceIsNULLWhileTesting = true;
+   static const bool kServiceRedirectedInIncognito = true;
+ 
++  // Firefox add-ons (dubna): settings go with their permission, and
++  // dns.dohSettings is the browser's secure DNS.
++  std::unique_ptr<FirefoxSettingPermissions> firefox_setting_permissions_;
++  std::unique_ptr<FirefoxDohSettings> firefox_doh_settings_;
++
+   // Created lazily upon OnListenerAdded.
+   std::unique_ptr<PreferenceEventRouter> preference_event_router_;
+ };
 --- a/chrome/browser/extensions/api/search/BUILD.gn
 +++ b/chrome/browser/extensions/api/search/BUILD.gn
 @@ -8,6 +8,8 @@ assert(enable_extensions_core)
@@ -4460,7 +4524,16 @@
  #include "chrome/browser/extensions/commands/command_service.h"
  #include "chrome/browser/extensions/component_loader_prefs.h"
  #include "chrome/browser/extensions/extension_url_overrides.h"
-@@ -2304,6 +2306,9 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+@@ -1919,6 +1921,8 @@ void RegisterLocalState(PrefRegistrySimple* registry) {
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   extensions::ExtensionPrefs::RegisterLocalStatePrefs(registry);
+   extensions::component_loader_prefs::RegisterPrefs(registry);
++  // Firefox add-ons (dubna): dns.dohSettings.
++  extensions::RegisterFirefoxSettingsLocalState(registry);
+ #endif
+ 
+ #if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
+@@ -2304,6 +2308,9 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
    // Register[Profile]Prefs() name.
    extensions::RegisterSettingsOverriddenUiPrefs(registry);
    ExtensionSettingsOverriddenDialog::RegisterProfilePrefs(registry);
@@ -9252,6 +9325,19 @@
 +#include "extensions/browser/api/i18n/firefox_i18n_api.h"  // IWYU pragma: export
 +
  #endif  // EXTENSIONS_BROWSER_API_I18N_I18N_API_H_
+--- a/extensions/browser/api/permissions/permissions_api_helpers.cc
++++ b/extensions/browser/api/permissions/permissions_api_helpers.cc
+@@ -127,7 +127,9 @@ bool UnpackAPIPermissions(const std::vector<std::string>& permissions_input,
+     // Permissions that don't support being optional are filtered out during
+     // manifest parsing, so between that and filtering out APIs that aren't in
+     // the optional set, all of these should support being optional.
+-    DCHECK(api_permission->info()->supports_optional());
++    // Firefox add-ons (dubna): proxy can be (firefox_optional_permission.h).
++    DCHECK(api_permission->info()->supports_optional() ||
++           api_permission->id() == mojom::APIPermissionID::kProxy);
+ 
+     result->optional_apis.insert(api_permission->Clone());
+   }
 --- a/extensions/browser/api/runtime/BUILD.gn
 +++ b/extensions/browser/api/runtime/BUILD.gn
 @@ -9,6 +9,8 @@ assert(enable_extensions_core,
@@ -10745,7 +10831,7 @@
      "mojom/frame.mojom",
      "mojom/host_id.mojom",
      "mojom/injection_type.mojom",
-@@ -402,6 +405,48 @@ static_library("common") {
+@@ -402,6 +405,50 @@ static_library("common") {
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -10774,6 +10860,8 @@
 +    "firefox_manifest_warnings.h",
 +    "firefox_menus_permission.cc",
 +    "firefox_menus_permission.h",
++    "firefox_optional_permission.cc",
++    "firefox_optional_permission.h",
 +    "firefox_page_action.cc",
 +    "firefox_page_action.h",
 +    "firefox_sidebar_icons.cc",
@@ -10809,7 +10897,20 @@
    deps = [
 --- a/extensions/common/api/_api_features.json
 +++ b/extensions/common/api/_api_features.json
-@@ -695,15 +695,22 @@
+@@ -199,6 +199,12 @@
+     "dependencies": ["permission:dns"],
+     "contexts": ["privileged_extension"]
+   },
++  // Firefox add-ons (dubna): Firefox's DNS over HTTPS settings.
++  "dns.dohSettings": {
++    "requires_delegated_availability_check": true,
++    "dependencies": ["permission:dns", "permission:proxy"],
++    "contexts": ["privileged_extension"]
++  },
+   "dom": {
+     "channel": "stable",
+     "contexts": ["privileged_extension", "content_script"]
+@@ -695,15 +701,22 @@
        "chrome-untrusted://terminal/html/terminal_ssh.html*"
      ]
    }],
@@ -10835,7 +10936,7 @@
      "contexts": [
        "privileged_extension",
        "offscreen_extension",
-@@ -712,6 +719,27 @@
+@@ -712,6 +725,27 @@
      ],
      "disallow_for_service_workers": true,
      "feature_flag": "ApiRuntimeGetDocumentId"
@@ -10863,7 +10964,7 @@
    },
    "runtime.getURL": {
      "contexts": [
-@@ -810,14 +838,29 @@
+@@ -810,14 +844,29 @@
        "chrome-untrusted://terminal/*"
      ]
    }],
@@ -10898,7 +10999,7 @@
    "scripting.globalParams": {
      "channel": "trunk",
      "dependencies": ["permission:scripting"],
-@@ -881,9 +924,15 @@
+@@ -881,9 +930,15 @@
        "content_script"
      ]
    },
@@ -10916,7 +11017,7 @@
    "system.cpu": {
      "dependencies": ["permission:system.cpu"],
      "contexts": ["privileged_extension"]
-@@ -976,6 +1025,11 @@
+@@ -976,6 +1031,11 @@
      "dependencies": ["permission:webRequest"],
      "contexts": ["privileged_extension"]
    },
@@ -12005,15 +12106,16 @@
      *error = ErrorUtils::FormatErrorMessageUTF16(errors::kInvalidHomepageURL,
 --- a/extensions/common/manifest_handlers/permissions_parser.cc
 +++ b/extensions/common/manifest_handlers/permissions_parser.cc
-@@ -19,6 +19,7 @@
+@@ -19,6 +19,8 @@
  #include "extensions/common/extensions_client.h"
  #include "extensions/common/features/feature.h"
  #include "extensions/common/features/feature_provider.h"
 +#include "extensions/common/firefox_host_permissions.h"
++#include "extensions/common/firefox_optional_permission.h"
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handler.h"
-@@ -190,6 +191,12 @@ void ParseHostPermissions(Extension* extension,
+@@ -190,6 +192,12 @@ void ParseHostPermissions(Extension* extension,
        continue;
      }
  
@@ -12026,7 +12128,7 @@
      // It's probably an unknown API permission. Do not throw an error so
      // extensions can retain backwards compatibility (http://crbug.com/42742).
      extension->AddInstallWarning(
-@@ -285,6 +292,12 @@ bool ParseHelper(Extension* extension,
+@@ -285,6 +293,12 @@ bool ParseHelper(Extension* extension,
      ParseHostPermissions(extension, key, host_data, *api_permissions,
                           host_permissions);
    } else {
@@ -12039,6 +12141,17 @@
      // Iterate through unhandled permissions (in |host_data|) and add an install
      // warning for each.
      for (const auto& permission_str : host_data) {
+@@ -308,6 +322,10 @@ void RemoveNonAllowedOptionalPermissions(
+     if (api_permission->info()->supports_optional()) {
+       continue;
+     }
++    // Firefox add-ons (dubna): proxy can be optional.
++    if (IsOptionalForFirefoxAddOn(*extension, api_permission->id())) {
++      continue;
++    }
+     // A permission that doesn't support being optional was listed in optional
+     // permissions. Add a warning, and slate it for removal from the set.
+     install_warnings.emplace_back(
 --- a/extensions/common/message_bundle.cc
 +++ b/extensions/common/message_bundle.cc
 @@ -17,6 +17,7 @@

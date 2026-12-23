@@ -7,8 +7,10 @@
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "base/containers/span.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
@@ -28,6 +30,9 @@ class FirefoxBrowserSettingEvents {
   FirefoxBrowserSettingEvents& operator=(const FirefoxBrowserSettingEvents&) =
       delete;
   ~FirefoxBrowserSettingEvents();
+
+  // The keys of the settings (firefox_browser_settings.h) that change.
+  static base::span<const std::string_view> Keys();
 
   // The names of the events, for EventRouter::RegisterObserver().
   static std::vector<std::string> EventNames();

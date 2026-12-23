@@ -12,6 +12,7 @@
 #include "chrome/browser/accessibility/page_colors_controller.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/extensions/api/preference/firefox_cookie_config.h"
+#include "chrome/browser/extensions/api/preference/firefox_doh_settings.h"
 #include "chrome/browser/extensions/api/preference/firefox_setting_error.h"
 #include "chrome/browser/extensions/api/preference/firefox_stored_settings.h"
 #include "chrome/browser/extensions/extension_url_overrides.h"
@@ -136,6 +137,9 @@ std::string HttpsOnlyMode(const PrefService& prefs) {
 std::optional<base::Value> CurrentValue(Profile& profile,
                                         std::string_view name) {
   const PrefService& prefs = *profile.GetPrefs();
+  if (name == kFirefoxDohSettingsKey) {
+    return base::Value(CurrentFirefoxDohSettings(profile));
+  }
   if (const std::string stored = FirefoxStoredSettingPref(name);
       !stored.empty()) {
     return prefs.GetValue(stored).Clone();
@@ -305,8 +309,11 @@ std::vector<base::Value> PrefValues(const PrefService& prefs,
   return values;
 }
 
-// The setting's name, its key without its prefix.
+// The setting's name, its key without its prefix; dns.dohSettings has none.
 std::string_view SettingName(std::string_view key) {
+  if (key == kFirefoxDohSettingsKey) {
+    return key;
+  }
   return key.substr(key.starts_with(kPrefix) ? kPrefix.size()
                                              : kPrivacyPrefix.size());
 }
@@ -318,6 +325,9 @@ std::optional<std::string> AccessError(std::string_view name) {
     return "tlsVersionRestriction can be set by privileged extensions only.";
   }
 #if BUILDFLAG(IS_ANDROID)
+  if (name == kFirefoxDohSettingsKey) {
+    return "dns.dohSettings is not supported on android.";
+  }
   if (name == "closeTabsByDoubleClick") {
     return "android is not a supported platform for the closeTabsByDoubleClick "
            "setting.";
@@ -337,10 +347,14 @@ bool IsFirefoxBrowserSetting(std::string_view key) {
     return false;
   }
 #endif
-  return key.starts_with(kPrefix) || key.starts_with(kPrivacyPrefix);
+  return key.starts_with(kPrefix) || key.starts_with(kPrivacyPrefix) ||
+         key == kFirefoxDohSettingsKey;
 }
 
 mojom::APIPermissionID FirefoxSettingPermission(std::string_view key) {
+  if (key == kFirefoxDohSettingsKey) {
+    return mojom::APIPermissionID::kProxy;
+  }
   if (key.starts_with(kPrivacyPrefix)) {
     return mojom::APIPermissionID::kPrivacy;
   }
@@ -366,6 +380,9 @@ base::expected<base::DictValue, std::string> GetFirefoxBrowserSetting(
     level = preference_helpers::GetLevelOfControl(
         &profile, extension_id, prefs.front(), /*incognito=*/false);
   }
+  if (key == kFirefoxDohSettingsKey) {
+    level = FirefoxDohLevelOfControl(profile, std::move(level));
+  }
   return base::DictValue()
       .Set("value", std::move(*value))
       .Set("levelOfControl", level);
@@ -385,8 +402,17 @@ base::expected<bool, std::string> SetFirefoxBrowserSetting(
   if (prefs.empty()) {
     return false;
   }
-  std::vector<base::Value> values =
-      PrefValues(*profile.GetPrefs(), name, value);
+  std::vector<base::Value> values;
+  if (key == kFirefoxDohSettingsKey) {
+    base::expected<base::DictValue, std::string> config =
+        FirefoxDohConfig(profile, extension_id, value);
+    if (!config.has_value()) {
+      return base::unexpected(std::move(config.error()));
+    }
+    values.emplace_back(std::move(*config));
+  } else {
+    values = PrefValues(*profile.GetPrefs(), name, value);
+  }
   if (values.empty()) {
     return base::unexpected(FirefoxInvalidValueError(&value, name));
   }
@@ -396,7 +422,12 @@ base::expected<bool, std::string> SetFirefoxBrowserSetting(
         extension_id, prefs[i], api::types::ChromeSettingScope::kRegular,
         std::move(values[i]));
   }
-  return AddOnControlsPref(profile, extension_id, prefs.front());
+  const bool controlled =
+      AddOnControlsPref(profile, extension_id, prefs.front());
+  if (key == kFirefoxDohSettingsKey && controlled) {
+    ApplyFirefoxDohSettings(profile);
+  }
+  return controlled;
 }
 
 base::expected<bool, std::string> ClearFirefoxBrowserSetting(
@@ -429,6 +460,11 @@ std::optional<std::string> FirefoxBrowserSettingWarning(
     return "'nonPersistentCookies' has been deprecated and it has no effect "
            "anymore.";
   }
+  if (key == kFirefoxDohSettingsKey && value.is_dict() &&
+      value.GetDict().contains("excludedDomains")) {
+    return "'excludedDomains' of dns.dohSettings has no effect in this "
+           "browser.";
+  }
   return std::nullopt;
 }
 
@@ -436,7 +472,9 @@ std::vector<std::string> FirefoxBrowserSettingPrefs(const PrefService& prefs,
                                                     std::string_view key) {
   const std::string_view name = SettingName(key);
   std::vector<std::string> names;
-  if (name == "imageAnimationBehavior") {
+  if (name == kFirefoxDohSettingsKey) {
+    names = {kFirefoxDohSettings};
+  } else if (name == "imageAnimationBehavior") {
     names = {prefs::kAnimationPolicy};
   } else if (name == "newTabPosition") {
     names = {kNewTabNextToActive, kTabLinkPosition};
