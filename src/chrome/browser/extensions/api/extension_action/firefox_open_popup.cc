@@ -16,6 +16,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/tab_list/tab_list_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "components/tabs/public/tab_interface.h"
 #include "extensions/browser/extension_action.h"
 #include "extensions/browser/extension_action_manager.h"
@@ -52,6 +53,13 @@ views::Widget::Widgets WidgetsOf(BrowserWindowInterface& window) {
 // Whether the user is in `window`. An open bubble takes the focus from its
 // window here; Firefox's panels don't.
 bool IsFocused(BrowserWindowInterface& window) {
+#if !BUILDFLAG(IS_ANDROID)
+  // On X11, a window stays active until the server says that it lost the focus,
+  // which is after windows.onFocusChanged has named the window that took it.
+  if (GetLastActiveBrowserWindowInterfaceWithAnyProfile() != &window) {
+    return false;
+  }
+#endif  // !BUILDFLAG(IS_ANDROID)
   if (window.GetWindow()->IsActive()) {
     return true;
   }
