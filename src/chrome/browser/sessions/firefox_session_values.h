@@ -28,6 +28,10 @@ namespace firefox_session_values {
 
 using ExtraData = std::map<std::string, std::string>;
 
+// The longest key of an add-on's value, which is part of what the session saves
+// for it.
+inline constexpr size_t kMaxKeySize = 16 * 1024;
+
 // An add-on's value as JSON, or empty for none.
 std::string GetTabValue(const content::WebContents& tab,
                         std::string_view extension_id,

@@ -23,8 +23,10 @@ namespace firefox_session_values {
 
 namespace {
 
-// Room for the add-on's key beside the value in an entry of less than 64 KB.
-constexpr size_t kPartSize = 48 * 1024;
+// The most that an entry holds, its name included. The session's file takes
+// less than 64 KB, and gives up what follows a longer entry when it is read.
+constexpr size_t kEntrySize = 60 * 1024;
+static_assert(kMaxKeySize < kEntrySize / 2);
 
 // JSON by "<extension ID>:<the add-on's key>".
 using Values = std::map<std::string, std::string>;
@@ -97,8 +99,9 @@ std::string PartKey(size_t part, std::string_view name) {
 void AddParts(const std::string& name,
               const std::string& json,
               ExtraData& extra_data) {
-  for (size_t part = 0; part * kPartSize < json.size(); ++part) {
-    extra_data[PartKey(part, name)] = json.substr(part * kPartSize, kPartSize);
+  const size_t part_size = kEntrySize - name.size();
+  for (size_t part = 0; part * part_size < json.size(); ++part) {
+    extra_data[PartKey(part, name)] = json.substr(part * part_size, part_size);
   }
 }
 

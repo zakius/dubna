@@ -29,6 +29,8 @@ namespace extensions {
 
 namespace {
 
+constexpr char kKeyTooLongError[] = "The key is too long.";
+
 // Null, with `error`, if the add-on can't see the tab.
 content::WebContents* FindTab(const ExtensionFunction& function,
                               int tab_id,
@@ -102,6 +104,9 @@ ExtensionFunction::ResponseAction SessionsSetTabValueFunction::Run() {
       api::sessions::SetTabValue::Params::Create(args());
   EXTENSION_FUNCTION_VALIDATE(params);
   EXTENSION_FUNCTION_VALIDATE(params->value.is_string());
+  if (params->key.size() > firefox_session_values::kMaxKeySize) {
+    return RespondNow(Error(kKeyTooLongError));
+  }
   std::string error;
   content::WebContents* tab = FindTab(*this, params->tab_id, error);
   if (!tab) {
@@ -147,6 +152,9 @@ ExtensionFunction::ResponseAction SessionsSetWindowValueFunction::Run() {
       api::sessions::SetWindowValue::Params::Create(args());
   EXTENSION_FUNCTION_VALIDATE(params);
   EXTENSION_FUNCTION_VALIDATE(params->value.is_string());
+  if (params->key.size() > firefox_session_values::kMaxKeySize) {
+    return RespondNow(Error(kKeyTooLongError));
+  }
   std::string error;
   BrowserWindowInterface* window = FindWindow(*this, params->window_id, error);
   if (!window) {
