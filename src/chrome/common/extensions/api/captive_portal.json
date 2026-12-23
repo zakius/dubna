@@ -1,0 +1,81 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+// Firefox add-ons (dubna's webextensions/README.md): Firefox's captivePortal
+// API (chrome/browser/extensions/api/captive_portal). Firefox for Android has
+// its detection turned off.
+[
+  {
+    "namespace": "captivePortal",
+    "description": "Firefox's captivePortal API: whether the network wants the user to sign in first.",
+    "properties": {
+      "canonicalURL": {
+        "$ref": "types.ChromeSetting",
+        "value": ["captivePortal.canonicalURL", {"type": "any"}],
+        "description": "The URL that the browser's checks ask, or an empty string while it makes none. Read-only."
+      }
+    },
+    "types": [
+      {
+        "id": "State",
+        "type": "string",
+        "enum": ["unknown", "not_captive", "unlocked_portal", "locked_portal"]
+      },
+      {
+        "id": "ConnectivityStatus",
+        "type": "string",
+        "enum": ["captive", "clear"]
+      }
+    ],
+    "functions": [
+      {
+        "name": "getState",
+        "type": "function",
+        "description": "The state that the browser's last check found, or \"unknown\".",
+        "parameters": [],
+        "returns_async": {
+          "name": "callback",
+          "optional": true,
+          "parameters": [{"name": "state", "$ref": "State"}]
+        }
+      },
+      {
+        "name": "getLastChecked",
+        "type": "function",
+        "description": "The time in milliseconds since the last check.",
+        "parameters": [],
+        "returns_async": {
+          "name": "callback",
+          "optional": true,
+          "parameters": [{"name": "lastChecked", "type": "number"}]
+        }
+      }
+    ],
+    "events": [
+      {
+        "name": "onStateChanged",
+        "type": "function",
+        "description": "Fired when the state changes.",
+        "parameters": [
+          {
+            "name": "details",
+            "type": "object",
+            "properties": {"state": {"$ref": "State"}}
+          }
+        ]
+      },
+      {
+        "name": "onConnectivityAvailable",
+        "type": "function",
+        "description": "Fired when a check finds a connection to the internet: \"captive\" if there was a portal before, else \"clear\".",
+        "parameters": [
+          {
+            "name": "details",
+            "type": "object",
+            "properties": {"status": {"$ref": "ConnectivityStatus"}}
+          }
+        ]
+      }
+    ]
+  }
+]

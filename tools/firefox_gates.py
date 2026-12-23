@@ -79,6 +79,7 @@ ALLOWED_CHANGES = {
     },
     'chrome/common/extensions/api/_permission_features.json': {
         'browserSettings': 'the browserSettings namespace is Firefox add-ons\' alone',
+        'captivePortal': 'the captivePortal namespace is Firefox add-ons\' alone',
         'theme': 'the theme namespace is Firefox add-ons\' alone',
         'contextualIdentities': 'the contextualIdentities namespace is Firefox add-ons\' alone',
         'find': 'the find namespace is Firefox add-ons\' alone',

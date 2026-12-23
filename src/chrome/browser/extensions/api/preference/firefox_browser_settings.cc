@@ -31,6 +31,9 @@
 
 #if BUILDFLAG(IS_ANDROID)
 #include "chrome/browser/extensions/api/preference/firefox_home_page.h"
+#else
+#include "chrome/browser/captive_portal/captive_portal_service_factory.h"
+#include "components/captive_portal/content/captive_portal_service.h"
 #endif
 
 namespace extensions {
@@ -201,6 +204,15 @@ std::optional<base::Value> CurrentValue(Profile& profile,
   if (name == "ftpProtocolEnabled") {
     return base::Value(false);
   }
+#if !BUILDFLAG(IS_ANDROID)
+  if (name == kFirefoxCaptivePortalURLKey) {
+    const captive_portal::CaptivePortalService* service =
+        CaptivePortalServiceFactory::GetForProfile(&profile);
+    return base::Value(service && service->enabled()
+                           ? service->test_url().spec()
+                           : std::string());
+  }
+#endif
   if (name == kCookieConfig) {
     return base::Value(FirefoxCookieConfig(profile));
   }
@@ -320,9 +332,10 @@ std::vector<base::Value> PrefValues(const PrefService& prefs,
   return values;
 }
 
-// The setting's name, its key without its prefix; dns.dohSettings has none.
+// The setting's name, its key without its prefix; dns.dohSettings and
+// captivePortal.canonicalURL have none.
 std::string_view SettingName(std::string_view key) {
-  if (key == kFirefoxDohSettingsKey) {
+  if (key == kFirefoxDohSettingsKey || key == kFirefoxCaptivePortalURLKey) {
     return key;
   }
   return key.substr(key.starts_with(kPrefix) ? kPrefix.size()
@@ -359,12 +372,15 @@ bool IsFirefoxBrowserSetting(std::string_view key) {
   }
 #endif
   return key.starts_with(kPrefix) || key.starts_with(kPrivacyPrefix) ||
-         key == kFirefoxDohSettingsKey;
+         key == kFirefoxDohSettingsKey || key == kFirefoxCaptivePortalURLKey;
 }
 
 mojom::APIPermissionID FirefoxSettingPermission(std::string_view key) {
   if (key == kFirefoxDohSettingsKey) {
     return mojom::APIPermissionID::kProxy;
+  }
+  if (key == kFirefoxCaptivePortalURLKey) {
+    return mojom::APIPermissionID::kCaptivePortal;
   }
   if (key.starts_with(kPrivacyPrefix)) {
     return mojom::APIPermissionID::kPrivacy;

@@ -11,6 +11,7 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/strings/strcat.h"
 #include "base/task/single_thread_task_runner.h"
+#include "build/build_config.h"
 #include "chrome/browser/extensions/api/preference/firefox_browser_settings.h"
 #include "chrome/browser/extensions/api/preference/firefox_doh_settings.h"
 #include "chrome/browser/extensions/extension_url_overrides.h"
@@ -21,6 +22,10 @@
 #include "extensions/browser/extension_registry.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/permissions/permissions_data.h"
+
+#if !BUILDFLAG(IS_ANDROID)
+#include "components/helium_services/pref_names.h"
+#endif
 
 namespace extensions {
 
@@ -53,6 +58,9 @@ constexpr std::string_view kSettings[] = {
     "browserSettings.webNotificationsDisabled",
     "browserSettings.zoomFullPage",
     "browserSettings.zoomSiteSpecific",
+#if !BUILDFLAG(IS_ANDROID)
+    kFirefoxCaptivePortalURLKey,
+#endif
     kFirefoxDohSettingsKey,
     "privacy.network.peerConnectionEnabled",
     "privacy.websites.cookieConfig",
@@ -73,6 +81,14 @@ std::vector<std::string> ReadOnlyPrefs(std::string_view key) {
   if (key == kNewTabPage) {
     return {ExtensionUrlOverrides::kExtensionURLOverrides};
   }
+#if !BUILDFLAG(IS_ANDROID)
+  if (key == kFirefoxCaptivePortalURLKey) {
+    // The prefs that CaptivePortalService follows. A change of the server for
+    // the browser's own traffic changes the first.
+    return {prefs::kHeliumSchemaVersion,
+            prefs::kHeliumConnectivityCheckEnabled};
+  }
+#endif
   return {};
 }
 

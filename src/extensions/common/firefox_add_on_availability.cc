@@ -20,6 +20,7 @@ namespace {
 // the flag are the same.
 constexpr auto kFeatures = std::to_array<std::string_view>({
     "browserSettings",
+    "captivePortal",
     "contentScripts",
     "contextMenus.overrideContext",
     "contextualIdentities",

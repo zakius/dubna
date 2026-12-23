@@ -19,6 +19,9 @@ class Profile;
 
 namespace extensions {
 
+inline constexpr std::string_view kFirefoxCaptivePortalURLKey =
+    "captivePortal.canonicalURL";
+
 // Firefox's browserSettings. Each setting is a types.ChromeSetting whose key
 // starts "browserSettings." (browser_settings.json), so its get(), set() and
 // clear() reach the preference functions, which hand such a key to these
@@ -39,11 +42,13 @@ namespace extensions {
 // an add-on that sets one tells its user of a protection that wouldn't be
 // there.
 //
-// dns.dohSettings goes the same way too: firefox_doh_settings.h.
+// dns.dohSettings goes the same way too: firefox_doh_settings.h. So does the
+// read-only captivePortal.canonicalURL (captive_portal_api.h), on desktop.
 bool IsFirefoxBrowserSetting(std::string_view key);
 
-// The permission that the setting needs: proxy for dns.dohSettings, privacy for
-// the privacy settings, browserSettings for the others.
+// The permission that the setting needs: proxy for dns.dohSettings,
+// captivePortal for its canonicalURL, privacy for the privacy settings,
+// browserSettings for the others.
 mojom::APIPermissionID FirefoxSettingPermission(std::string_view key);
 
 // get()'s result, {value, levelOfControl}, for the add-on, with the value as
