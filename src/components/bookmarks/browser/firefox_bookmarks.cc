@@ -7,6 +7,8 @@
 
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/browser/bookmark_node.h"
+#include "components/bookmarks/browser/titled_url_node.h"
+#include "url/gurl.h"
 
 namespace bookmarks {
 
@@ -43,6 +45,11 @@ const BookmarkNode* AddFirefoxMenuFolder(BookmarkModel& model,
       {kFirefoxGuidKey, kFirefoxMenuGuid}};
   return model.AddFolder(&parent, parent.children().size(), kFirefoxMenuTitle,
                          &meta_info);
+}
+
+bool IsFirefoxSeparator(const TitledUrlNode& node) {
+  return node.GetTitledUrlNodeUrl() == kFirefoxSeparatorUrl &&
+         node.GetTitledUrlNodeTitle() == kFirefoxSeparatorTitle;
 }
 
 }  // namespace bookmarks

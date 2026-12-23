@@ -11,8 +11,11 @@
 
 #include "base/functional/bind.h"
 #include "base/i18n/rtl.h"
+#include "base/json/string_escape.h"
 #include "base/no_destructor.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/uuid.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
 #include "chrome/browser/extensions/api/bookmarks_core/firefox_bookmark_ids.h"
@@ -50,6 +53,14 @@ std::optional<std::string_view> FirefoxFolderTitle(
     return std::nullopt;
   }
   return title;
+}
+
+// Whether `info`, a node or onChanged's ChangeInfo, is a separator's.
+bool IsSeparator(const base::DictValue& info) {
+  const std::string* url = info.FindString("url");
+  return url && *url == bookmarks::kFirefoxSeparatorUrl &&
+         *info.FindString("title") ==
+             base::UTF16ToUTF8(bookmarks::kFirefoxSeparatorTitle);
 }
 
 // Turns nodes of the bookmarks API into Firefox's: their type, the fixed
@@ -99,7 +110,12 @@ class FirefoxTree {
   // Changes `node` and its children. Chromium gives a bookmark a URL and a
   // folder none.
   void ConvertNode(base::DictValue& node) {
-    node.Set("type", node.contains("url") ? "bookmark" : "folder");
+    if (IsSeparator(node)) {
+      node.Set("type", "separator");
+      node.Set("title", "");
+    } else {
+      node.Set("type", node.contains("url") ? "bookmark" : "folder");
+    }
     const std::string id = Id(*node.FindString("id"));
     node.Set("id", id);
     if (std::optional<std::string_view> title = FirefoxFolderTitle(id)) {
@@ -211,6 +227,10 @@ bool WillDispatchFirefoxBookmarkEvent(
   base::DictValue& info = args[1].GetDict();
   if (event_name == api::bookmarks::OnCreated::kEventName) {
     tree.ConvertNode(info);
+  } else if (event_name == api::bookmarks::OnChanged::kEventName) {
+    if (IsSeparator(info)) {
+      info.Set("title", "");
+    }
   } else if (event_name == api::bookmarks::OnMoved::kEventName) {
     tree.ConvertMove(info);
   } else if (event_name == api::bookmarks::OnRemoved::kEventName) {
@@ -277,6 +297,7 @@ Event::WillDispatchCallback FirefoxBookmarkEventCallback(
 }
 
 bool ApplyFirefoxBookmarkType(const std::optional<std::string>& type,
+                              std::u16string* title,
                               std::string* url,
                               std::string* error) {
   if (!type) {
@@ -293,8 +314,37 @@ bool ApplyFirefoxBookmarkType(const std::optional<std::string>& type,
     }
     return true;
   }
-  *error = "Error at property 'type': Value must be one of bookmark, folder.";
+  if (*type == "separator") {
+    if (!title->empty()) {
+      *error = bookmarks_errors::kInvalidUrlError;
+      return false;
+    }
+    *title = bookmarks::kFirefoxSeparatorTitle;
+    *url = bookmarks::kFirefoxSeparatorUrl;
+    return true;
+  }
+  *error =
+      "Error at property 'type': Value must be one of bookmark, folder, "
+      "separator.";
   return false;
+}
+
+bool IsFirefoxSeparatorFor(const Extension* extension,
+                           const bookmarks::BookmarkNode& node) {
+  return extension && IsFirefoxAddOn(*extension) &&
+         bookmarks::IsFirefoxSeparator(node);
+}
+
+std::string FirefoxSeparatorUpdateError(const std::optional<std::string>& title,
+                                        const GURL& url) {
+  const bool has_title = title && !title->empty();
+  if (!has_title && url.is_empty()) {
+    return std::string();
+  }
+  return base::StrCat(
+      {"Bookmarks.sys.mjs: update: Invalid value for property '",
+       has_title ? "title" : "url",
+       "': ", base::GetQuotedJSONString(has_title ? *title : url.spec())});
 }
 
 }  // namespace extensions

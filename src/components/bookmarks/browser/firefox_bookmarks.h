@@ -8,6 +8,7 @@ namespace bookmarks {
 
 class BookmarkModel;
 class BookmarkNode;
+class TitledUrlNode;
 
 // The meta info that holds a node's Firefox GUID, written by Firefox Sync. Its
 // name is in the users' bookmark files, so it can't change.
@@ -27,6 +28,18 @@ const BookmarkNode* FindFirefoxMenuFolder(const BookmarkModel& model);
 // Adds the Bookmarks Menu folder at the end of `parent`.
 const BookmarkNode* AddFirefoxMenuFolder(BookmarkModel& model,
                                          const BookmarkNode& parent);
+
+// A separator, which Firefox add-ons make and Chromium doesn't have, is an
+// ordinary bookmark here, with the URL that Firefox's API gives a separator, an
+// empty page, and a line for its title. Both stay with the node when it is
+// moved, copied, exported, synced or read by a browser that doesn't know
+// separators, which shows the line. Both make the separator: a bookmark that
+// the user gave this URL, as a heading, keeps its name, and so does a separator
+// that the user renames.
+inline constexpr char kFirefoxSeparatorUrl[] = "data:";
+inline constexpr char16_t kFirefoxSeparatorTitle[] = u"──────────";
+
+bool IsFirefoxSeparator(const TitledUrlNode& node);
 
 }  // namespace bookmarks
 

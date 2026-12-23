@@ -229,6 +229,9 @@
 # onShown's has (firefox_menu_view_types.h).
 # Bookmark nodes have Firefox's type, and bookmarks.create takes it
 # (firefox_bookmark_nodes.h).
+# A separator that an add-on makes is an ordinary bookmark with a URL and a title
+# of its own, which the bookmark bar and menus show as a line and nothing opens
+# (components/bookmarks/browser/firefox_bookmarks.h).
 # The bookmarks API gives a Firefox add-on Firefox's folder IDs, such as
 # toolbar_____ and unfiled_____, in its nodes and events (firefox_bookmark_ids.h),
 # and Firefox's titles for these folders. Its Bookmarks Menu is an ordinary folder
@@ -821,7 +824,7 @@
      url_string = *details.url;
    }
 +  // Firefox add-ons (dubna): Firefox's type (firefox_bookmark_nodes.h).
-+  if (!ApplyFirefoxBookmarkType(details.type, &url_string, error)) {
++  if (!ApplyFirefoxBookmarkType(details.type, &title, &url_string, error)) {
 +    return nullptr;
 +  }
  
@@ -870,6 +873,22 @@
      return RespondNow(Error(bookmarks_errors::kModifySpecialError));
    }
  
+@@ -809,6 +835,15 @@ ExtensionFunction::ResponseAction BookmarksUpdateFunction::RunOnReady() {
+     return RespondNow(Error(bookmarks_errors::kCannotSetUrlOfFolderError));
+   }
+ 
++  // Firefox add-ons (dubna): a separator keeps its title and URL.
++  if (IsFirefoxSeparatorFor(extension(), *node)) {
++    error = FirefoxSeparatorUpdateError(params->changes.title, url);
++    if (!error.empty()) {
++      return RespondNow(Error(error));
++    }
++    has_title = false;
++  }
++
+   if (has_title) {
+     model->SetTitle(node, title,
+                     bookmarks::metrics::BookmarkEditSource::kExtension);
 --- a/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.cc
 +++ b/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.cc
 @@ -13,6 +13,9 @@
@@ -3490,6 +3509,35 @@
                    input-aria-label="${this.i18n(
                        'editShortcutInputLabel', command.description,
                        item.name)}"
+--- a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
++++ b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
+@@ -47,6 +47,7 @@
+ #include "components/bookmarks/browser/bookmark_model.h"
+ #include "components/bookmarks/browser/bookmark_node.h"
+ #include "components/bookmarks/browser/bookmark_utils.h"
++#include "components/bookmarks/browser/firefox_bookmarks.h"
+ #include "components/policy/core/common/policy_pref_names.h"
+ #include "components/saved_tab_groups/public/saved_tab_group.h"
+ #include "components/saved_tab_groups/public/saved_tab_group_tab.h"
+@@ -264,13 +265,17 @@ std::vector<UrlAndId> GetURLsToOpen(
+     }
+   };
+   for (const BookmarkNode* node : nodes) {
++    // dubna: a separator opens nothing.
++    if (IsFirefoxSeparator(*node)) {
++      continue;
++    }
+     if (node->is_url()) {
+       AddUrlIfLegal(node->url(), node->id());
+     } else {
+       // If the node is not a URL, it is a folder. We want to add those of its
+       // children which are URLs.
+       for (const auto& child : node->children()) {
+-        if (child->is_url()) {
++        if (child->is_url() && !IsFirefoxSeparator(*child)) {
+           AddUrlIfLegal(child->url(), child->id());
+         }
+       }
 --- a/chrome/browser/ui/extensions/BUILD.gn
 +++ b/chrome/browser/ui/extensions/BUILD.gn
 @@ -255,11 +255,15 @@ source_set("impl") {
@@ -3699,6 +3747,62 @@
    // Pin the extension if policy enforces default pinning, OR if no policy is
    // set and default pinning is enabled by feature flag and user preference
    // (excluding enterprise extensions, extensions installed from sync, and
+--- a/chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc
++++ b/chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc
+@@ -78,6 +78,7 @@
+ #include "components/bookmarks/browser/bookmark_model.h"
+ #include "components/bookmarks/browser/bookmark_node.h"
+ #include "components/bookmarks/browser/bookmark_utils.h"
++#include "components/bookmarks/browser/firefox_bookmarks.h"
+ #include "components/bookmarks/common/bookmark_pref_names.h"
+ #include "components/bookmarks/managed/managed_bookmark_service.h"
+ #include "components/browser_apis/ui_controllers/bookmark_bar/bookmark_bar_ui_controller.h"
+@@ -622,6 +623,10 @@ std::u16string BookmarkBarView::CreateToolTipForURLAndTitle(
+     const GURL& url,
+     std::u16string_view title) {
+   std::u16string result;
++  // dubna: a separator has nothing to tell. Its button's title is "│".
++  if (url == bookmarks::kFirefoxSeparatorUrl) {
++    return result;
++  }
+ 
+   // First the title.
+   if (!title.empty()) {
+@@ -1850,6 +1855,13 @@ void BookmarkBarView::ConfigureButton(const BookmarkNode* node,
+     button->SetImageModel(views::Button::STATE_NORMAL, std::move(favicon));
+   }
+ 
++  // dubna: a separator is a line across the bar, without an icon.
++  if (bookmarks::IsFirefoxSeparator(*node)) {
++    button->SetText(u"│");
++    button->SetImageModel(views::Button::STATE_NORMAL, std::nullopt);
++    button->SetImageModel(views::Button::STATE_DISABLED, std::nullopt);
++  }
++
+   button->SetMaxSize(gfx::Size(bookmark_button_util::kMaxButtonWidth, 0));
+ }
+ 
+--- a/chrome/browser/ui/views/bookmarks/bookmark_menu_delegate.cc
++++ b/chrome/browser/ui/views/bookmarks/bookmark_menu_delegate.cc
+@@ -41,6 +41,7 @@
+ #include "components/bookmarks/browser/bookmark_model.h"
+ #include "components/bookmarks/browser/bookmark_node.h"
+ #include "components/bookmarks/browser/bookmark_utils.h"
++#include "components/bookmarks/browser/firefox_bookmarks.h"
+ #include "components/bookmarks/common/bookmark_pref_names.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/profile_metrics/browser_profile_type.h"
+@@ -82,6 +83,10 @@ const int kMaxMenuWidth = 400;
+ 
+ ui::ImageModel GetFaviconForNode(BookmarkModel* model,
+                                  const BookmarkNode* node) {
++  // dubna: a separator is a line, without an icon.
++  if (bookmarks::IsFirefoxSeparator(*node)) {
++    return ui::ImageModel();
++  }
+   const gfx::Image& image = model->GetFavicon(node);
+   if (image.IsEmpty()) {
+     return favicon::GetDefaultFaviconModel();
 --- a/chrome/browser/ui/views/extensions/extensions_menu_button.cc
 +++ b/chrome/browser/ui/views/extensions/extensions_menu_button.cc
 @@ -7,6 +7,7 @@
@@ -4214,7 +4318,7 @@
 +            "firefox_only": true,
 +            "type": "string",
 +            "optional": true,
-+            "description": "Firefox add-ons (dubna): the type of the node to create. A folder has no URL, and a bookmark needs one."
++            "description": "Firefox add-ons (dubna): the type of the node to create. A folder has no URL, a bookmark needs one, and a separator has no title."
            }
          }
        }
@@ -5192,6 +5296,47 @@
    public_deps = [
      "//components/bookmarks/common",
      "//third_party/abseil-cpp:absl",
+--- a/components/bookmarks/browser/bookmark_utils.cc
++++ b/components/bookmarks/browser/bookmark_utils.cc
+@@ -27,6 +27,7 @@
+ #include "components/bookmarks/browser/bookmark_client.h"
+ #include "components/bookmarks/browser/bookmark_model.h"
+ #include "components/bookmarks/browser/bookmark_node.h"
++#include "components/bookmarks/browser/firefox_bookmarks.h"
+ #include "components/bookmarks/browser/scoped_group_bookmark_actions.h"
+ #include "components/bookmarks/common/bookmark_bar_visibility_state.h"
+ #include "components/bookmarks/common/bookmark_pref_names.h"
+@@ -138,7 +139,8 @@ void GetMostRecentEntries(
+   ui::TreeNodeIterator<const BookmarkNode> iterator(model->root_node());
+   while (iterator.has_next()) {
+     const BookmarkNode* node = iterator.Next();
+-    if (node->is_url()) {
++    // dubna: a separator is no recent bookmark, as in Firefox.
++    if (node->is_url() && !IsFirefoxSeparator(*node)) {
+       nodes_set->insert(node);
+       if (nodes_set->size() > limit) {
+         nodes_set->erase(std::next(nodes_set->begin(), limit),
+--- a/components/bookmarks/browser/titled_url_index.cc
++++ b/components/bookmarks/browser/titled_url_index.cc
+@@ -20,6 +20,7 @@
+ #include "base/trace_event/memory_usage_estimator.h"
+ #include "build/build_config.h"
+ #include "components/bookmarks/browser/bookmark_utils.h"
++#include "components/bookmarks/browser/firefox_bookmarks.h"
+ #include "components/bookmarks/browser/titled_url_match.h"
+ #include "components/bookmarks/browser/titled_url_node.h"
+ #include "components/omnibox/common/string_cleaning.h"
+@@ -405,6 +406,10 @@ std::vector<std::u16string> TitledUrlIndex::ExtractQueryWords(
+ std::vector<std::u16string> TitledUrlIndex::ExtractIndexTerms(
+     const TitledUrlNode* node) {
+   std::vector<std::u16string> terms;
++  // dubna: the address bar suggests no separators.
++  if (IsFirefoxSeparator(*node)) {
++    return terms;
++  }
+ 
+   for (const std::u16string& term :
+        ExtractQueryWords(Normalize(node->GetTitledUrlNodeTitle()))) {
 --- a/chrome/renderer/resources/extensions/notifications_custom_bindings.js
 +++ b/chrome/renderer/resources/extensions/notifications_custom_bindings.js
 @@ -7,6 +7,7 @@

@@ -22,8 +22,9 @@ namespace firefox_sync {
 // bookmarks and Mobile bookmarks are Firefox's toolbar, unfiled and mobile
 // roots; its menu root is the Bookmarks Menu folder
 // (components/bookmarks/browser/firefox_bookmarks.h), created in Other
-// bookmarks when the menu has bookmarks. Separators and keywords stay in the
-// Sync store only; see bookmarks.rs for the snapshot and the ops.
+// bookmarks when the menu has bookmarks. Firefox's separators and keywords
+// stay in the Sync store only, and a Firefox add-on's separators in this
+// browser; see bookmarks.rs for the snapshot and the ops.
 class BookmarksAdapter : public SyncAdapter,
                          public bookmarks::BaseBookmarkModelObserver {
  public:
