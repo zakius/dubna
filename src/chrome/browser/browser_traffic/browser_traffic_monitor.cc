@@ -273,6 +273,11 @@ std::vector<Row> ShownRows() {
       continue;
     }
 #endif
+    // Nothing fetches for it yet, and the browsers' settings have no strings
+    // for it (zakius/dubna#28, zakius/oganesson#73).
+    if (row == Row::kFirefoxExtensions) {
+      continue;
+    }
     if (row == Row::kBrowserUpdates &&
         GetBrowserUpdates() != BrowserUpdates::kRow) {
       continue;

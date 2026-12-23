@@ -27,6 +27,8 @@ class PrefService;
 
 namespace browser_traffic {
 
+// tennessine's Java numbers the rows by these values: add new ones at the end,
+// in kAllRows too.
 enum class Row {
   kCertificates,     // CRLSet, the Chrome Root Store, the CT log list
   kDrm,              // Widevine; on Android, MediaDrm provisioning
@@ -35,10 +37,12 @@ enum class Row {
   kDictionaries,     // spellcheck dictionaries
   kBangs,            // the !bang list: only through the server
   kBrowserUpdates,   // the browser's own updates: only direct
+  kFirefoxExtensions,  // Firefox add-ons' updates from AMO: only direct
 };
 inline constexpr Row kAllRows[] = {
-    Row::kCertificates, Row::kDrm,   Row::kExtensions,    Row::kContentBlocker,
-    Row::kDictionaries, Row::kBangs, Row::kBrowserUpdates};
+    Row::kCertificates,   Row::kDrm,          Row::kExtensions,
+    Row::kContentBlocker, Row::kDictionaries, Row::kBangs,
+    Row::kBrowserUpdates, Row::kFirefoxExtensions};
 
 // The values are what the prefs store.
 enum class Download { kAutomatic = 0, kOnRequest = 1 };

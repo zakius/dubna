@@ -108,6 +108,8 @@ std::string_view RowName(Row row) {
       return "bangs";
     case Row::kBrowserUpdates:
       return "browser_updates";
+    case Row::kFirefoxExtensions:
+      return "firefox_extensions";
   }
 }
 
@@ -125,6 +127,8 @@ bool HasRoute(Row row, Route route) {
     case Row::kBangs:
       return route == Route::kProxy;
     case Row::kBrowserUpdates:
+    // helium-services has no path for addons.mozilla.org.
+    case Row::kFirefoxExtensions:
       return route == Route::kDirect;
 #if BUILDFLAG(IS_ANDROID)
     // Android's DRM is MediaDrm, which provisions with Google's server:
