@@ -216,7 +216,8 @@ std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
 // that the add-on `add_on` chose.
 // As in Firefox, an HTTP or HTTPS proxy gets no username or password. A SOCKS 5
 // proxy looks up the host whatever proxyDNS says, where Firefox's own DNS does
-// it unless proxyDNS is true.
+// it unless proxyDNS is true. That is on purpose: the local network then sees
+// no DNS query for what goes through the proxy.
 net::FirefoxProxyOptions ReadOptions(const base::DictValue& dict,
                                      net::ProxyServer::Scheme scheme,
                                      const ExtensionId& add_on) {

@@ -8584,7 +8584,27 @@
  namespace {
  
  constexpr net::NetworkTrafficAnnotationTag
-@@ -846,6 +849,9 @@ bool PrefProxyConfigTrackerImpl::PrefConfigToNetConfig(
+@@ -798,6 +801,9 @@ bool PrefProxyConfigTrackerImpl::PrefConfigToNetConfig(
+       return true;
+     case ProxyPrefs::MODE_AUTO_DETECT:
+       proxy_config.set_auto_detect(true);
++      // Firefox add-ons (dubna): the proxyDNS of proxy.settings.
++      proxy_config.proxy_rules().firefox_proxy_dns =
++          proxy_config::GetFirefoxProxyDns(proxy_dict.GetDictionary());
+       *config = net::ProxyConfigWithAnnotation(
+           proxy_config, kSettingsProxyConfigTrafficAnnotation);
+       return true;
+@@ -817,6 +823,9 @@ bool PrefProxyConfigTrackerImpl::PrefConfigToNetConfig(
+       bool pac_mandatory = false;
+       proxy_dict.GetPacMandatory(&pac_mandatory);
+       proxy_config.set_pac_mandatory(pac_mandatory);
++      // Firefox add-ons (dubna): the proxyDNS of proxy.settings.
++      proxy_config.proxy_rules().firefox_proxy_dns =
++          proxy_config::GetFirefoxProxyDns(proxy_dict.GetDictionary());
+       *config = net::ProxyConfigWithAnnotation(
+           proxy_config, kSettingsProxyConfigTrafficAnnotation);
+       return true;
+@@ -846,6 +855,9 @@ bool PrefProxyConfigTrackerImpl::PrefConfigToNetConfig(
        if (proxy_dict.GetBypassList(&proxy_bypass)) {
          proxy_config.proxy_rules().bypass_rules.ParseFromString(proxy_bypass);
        }
@@ -14808,6 +14828,33 @@
    CompletionOnceCallback io_callback =
        base::BindOnce(&JobController::OnIOComplete, base::Unretained(this));
    return session_->proxy_resolution_service()->ResolveProxy(
+--- a/net/proxy_resolution/configured_proxy_resolution_service.cc
++++ b/net/proxy_resolution/configured_proxy_resolution_service.cc
+@@ -54,6 +54,9 @@
+ #include "net/proxy_resolution/proxy_resolver_apple.h"
+ #endif
+ 
++// Firefox add-ons (dubna)
++#include "net/base/firefox_proxy_options.h"
++
+ using base::TimeTicks;
+ 
+ namespace net {
+@@ -1304,6 +1307,14 @@ int ConfiguredProxyResolutionService::ProcessResolutionResult(
+ 
+   // Log the result of the proxy resolution.
+   if (result_code == OK) {
++    // Firefox add-ons (dubna): the proxyDNS of proxy.settings, for the proxies
++    // of its PAC script (proxy_config.h). The fixed ones have it already.
++    if (config_ && config_->value().HasAutomaticSettings() &&
++        config_->value().proxy_rules().firefox_proxy_dns.value_or(false)) {
++      result->OverrideProxyList(
++          WithFirefoxProxyDns(result->proxy_list(), /*proxy_dns=*/true));
++    }
++
+     // Allow the proxy delegate to interpose on the resolution decision,
+     // possibly modifying the ProxyInfo.
+     if (proxy_delegate_)
 --- a/net/proxy_resolution/proxy_config.cc
 +++ b/net/proxy_resolution/proxy_config.cc
 @@ -20,6 +20,9 @@
@@ -14853,13 +14900,15 @@
  namespace net {
  
  class ProxyInfo;
-@@ -148,6 +151,11 @@ class NET_EXPORT ProxyConfig {
+@@ -148,6 +151,13 @@ class NET_EXPORT ProxyConfig {
      // match any of the standard schemes.
      ProxyList fallback_proxies;
  
 +    // Firefox add-ons (dubna): the proxyDNS of proxy.settings: whether a SOCKS
 +    // proxy of the lists per scheme looks up the host itself. Without it a
-+    // SOCKS 5 proxy does and a SOCKS 4 one doesn't.
++    // SOCKS 5 proxy does and a SOCKS 4 one doesn't. With a PAC script or
++    // auto-detection only `true` changes something, for a SOCKS 4 proxy: as in
++    // Firefox, a script's SOCKS 5 proxy always looks up the host.
 +    std::optional<bool> firefox_proxy_dns;
 +
     private:
