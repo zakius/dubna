@@ -31,9 +31,9 @@ namespace extensions {
 // activeTab grant. The bookmarkId is the node's ID as the bookmarks API gives
 // it to the add-on (firefox_bookmark_ids.h).
 //
-// The browser's bookmark menus (the bookmark bar's, and later the bookmarks
-// side panel's and the bookmark manager's) each make one of these for the
-// node that their menu is for. The menu passes its own delegate's calls for
+// The browser's bookmark menus (the bookmark bar's, the bookmarks side
+// panel's and the bookmark manager's) each make one of these for the node
+// that their menu is for. The menu passes its own delegate's calls for
 // the items' command IDs (ContextMenuMatcher::IsExtensionsCustomCommandId())
 // to it, and calls Shown() and Hidden() as it opens and closes. It is also
 // the delegate of the items' submenus.
