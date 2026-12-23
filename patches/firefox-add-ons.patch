@@ -354,6 +354,8 @@
 # openShortcutSettings() (firefox_commands_api.h, firefox_shortcuts.h).
 # A Firefox add-on's locale folders may be named as their language tag
 # (firefox_locale_files.h).
+# A Firefox add-on has tabs.moveInSuccession() and successorTabId: the successor
+# of the active tab takes its place when it closes (firefox_tab_successors.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -683,7 +685,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +898,11 @@ source_set("extensions") {
+@@ -736,6 +898,15 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -692,6 +694,10 @@
 +      # current.
 +      "api/tabs/firefox_window_activation.cc",
 +      "api/tabs/firefox_window_activation.h",
++
++      # Firefox add-ons (dubna): tabs.moveInSuccession() and successorTabId.
++      "api/tabs/firefox_tab_succession.cc",
++      "api/tabs/firefox_tab_succession.h",
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
@@ -1764,7 +1770,24 @@
    options.index = index_;
    options.split_with_tab_id = split_with_tab_id_;
  
-@@ -1544,6 +1583,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1526,6 +1565,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+     }
+   }
+ 
++#if !BUILDFLAG(IS_ANDROID)
++  // Firefox add-ons (dubna): Firefox's successorTabId.
++  if (params->update_properties.successor_tab_id) {
++    if (std::optional<std::string> successor_error = SetFirefoxSuccessorTabId(
++            *this, *target_tab, *params->update_properties.successor_tab_id)) {
++      return RespondNow(Error(std::move(*successor_error)));
++    }
++  }
++#endif
++
+   // TODO(rafaelw): handle setting remaining tab properties:
+   // -title
+   // -favIconUrl
+@@ -1544,6 +1593,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
                                    ? contents->GetVisibleURL().spec()
                                    : std::string();
  
@@ -1773,7 +1796,7 @@
      if (!UpdateURL(original_contents, updated_url, tab_id, &error)) {
        return RespondNow(Error(std::move(error)));
      }
-@@ -1756,6 +1797,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
+@@ -1756,6 +1807,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
    // will stay in the omnibox - see https://crbug.com/40693812.
    load_params.transition_type = ui::PAGE_TRANSITION_FROM_API;
  
@@ -1783,7 +1806,7 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1828,7 +1872,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
+@@ -1828,7 +1882,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
    if (num_tabs == 0) {
      return RespondNow(Error("No tabs given."));
    }
@@ -1795,7 +1818,28 @@
    }
 --- a/chrome/browser/extensions/api/tabs/tabs_api.h
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.h
-@@ -132,6 +132,11 @@ class TabsCreateFunction : public ExtensionFunction {
+@@ -14,6 +14,7 @@
+ #include "base/time/time.h"
+ #include "base/types/expected.h"
+ #include "base/values.h"
++#include "build/build_config.h"
+ #include "chrome/browser/extensions/chrome_extension_function_details.h"
+ #include "chrome/common/extensions/api/tabs.h"
+ #include "components/translate/core/browser/translate_driver.h"
+@@ -27,6 +28,12 @@
+ #include "extensions/common/user_script.h"
+ #include "url/gurl.h"
+ 
++#if !BUILDFLAG(IS_ANDROID)
++// Firefox add-ons (dubna): tabs.moveInSuccession(). The generated function
++// registry looks for the class in this header.
++#include "chrome/browser/extensions/api/tabs/firefox_tab_succession.h"  // IWYU pragma: export
++#endif
++
+ static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
+ 
+ class BrowserWindowInterface;
+@@ -132,6 +139,11 @@ class TabsCreateFunction : public ExtensionFunction {
    std::optional<bool> pinned_;
    std::optional<int> index_;
    std::optional<int> split_with_tab_id_;
@@ -1807,7 +1851,7 @@
  
    // The validated URL to open.
    GURL validated_url_;
-@@ -184,6 +189,9 @@ class TabsUpdateFunction : public ExtensionFunction {
+@@ -184,6 +196,9 @@ class TabsUpdateFunction : public ExtensionFunction {
                              ::tabs::TabInterface& target_tab,
                              std::string& error);
  
@@ -2858,7 +2902,15 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/options_page_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -434,15 +438,28 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
+@@ -73,6 +77,7 @@
+ #include "chrome/browser/ui/android/tab_model/tab_model.h"
+ #include "chrome/browser/ui/android/tab_model/tab_model_list.h"
+ #else
++#include "chrome/browser/extensions/api/tabs/firefox_tab_succession.h"
+ #include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
+ // nogncheck
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"  // nogncheck
+@@ -434,15 +439,28 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
                        tab_lifecycle_unit_external->GetTabState() ==
                            ::mojom::LifecycleUnitState::FROZEN;
  #endif  // BUILDFLAG(IS_ANDROID)
@@ -2887,7 +2939,24 @@
    NavigationEntry* pending_entry = contents->GetController().GetPendingEntry();
    if (pending_entry) {
      tab_object.pending_url = pending_entry->GetVirtualURL().spec();
-@@ -488,6 +505,12 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
+@@ -465,6 +483,16 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
+     }
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's successorTabId. Firefox for Android has
++  // no successors and always gives -1.
++  if (extension && IsFirefoxAddOn(*extension)) {
++#if BUILDFLAG(IS_ANDROID)
++    tab_object.successor_tab_id = -1;
++#else
++    tab_object.successor_tab_id = FirefoxSuccessorTabId(tab_interface);
++#endif
++  }
++
+   ScrubTabForExtension(extension, contents, &tab_object, scrub_tab_behavior);
+   return tab_object;
+ }
+@@ -488,6 +516,12 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
    ScrubTabBehavior behavior;
    behavior.committed_info = GetScrubTabBehaviorImpl(
        extension, context, contents->GetLastCommittedURL(), tab_id);
@@ -3743,6 +3812,25 @@
  };
  
  }  // namespace
+--- a/chrome/browser/ui/tabs/BUILD.gn
++++ b/chrome/browser/ui/tabs/BUILD.gn
+@@ -349,6 +349,8 @@ if (!is_android) {
+ 
+   source_set("tab_strip") {
+     sources = [
++      # Firefox add-ons (dubna): tabs.moveInSuccession()'s successors.
++      "firefox_tab_successors.h",
+       "tab_close_types_data.h",
+       "tab_strip_model.h",
+       "tab_strip_model_delegate.h",
+@@ -374,6 +376,7 @@ if (!is_android) {
+ 
+   source_set("tab_strip_impl") {
+     sources = [
++      "firefox_tab_successors.cc",
+       "tab_close_types_data.cc",
+       "tab_strip_model.cc",
+       "tab_strip_model_delegate.cc",
 --- a/chrome/browser/ui/tabs/tab_features.cc
 +++ b/chrome/browser/ui/tabs/tab_features.cc
 @@ -360,6 +360,7 @@
@@ -3823,6 +3911,31 @@
      }
      return;
    }
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -63,6 +63,7 @@
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/send_tab_to_self/send_tab_to_self_bubble.h"
+ #include "chrome/browser/ui/tab_ui_helper.h"
++#include "chrome/browser/ui/tabs/firefox_tab_successors.h"
+ #include "chrome/browser/ui/tabs/alert/tab_alert_controller.h"
+ #include "chrome/browser/ui/tabs/helium_pins_util.h"
+ #include "chrome/browser/ui/tabs/split_tab_metrics.h"
+@@ -6551,6 +6552,14 @@ std::optional<int> TabStripModel::DetermineNewSelectedIndex(
+     block_size = collection->TabCountRecursive();
+   }
+ 
++  // Firefox add-ons (dubna): the successor that tabs.moveInSuccession() or
++  // tabs.update() gave the active tab (firefox_tab_successors.h).
++  const gfx::Range closing(start_index, start_index + block_size);
++  if (std::optional<int> successor =
++          FirefoxTabSuccessors::Get().IndexToActivate(*this, closing)) {
++    return GetTabIndexAfterClosing(*successor, closing);
++  }
++
+   const gfx::Range block_tabs =
+       gfx::Range(start_index, start_index + block_size);
+ 
 --- a/chrome/browser/ui/toolbar/toolbar_actions_model.cc
 +++ b/chrome/browser/ui/toolbar/toolbar_actions_model.cc
 @@ -21,6 +21,7 @@
@@ -4201,6 +4314,19 @@
    "sessions": {
      "dependencies": ["permission:sessions"],
      "contexts": ["privileged_extension"]
+@@ -793,6 +863,12 @@
+   "tabs.removeCSS": {
+     "max_manifest_version": 2
+   },
++  // Firefox add-ons (dubna): only Firefox add-ons on the desktop, see
++  // firefox_add_on_availability.cc.
++  "tabs.moveInSuccession": {
++    "requires_delegated_availability_check": true,
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  },
+   "tabs.onActiveChanged": {
+     "max_manifest_version": 2
+   },
 --- a/chrome/common/extensions/api/_permission_features.json
 +++ b/chrome/common/extensions/api/_permission_features.json
 @@ -85,6 +85,23 @@
@@ -5156,18 +5282,21 @@
  };
 --- a/chrome/common/extensions/api/tabs.json
 +++ b/chrome/common/extensions/api/tabs.json
-@@ -82,7 +82,9 @@
+@@ -82,7 +82,12 @@
            "incognito": {"type": "boolean", "description": "Whether the tab is in an incognito window."},
            "width": {"type": "integer", "optional": true, "description": "The width of the tab in pixels."},
            "height": {"type": "integer", "optional": true, "description": "The height of the tab in pixels."},
 -          "sessionId": {"type": "string", "optional": true, "description": "The session ID used to uniquely identify a tab obtained from the $(ref:sessions) API."}
 +          "sessionId": {"type": "string", "optional": true, "description": "The session ID used to uniquely identify a tab obtained from the $(ref:sessions) API."},
 +          // Firefox add-ons (dubna): Firefox's cookie store of the tab.
-+          "cookieStoreId": {"firefox_only": true, "type": "string", "optional": true, "description": "Firefox's: the tab's cookie store, firefox-default, firefox-private or a container's."}
++          "cookieStoreId": {"firefox_only": true, "type": "string", "optional": true, "description": "Firefox's: the tab's cookie store, firefox-default, firefox-private or a container's."},
++          // Firefox add-ons (dubna): Firefox's successor of the tab
++          // (firefox_tab_successors.h).
++          "successorTabId": {"firefox_only": true, "type": "integer", "minimum": -1, "optional": true, "description": "Firefox's: the ID of the tab that becomes active when this tab closes while active, or -1 for none."}
          }
        },
        {
-@@ -409,6 +411,31 @@
+@@ -409,6 +414,31 @@
                  "minimum": 0,
                  "optional": true,
                  "description": "The ID of an existing tab to create a split view with. If specified, the split-with tab must meet the following conditions: <ul><li>It must not be an already split tab.</li><li>It must be in the same window as the newly created tab.</li><li>If <var>windowId</var> is specified, it must be the same as the split-with tab's window ID.</li><li>If <var>index</var> is specified, it must be an index adjacent to the split-with tab and will affect the relative positioning of the newly created tab.</li></ul>"
@@ -5199,7 +5328,7 @@
                }
              }
            }
-@@ -580,6 +607,18 @@
+@@ -580,6 +610,18 @@
                  "optional": true,
                  "minimum": 0,
                  "description": "The position of the tabs within their windows."
@@ -5218,7 +5347,7 @@
                }
              }
            }
-@@ -691,6 +730,14 @@
+@@ -691,6 +733,22 @@
                  "type": "boolean",
                  "optional": true,
                  "description": "Whether the tab should be discarded automatically by the browser when resources are low."
@@ -5230,9 +5359,67 @@
 +                "optional": true,
 +                "nodoc": true,
 +                "description": "Firefox's: whether url replaces the tab's current history entry."
++              },
++              // Firefox add-ons (dubna): see tabs.moveInSuccession.
++              "successorTabId": {
++                "firefox_only": true,
++                "type": "integer",
++                "minimum": -1,
++                "optional": true,
++                "description": "Firefox's: the ID of the tab to activate when this tab closes while active, a tab of the same window. <code>-1</code> clears it."
                }
              }
            }
+@@ -708,6 +766,49 @@
+           ]
+         }
+       },
++      // Firefox add-ons (dubna): Firefox's tabs.moveInSuccession
++      // (firefox_tab_succession.h). Firefox for Android has none.
++      {
++        "name": "moveInSuccession",
++        "firefox_only": true,
++        "type": "function",
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: makes the tabs follow each other as successors. A tab's successor becomes active when the tab closes while active.",
++        "parameters": [
++          {
++            "name": "tabIds",
++            "type": "array",
++            "items": {"type": "integer", "minimum": 0},
++            "minItems": 1,
++            "description": "The tabs, in their new order. Tabs that don't exist or are in another window than the first are skipped."
++          },
++          {
++            "name": "tabId",
++            "type": "integer",
++            "minimum": -1,
++            "optional": true,
++            "description": "The tab that follows the last of <var>tabIds</var>. Defaults to <code>-1</code>, none."
++          },
++          {
++            "name": "options",
++            "type": "object",
++            "optional": true,
++            "properties": {
++              "append": {
++                "type": "boolean",
++                "optional": true,
++                "description": "Whether to put the tabs after <var>tabId</var> instead of before it."
++              },
++              "insert": {
++                "type": "boolean",
++                "optional": true,
++                "description": "Whether to link the tabs that come before or after <var>tabId</var> to the moved tabs."
++              }
++            }
++          }
++        ],
++        "returns_async": {"name": "callback", "optional": true, "parameters": []}
++      },
+       {
+         "name": "move",
+         "type": "function",
 --- a/chrome/common/extensions/api/top_sites.json
 +++ b/chrome/common/extensions/api/top_sites.json
 @@ -13,7 +13,10 @@

@@ -33,6 +33,7 @@ constexpr auto kFeatures = std::to_array<std::string_view>({
     "search.get",
     "search.search",
     "storage.session",
+    "tabs.moveInSuccession",
     "theme",
 });
 
