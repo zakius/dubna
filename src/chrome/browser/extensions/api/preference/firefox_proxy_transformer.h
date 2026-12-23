@@ -47,6 +47,11 @@ PrefTransformerInterface* FirefoxSettingTransformer(
     const std::string& browser_pref,
     PrefTransformerInterface* chromium);
 
+// Whether `value` is Chromium's form of proxy.settings: only that one has a
+// `mode`. An add-on that takes this browser for Chrome by its extension URLs
+// (FoxyProxy) sends it, so it is set as a Chrome extension's is.
+bool IsChromiumProxyValue(const base::Value& value);
+
 // Why a Firefox add-on can't use proxy.settings, as Firefox puts it; none for
 // other settings and extensions. Reading and clearing them fails on Android
 // only.

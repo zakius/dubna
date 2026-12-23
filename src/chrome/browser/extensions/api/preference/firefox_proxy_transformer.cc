@@ -370,6 +370,10 @@ PrefTransformerInterface* FirefoxSettingTransformer(
   return transformer.get();
 }
 
+bool IsChromiumProxyValue(const base::Value& value) {
+  return value.is_dict() && value.GetDict().FindString("mode");
+}
+
 std::optional<std::string> FirefoxProxySettingsError(
     const Extension& extension,
     const std::string& pref_key,

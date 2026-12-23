@@ -2090,22 +2090,23 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
-@@ -425,6 +515,14 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -425,6 +515,15 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    PrefTransformerInterface* transformer =
        PrefMapping::GetInstance()->FindTransformerForBrowserPref(browser_pref);
    CHECK(transformer);
 +  // Firefox add-ons (dubna): proxy.settings has Firefox's value and errors.
-+  transformer =
-+      FirefoxSettingTransformer(*extension(), browser_pref, transformer);
-+  if (std::optional<std::string> firefox_error =
-+          FirefoxProxySettingsError(*extension(), pref_key, *browser_context(),
-+                                    /*is_set=*/true)) {
-+    return RespondNow(Error(std::move(*firefox_error)));
++  if (!IsChromiumProxyValue(*value)) {
++    transformer =
++        FirefoxSettingTransformer(*extension(), browser_pref, transformer);
++    if (std::optional<std::string> firefox_error = FirefoxProxySettingsError(
++            *extension(), pref_key, *browser_context(), /*is_set=*/true)) {
++      return RespondNow(Error(std::move(*firefox_error)));
++    }
 +  }
    if (!transformer->IsExtensionModifiable(profile)) {
      return RespondNow(Error(kNotControllableErrorMessage, pref_key));
    }
-@@ -463,6 +561,12 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -463,6 +562,12 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    prefs_helper->SetExtensionControlledPref(extension_id(), browser_pref, scope,
                                             browser_pref_value->Clone());
  
@@ -2118,7 +2119,7 @@
    return RespondNow(NoArguments());
  }
  
-@@ -476,6 +580,26 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
+@@ -476,6 +581,26 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
    std::string pref_key = args()[0].GetString();
    const base::DictValue& details = args()[1].GetDict();
  
@@ -2145,7 +2146,7 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
-@@ -506,6 +630,21 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
+@@ -506,6 +631,21 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
  
    auto* prefs_helper = ExtensionPrefsHelper::Get(browser_context());
  
