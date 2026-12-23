@@ -7501,7 +7501,7 @@
  
 --- a/extensions/common/BUILD.gn
 +++ b/extensions/common/BUILD.gn
-@@ -402,6 +402,38 @@ static_library("common") {
+@@ -402,6 +402,40 @@ static_library("common") {
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -7514,6 +7514,8 @@
 +    "firefox_commands.cc",
 +    "firefox_commands.h",
 +    "firefox_cookie_store.h",
++    "firefox_csp.cc",
++    "firefox_csp.h",
 +    "firefox_file_paths.cc",
 +    "firefox_file_paths.h",
 +    "firefox_gecko_id.cc",
@@ -8451,6 +8453,40 @@
  
    if (!has_background_page()) {
      *error = errors::kInvalidBackgroundPersistentNoPage;
+--- a/extensions/common/manifest_handlers/csp_info.cc
++++ b/extensions/common/manifest_handlers/csp_info.cc
+@@ -19,6 +19,7 @@
+ #include "extensions/common/csp_validator.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension_features.h"
++#include "extensions/common/firefox_csp.h"
+ #include "extensions/common/install_warning.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handlers/sandboxed_page_info.h"
+@@ -419,9 +420,14 @@ bool CSPHandler::ParseExtensionPagesCSP(
+     const base::Value* content_security_policy) {
+   CHECK(error->empty());
+ 
++  // Firefox add-ons (dubna): firefox_csp.h.
++  content_security_policy =
++      AcceptedFirefoxCSP(*extension, manifest_key, content_security_policy);
++
+   if (!content_security_policy) {
+     std::string default_extension_pages_csp(
+         GetDefaultExtensionPagesCSP(*extension));
++    AllowFirefoxWebAssembly(*extension, default_extension_pages_csp);
+     MaybeAppendWebUITestSource(*extension, &default_extension_pages_csp);
+     ValidateExtensionPagesCSP(*extension, manifest_key,
+                               default_extension_pages_csp);
+@@ -458,6 +464,8 @@ bool CSPHandler::ParseExtensionPagesCSP(
+   std::string sanitized_content_security_policy = SanitizeContentSecurityPolicy(
+       content_security_policy_str, std::string(manifest_key),
+       GetValidatorOptions(*extension), &warnings);
++  // Firefox add-ons (dubna): firefox_csp.h.
++  AllowFirefoxWebAssembly(*extension, sanitized_content_security_policy);
+   extension->AddInstallWarnings(std::move(warnings));
+   ValidateExtensionPagesCSP(*extension, manifest_key,
+                             sanitized_content_security_policy);
 --- a/extensions/common/manifest_handlers/default_locale_handler.cc
 +++ b/extensions/common/manifest_handlers/default_locale_handler.cc
 @@ -16,6 +16,8 @@
@@ -8510,6 +8546,28 @@
  }
  
  bool ExtensionActionHandler::Validate(
+--- a/extensions/common/manifest_handlers/externally_connectable.cc
++++ b/extensions/common/manifest_handlers/externally_connectable.cc
+@@ -14,6 +14,7 @@
+ #include "components/crx_file/id_util.h"
+ #include "extensions/common/api/extensions_manifest_types.h"
+ #include "extensions/common/error_utils.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handlers/permissions_parser.h"
+ #include "extensions/common/permissions/api_permission_set.h"
+@@ -59,6 +60,11 @@ ExternallyConnectableHandler::~ExternallyConnectableHandler() = default;
+ 
+ bool ExternallyConnectableHandler::Parse(Extension* extension,
+                                          std::u16string* error) {
++  // Firefox add-ons (dubna): Firefox has no such key and passes it over.
++  if (IsFirefoxAddOn(*extension)) {
++    return true;
++  }
++
+   const base::Value* externally_connectable =
+       extension->manifest()->FindPath(keys::kExternallyConnectable);
+   CHECK(externally_connectable != nullptr);
 --- a/extensions/common/manifest_handlers/manifest_url_handlers.cc
 +++ b/extensions/common/manifest_handlers/manifest_url_handlers.cc
 @@ -14,6 +14,7 @@
@@ -9503,7 +9561,7 @@
  }
  
  bool EventEmitter::HasListeners() const {
-@@ -155,13 +158,45 @@ void EventEmitter::AddListener(gin::Arguments* arguments) {
+@@ -155,13 +158,50 @@ void EventEmitter::AddListener(gin::Arguments* arguments) {
      return;
    }
  
@@ -9544,6 +9602,11 @@
      return;
    }
  
++  // Firefox add-ons (dubna): an explicit undefined is no filter in Firefox.
++  if (supports_filters_ && FirefoxUpdateFilters::IsNextEmpty(*arguments)) {
++    arguments->Skip();
++  }
++
    v8::Local<v8::Object> filter;
 -  if (!arguments->PeekNext().IsEmpty() && !arguments->GetNext(&filter)) {
 +  if (!takes_firefox_filter && !arguments->PeekNext().IsEmpty() &&
@@ -9551,7 +9614,7 @@
      arguments->ThrowTypeError("Invalid invocation");
      return;
    }
-@@ -187,9 +222,15 @@ void EventEmitter::AddListener(gin::Arguments* arguments) {
+@@ -187,9 +227,15 @@ void EventEmitter::AddListener(gin::Arguments* arguments) {
    }
  
    std::string error;
@@ -9570,7 +9633,7 @@
    }
  }
  
-@@ -206,6 +247,7 @@ void EventEmitter::RemoveListener(gin::Arguments* arguments) {
+@@ -206,6 +252,7 @@ void EventEmitter::RemoveListener(gin::Arguments* arguments) {
    }
  
    listeners_->RemoveListener(listener, arguments->GetHolderCreationContext());
@@ -9578,7 +9641,7 @@
  }
  
  bool EventEmitter::HasListener(v8::Local<v8::Function> listener) {
-@@ -245,6 +287,13 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
+@@ -245,6 +292,13 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
      v8::LocalVector<v8::Value>* args,
      mojom::EventFilteringInfoPtr filter,
      v8::Local<v8::Function> listener_error_callback_function) {
@@ -9592,7 +9655,7 @@
    // Note that |listeners_| can be modified during handling.
    v8::LocalVector<v8::Function> listeners =
        listeners_->GetListeners(std::move(filter), context);
-@@ -265,13 +314,25 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
+@@ -265,13 +319,25 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
    uint32_t results_index = 0;
  
    v8::TryCatch try_catch(isolate);
@@ -9619,7 +9682,7 @@
  
      // Any of the listeners could invalidate the context. If that happens,
      // bail out.
-@@ -281,6 +342,8 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
+@@ -281,6 +347,8 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
  
      v8::Local<v8::Value> listener_result;
      if (maybe_result.ToLocal(&listener_result)) {

@@ -14,6 +14,10 @@
 #include "v8/include/v8-local-handle.h"
 #include "v8/include/v8-persistent-handle.h"
 
+namespace gin {
+class Arguments;
+}
+
 namespace extensions {
 
 // Firefox add-ons (dubna's webextensions/README.md): the filter Firefox's
@@ -71,6 +75,11 @@ class FirefoxUpdateFilters {
            Filter filter);
   void Remove(v8::Local<v8::Function> listener);
   void Clear();
+
+  // Chromium's event filter, webNavigation's: whether the next of a Firefox
+  // add-on's `arguments` is null or undefined, which Firefox takes for no
+  // filter and Chromium refuses.
+  static bool IsNextEmpty(const gin::Arguments& arguments);
 
   // For each of `listeners`, the arguments it runs with for an update with
   // these arguments: the tab's id, the changes and the tab; or for a request

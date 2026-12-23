@@ -11,6 +11,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "extensions/renderer/bindings/firefox_schema_view.h"
+#include "gin/arguments.h"
 #include "gin/converter.h"
 #include "url/gurl.h"
 #include "v8/include/v8-container.h"
@@ -400,6 +401,13 @@ FirefoxUpdateFilters::FirefoxUpdateFilters() = default;
 FirefoxUpdateFilters::~FirefoxUpdateFilters() = default;
 
 // static
+bool FirefoxUpdateFilters::IsNextEmpty(const gin::Arguments& arguments) {
+  v8::Local<v8::Value> next = arguments.PeekNext();
+  return !next.IsEmpty() && next->IsNullOrUndefined() &&
+         firefox_schema_view::IsFirefoxContext(
+             arguments.GetHolderCreationContext());
+}
+
 bool FirefoxUpdateFilters::Takes(std::string_view event_name,
                                  v8::Local<v8::Context> context) {
   return (event_name == "tabs.onUpdated" || event_name == kProxyOnRequest) &&
