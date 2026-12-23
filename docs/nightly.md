@@ -25,7 +25,7 @@ If it prints nothing or curl fails, append `end <stage> died <HTTP code>` and re
 
 Paths: each stage prompt names dubna's main checkout. The main checkouts of dubna, oganesson and tennessine sit side by side, and the standing worktrees are in `.worktrees/` beside them. `work/` in this file means dubna's main checkout's `work/`, never a worktree's.
 
-Don't open threads: for a helper agent, use the native Agent tool (`run_in_background: false`; several calls in one message run at once), never `delegate_task` or `t3_thread_launch`. Another active thread holds up the next round ("Rounds", check 5).
+Don't open threads: for a helper agent, use the native Agent tool (`run_in_background: false`; several calls in one message run at once), never `delegate_task` or `t3_thread_launch`. The work would then leave this thread's queue, which keeps two stages from running at once.
 
 ## The log
 
@@ -61,10 +61,9 @@ After a round's climb, the router starts the next round only when all of these h
 2. The round landed: its tasks or its climb ended `landed`, or the climb `stopped security`. Otherwise there is nothing left to do today.
 3. At least 3 hours are left until the deadline.
 4. tools/usage_pace.py prints "headroom: yes" first ("headroom: unknown" counts as no). Fable's limit doesn't count: Opus reviews when Fable can't. The week's usage, this thread's included, must be under an even pace (93 points over the 7 days), so the rounds last the whole week and leave room for the maintainer's other work. The projection to the reset counts only the work outside this thread.
-   The 5-hour window alone doesn't end the day. When its line is the only one over its limit (50% or more used, while the week is under its even pace and has the points it needs at the reset), and it resets at least 3 hours before the deadline, wait for the reset, then check 1 to 5 again. Wait in Bash calls of at most 10 minutes, in this turn, and look between them for `work/security-pending`, `work/rounds-paused` and a queued run (t3_thread_read on the router's thread, runLimit 5, limit 1). A security run or another queued run: end the turn, it carries the chain. A pause: check 1 fails.
-5. No other T3 thread is active (t3_thread_list, allProjects true, statuses running, starting, preparing, queued), apart from this one. If one is, wait for it (t3_thread_wait, timeoutMs 1800000, called again until it is idle) for at most 2 hours in all, then check 1 to 5 again. Still active after 2 hours, or the wait says to end your turn: name it; the check fails.
+   The 5-hour window alone doesn't end the day. When its line is the only one over its limit (50% or more used, while the week is under its even pace and has the points it needs at the reset), and it resets at least 3 hours before the deadline, wait for the reset, then check 1 to 4 again. Wait in Bash calls of at most 10 minutes, in this turn, and look between them for `work/security-pending`, `work/rounds-paused` and a queued run (t3_thread_read on the router's thread, runLimit 5, limit 1). A security run or another queued run: end the turn, it carries the chain. A pause: check 1 fails.
 
-All hold: append `round <N>` (2 for the chain's second round) and start its tasks. One fails: append `rounds done <why>`. That is final for the chain, so usage that comes back during the release doesn't open the day again.
+All hold: append `round <N>` (2 for the chain's second round) and start its tasks. Other active T3 threads don't hold up a round, but one that measures performance holds up its builds and tests ("While a thread measures performance"). One fails: append `rounds done <why>`. That is final for the chain, so usage that comes back during the release doesn't open the day again.
 
 ## Security runs
 
@@ -199,6 +198,14 @@ A build costs minutes when it is incremental and one to three hours when it isn'
 - One build per browser for the whole batch. Collect the fixes that the tests ask for, and build once for all of them.
 - A change to tests, tools or docs alone needs no build.
 - Never kill a build or a prepare to restart it, except for a security run or a hung job.
+
+## While a thread measures performance
+
+A build or test beside a benchmark skews its numbers. So while another T3 thread works on performance (benchmarks, profiling, timing, memory or size), every stage goes on with its reading, coding and reviews, but starts no build, test, corpus run or release tag (a tag builds on this machine). Any other thread is no reason to wait: browser builds queue on the builds lock, and containers share a memory budget.
+
+Before each of those jobs, list the active threads (t3_thread_list, allProjects true, statuses running, starting, preparing, queued, waiting). Judge each by its title, and by its latest messages when the title doesn't settle it. A job that already runs when such a thread starts is left to finish.
+
+First write all the code of the batch, and give the reviewer what can be reviewed without a build. Then wait in Bash calls of at most 10 minutes, in this turn, and list the threads again after each. A climb also looks for `work/security-pending`, as always. When the threads are done, build and test as usual: nothing reaches main untested because of the wait. At the deadline, tasks and climb push what is still untested to its branch, with a comment on the issue, and name the threads in the end line. The release waits on past the deadline.
 
 ## Long jobs
 
