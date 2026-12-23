@@ -26,8 +26,8 @@
 class BrowserWindowInterface;
 class Profile;
 
-// Firefox add-ons (dubna's webextensions/README.md): the look of a theme that
-// theme.update() gave, from Firefox's colour keys.
+// Firefox add-ons (dubna's webextensions/README.md): the look of a Firefox
+// add-on's theme, from Firefox's colour keys.
 class FirefoxThemeSupplier : public CustomThemeSupplier {
  public:
   explicit FirefoxThemeSupplier(const std::map<std::string, SkColor>& colors);
@@ -59,7 +59,7 @@ class FirefoxThemeSupplier : public CustomThemeSupplier {
   base::flat_map<int, gfx::Image> images_;
 };
 
-// A theme that theme.update() gave.
+// A theme that theme.update() gave, or a static theme of the manifest.
 struct FirefoxWindowTheme : public BrowserThemeProviderDelegate {
   FirefoxWindowTheme(Profile* profile,
                      std::string extension_id,
@@ -71,7 +71,7 @@ struct FirefoxWindowTheme : public BrowserThemeProviderDelegate {
   bool ShouldUseCustomFrame() const override;
 
   const std::string extension_id;
-  // What the add-on gave, which it gets back from getCurrent().
+  // What the add-on gave, which getCurrent() gives back.
   const base::DictValue details;
   // Null for a theme without colours, which leaves the user's own in place.
   scoped_refptr<FirefoxThemeSupplier> supplier;
@@ -83,8 +83,8 @@ struct FirefoxWindowTheme : public BrowserThemeProviderDelegate {
 
 // The themes that Firefox add-ons gave a profile's windows. ThemeAPI fills it
 // and BrowserWidget shows it, in place of ThemeService's theme. That is the
-// user's own and never changes for these: they are only in memory, so the
-// user's is back once they are gone, also after a crash.
+// user's own and never changes for theme.update()'s: they are only in memory,
+// so the user's is back once they are gone, also after a crash.
 struct FirefoxWindowThemes : public base::SupportsUserData::Data {
   FirefoxWindowThemes();
   ~FirefoxWindowThemes() override;
@@ -97,12 +97,16 @@ struct FirefoxWindowThemes : public base::SupportsUserData::Data {
   static std::optional<ui::ColorProviderKey::ColorMode> ColorMode(
       const BrowserWindowInterface& window);
 
-  // The theme of the window with this ID, or null.
-  FirefoxWindowTheme* Find(int window_id) const;
+  // The theme of the window with this ID, or without one the theme of all
+  // windows; null for none.
+  FirefoxWindowTheme* Find(std::optional<int> window_id) const;
 
-  // For every window that isn't in `by_window`.
-  std::unique_ptr<FirefoxWindowTheme> for_all;
+  // theme.update()'s, for one window or for every other window.
   std::map<int, std::unique_ptr<FirefoxWindowTheme>> by_window;
+  std::unique_ptr<FirefoxWindowTheme> for_all;
+  // The user's own theme, while that is a Firefox add-on's static theme:
+  // ThemeService's current theme extension, whose colours only this has.
+  std::unique_ptr<FirefoxWindowTheme> own;
 };
 
 #endif  // CHROME_BROWSER_THEMES_FIREFOX_WINDOW_THEMES_H_

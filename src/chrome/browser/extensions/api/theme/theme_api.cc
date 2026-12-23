@@ -39,6 +39,7 @@
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "chrome/browser/ui/browser_window_theme_observer/browser_window_theme_observer.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
+#include "chrome/grit/theme_resources.h"
 #include "components/sessions/core/session_id.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
@@ -47,6 +48,7 @@
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_resource.h"
 #include "extensions/common/file_util.h"
+#include "extensions/common/firefox_theme.h"
 #include "net/base/data_url.h"
 #include "services/data_decoder/public/cpp/decode_image.h"
 #include "ui/color/color_id.h"
@@ -200,6 +202,21 @@ std::optional<ui::ColorProviderKey::ColorMode> ColorMode(
   return std::nullopt;
 }
 
+// Makes `details` as Firefox gives them back: with null for what the add-on
+// left out, and images as URLs.
+void CompleteDetails(const Extension& extension, base::DictValue& details) {
+  for (const char* part : {"colors", "images", "properties"}) {
+    if (!details.Find(part)) {
+      details.Set(part, base::Value());
+    }
+  }
+  if (base::DictValue* images = details.FindDict("images")) {
+    for (auto [name, image] : *images) {
+      ResolveImage(extension, image);
+    }
+  }
+}
+
 // images.theme_frame, or null.
 const std::string* FrameImage(const base::DictValue& details) {
   const std::string* image =
@@ -231,13 +248,13 @@ BrowserWindowInterface* FindWindow(int window_id) {
       SessionID::FromSerializedValue(window_id));
 }
 
-// The theme an add-on gave `window`, or all windows when it is null; null for
+// The add-on's theme of `window`, or of all windows when it is null; null for
 // none.
 const FirefoxWindowTheme* AddOnTheme(Profile& profile,
                                      BrowserWindowInterface* window) {
-  const FirefoxWindowThemes& themes = FirefoxWindowThemes::Get(profile);
-  return window ? themes.Find(ExtensionTabUtil::GetWindowId(window))
-                : themes.for_all.get();
+  return FirefoxWindowThemes::Get(profile).Find(
+      window ? std::make_optional(ExtensionTabUtil::GetWindowId(window))
+             : std::nullopt);
 }
 
 #endif  // !BUILDFLAG(IS_ANDROID)
@@ -297,6 +314,9 @@ BrowserContextKeyedAPIFactory<ThemeAPI>* ThemeAPI::GetFactoryInstance() {
 }
 
 void ThemeAPI::OnThemeChanged() {
+#if !BUILDFLAG(IS_ANDROID)
+  UpdateOwnTheme();
+#endif
   ScheduleOnUpdated();
 }
 
@@ -321,7 +341,9 @@ void ThemeAPI::DispatchOnUpdated() {
   // back to it fires.
 #if BUILDFLAG(IS_ANDROID)
   base::DictValue theme = Theme(base::Value());
+  const bool add_on_theme_ended = false;
 #else
+  const bool add_on_theme_ended = std::exchange(own_theme_ended_, false);
   BrowserWindowInterface* window =
       LastActiveWindow(*profile_, /*include_incognito=*/false);
   if (AddOnTheme(*profile_, window)) {
@@ -330,10 +352,14 @@ void ThemeAPI::DispatchOnUpdated() {
   }
   base::DictValue theme = Theme(Colors(window));
 #endif
-  if (theme == last_theme_) {
+  if (theme == last_theme_ && !add_on_theme_ended) {
     return;
   }
   last_theme_ = theme.Clone();
+  if (add_on_theme_ended) {
+    // Firefox's event for it.
+    theme.clear();
+  }
   EventRouter* router = EventRouter::Get(profile_);
   if (!router || !router->HasEventListener(kOnUpdated)) {
     return;
@@ -355,6 +381,7 @@ void ThemeAPI::Shutdown() {
   registry_observation_.Reset();
   // Before ThemeService, which their providers use.
   FirefoxWindowThemes& themes = FirefoxWindowThemes::Get(*profile_);
+  themes.own.reset();
   themes.for_all.reset();
   themes.by_window.clear();
 }
@@ -362,82 +389,25 @@ void ThemeAPI::Shutdown() {
 void ThemeAPI::Update(const Extension& extension,
                       std::optional<int> window_id,
                       base::DictValue details) {
-  // As Firefox gives it back: with null for what the add-on left out.
-  for (const char* part : {"colors", "images", "properties"}) {
-    if (!details.Find(part)) {
-      details.Set(part, base::Value());
-    }
-  }
-  if (base::DictValue* images = details.FindDict("images")) {
-    for (auto [name, image] : *images) {
-      ResolveImage(extension, image);
-    }
-  }
-
+  CompleteDetails(extension, details);
   BrowserWindowInterface* window =
       window_id ? FindWindow(*window_id)
                 : LastActiveWindow(*profile_, /*include_incognito=*/false);
-  std::map<std::string, SkColor> colors;
+  auto theme = std::make_unique<FirefoxWindowTheme>(profile_, extension.id(),
+                                                    details.Clone());
+  const FirefoxWindowTheme* previous =
+      AddOnTheme(*profile_, window_id ? window : nullptr);
   // The browser's own colours, which getCurrent() gave, stand for Firefox's
   // empty theme: Automatic Dark gives them back with another color_scheme, and
   // the browser's theme has its own colours for that.
-  const base::Value* given = details.Find("colors");
-  if (given->is_dict() && *given != Colors(window)) {
-    for (const auto [name, value] : given->GetDict()) {
-      if (const std::optional<SkColor> color = ParseColor(value)) {
-        colors[name] = *color;
-      }
-    }
-  }
-
-  auto theme = std::make_unique<FirefoxWindowTheme>(profile_, extension.id(),
-                                                    details.Clone());
-  theme->color_mode = ColorMode(details);
-
-  const FirefoxWindowTheme* previous =
-      AddOnTheme(*profile_, window_id ? window : nullptr);
-  FirefoxThemeSupplier* shown = previous ? previous->supplier.get() : nullptr;
+  const base::Value& given = *details.Find("colors");
+  const base::Value none;
   const std::string* frame_image = FrameImage(details);
-  const bool has_image =
-      shown && frame_image && shown->frame_image_url() == *frame_image;
-  if (shown && previous->details == details && (!frame_image || has_image)) {
-    // The same theme again, which some add-ons give at every tab switch.
-    theme->supplier = shown;
-  } else if (!colors.empty() || frame_image) {
-    theme->supplier = base::MakeRefCounted<FirefoxThemeSupplier>(colors);
-    if (has_image) {
-      theme->supplier->SetFrameImage(*frame_image, shown->frame_image());
-    } else if (frame_image) {
-      // Until the image is there, the window keeps the last theme's look, so
-      // that it changes once, or else has the colours alone.
-      if (shown) {
-        theme->supplier = shown;
-      }
-      base::ThreadPool::PostTaskAndReplyWithResult(
-          FROM_HERE, {base::MayBlock()},
-          base::BindOnce(&ReadImage, GURL(*frame_image), extension.path()),
-          base::BindOnce(
-              [](base::WeakPtr<ThemeAPI> api,
-                 base::OnceCallback<void(const SkBitmap&)> done,
-                 std::vector<uint8_t> bytes) {
-                if (!api) {
-                  return;
-                }
-                data_decoder::DecodeImage(
-                    &api->decoder_, bytes,
-                    data_decoder::mojom::ImageCodec::kDefault,
-                    /*shrink_to_fit=*/true,
-                    data_decoder::kDefaultMaxSizeInBytes, gfx::Size(),
-                    std::move(done));
-              },
-              weak_factory_.GetWeakPtr(),
-              base::BindOnce(&ThemeAPI::OnFrameImage,
-                             weak_factory_.GetWeakPtr(),
-                             theme->weak_factory.GetWeakPtr(),
-                             base::MakeRefCounted<FirefoxThemeSupplier>(colors),
-                             *frame_image)));
-    }
-  }
+  const bool same_image = previous && previous->supplier && frame_image &&
+                          previous->supplier->frame_image_url() == *frame_image;
+  MakeLook(*theme, given == Colors(window) ? none : given,
+           same_image ? previous->supplier->frame_image() : SkBitmap(),
+           previous, extension.path());
 
   ChangeThemes([&](FirefoxWindowThemes& themes) {
     if (window_id) {
@@ -450,6 +420,70 @@ void ThemeAPI::Update(const Extension& extension,
     }
   });
   DispatchAddOnTheme(std::move(details), window_id);
+}
+
+void ThemeAPI::MakeLook(FirefoxWindowTheme& theme,
+                        const base::Value& colors,
+                        SkBitmap image,
+                        const FirefoxWindowTheme* previous,
+                        const base::FilePath& root) {
+  theme.color_mode = ColorMode(theme.details);
+  const std::string* frame_image = FrameImage(theme.details);
+  const bool has_image = !image.drawsNothing();
+  scoped_refptr<FirefoxThemeSupplier> shown =
+      previous ? previous->supplier : nullptr;
+  if (shown && previous->details == theme.details &&
+      (!frame_image || has_image)) {
+    // The same theme again, which some add-ons give at every tab switch.
+    theme.supplier = shown;
+    return;
+  }
+
+  std::map<std::string, SkColor> parsed;
+  if (colors.is_dict()) {
+    for (const auto [name, value] : colors.GetDict()) {
+      if (const std::optional<SkColor> color = ParseColor(value)) {
+        parsed[name] = *color;
+      }
+    }
+  }
+  if (parsed.empty() && !frame_image) {
+    return;
+  }
+  theme.supplier = base::MakeRefCounted<FirefoxThemeSupplier>(parsed);
+  if (!frame_image) {
+    return;
+  }
+  if (has_image) {
+    theme.supplier->SetFrameImage(*frame_image, image);
+    return;
+  }
+  // Until the image is there, the window keeps the last theme's look, so that
+  // it changes once, or else has the colours alone.
+  if (shown) {
+    theme.supplier = shown;
+  }
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock()},
+      base::BindOnce(&ReadImage, GURL(*frame_image), root),
+      base::BindOnce(
+          [](base::WeakPtr<ThemeAPI> api,
+             base::OnceCallback<void(const SkBitmap&)> done,
+             std::vector<uint8_t> bytes) {
+            if (!api) {
+              return;
+            }
+            data_decoder::DecodeImage(&api->decoder_, bytes,
+                                      data_decoder::mojom::ImageCodec::kDefault,
+                                      /*shrink_to_fit=*/true,
+                                      data_decoder::kDefaultMaxSizeInBytes,
+                                      gfx::Size(), std::move(done));
+          },
+          weak_factory_.GetWeakPtr(),
+          base::BindOnce(&ThemeAPI::OnFrameImage, weak_factory_.GetWeakPtr(),
+                         theme.weak_factory.GetWeakPtr(),
+                         base::MakeRefCounted<FirefoxThemeSupplier>(parsed),
+                         *frame_image)));
 }
 
 void ThemeAPI::Reset(const std::string& extension_id,
@@ -469,12 +503,71 @@ void ThemeAPI::Reset(const std::string& extension_id,
   });
   // Firefox's event for a window without an add-on's theme, also when the
   // window falls back to the add-on's theme for all.
-  DispatchAddOnTheme(base::DictValue(), window_id);
+  const FirefoxWindowTheme* own = FirefoxWindowThemes::Get(*profile_).own.get();
+  DispatchAddOnTheme(
+      own && !window_id ? own->details.Clone() : base::DictValue(), window_id);
+}
+
+void ThemeAPI::UpdateOwnTheme() {
+  const ThemeService* service = ThemeServiceFactory::GetForProfile(profile_);
+  const Extension* extension =
+      service->UsingPolicyTheme()
+          ? nullptr
+          : ExtensionRegistry::Get(profile_)->enabled_extensions().GetByID(
+                service->GetThemeID());
+  const base::DictValue* manifest_theme =
+      extension ? GetFirefoxTheme(*extension) : nullptr;
+  const bool had_own = !!FirefoxWindowThemes::Get(*profile_).own;
+  if (!manifest_theme) {
+    if (had_own) {
+      own_theme_source_.reset();
+      own_theme_ended_ = true;
+      ChangeThemes([](FirefoxWindowThemes& themes) { themes.own.reset(); });
+    }
+    return;
+  }
+
+  CustomThemeSupplier* source = service->GetThemeSupplier();
+  if (had_own && own_theme_source_ == source) {
+    return;
+  }
+  own_theme_source_ = source;
+  base::DictValue details = manifest_theme->Clone();
+  CompleteDetails(*extension, details);
+  auto theme = std::make_unique<FirefoxWindowTheme>(profile_, extension->id(),
+                                                    details.Clone());
+  // ThemeService has the image at once when the browser starts, so the first
+  // window has it from its first frame.
+  MakeLook(
+      *theme, *details.Find("colors"),
+      source ? source->GetImageNamed(IDR_THEME_FRAME).AsBitmap() : SkBitmap(),
+      /*previous=*/nullptr, extension->path());
+  ChangeThemes([&](FirefoxWindowThemes& themes) {
+    // As in Firefox, a theme that the user installs or turns on ends
+    // theme.update()'s.
+    themes.by_window.clear();
+    themes.for_all.reset();
+    themes.own = std::move(theme);
+  });
+  DispatchAddOnTheme(std::move(details), std::nullopt);
+}
+
+void ThemeAPI::OnExtensionLoaded(content::BrowserContext* browser_context,
+                                 const Extension* extension) {
+  // At the browser's start, ThemeService has its theme before the extension
+  // loads, and tells no one.
+  if (extension->is_theme() && !FirefoxWindowThemes::Get(*profile_).own) {
+    UpdateOwnTheme();
+  }
 }
 
 void ThemeAPI::OnExtensionUnloaded(content::BrowserContext* browser_context,
                                    const Extension* extension,
                                    UnloadedExtensionReason reason) {
+  if (extension->is_theme()) {
+    // ThemeService ends it, and UpdateOwnTheme() follows.
+    return;
+  }
   std::vector<int> windows;
   for (const auto& [window_id, theme] :
        FirefoxWindowThemes::Get(*profile_).by_window) {

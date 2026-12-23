@@ -21,7 +21,9 @@
 #include "ui/native_theme/native_theme_observer.h"
 
 #if !BUILDFLAG(IS_ANDROID)
+#include "base/files/file_path.h"
 #include "base/memory/scoped_refptr.h"
+#include "chrome/browser/themes/custom_theme_supplier.h"
 #include "chrome/browser/themes/firefox_window_themes.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/extension_registry_observer.h"
@@ -35,11 +37,11 @@ namespace extensions {
 
 class Extension;
 
-// Firefox add-ons (dubna's webextensions/README.md): Firefox's theme API. Keeps
-// the themes that add-ons give the windows (firefox_window_themes.h), and fires
-// theme.onUpdated for them and when the browser's theme changes: the browser's
-// own (ThemeService) or the system's (light or dark, a GTK theme), which the
-// browser follows.
+// Firefox add-ons (dubna's webextensions/README.md): Firefox's theme API and
+// static themes. Keeps the themes that add-ons give the windows
+// (firefox_window_themes.h), and fires theme.onUpdated for them and when the
+// browser's theme changes: the browser's own (ThemeService) or the system's
+// (light or dark, a GTK theme), which the browser follows.
 class ThemeAPI : public BrowserContextKeyedAPI,
 #if !BUILDFLAG(IS_ANDROID)
                  public ExtensionRegistryObserver,
@@ -87,9 +89,26 @@ class ThemeAPI : public BrowserContextKeyedAPI,
 
 #if !BUILDFLAG(IS_ANDROID)
   // ExtensionRegistryObserver:
+  void OnExtensionLoaded(content::BrowserContext* browser_context,
+                         const Extension* extension) override;
   void OnExtensionUnloaded(content::BrowserContext* browser_context,
                            const Extension* extension,
                            UnloadedExtensionReason reason) override;
+
+  // Follows ThemeService's theme when that becomes, or was, the static theme of
+  // a Firefox add-on: ThemeService installs, keeps and ends it as any theme
+  // extension, and FirefoxWindowThemes shows it.
+  void UpdateOwnTheme();
+
+  // Gives `theme` its supplier: the given colours, over the browser's for the
+  // rest, and its frame image, which is `image` or else read from its URL or
+  // from the add-on's folder. Until that is read, `theme` has the look of
+  // `previous`, the theme that it replaces.
+  void MakeLook(FirefoxWindowTheme& theme,
+                const base::Value& colors,
+                SkBitmap image,
+                const FirefoxWindowTheme* previous,
+                const base::FilePath& root);
 
   // Runs `change` and repaints the windows that show another theme after it.
   void ChangeThemes(base::FunctionRef<void(FirefoxWindowThemes&)> change);
@@ -121,6 +140,10 @@ class ThemeAPI : public BrowserContextKeyedAPI,
   // give a new image at every tab switch.
   data_decoder::DataDecoder decoder_;
   int theme_changes_ = 0;
+  // ThemeService's theme that FirefoxWindowThemes::own came from.
+  scoped_refptr<CustomThemeSupplier> own_theme_source_;
+  // The next onUpdated tells that it ended.
+  bool own_theme_ended_ = false;
 #endif
   base::WeakPtrFactory<ThemeAPI> weak_factory_{this};
 };

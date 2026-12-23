@@ -47,14 +47,11 @@ gfx::Image Over(const SkBitmap& image, SkColor color) {
 
 // Null for an incognito window, which keeps its own look, as with the user's
 // theme.
-const FirefoxWindowTheme* ThemeOf(const BrowserWindowInterface& window) {
+const FirefoxWindowThemes* ThemesFor(const BrowserWindowInterface& window) {
   const Profile* profile = window.GetProfile();
-  if (profile->IsOffTheRecord()) {
-    return nullptr;
-  }
-  const auto* themes =
-      static_cast<FirefoxWindowThemes*>(profile->GetUserData(kUserDataKey));
-  return themes ? themes->Find(window.GetSessionID().id()) : nullptr;
+  return profile->IsOffTheRecord() ? nullptr
+                                   : static_cast<FirefoxWindowThemes*>(
+                                         profile->GetUserData(kUserDataKey));
 }
 
 }  // namespace
@@ -263,18 +260,33 @@ FirefoxWindowThemes& FirefoxWindowThemes::Get(Profile& profile) {
 // static
 const FirefoxWindowTheme* FirefoxWindowThemes::Shown(
     const BrowserWindowInterface& window) {
-  const FirefoxWindowTheme* theme = ThemeOf(window);
+  const FirefoxWindowThemes* themes = ThemesFor(window);
+  if (!themes) {
+    return nullptr;
+  }
+  const FirefoxWindowTheme* theme = themes->Find(window.GetSessionID().id());
+  if (theme && !theme->supplier) {
+    theme = themes->own.get();
+  }
   return theme && theme->supplier ? theme : nullptr;
 }
 
 // static
 std::optional<ui::ColorProviderKey::ColorMode> FirefoxWindowThemes::ColorMode(
     const BrowserWindowInterface& window) {
-  const FirefoxWindowTheme* theme = ThemeOf(window);
+  const FirefoxWindowThemes* themes = ThemesFor(window);
+  const FirefoxWindowTheme* theme =
+      themes ? themes->Find(window.GetSessionID().id()) : nullptr;
   return theme ? theme->color_mode : std::nullopt;
 }
 
-FirefoxWindowTheme* FirefoxWindowThemes::Find(int window_id) const {
-  const auto it = by_window.find(window_id);
-  return it == by_window.end() ? for_all.get() : it->second.get();
+FirefoxWindowTheme* FirefoxWindowThemes::Find(
+    std::optional<int> window_id) const {
+  if (window_id) {
+    const auto it = by_window.find(*window_id);
+    if (it != by_window.end()) {
+      return it->second.get();
+    }
+  }
+  return for_all ? for_all.get() : own.get();
 }

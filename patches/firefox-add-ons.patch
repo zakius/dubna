@@ -6272,6 +6272,37 @@
  
    return image_paths;
  }
+--- a/chrome/common/extensions/manifest_handlers/theme_handler.cc
++++ b/chrome/common/extensions/manifest_handlers/theme_handler.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/common/extensions/manifest_handlers/theme_handler.h"
+ 
+ #include <memory>
++#include <optional>
+ #include <string>
+ #include <vector>
+ 
+@@ -19,6 +20,7 @@
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_resource.h"
++#include "extensions/common/firefox_theme.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handler_helpers.h"
+@@ -242,6 +244,12 @@ bool ThemeHandler::Parse(Extension* extension, std::u16string* error) {
+     *error = errors::kInvalidTheme;
+     return false;
+   }
++  // Firefox add-ons (dubna): of Firefox's theme, only what Chromium reads.
++  std::optional<base::DictValue> firefox_theme =
++      FirefoxThemeForChromium(*extension);
++  if (firefox_theme) {
++    theme_dict = &*firefox_theme;
++  }
+   std::unique_ptr<ThemeInfo> theme_info(new ThemeInfo);
+   std::vector<std::string> image_warnings;
+   if (!LoadImages(*extension, *theme_dict, error, &image_warnings,
 --- a/chrome/common/extensions/permissions/chrome_api_permissions.cc
 +++ b/chrome/common/extensions/permissions/chrome_api_permissions.cc
 @@ -110,6 +110,14 @@ constexpr APIPermissionInfo::InitInfo permissions_to_register[] = {
@@ -8662,7 +8693,7 @@
      "mojom/frame.mojom",
      "mojom/host_id.mojom",
      "mojom/injection_type.mojom",
-@@ -402,6 +405,40 @@ static_library("common") {
+@@ -402,6 +405,42 @@ static_library("common") {
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -8696,6 +8727,8 @@
 +    "firefox_storage_clone.h",
 +    "firefox_svg_icons.cc",
 +    "firefox_svg_icons.h",
++    "firefox_theme.cc",
++    "firefox_theme.h",
 +    "firefox_ui_locale.cc",
 +    "firefox_ui_locale.h",
 +    "firefox_version.cc",
