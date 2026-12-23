@@ -4613,20 +4613,20 @@
  #include "chrome/browser/sessions/session_service_base_observer.h"
  #include "chrome/browser/sessions/session_service_log.h"
  #include "chrome/browser/sessions/session_service_utils.h"
-@@ -685,6 +686,13 @@ void SessionServiceBase::BuildCommandsForTab(
-     }
-   }
- 
+@@ -690,6 +691,13 @@ void SessionServiceBase::BuildCommandsForTab(
+       content::GetTabSessionStorageNamespace(*tab);
+   ScheduleCommand(sessions::CreateSessionStorageAssociatedCommand(
+       session_tab_helper->session_id(), session_storage_namespace->id()));
++
 +  // Firefox add-ons (dubna): what they keep with the tab.
 +  for (const auto& [key, value] :
 +       firefox_session_values::GetTabExtraData(*tab)) {
 +    command_storage_manager()->AppendRebuildCommand(
 +        sessions::CreateAddTabExtraDataCommand(session_id, key, value));
 +  }
-+
-   // Record the association between the sessionStorage namespace and the tab.
-   content::SessionStorageNamespaceHandle* session_storage_namespace =
-       content::GetTabSessionStorageNamespace(*tab);
+ }
+ 
+ void SessionServiceBase::BuildCommandsForBrowser(
 @@ -803,6 +811,14 @@ void SessionServiceBase::BuildCommandsForBrowser(
              base::NumberToString(controller->GetUncollapsedWidth())));
    }
@@ -4700,16 +4700,16 @@
  #include "chrome/browser/sessions/session_service_utils.h"
  #include "chrome/browser/sessions/tab_restore_service_factory.h"
  #include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
-@@ -215,6 +216,9 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
-   }
-   extra_data.merge(helium_pins::HeliumPinsTabController::GetSessionExtraData(
-       tab->GetContents()));
+@@ -208,6 +209,9 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
+   tabs::TabInterface* const tab = tab_strip_model_->GetTabAtIndex(index);
+ 
+   glic::PopulateGlicExtraData(tab, &extra_data);
 +  // Firefox add-ons (dubna): what they keep with the tab.
 +  extra_data.merge(
 +      firefox_session_values::GetTabExtraData(*tab->GetContents()));
- 
-   return extra_data;
- }
+   if (auto* contextual_tasks_controller =
+           contextual_tasks::ContextualTasksPanelController::From(
+               &browser_.get())) {
 @@ -230,6 +234,8 @@ BrowserLiveTabContext::GetExtraDataForWindow() const {
            focused_group->ToString();
      }
@@ -4738,15 +4738,15 @@
  #include "chrome/browser/ui/browser_window.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
  #include "chrome/browser/ui/send_tab_to_self/send_tab_to_self_activation_tracker.h"
-@@ -118,6 +119,8 @@ std::unique_ptr<WebContents> CreateRestoredTab(
-       web_contents.get(), extra_data);
-   helium_pins::HeliumPinsTabController::StashRestoredState(web_contents.get(),
-                                                            extra_data);
+@@ -112,6 +113,8 @@ std::unique_ptr<WebContents> CreateRestoredTab(
+                                extension_app_id);
+ 
+   glic::RestoreGlicStateFromExtraData(web_contents.get(), extra_data);
 +  // Firefox add-ons (dubna): what they keep with the tab.
 +  firefox_session_values::RestoreTab(*web_contents, extra_data);
- 
-   std::vector<std::unique_ptr<NavigationEntry>> entries =
-       ContentSerializedNavigationBuilder::ToNavigationEntries(
+   contextual_tasks::ContextualTasksTabRestoreData::RestoreFromExtraData(
+       web_contents.get(), extra_data);
+   send_tab_to_self::SendTabToSelfActivationTracker::RestoreFromExtraData(
 --- a/chrome/browser/ui/extensions/BUILD.gn
 +++ b/chrome/browser/ui/extensions/BUILD.gn
 @@ -255,11 +255,15 @@ source_set("impl") {
@@ -4980,14 +4980,14 @@
    }
 --- a/chrome/browser/ui/tabs/tab_strip_model.cc
 +++ b/chrome/browser/ui/tabs/tab_strip_model.cc
-@@ -63,6 +63,7 @@
+@@ -61,6 +61,7 @@
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
  #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
++#include "chrome/browser/ui/tabs/firefox_tab_successors.h"
  #include "chrome/browser/ui/send_tab_to_self/send_tab_to_self_bubble.h"
  #include "chrome/browser/ui/tab_ui_helper.h"
-+#include "chrome/browser/ui/tabs/firefox_tab_successors.h"
  #include "chrome/browser/ui/tabs/alert/tab_alert_controller.h"
- #include "chrome/browser/ui/tabs/helium_pins_util.h"
- #include "chrome/browser/ui/tabs/split_tab_metrics.h"
 @@ -6551,6 +6552,14 @@ std::optional<int> TabStripModel::DetermineNewSelectedIndex(
      block_size = collection->TabCountRecursive();
    }
@@ -14579,14 +14579,14 @@
        return hasModifier(e, false);
 --- a/chrome/renderer/chrome_content_renderer_client.cc
 +++ b/chrome/renderer/chrome_content_renderer_client.cc
-@@ -58,6 +58,7 @@
- #include "chrome/renderer/chrome_render_frame_observer.h"
- #include "chrome/renderer/chrome_render_thread_observer.h"
- #include "chrome/renderer/controlled_frame/controlled_frame_extensions_renderer_api_provider.h"
+@@ -65,6 +65,7 @@
+ #include "chrome/renderer/net/net_error_helper.h"
+ #include "chrome/renderer/plugins/non_loadable_plugin_placeholder.h"
+ #include "chrome/renderer/plugins/pdf_plugin_placeholder.h"
 +#include "chrome/renderer/firefox_peer_connection.h"
- #include "chrome/renderer/google_accounts_private_api_extension.h"
- #include "chrome/renderer/loadtimes_bindings.h"
- #include "chrome/renderer/media/flash_embed_rewrite.h"
+ #include "chrome/renderer/process_state.h"
+ #include "chrome/renderer/supervised_user/supervised_user_error_page_controller_delegate_impl.h"
+ #include "chrome/renderer/tab_context_decryption_token_extension.h"
 @@ -229,6 +230,7 @@
  #include "extensions/common/switches.h"
  #include "extensions/renderer/api/core_extensions_renderer_api_provider.h"
