@@ -58,6 +58,9 @@ constexpr char kLayout[] = "helium.browser.layout";
 constexpr int kClassicLayout = 0;
 constexpr int kVerticalLayout = 2;
 
+// Helium's signal to sites not to sell or share data, which tennessine lacks.
+constexpr char kGlobalPrivacyControl[] = "helium.global_privacy_control";
+
 // The number the user chose for a pref, under any that an add-on sets, or the
 // pref's default.
 int UserChoice(const PrefService& prefs, const std::string& pref) {
@@ -196,7 +199,9 @@ std::optional<base::Value> CurrentValue(Profile& profile,
     return base::Value(FirefoxCookieConfig(profile));
   }
   if (name == "network.globalPrivacyControl") {
-    return base::Value(prefs.GetBoolean(prefs::kHeliumGlobalPrivacyControl));
+    const PrefService::Preference* pref =
+        prefs.FindPreference(kGlobalPrivacyControl);
+    return base::Value(pref && pref->GetValue()->GetBool());
   }
   if (name == "network.httpsOnlyMode") {
     return base::Value(HttpsOnlyMode(prefs));
