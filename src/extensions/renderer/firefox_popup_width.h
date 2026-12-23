@@ -20,7 +20,9 @@ class Extension;
 // Other extensions' popups keep Chromium's sizing.
 
 // Gives `frame`, a new document of `extension`, Firefox's popup width if it
-// is the top document of a Firefox add-on's popup.
+// is the top document of a Firefox add-on's popup. `extension` is null for a
+// web page, which such a popup can show too; the browser then tells its frame
+// that it is a popup (extensions/browser/firefox_web_page_host.h).
 void MaybeUseFirefoxPopupWidth(blink::WebLocalFrame* frame,
                                const Extension* extension);
 

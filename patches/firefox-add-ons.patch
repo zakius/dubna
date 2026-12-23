@@ -1367,7 +1367,7 @@
  #include "chrome/browser/extensions/browser_window_util.h"
  #include "chrome/browser/extensions/extension_action_dispatcher.h"
  #include "chrome/browser/extensions/extension_tab_util.h"
-@@ -38,6 +41,7 @@
+@@ -38,11 +41,13 @@
  #include "extensions/browser/extension_event_histogram_value.h"
  #include "extensions/browser/extension_host.h"
  #include "extensions/browser/extension_prefs.h"
@@ -1375,7 +1375,13 @@
  #include "extensions/browser/icon_util.h"
  #include "extensions/common/api/extension_action/action_info.h"
  #include "extensions/common/constants.h"
-@@ -184,6 +188,11 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_web_popup.h"
+ #include "extensions/common/image_util.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/mojom/view_type.mojom.h"
+@@ -184,6 +189,11 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
    ExtensionActionManager* manager =
        ExtensionActionManager::Get(browser_context());
    extension_action_ = manager->GetExtensionAction(*extension());
@@ -1387,7 +1393,7 @@
    if (!extension_action_) {
      // TODO(kalman): Ideally the browserAction/pageAction APIs wouldn't even
      // exist for extensions that don't have one declared. This should come as
-@@ -194,6 +203,13 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -194,6 +204,13 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
    // Populates the tab_id_ and details_ members.
    EXTENSION_FUNCTION_VALIDATE(ExtractDataFromArguments());
  
@@ -1401,7 +1407,7 @@
    // Find the WebContents that contains this tab id if one is required.
    if (tab_id_ != ExtensionAction::kDefaultTabId) {
      content::WebContents* contents_out_param = nullptr;
-@@ -210,7 +226,8 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -210,7 +227,8 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
      EXTENSION_FUNCTION_VALIDATE(extension_action_->action_type() !=
                                  ActionInfo::Type::kPage);
    }
@@ -1411,7 +1417,7 @@
  }
  
  bool ExtensionActionFunction::ExtractDataFromArguments() {
-@@ -267,6 +284,12 @@ void ExtensionActionFunction::NotifyChange() {
+@@ -267,6 +285,12 @@ void ExtensionActionFunction::NotifyChange() {
  }
  
  void ExtensionActionFunction::SetVisible(bool visible) {
@@ -1424,18 +1430,22 @@
    if (extension_action_->GetIsVisible(tab_id_) == visible) {
      return;
    }
-@@ -362,7 +385,9 @@ ExtensionActionSetPopupFunction::RunExtensionAction() {
+@@ -362,8 +386,12 @@ ExtensionActionSetPopupFunction::RunExtensionAction() {
    // back to an empty string (URL) will cause no popup to be shown (even if
    // one is specified in the manifest).
    if (!popup_string->empty()) {
 -    popup_url = extension()->ResolveExtensionURL(*popup_string);
-+    // Firefox add-ons (dubna): relative to the calling page
+-    if (!popup_url.is_valid() || !popup_url.SchemeIs(kExtensionScheme)) {
++    // Firefox add-ons (dubna): relative to the calling page, or a web page
 +    // (firefox_action_popup.h).
 +    popup_url = ResolveFirefoxPopupUrl(*this, *popup_string);
-     if (!popup_url.is_valid() || !popup_url.SchemeIs(kExtensionScheme)) {
++    if (!popup_url.is_valid() ||
++        (!popup_url.SchemeIs(kExtensionScheme) &&
++         !IsFirefoxWebPopup(*extension(), popup_url))) {
        return RespondNow(Error(manifest_errors::kInvalidExtensionPopupPath));
      }
-@@ -464,7 +489,9 @@ ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
+   }
+@@ -464,7 +492,9 @@ ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
  ExtensionFunction::ResponseAction
  ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
    base::ListValue list;
@@ -1446,7 +1456,7 @@
    list.Append(static_cast<int>(SkColorGetR(color)));
    list.Append(static_cast<int>(SkColorGetG(color)));
    list.Append(static_cast<int>(SkColorGetB(color)));
-@@ -475,7 +502,10 @@ ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
+@@ -475,7 +505,10 @@ ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
  ExtensionFunction::ResponseAction
  ActionGetBadgeTextColorFunction::RunExtensionAction() {
    base::ListValue list;
@@ -1458,7 +1468,7 @@
    list.Append(static_cast<int>(SkColorGetR(color)));
    list.Append(static_cast<int>(SkColorGetG(color)));
    list.Append(static_cast<int>(SkColorGetB(color)));
-@@ -496,7 +526,8 @@ ExtensionFunction::ResponseAction ActionGetUserSettingsFunction::Run() {
+@@ -496,7 +529,8 @@ ExtensionFunction::ResponseAction ActionGetUserSettingsFunction::Run() {
    // This API is only available to extensions with the "action" key in the
    // manifest, so they should always have an action.
    CHECK(action, base::NotFatalUntil::M161);
@@ -3686,6 +3696,73 @@
    NavigationEntry* entry = contents->GetController().GetPendingEntry();
    GURL pending_url;
    if (entry) {
+--- a/chrome/browser/extensions/extension_view_host.cc
++++ b/chrome/browser/extensions/extension_view_host.cc
+@@ -14,6 +14,7 @@
+ #include "content/public/browser/host_zoom_map.h"
+ #include "content/public/browser/keyboard_event_processing_result.h"
+ #include "content/public/browser/web_contents.h"
++#include "extensions/browser/firefox_web_page_host.h"
+ #include "extensions/browser/process_util.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+@@ -65,9 +66,11 @@ void ExtensionViewHost::OnDidStopFirstLoad() {
+ }
+ 
+ void ExtensionViewHost::LoadInitialURL() {
+-  if (process_util::GetPersistentBackgroundPageState(*extension(),
++  // Firefox add-ons (dubna): not for a web page (firefox_web_page_host.h).
++  if (!ShowsFirefoxWebPage(*this) &&
++      process_util::GetPersistentBackgroundPageState(*extension(),
+                                                      browser_context()) ==
+-      process_util::PersistentBackgroundPageState::kNotReady) {
++          process_util::PersistentBackgroundPageState::kNotReady) {
+     // Make sure the background page loads before any others.
+     host_registry_observation_.Observe(
+         ExtensionHostRegistry::Get(browser_context()));
+@@ -107,6 +110,8 @@ void ExtensionViewHost::ReadyToCommitNavigation(
+     zoom_map->SetTemporaryZoomLevel(
+         host_contents()->GetPrimaryMainFrame()->GetGlobalId(),
+         zoom_map->GetDefaultZoomLevel());
++    // Firefox add-ons (dubna): firefox_web_page_host.h.
++    NotifyFirefoxWebPopup(*this, *navigation_handle);
+   }
+ }
+ 
+@@ -138,7 +143,9 @@ bool ExtensionViewHost::ShouldAllowRendererInitiatedCrossProcessNavigation(
+   // Block navigations that cause main frame of an extension pop-up (or
+   // background page) to navigate to non-extension content (i.e. to web
+   // content).
+-  return !is_outermost_main_frame_navigation;
++  // Firefox add-ons (dubna): but a web page goes where it could in a tab
++  // (firefox_web_page_host.h).
++  return !is_outermost_main_frame_navigation || ShowsFirefoxWebPage(*this);
+ }
+ 
+ content::KeyboardEventProcessingResult
+--- a/chrome/browser/extensions/extension_view_host_factory.cc
++++ b/chrome/browser/extensions/extension_view_host_factory.cc
+@@ -21,6 +21,7 @@
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_util.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "extensions/common/firefox_web_popup.h"
+ #include "extensions/common/manifest_handlers/incognito_info.h"
+ #include "extensions/common/mojom/view_type.mojom.h"
+ 
+@@ -226,7 +227,11 @@ std::unique_ptr<ExtensionViewHost> CreateViewHostForIncognito(
+   // incognito permission.
+   CHECK(util::IsIncognitoEnabled(extension->id(), profile));
+ 
+-  if (!IncognitoInfo::IsSplitMode(extension)) {
++  // Firefox add-ons (dubna): a web page as the popup stays in the private
++  // profile (firefox_web_popup.h).
++  const bool is_web_popup = view_type == mojom::ViewType::kExtensionPopup &&
++                            IsFirefoxWebPopup(*extension, url);
++  if (!IncognitoInfo::IsSplitMode(extension) && !is_web_popup) {
+     // If it's not split-mode the host is associated with the original profile.
+     Profile* original_profile = profile->GetOriginalProfile();
+     return CreateViewHostForExtension(extension, url, original_profile,
 --- a/chrome/browser/extensions/installed_loader.cc
 +++ b/chrome/browser/extensions/installed_loader.cc
 @@ -57,6 +57,7 @@
@@ -8253,7 +8330,7 @@
      // a bool to indicate whether the operation completed successfully.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -303,6 +303,35 @@ source_set("browser_sources") {
+@@ -303,6 +303,37 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -8276,6 +8353,8 @@
 +    "firefox_page_action.cc",
 +    "firefox_svg_images.cc",
 +    "firefox_svg_images.h",
++    "firefox_web_page_host.cc",
++    "firefox_web_page_host.h",
 +    "api/web_request/firefox_proxy_info.cc",
 +    "api/web_request/firefox_proxy_info.h",
 +    "api/web_request/firefox_proxy_request.cc",
@@ -8289,7 +8368,7 @@
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
-@@ -702,6 +731,7 @@ source_set("browser_sources") {
+@@ -702,6 +733,7 @@ source_set("browser_sources") {
      "//ui/color",
      "//ui/display",
      "//ui/menus",
@@ -9676,15 +9755,24 @@
      LOG(ERROR) << "Bad extension message " << name_;
 --- a/extensions/browser/extension_host.cc
 +++ b/extensions/browser/extension_host.cc
-@@ -33,6 +33,7 @@
+@@ -33,6 +33,8 @@
  #include "extensions/browser/extension_registry.h"
  #include "extensions/browser/extension_web_contents_observer.h"
  #include "extensions/browser/extensions_browser_client.h"
 +#include "extensions/browser/firefox_background_crash.h"
++#include "extensions/browser/firefox_web_page_host.h"
  #include "extensions/browser/process_manager.h"
  #include "extensions/browser/safe_browsing_delegate.h"
  #include "extensions/browser/view_type_utils.h"
-@@ -373,6 +374,11 @@ void ExtensionHost::PrimaryMainFrameRenderProcessGone(
+@@ -40,6 +42,7 @@
+ #include "extensions/common/extension_urls.h"
+ #include "extensions/common/feature_switch.h"
+ #include "extensions/common/manifest_handlers/background_info.h"
++#include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
+ #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
+@@ -373,6 +376,11 @@ void ExtensionHost::PrimaryMainFrameRenderProcessGone(
      return;
    }
  
@@ -9696,6 +9784,66 @@
    // TODO(aa): This is suspicious. There can be multiple views in an extension,
    // and they aren't all going to use ExtensionHost. This should be in someplace
    // more central, like EPM maybe.
+@@ -540,8 +548,18 @@ content::WebContents* ExtensionHost::AddNewContents(
+     const blink::mojom::WindowFeatures& window_features,
+     bool user_gesture,
+     bool* was_blocked) {
+-  delegate_->CreateTab(std::move(new_contents), target_url, extension_id_,
+-                       disposition, window_features, user_gesture);
++  // Firefox add-ons (dubna): a web page opens windows as in a tab
++  // (firefox_web_page_host.h).
++  const bool is_web_page = ShowsFirefoxWebPage(*this);
++  if (is_web_page && !user_gesture) {
++    if (was_blocked) {
++      *was_blocked = true;
++    }
++    return nullptr;
++  }
++  delegate_->CreateTab(std::move(new_contents), target_url,
++                       is_web_page ? ExtensionId() : extension_id_, disposition,
++                       window_features, user_gesture);
+ 
+   return nullptr;
+ }
+@@ -593,6 +611,14 @@ void ExtensionHost::RequestMediaAccessPermission(
+     content::WebContents* web_contents,
+     const content::MediaStreamRequest& request,
+     content::MediaResponseCallback callback) {
++  // Firefox add-ons (dubna): firefox_web_page_host.h.
++  if (ShowsFirefoxWebPage(*this)) {
++    std::move(callback).Run(
++        blink::mojom::StreamDevicesSet(),
++        blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED,
++        /*ui=*/nullptr);
++    return;
++  }
+   delegate_->ProcessMediaAccessRequest(web_contents, request,
+                                        std::move(callback), extension());
+ }
+@@ -601,8 +627,10 @@ bool ExtensionHost::CheckMediaAccessPermission(
+     content::RenderFrameHost* render_frame_host,
+     const url::Origin& security_origin,
+     blink::mojom::MediaStreamType type) {
+-  return delegate_->CheckMediaAccessPermission(
+-      render_frame_host, security_origin, type, extension());
++  // Firefox add-ons (dubna): firefox_web_page_host.h.
++  return !ShowsFirefoxWebPage(*this) &&
++         delegate_->CheckMediaAccessPermission(
++             render_frame_host, security_origin, type, extension());
+ }
+ 
+ content::PictureInPictureResult ExtensionHost::EnterPictureInPicture(
+@@ -616,7 +644,9 @@ void ExtensionHost::ExitPictureInPicture() {
+ 
+ std::string ExtensionHost::GetTitleForMediaControls(
+     content::WebContents* web_contents) {
+-  return extension() ? extension()->name() : std::string();
++  // Firefox add-ons (dubna): firefox_web_page_host.h.
++  return extension() && !ShowsFirefoxWebPage(*this) ? extension()->name()
++                                                    : std::string();
+ }
+ 
+ void ExtensionHost::RecordStopLoadingUMA() {
 --- a/extensions/browser/extension_protocols.cc
 +++ b/extensions/browser/extension_protocols.cc
 @@ -77,6 +77,7 @@
@@ -10324,7 +10472,7 @@
      "mojom/frame.mojom",
      "mojom/host_id.mojom",
      "mojom/injection_type.mojom",
-@@ -402,6 +405,46 @@ static_library("common") {
+@@ -402,6 +405,48 @@ static_library("common") {
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -10368,6 +10516,8 @@
 +    "firefox_ui_locale.h",
 +    "firefox_version.cc",
 +    "firefox_version.h",
++    "firefox_web_popup.cc",
++    "firefox_web_popup.h",
      "frame_context_data.h",
      "hashed_extension_id.cc",
      "hashed_extension_id.h",
@@ -10689,6 +10839,30 @@
    }
  
    dnr_api::ManifestKeys manifest_keys;
+--- a/extensions/common/api/extension_action/action_info.cc
++++ b/extensions/common/api/extension_action/action_info.cc
+@@ -14,6 +14,7 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_resource.h"
++#include "extensions/common/firefox_web_popup.h"
+ #include "extensions/common/icons/extension_icon_variants.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handler_helpers.h"
+@@ -186,7 +187,12 @@ std::unique_ptr<ActionInfo> ActionInfo::Load(
+       DCHECK(result->default_popup_url.is_empty());
+     } else if (!url_str->empty()) {
+       GURL popup_url = extension->GetResourceURL(*url_str);
+-      if (!popup_url.is_valid() || !popup_url.SchemeIs(kExtensionScheme)) {
++      // Firefox add-ons (dubna): or a web page (firefox_web_popup.h).
++      if (const GURL web_url(*url_str);
++          IsFirefoxWebPopup(*extension, web_url)) {
++        popup_url = web_url;
++      } else if (!popup_url.is_valid() ||
++                 !popup_url.SchemeIs(kExtensionScheme)) {
+         *error = errors::kInvalidActionDefaultPopup;
+         return nullptr;
+       }
 --- a/extensions/common/api/extension_types.json
 +++ b/extensions/common/api/extension_types.json
 @@ -38,24 +38,25 @@
@@ -11457,15 +11631,27 @@
    bool gzipped_messages_allowed =
 --- a/extensions/common/manifest_handlers/extension_action_handler.cc
 +++ b/extensions/common/manifest_handlers/extension_action_handler.cc
-@@ -13,6 +13,7 @@
+@@ -13,6 +13,8 @@
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/file_util.h"
 +#include "extensions/common/firefox_page_action.h"
++#include "extensions/common/firefox_web_popup.h"
  #include "extensions/common/image_util.h"
  #include "extensions/common/manifest_constants.h"
  
-@@ -55,7 +56,9 @@ bool ExtensionActionHandler::Parse(Extension* extension,
+@@ -24,7 +26,9 @@ void SetWarningsForNonExistentDefaultPopup(
+     const extensions::Extension* extension,
+     std::vector<extensions::InstallWarning>* warnings) {
+   GURL default_popup_url = action->default_popup_url;
+-  if (default_popup_url.is_empty()) {
++  // Firefox add-ons (dubna): nor is a web page a file (firefox_web_popup.h).
++  if (default_popup_url.is_empty() ||
++      extensions::IsFirefoxWebPopup(*extension, default_popup_url)) {
+     return;
+   }
+ 
+@@ -55,7 +59,9 @@ bool ExtensionActionHandler::Parse(Extension* extension,
      // type ACTION is correct.
    }
  
@@ -11476,7 +11662,7 @@
      if (key != nullptr) {
        // An extension can only have one action.
        *error = manifest_errors::kOneUISurfaceOnly;
-@@ -118,7 +121,9 @@ bool ExtensionActionHandler::Parse(Extension* extension,
+@@ -118,7 +124,9 @@ bool ExtensionActionHandler::Parse(Extension* extension,
      ActionInfo::SetExtensionActionInfo(extension, std::move(action_info));
    }
  
