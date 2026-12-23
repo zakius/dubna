@@ -3,7 +3,10 @@
 
 #include "chrome/browser/extensions/api/proxy_internal/firefox_proxy_config.h"
 
+#include <stdint.h>
+
 #include <map>
+#include <optional>
 #include <utility>
 
 #include "base/base64.h"
@@ -19,6 +22,10 @@
 #include "base/unguessable_token.h"
 #include "chrome/browser/extensions/api/proxy_internal/proxy_internal_api.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/containers_partition.h"
+#include "content/public/browser/storage_partition.h"
+#include "content/public/browser/storage_partition_config.h"
+#include "extensions/common/firefox_cookie_store.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "mojo/public/cpp/bindings/self_owned_receiver.h"
 #include "net/base/net_errors.h"
@@ -126,12 +133,16 @@ class ConfigService : public net::ProxyConfigService,
     }
   }
 
-  // Asks the add-ons for the proxy of a request to `url`, building on the
-  // browser's own. As in Firefox, a host on the browser's proxy exceptions
-  // goes direct whatever they answer; they are still asked, as Firefox asks
-  // them before it checks the exceptions. Where Firefox waits for their
-  // answer, such a request doesn't, since the answer changes nothing.
+  // Asks the add-ons for the proxy of a request to `url`, named by `key`
+  // (net/base/firefox_proxy_request.h), in the storage partition at
+  // `partition_path`, building on the browser's own. As in Firefox, a host on
+  // the browser's proxy exceptions goes direct whatever they answer; they are
+  // still asked, as Firefox asks them before it checks the exceptions. Where
+  // Firefox waits for their answer, such a request doesn't, since the answer
+  // changes nothing.
   void Resolve(const GURL& url,
+               uint64_t key,
+               const base::FilePath& partition_path,
                base::OnceCallback<void(const net::ProxyInfo&)> callback) {
     net::ProxyInfo own = Fallback(url);
     FirefoxProxyRequests* requests = FirefoxProxyRequests::Get(context_);
@@ -139,13 +150,19 @@ class ConfigService : public net::ProxyConfigService,
       std::move(callback).Run(own);
       return;
     }
+    FirefoxProxyRequests::Resolution resolution;
+    resolution.url = url;
+    resolution.key = key;
+    resolution.cookie_store_id = CookieStoreId(partition_path);
+    resolution.own = own.proxy_list();
     if (own.did_bypass_proxy()) {
       std::move(callback).Run(own);
-      requests->Ask(context_, url, own.proxy_list(), base::DoNothing());
+      requests->Ask(context_, std::move(resolution), base::DoNothing());
       return;
     }
-    requests->Ask(context_, url, own.proxy_list(),
-                  base::BindOnce(&ConfigService::OnAnswer, std::move(callback)));
+    requests->Ask(
+        context_, std::move(resolution),
+        base::BindOnce(&ConfigService::OnAnswer, std::move(callback)));
   }
 
  private:
@@ -154,6 +171,27 @@ class ConfigService : public net::ProxyConfigService,
     net::ProxyInfo info;
     info.UseProxyList(proxies);
     std::move(callback).Run(info);
+  }
+
+  // Firefox's cookieStoreId of the storage partition at `partition_path`, a
+  // container's or another. The path has only a hash of the container's ID, so
+  // the partition itself tells it, which is loaded while it makes requests.
+  std::string CookieStoreId(const base::FilePath& partition_path) {
+    if (context_->IsOffTheRecord()) {
+      return kFirefoxPrivateCookieStore;
+    }
+    std::string id = kFirefoxDefaultCookieStore;
+    context_->ForEachLoadedStoragePartition(
+        [&](content::StoragePartition* partition) {
+          const content::StoragePartitionConfig& config =
+              partition->GetConfig();
+          if (content::IsContainersPartition(config) &&
+              partition->GetPath() == partition_path) {
+            id = base::StrCat(
+                {kFirefoxContainerPrefix, config.partition_name()});
+          }
+        });
+    return id;
   }
 
   // The browser's own fixed proxies for `url`, or direct.
@@ -196,10 +234,12 @@ class ConfigService : public net::ProxyConfigService,
 class Resolver : public proxy_resolver::mojom::ProxyResolver {
  public:
   Resolver(base::WeakPtr<ConfigService> service,
+           const base::FilePath& partition_path,
            mojo::PendingRemote<
                proxy_resolver::mojom::ProxyResolverFactoryRequestClient>
                factory_client)
       : service_(std::move(service)),
+        partition_path_(partition_path),
         factory_client_(std::move(factory_client)) {
     factory_client_->ReportResult(net::OK);
   }
@@ -208,7 +248,8 @@ class Resolver : public proxy_resolver::mojom::ProxyResolver {
   void GetProxyForUrl(
       const GURL& url,
       mojo::PendingRemote<proxy_resolver::mojom::ProxyResolverRequestClient>
-          client) override {
+          client,
+      uint64_t firefox_proxy_request) override {
     auto report = base::BindOnce(
         [](mojo::Remote<proxy_resolver::mojom::ProxyResolverRequestClient>
                client,
@@ -221,13 +262,67 @@ class Resolver : public proxy_resolver::mojom::ProxyResolver {
       std::move(report).Run(direct);
       return;
     }
-    service_->Resolve(url, std::move(report));
+    service_->Resolve(url, firefox_proxy_request, partition_path_,
+                      std::move(report));
   }
 
  private:
   base::WeakPtr<ConfigService> service_;
+  // Of the network context's storage partition, or empty.
+  const base::FilePath partition_path_;
   mojo::Remote<proxy_resolver::mojom::ProxyResolverFactoryRequestClient>
       factory_client_;
+};
+
+// A resolver for the wrapper's script, for a network context of the storage
+// partition at `partition_path`.
+void CreatePartitionResolver(
+    const std::string& pac_script,
+    const base::FilePath& partition_path,
+    mojo::PendingReceiver<proxy_resolver::mojom::ProxyResolver> receiver,
+    mojo::PendingRemote<
+        proxy_resolver::mojom::ProxyResolverFactoryRequestClient> client) {
+  std::string_view rest = std::string_view(pac_script)
+                              .substr(std::string_view(kScriptStart).size());
+  std::string token(rest.substr(0, rest.find('\n')));
+  auto it = Wrappers().find(token);
+  base::WeakPtr<ConfigService> service;
+  if (it != Wrappers().end()) {
+    service = it->second;
+  }
+  mojo::MakeSelfOwnedReceiver(
+      std::make_unique<Resolver>(std::move(service), partition_path,
+                                 std::move(client)),
+      std::move(receiver));
+}
+
+// The resolver factory of one storage partition's network context.
+class PartitionResolverFactory
+    : public proxy_resolver::mojom::ProxyResolverFactory {
+ public:
+  PartitionResolverFactory(
+      const base::FilePath& partition_path,
+      mojo::PendingRemote<proxy_resolver::mojom::ProxyResolverFactory> inner)
+      : partition_path_(partition_path), inner_(std::move(inner)) {}
+
+  // proxy_resolver::mojom::ProxyResolverFactory:
+  void CreateResolver(
+      const std::string& pac_script,
+      mojo::PendingReceiver<proxy_resolver::mojom::ProxyResolver> receiver,
+      mojo::PendingRemote<
+          proxy_resolver::mojom::ProxyResolverFactoryRequestClient> client)
+      override {
+    if (IsScript(pac_script)) {
+      CreatePartitionResolver(pac_script, partition_path_, std::move(receiver),
+                              std::move(client));
+      return;
+    }
+    inner_->CreateResolver(pac_script, std::move(receiver), std::move(client));
+  }
+
+ private:
+  const base::FilePath partition_path_;
+  mojo::Remote<proxy_resolver::mojom::ProxyResolverFactory> inner_;
 };
 
 }  // namespace
@@ -236,6 +331,22 @@ std::unique_ptr<net::ProxyConfigService> WrapConfigService(
     content::BrowserContext* context,
     std::unique_ptr<net::ProxyConfigService> config_service) {
   return std::make_unique<ConfigService>(context, std::move(config_service));
+}
+
+void WrapResolverFactory(
+    content::BrowserContext* context,
+    const base::FilePath& relative_partition_path,
+    mojo::PendingRemote<proxy_resolver::mojom::ProxyResolverFactory>& factory) {
+  if (!factory) {
+    return;
+  }
+  mojo::PendingRemote<proxy_resolver::mojom::ProxyResolverFactory> wrapper;
+  mojo::MakeSelfOwnedReceiver(
+      std::make_unique<PartitionResolverFactory>(
+          context->GetPath().Append(relative_partition_path),
+          std::move(factory)),
+      wrapper.InitWithNewPipeAndPassReceiver());
+  factory = std::move(wrapper);
 }
 
 bool IsScript(const std::string& pac_script) {
@@ -247,17 +358,8 @@ void CreateResolver(
     mojo::PendingReceiver<proxy_resolver::mojom::ProxyResolver> receiver,
     mojo::PendingRemote<
         proxy_resolver::mojom::ProxyResolverFactoryRequestClient> client) {
-  std::string_view rest = std::string_view(pac_script).substr(
-      std::string_view(kScriptStart).size());
-  std::string token(rest.substr(0, rest.find('\n')));
-  auto it = Wrappers().find(token);
-  base::WeakPtr<ConfigService> service;
-  if (it != Wrappers().end()) {
-    service = it->second;
-  }
-  mojo::MakeSelfOwnedReceiver(
-      std::make_unique<Resolver>(std::move(service), std::move(client)),
-      std::move(receiver));
+  CreatePartitionResolver(pac_script, base::FilePath(), std::move(receiver),
+                          std::move(client));
 }
 
 }  // namespace extensions::firefox_proxy

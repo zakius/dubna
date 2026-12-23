@@ -4,6 +4,8 @@
 #ifndef CHROME_BROWSER_EXTENSIONS_API_PROXY_INTERNAL_PROXY_INTERNAL_API_H_
 #define CHROME_BROWSER_EXTENSIONS_API_PROXY_INTERNAL_PROXY_INTERNAL_API_H_
 
+#include <stdint.h>
+
 #include <map>
 #include <memory>
 #include <string>
@@ -35,6 +37,25 @@ class FirefoxProxyRequests : public BrowserContextKeyedAPI,
   // The proxies to try in turn.
   using Answer = base::OnceCallback<void(net::ProxyList)>;
 
+  // A request whose proxy is resolved, as the proxy resolution knows it.
+  struct Resolution {
+    Resolution();
+    Resolution(Resolution&&);
+    Resolution& operator=(Resolution&&);
+    ~Resolution();
+
+    // Of an https: or wss: URL only the origin.
+    GURL url;
+    // Its key, by which the browser finds the rest
+    // (net/base/firefox_proxy_request.h).
+    uint64_t key = 0;
+    // Firefox's cookieStoreId.
+    std::string cookie_store_id;
+    // The browser's own proxies for it, which the first answer builds on, as
+    // in Firefox.
+    net::ProxyList own;
+  };
+
   explicit FirefoxProxyRequests(content::BrowserContext* context);
   FirefoxProxyRequests(const FirefoxProxyRequests&) = delete;
   FirefoxProxyRequests& operator=(const FirefoxProxyRequests&) = delete;
@@ -53,16 +74,14 @@ class FirefoxProxyRequests : public BrowserContextKeyedAPI,
   base::CallbackListSubscription OnListeningChanged(
       base::RepeatingClosure callback);
 
-  // Asks the listening add-ons for the proxy of a request of `context` to
-  // `url`. `answer` runs once, at the latest when the service shuts down.
-  // `own` is the browser's own proxies for it, which the first answer builds
-  // on, as in Firefox. Firefox asks once for each request, where the browser
-  // may resolve one request's proxy twice: an ask for the same URL while one
-  // is waiting for the add-ons, or soon after one started, takes its answer
-  // (kSameRequest in the .cc).
+  // Asks the listening add-ons for the proxy of a request of `context`.
+  // `answer` runs once, at the latest when the service shuts down. Firefox
+  // asks once for each request, where the browser may resolve one request's
+  // proxy twice: an ask for the same request while one is waiting for the
+  // add-ons, or soon after one started, takes its answer (kSameRequest in the
+  // .cc).
   void Ask(content::BrowserContext* context,
-           const GURL& url,
-           net::ProxyList own,
+           Resolution resolution,
            Answer answer);
 
   // The answers of `extension_id`'s listeners to request `request_id`, in

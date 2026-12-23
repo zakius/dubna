@@ -3022,6 +3022,29 @@
    GetProxyResolverFactory()->CreateResolver(pac_script, std::move(receiver),
                                              std::move(client));
  }
+--- a/chrome/browser/net/profile_network_context_service.cc
++++ b/chrome/browser/net/profile_network_context_service.cc
+@@ -138,6 +138,7 @@
+ #endif  // BUILDFLAG(IS_ANDROID)
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++#include "chrome/browser/extensions/api/proxy_internal/firefox_proxy_config.h"
+ #include "extensions/common/constants.h"
+ #endif
+ 
+@@ -624,6 +625,12 @@ void ProfileNetworkContextService::ConfigureNetworkContextParams(
+   ConfigureNetworkContextParamsInternal(in_memory, relative_partition_path,
+                                         network_context_params,
+                                         cert_verifier_creation_params);
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++  // Firefox add-ons (dubna): proxy.onRequest's cookieStoreId.
++  extensions::firefox_proxy::WrapResolverFactory(
++      profile_, relative_partition_path,
++      network_context_params->proxy_resolver_factory);
++#endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+ 
+   if ((!in_memory && !profile_->IsOffTheRecord())) {
+     // TODO(jam): delete this code 1 year after Network Service shipped to all
 --- a/chrome/browser/net/proxy_config_monitor.cc
 +++ b/chrome/browser/net/proxy_config_monitor.cc
 @@ -31,6 +31,8 @@
@@ -4786,7 +4809,7 @@
    // throughout the navigation.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -303,6 +303,25 @@
+@@ -303,6 +303,27 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -4807,6 +4830,8 @@
 +    "firefox_page_action.cc",
 +    "api/web_request/firefox_proxy_info.cc",
 +    "api/web_request/firefox_proxy_info.h",
++    "api/web_request/firefox_proxy_request.cc",
++    "api/web_request/firefox_proxy_request.h",
 +    "api/web_request/firefox_web_request_errors.cc",
 +    "api/web_request/firefox_web_request_errors.h",
      "extension_allowlist.cc",
@@ -5622,6 +5647,27 @@
 +        FirefoxStorageError(extension(), storage_area(), *status.error)));
      return;
    }
+ 
+--- a/extensions/browser/api/web_request/web_request_api.cc
++++ b/extensions/browser/api/web_request/web_request_api.cc
+@@ -40,6 +40,7 @@
+ #include "content/public/common/url_constants.h"
+ #include "extensions/browser/api/declarative_net_request/utils.h"
+ #include "extensions/browser/api/web_request/extension_web_request_event_router.h"
++#include "extensions/browser/api/web_request/firefox_proxy_request.h"
+ #include "extensions/browser/api/web_request/web_request_api_constants.h"
+ #include "extensions/browser/api/web_request/web_request_api_helpers.h"
+ #include "extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h"
+@@ -176,6 +177,10 @@ bool HasAnyWebRequestPermissions(const Extension& extension) {
+       APIPermissionID::kWebRequestBlocking,
+   });
+ 
++  // Firefox add-ons (dubna): firefox_proxy_request.h.
++  if (NeedsFirefoxProxyRequests(extension)) {
++    return true;
++  }
+   return DoesExtensionHasAnyOfPermission(extension, kPermissions);
+ }
  
 --- a/extensions/browser/crx_installer.cc
 +++ b/extensions/browser/crx_installer.cc
@@ -7480,7 +7526,7 @@
    // "ExtensionPermission3" enum in
 --- a/extensions/common/mojom/event_dispatcher.mojom
 +++ b/extensions/common/mojom/event_dispatcher.mojom
-@@ -44,6 +44,11 @@ struct EventFilteringInfo {
+@@ -44,6 +44,15 @@ struct EventFilteringInfo {
    string? window_type;
  
    bool? window_exposed_by_default;
@@ -7489,6 +7535,10 @@
 +  // windows.WINDOW_ID_CURRENT names in Firefox's filter of the event
 +  // (chrome/browser/extensions/api/tabs/firefox_current_window.h).
 +  int32? firefox_current_window_id;
++
++  // Firefox add-ons (dubna): for proxy.onRequest, the request's window, or -1
++  // (extensions/browser/api/web_request/firefox_proxy_request.h).
++  int32? firefox_request_window_id;
  };
  
  struct DispatchEventParams {
@@ -8211,7 +8261,7 @@
  #include "gin/data_object_builder.h"
  #include "gin/object_template_builder.h"
  #include "gin/per_context_data.h"
-@@ -44,6 +45,7 @@
+@@ -44,6 +45,7 @@ EventEmitter::~EventEmitter() = default;
  
  void EventEmitter::Dispose() {
    pending_filters_.clear();
@@ -8219,7 +8269,7 @@
    listeners_.reset();
  }
  
-@@ -85,6 +87,7 @@
+@@ -85,6 +87,7 @@ v8::Local<v8::Value> EventEmitter::FireSync(
  void EventEmitter::Invalidate(v8::Local<v8::Context> context) {
    valid_ = false;
    listeners_->Invalidate(context);
@@ -8227,7 +8277,7 @@
  }
  
  bool EventEmitter::HasListeners() const {
-@@ -155,13 +158,45 @@
+@@ -155,13 +158,45 @@ void EventEmitter::AddListener(gin::Arguments* arguments) {
      return;
    }
  
@@ -8275,7 +8325,7 @@
      arguments->ThrowTypeError("Invalid invocation");
      return;
    }
-@@ -187,9 +222,15 @@
+@@ -187,9 +222,15 @@ void EventEmitter::AddListener(gin::Arguments* arguments) {
    }
  
    std::string error;
@@ -8294,7 +8344,7 @@
    }
  }
  
-@@ -206,6 +247,7 @@
+@@ -206,6 +247,7 @@ void EventEmitter::RemoveListener(gin::Arguments* arguments) {
    }
  
    listeners_->RemoveListener(listener, arguments->GetHolderCreationContext());
@@ -8302,7 +8352,7 @@
  }
  
  bool EventEmitter::HasListener(v8::Local<v8::Function> listener) {
-@@ -245,6 +287,10 @@
+@@ -245,6 +287,13 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
      v8::LocalVector<v8::Value>* args,
      mojom::EventFilteringInfoPtr filter,
      v8::Local<v8::Function> listener_error_callback_function) {
@@ -8310,10 +8360,13 @@
 +  // filters of tabs.onUpdated, which the browser sends with each update.
 +  std::optional<int> firefox_current_window =
 +      filter ? filter->firefox_current_window_id : std::nullopt;
++  // And the window of proxy.onRequest's request.
++  std::optional<int> firefox_request_window =
++      filter ? filter->firefox_request_window_id : std::nullopt;
    // Note that |listeners_| can be modified during handling.
    v8::LocalVector<v8::Function> listeners =
        listeners_->GetListeners(std::move(filter), context);
-@@ -265,13 +311,24 @@
+@@ -265,13 +314,25 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
    uint32_t results_index = 0;
  
    v8::TryCatch try_catch(isolate);
@@ -8321,7 +8374,8 @@
 +  // tabs.onUpdated let run, and with what, decided before any of them runs.
 +  std::vector<std::optional<v8::LocalVector<v8::Value>>> firefox_args =
 +      firefox_update_filters_.Arguments(listeners, context, *args,
-+                                        firefox_current_window);
++                                        firefox_current_window,
++                                        firefox_request_window);
 +  size_t index = 0;
    for (const auto& listener : listeners) {
 +    std::optional<v8::LocalVector<v8::Value>>& listener_args =
@@ -8339,7 +8393,7 @@
  
      // Any of the listeners could invalidate the context. If that happens,
      // bail out.
-@@ -281,6 +338,8 @@
+@@ -281,6 +342,8 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
  
      v8::Local<v8::Value> listener_result;
      if (maybe_result.ToLocal(&listener_result)) {
@@ -8960,6 +9014,175 @@
  
    if (!promise.IsEmpty())
      arguments->Return(promise);
+--- a/net/http/http_request_info.h
++++ b/net/http/http_request_info.h
+@@ -140,6 +140,9 @@ struct NET_EXPORT HttpRequestInfo {
+   // changing it to an optional and CHECK that it is set prior to use (see
+   // https://chromium-review.git.corp.google.com/c/chromium/src/+/7612167/comment/05941166_0f11478f/).
+   handles::NetworkHandle target_network = handles::kInvalidNetworkHandle;
++
++  // Firefox add-ons (dubna): net/base/firefox_proxy_request.h.
++  uint64_t firefox_proxy_request = 0;
+ };
+ 
+ }  // namespace net
+--- a/net/http/http_stream_factory.cc
++++ b/net/http/http_stream_factory.cc
+@@ -107,7 +107,8 @@ HttpStreamFactory::StreamRequestInfo::StreamRequestInfo(
+       privacy_mode(http_request_info.privacy_mode),
+       secure_dns_policy(http_request_info.secure_dns_policy),
+       socket_tag(http_request_info.socket_tag),
+-      target_network(http_request_info.target_network) {}
++      target_network(http_request_info.target_network),
++      firefox_proxy_request(http_request_info.firefox_proxy_request) {}
+ 
+ HttpStreamFactory::StreamRequestInfo::StreamRequestInfo(
+     const StreamRequestInfo& other) = default;
+--- a/net/http/http_stream_factory.h
++++ b/net/http/http_stream_factory.h
+@@ -107,6 +107,9 @@ class NET_EXPORT HttpStreamFactory {
+     SecureDnsPolicy secure_dns_policy = SecureDnsPolicy::kAllow;
+     SocketTag socket_tag;
+     handles::NetworkHandle target_network = handles::kInvalidNetworkHandle;
++
++    // Firefox add-ons (dubna): net/base/firefox_proxy_request.h.
++    uint64_t firefox_proxy_request = 0;
+   };
+ 
+   // Calculates an appropriate SPDY session key for the given parameters.
+--- a/net/http/http_stream_factory_job_controller.cc
++++ b/net/http/http_stream_factory_job_controller.cc
+@@ -17,6 +17,7 @@
+ #include "base/types/optional_ref.h"
+ #include "base/values.h"
+ #include "net/base/features.h"
++#include "net/base/firefox_proxy_request.h"
+ #include "net/base/load_flags.h"
+ #include "net/base/load_timing_internal_info.h"
+ #include "net/base/net_errors.h"
+@@ -885,6 +886,11 @@ int HttpStreamFactory::JobController::DoResolveProxy() {
+     return OK;
+   }
+ 
++  // Firefox add-ons (dubna): firefox_proxy_request.h.
++  proxy_info_.firefox_proxy_request = is_preconnect_
++                                          ? kSpeculativeFirefoxProxyRequest
++                                          : request_info_.firefox_proxy_request;
++
+   CompletionOnceCallback io_callback =
+       base::BindOnce(&JobController::OnIOComplete, base::Unretained(this));
+   return session_->proxy_resolution_service()->ResolveProxy(
+--- a/net/proxy_resolution/proxy_info.h
++++ b/net/proxy_resolution/proxy_info.h
+@@ -158,6 +158,10 @@ class NET_EXPORT ProxyInfo {
+     return proxy_retry_info_;
+   }
+ 
++  // Firefox add-ons (dubna): the request this is resolved for, set before the
++  // resolution, for the resolver (net/base/firefox_proxy_request.h).
++  uint64_t firefox_proxy_request = 0;
++
+  private:
+   // Reset proxy and config settings.
+   void Reset();
+--- a/net/url_request/url_request_http_job.cc
++++ b/net/url_request/url_request_http_job.cc
+@@ -40,6 +40,7 @@
+ #include "base/values.h"
+ #include "build/build_config.h"
+ #include "net/base/features.h"
++#include "net/base/firefox_proxy_request.h"
+ #include "net/base/hash_value.h"
+ #include "net/base/host_port_pair.h"
+ #include "net/base/http_user_agent_settings.h"
+@@ -466,6 +467,8 @@ void URLRequestHttpJob::Start() {
+ #endif
+   request_info_.is_shared_resource = request_->is_shared_resource();
+   request_info_.target_network = request_->target_network();
++  // Firefox add-ons (dubna): firefox_proxy_request.h.
++  request_info_.firefox_proxy_request = GetFirefoxProxyRequestKey(*request_);
+ 
+   // Privacy mode could still be disabled in SetCookieHeaderAndStart if we are
+   // going to send previously saved cookies.
+--- a/services/network/proxy_lookup_request.cc
++++ b/services/network/proxy_lookup_request.cc
+@@ -8,6 +8,7 @@
+ #include <string>
+ 
+ #include "base/functional/bind.h"
++#include "net/base/firefox_proxy_request.h"
+ #include "net/base/net_errors.h"
+ #include "net/base/request_priority.h"
+ #include "net/log/net_log_with_source.h"
+@@ -40,6 +41,9 @@ ProxyLookupRequest::~ProxyLookupRequest() {
+ void ProxyLookupRequest::Start(const GURL& url) {
+   proxy_lookup_client_.set_disconnect_handler(
+       base::BindOnce(&ProxyLookupRequest::DestroySelf, base::Unretained(this)));
++  // Firefox add-ons (dubna): the browser looks a proxy up before it
++  // preconnects (net/base/firefox_proxy_request.h).
++  proxy_info_.firefox_proxy_request = net::kSpeculativeFirefoxProxyRequest;
+   // TODO(mmenke): The NetLogWithSource() means nothing is logged. Fix that.
+   //
+   // TODO(crbug.com/40107017): Pass along a NetworkAnonymizationKey.
+--- a/services/network/proxy_resolver_factory_mojo.cc
++++ b/services/network/proxy_resolver_factory_mojo.cc
+@@ -255,7 +255,9 @@ ProxyResolverMojo::Job::Job(
+       results_(results),
+       callback_(std::move(callback)) {
+   resolver->mojo_proxy_resolver_remote_->GetProxyForUrl(
+-      url_, receiver_.BindNewPipeAndPassRemote());
++      url_, receiver_.BindNewPipeAndPassRemote(),
++      // Firefox add-ons (dubna): net/base/firefox_proxy_request.h.
++      results->firefox_proxy_request);
+   receiver_.set_disconnect_handler(base::BindOnce(
+       &ProxyResolverMojo::Job::OnMojoDisconnect, base::Unretained(this)));
+ }
+--- a/services/network/url_loader.cc
++++ b/services/network/url_loader.cc
+@@ -46,6 +46,7 @@
+ #include "net/base/auth.h"
+ #include "net/base/completion_once_callback.h"
+ #include "net/base/features.h"
++#include "net/base/firefox_proxy_request.h"
+ #include "net/base/isolation_info.h"
+ #include "net/base/load_flags.h"
+ #include "net/base/load_timing_info.h"
+@@ -472,6 +473,11 @@ URLLoader::URLLoader(
+       factory_params_->target_network.value_or(
+           net::handles::kInvalidNetworkHandle),
+       /*is_for_websockets=*/false, request.net_log_create_info);
++  // Firefox add-ons (dubna): net/base/firefox_proxy_request.h.
++  net::SetFirefoxProxyRequestKey(
++      *url_request_,
++      net::FirefoxProxyRequestKey(factory_params_->process_id.GetUnsafeValue(),
++                                  request_id_));
+ 
+   // If the request is to a URL that we can determine is an LNA request from
+   // just the URL, then trigger the LNA prompt. We only trigger this for request
+--- a/services/proxy_resolver/proxy_resolver_impl.cc
++++ b/services/proxy_resolver/proxy_resolver_impl.cc
+@@ -56,7 +56,8 @@ ProxyResolverImpl::~ProxyResolverImpl() = default;
+ 
+ void ProxyResolverImpl::GetProxyForUrl(
+     const GURL& url,
+-    mojo::PendingRemote<mojom::ProxyResolverRequestClient> client) {
++    mojo::PendingRemote<mojom::ProxyResolverRequestClient> client,
++    uint64_t firefox_proxy_request) {
+   DVLOG(1) << "GetProxyForUrl(" << url << ")";
+   std::unique_ptr<Job> job =
+       std::make_unique<Job>(std::move(client), this, url);
+--- a/services/proxy_resolver/proxy_resolver_impl.h
++++ b/services/proxy_resolver/proxy_resolver_impl.h
+@@ -30,7 +30,8 @@ class ProxyResolverImpl : public mojom::ProxyResolver {
+   // mojom::ProxyResolver overrides.
+   void GetProxyForUrl(
+       const GURL& url,
+-      mojo::PendingRemote<mojom::ProxyResolverRequestClient> client) override;
++      mojo::PendingRemote<mojom::ProxyResolverRequestClient> client,
++      uint64_t firefox_proxy_request) override;
+ 
+   void DeleteJob(Job* job);
+ 
 --- a/third_party/blink/common/context_menu_data/context_menu_mojom_traits.cc
 +++ b/third_party/blink/common/context_menu_data/context_menu_mojom_traits.cc
 @@ -17,6 +17,8 @@ bool StructTraits<blink::mojom::UntrustworthyContextMenuParamsDataView,
@@ -9812,14 +10035,17 @@
  }
 --- a/net/BUILD.gn
 +++ b/net/BUILD.gn
-@@ -1256,6 +1256,12 @@
+@@ -1256,6 +1256,15 @@ component("net") {
      "url_request/websocket_handshake_userdata_key.h",
    ]
  
-+  # Firefox add-ons (dubna): the header of proxy.onRequest's proxies.
++  # Firefox add-ons (dubna): the header of proxy.onRequest's proxies, and the
++  # request a proxy is resolved for.
 +  sources += [
 +    "base/firefox_proxy_authorization.cc",
 +    "base/firefox_proxy_authorization.h",
++    "base/firefox_proxy_request.cc",
++    "base/firefox_proxy_request.h",
 +  ]
 +
    if (is_posix || is_fuchsia) {
@@ -9958,7 +10184,7 @@
  };
 --- a/services/proxy_resolver/public/mojom/proxy_resolver.mojom
 +++ b/services/proxy_resolver/public/mojom/proxy_resolver.mojom
-@@ -29,6 +29,11 @@
+@@ -29,6 +29,11 @@ interface HostResolverRequestClient {
  
  struct ProxyInfo {
    array<network.mojom.ProxyChain> proxy_chains;
@@ -9970,6 +10196,21 @@
  };
  
  interface ProxyResolver {
+@@ -37,9 +42,13 @@ interface ProxyResolver {
+   //
+   // The request's NetworkAnonymizationKey is intentionally not passed to the
+   // proxy resolver. See ProxyResolverRequestClient::ResolveDns().
++  //
++  // Firefox add-ons (dubna): `firefox_proxy_request` names the request
++  // (net/base/firefox_proxy_request.h). A PAC script's resolver ignores it.
+   GetProxyForUrl(
+     url.mojom.Url url,
+-    pending_remote<ProxyResolverRequestClient> client);
++    pending_remote<ProxyResolverRequestClient> client,
++    uint64 firefox_proxy_request);
+ };
+ 
+ interface ProxyResolverRequestClient {
 --- a/extensions/renderer/api/web_request_natives.cc
 +++ b/extensions/renderer/api/web_request_natives.cc
 @@ -19,6 +19,7 @@
@@ -10066,7 +10307,13 @@
  void WebRequestInfo::AddSslInfo(
 --- a/extensions/browser/api/web_request/web_request_info.h
 +++ b/extensions/browser/api/web_request/web_request_info.h
-@@ -24,6 +24,7 @@
+@@ -19,11 +19,13 @@
+ #include "content/public/browser/global_routing_id.h"
+ #include "content/public/common/child_process_id.h"
+ #include "extensions/browser/api/declarative_net_request/request_action.h"
++#include "extensions/browser/api/web_request/firefox_proxy_request.h"
+ #include "extensions/browser/extension_api_frame_id_map.h"
+ #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/api/web_request/web_request_resource_type.h"
  #include "ipc/constants.mojom-forward.h"
  #include "net/base/network_anonymization_key.h"
@@ -10074,7 +10321,7 @@
  #include "net/http/http_request_headers.h"
  #include "net/http/http_response_headers.h"
  #include "net/ssl/ssl_info.h"
-@@ -234,6 +235,16 @@
+@@ -234,6 +236,20 @@ struct WebRequestInfo {
  
    // For SecurityInfo object.
    std::optional<net::SSLInfo> ssl_info;
@@ -10088,6 +10335,10 @@
 +  // like `dnr_actions`: the event router sets it.
 +  bool firefox_streamed_body = false;
 +  mutable bool firefox_redirect_refused = false;
++
++  // Firefox add-ons (dubna): lets proxy.onRequest find this request
++  // (firefox_proxy_request.h).
++  FirefoxProxyRequestEntry firefox_proxy_request;
  };
  
  }  // namespace extensions
@@ -10102,16 +10353,19 @@
  #include "extensions/browser/api/web_request/permission_helper.h"
  #include "extensions/browser/api/web_request/web_request_api.h"
  #include "extensions/browser/extension_navigation_ui_data.h"
-@@ -297,6 +299,8 @@
+@@ -297,6 +299,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        factory_->loader_factory_type_ ==
        content::ContentBrowserClient::URLLoaderFactoryType::kDocumentSubResource;
    info_.emplace(std::move(info_params));
 +  // Firefox add-ons (dubna): firefox_web_request_errors.h.
 +  info_->firefox_streamed_body = HasStreamedBody(request_);
++  // firefox_proxy_request.h.
++  info_->firefox_proxy_request.Add(*info_, factory_->render_process_id_,
++                                   request_id_for_network_service_);
  
    // The value of `has_any_extra_headers_listeners_` is constant for the
    // lifetime of InProgressRequest and determines whether the request is made
-@@ -419,10 +423,21 @@
+@@ -419,10 +426,21 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::FollowRedirect(
    }
    request_.headers.MergeFrom(headers_update_params.modified_headers);
  
@@ -10133,7 +10387,7 @@
    if (target_loader_.is_bound()) {
      // If header_client_ is used, then we have to call FollowRedirect now as
      // that's what triggers the network service calling back to
-@@ -611,6 +626,8 @@
+@@ -611,6 +629,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::HandleAuthRequest(
      current_response_ = network::mojom::URLResponseHead::New();
      current_response_->headers = response_headers;
    }
@@ -10142,7 +10396,7 @@
    // We first need to simulate |onHeadersReceived| for the response headers
    // which indicated a need to authenticate.
    HandleResponseOrRedirectHeaders(base::BindOnce(
-@@ -1394,6 +1411,8 @@
+@@ -1394,6 +1414,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        request_.url.SchemeIs(url::kUuidInPackageScheme)) {
      DCHECK(info_.has_value());
      bool should_collapse_initiator = false;
@@ -10161,7 +10415,17 @@
  #include "extensions/browser/api/web_request/permission_helper.h"
  #include "extensions/browser/api/web_request/web_request_api.h"
  #include "extensions/browser/extension_navigation_ui_data.h"
-@@ -259,6 +260,8 @@
+@@ -89,6 +90,9 @@ WebRequestProxyingWebSocket::WebRequestProxyingWebSocket(
+           /*is_service_worker_script=*/false,
+           /*navigation_id=*/std::nullopt)),
+       proxies_(proxies) {
++  // Firefox add-ons (dubna): firefox_proxy_request.h.
++  info_.firefox_proxy_request.AddWebSocket(info_);
++
+   // base::Unretained is safe here because the callback will be canceled when
+   // |shutdown_notifier_subscription_| is destroyed, and |proxies_| owns this.
+   shutdown_notifier_subscription_ =
+@@ -259,6 +263,8 @@ void WebRequestProxyingWebSocket::OnAuthRequired(
    response_->headers = headers;
    response_->remote_endpoint = remote_endpoint;
    auth_required_callback_ = std::move(callback);
