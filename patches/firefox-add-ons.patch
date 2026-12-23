@@ -356,6 +356,10 @@
 # (firefox_locale_files.h).
 # A Firefox add-on has tabs.moveInSuccession() and successorTabId: the successor
 # of the active tab takes its place when it closes (firefox_tab_successors.h).
+# A Firefox add-on keeps values with tabs and windows, sessions.setTabValue() and
+# setWindowValue(), in the extra data that Chromium's session file and list of
+# closed tabs already have (firefox_session_values.h), and takes a closed tab or
+# window off that list (firefox_sessions_api.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -685,7 +689,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +898,15 @@ source_set("extensions") {
+@@ -736,6 +898,20 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -698,6 +702,11 @@
 +      # Firefox add-ons (dubna): tabs.moveInSuccession() and successorTabId.
 +      "api/tabs/firefox_tab_succession.cc",
 +      "api/tabs/firefox_tab_succession.h",
++
++      # Firefox add-ons (dubna): the values that an add-on keeps with a tab or
++      # a window, and sessions.forgetClosedTab() and forgetClosedWindow().
++      "api/sessions/firefox_sessions_api.cc",
++      "api/sessions/firefox_sessions_api.h",
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
@@ -1692,6 +1701,43 @@
    // Called after navigate is initiated.
    void OnNavigate();
  };
+--- a/chrome/browser/extensions/api/sessions/sessions_api.cc
++++ b/chrome/browser/extensions/api/sessions/sessions_api.cc
+@@ -52,6 +52,7 @@
+ #include "extensions/browser/extension_system.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/error_utils.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/mojom/context_type.mojom.h"
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+ #include "ui/base/mojom/window_show_state.mojom.h"
+@@ -324,6 +325,13 @@ api::sessions::Session SessionsGetRecentlyClosedFunction::CreateSessionModel(
+     case sessions::tab_restore::Type::TAB:
+       tab = CreateTabModel(
+           static_cast<const sessions::tab_restore::Tab&>(entry), false);
++#if !BUILDFLAG(IS_ANDROID)
++      // Firefox add-ons (dubna): the window that forgetClosedTab() takes.
++      if (extension() && IsFirefoxAddOn(*extension())) {
++        tab->window_id = GetFirefoxClosedTabWindowId(
++            *this, static_cast<const sessions::tab_restore::Tab&>(entry));
++      }
++#endif
+       break;
+     case sessions::tab_restore::Type::WINDOW:
+       window = CreateWindowModel(
+--- a/chrome/browser/extensions/api/sessions/sessions_api.h
++++ b/chrome/browser/extensions/api/sessions/sessions_api.h
+@@ -22,6 +22,10 @@
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include "base/android/scoped_java_ref.h"
++#else
++// Firefox add-ons (dubna): sessions.setTabValue() and others. The generated
++// function registry looks for the classes in this header.
++#include "chrome/browser/extensions/api/sessions/firefox_sessions_api.h"  // IWYU pragma: export
+ #endif
+ 
+ static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
 --- a/chrome/browser/extensions/api/tabs/tabs_api.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
 @@ -19,6 +19,8 @@
@@ -3673,6 +3719,85 @@
                    input-aria-label="${this.i18n(
                        'editShortcutInputLabel', command.description,
                        item.name)}"
+--- a/chrome/browser/sessions/BUILD.gn
++++ b/chrome/browser/sessions/BUILD.gn
+@@ -38,6 +38,7 @@ source_set("sessions") {
+       "app_session_service_factory.h",
+       "exit_type_service.h",
+       "exit_type_service_factory.h",
++      "firefox_session_values.h",
+       "session_data_deleter.h",
+       "session_data_service.h",
+       "session_data_service_factory.h",
+@@ -123,6 +124,9 @@ source_set("impl") {
+       "app_session_service_factory.cc",
+       "exit_type_service.cc",
+       "exit_type_service_factory.cc",
++
++      # Firefox add-ons (dubna): sessions.setTabValue() and setWindowValue().
++      "firefox_session_values.cc",
+       "session_data_deleter.cc",
+       "session_data_service.cc",
+       "session_data_service_factory.cc",
+--- a/chrome/browser/sessions/session_restore.cc
++++ b/chrome/browser/sessions/session_restore.cc
+@@ -53,6 +53,7 @@
+ #include "chrome/browser/search/search.h"
+ #include "chrome/browser/sessions/app_session_service.h"
+ #include "chrome/browser/sessions/app_session_service_factory.h"
++#include "chrome/browser/sessions/firefox_session_values.h"
+ #include "chrome/browser/sessions/session_restore_delegate.h"
+ #include "chrome/browser/sessions/session_restore_metrics.h"
+ #include "chrome/browser/sessions/session_service.h"
+@@ -918,6 +919,9 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+ #endif
+       }
+ 
++      // Firefox add-ons (dubna): what they keep with the window.
++      firefox_session_values::RestoreWindow(*browser, window->extra_data);
++
+       // 2. Track TYPE_NORMAL browsers.
+       if (is_normal_window) {
+         has_normal_browser = true;
+--- a/chrome/browser/sessions/session_service_base.cc
++++ b/chrome/browser/sessions/session_service_base.cc
+@@ -22,6 +22,7 @@
+ #include "chrome/browser/apps/app_service/web_contents_app_id_utils.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/sessions/firefox_session_values.h"
+ #include "chrome/browser/sessions/session_service_base_observer.h"
+ #include "chrome/browser/sessions/session_service_log.h"
+ #include "chrome/browser/sessions/session_service_utils.h"
+@@ -685,6 +686,13 @@ void SessionServiceBase::BuildCommandsForTab(
+     }
+   }
+ 
++  // Firefox add-ons (dubna): what they keep with the tab.
++  for (const auto& [key, value] :
++       firefox_session_values::GetTabExtraData(*tab)) {
++    command_storage_manager()->AppendRebuildCommand(
++        sessions::CreateAddTabExtraDataCommand(session_id, key, value));
++  }
++
+   // Record the association between the sessionStorage namespace and the tab.
+   content::SessionStorageNamespaceHandle* session_storage_namespace =
+       content::GetTabSessionStorageNamespace(*tab);
+@@ -803,6 +811,14 @@ void SessionServiceBase::BuildCommandsForBrowser(
+             base::NumberToString(controller->GetUncollapsedWidth())));
+   }
+ 
++  // Firefox add-ons (dubna): what they keep with the window.
++  for (const auto& [key, value] :
++       firefox_session_values::GetWindowExtraData(*browser)) {
++    command_storage_manager()->AppendRebuildCommand(
++        sessions::CreateAddWindowExtraDataCommand(browser->GetSessionID(), key,
++                                                  value));
++  }
++
+   int index = 0;
+   for (const tabs::TabInterface* tab_interface : *tab_strip) {
+     WebContents* tab = tab_interface->GetContents();
 --- a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
 +++ b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
 @@ -47,6 +47,7 @@
@@ -3702,6 +3827,63 @@
            AddUrlIfLegal(child->url(), child->id());
          }
        }
+--- a/chrome/browser/ui/browser_live_tab_context.cc
++++ b/chrome/browser/ui/browser_live_tab_context.cc
+@@ -19,6 +19,7 @@
+ #include "chrome/browser/glic/glic_tab_restore_helper.h"
+ #include "chrome/browser/performance_manager/public/background_tab_loading_policy.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/sessions/firefox_session_values.h"
+ #include "chrome/browser/sessions/session_service_utils.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
+ #include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
+@@ -215,6 +216,9 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
+   }
+   extra_data.merge(helium_pins::HeliumPinsTabController::GetSessionExtraData(
+       tab->GetContents()));
++  // Firefox add-ons (dubna): what they keep with the tab.
++  extra_data.merge(
++      firefox_session_values::GetTabExtraData(*tab->GetContents()));
+ 
+   return extra_data;
+ }
+@@ -230,6 +234,8 @@ BrowserLiveTabContext::GetExtraDataForWindow() const {
+           focused_group->ToString();
+     }
+   }
++  // Firefox add-ons (dubna): what they keep with the window.
++  data.merge(firefox_session_values::GetWindowExtraData(*browser_));
+ 
+   return data;
+ }
+@@ -583,6 +589,8 @@ sessions::LiveTabContext* BrowserLiveTabContext::Create(
+ 
+   BrowserWindowInterface* browser =
+       CreateBrowserWindow(std::move(*create_params));
++  // Firefox add-ons (dubna): what they keep with the window.
++  firefox_session_values::RestoreWindow(*browser, extra_data);
+ 
+   return BrowserLiveTabContext::From(browser);
+ }
+--- a/chrome/browser/ui/browser_tabrestore.cc
++++ b/chrome/browser/ui/browser_tabrestore.cc
+@@ -18,6 +18,7 @@
+ #include "chrome/browser/sessions/session_restore.h"
+ #include "chrome/browser/sessions/session_service_base.h"
+ #include "chrome/browser/sessions/session_service_lookup.h"
++#include "chrome/browser/sessions/firefox_session_values.h"
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/send_tab_to_self/send_tab_to_self_activation_tracker.h"
+@@ -118,6 +119,8 @@ std::unique_ptr<WebContents> CreateRestoredTab(
+       web_contents.get(), extra_data);
+   helium_pins::HeliumPinsTabController::StashRestoredState(web_contents.get(),
+                                                            extra_data);
++  // Firefox add-ons (dubna): what they keep with the tab.
++  firefox_session_values::RestoreTab(*web_contents, extra_data);
+ 
+   std::vector<std::unique_ptr<NavigationEntry>> entries =
+       ContentSerializedNavigationBuilder::ToNavigationEntries(
 --- a/chrome/browser/ui/extensions/BUILD.gn
 +++ b/chrome/browser/ui/extensions/BUILD.gn
 @@ -255,11 +255,15 @@ source_set("impl") {
@@ -3833,7 +4015,15 @@
        "tab_strip_model_delegate.cc",
 --- a/chrome/browser/ui/tabs/tab_features.cc
 +++ b/chrome/browser/ui/tabs/tab_features.cc
-@@ -360,6 +360,7 @@
+@@ -97,6 +97,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/profiles/profile_key.h"
+ #include "chrome/browser/resource_coordinator/tab_helper.h"
++#include "chrome/browser/sessions/firefox_session_values.h"
+ #include "chrome/browser/sessions/session_tab_helper_factory.h"
+ #include "chrome/browser/signin/identity_manager_factory.h"
+ #include "chrome/browser/site_protection/site_protection_metrics_observer.h"
+@@ -360,6 +361,7 @@
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  #include "chrome/browser/extensions/api/web_navigation/web_navigation_tab_observer.h"
@@ -3841,7 +4031,7 @@
  #include "chrome/browser/extensions/navigation_extension_enabler.h"
  #include "chrome/browser/extensions/tab_helper.h"
  #include "extensions/browser/view_type_utils.h"
-@@ -1192,6 +1193,8 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
+@@ -1192,6 +1194,8 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
    }
    extensions::WebNavigationTabObserver::CreateForWebContents(tab.GetContents());
    extensions::TabHelper::CreateForWebContents(tab.GetContents());
@@ -3850,7 +4040,16 @@
    navigation_extension_enabler_ =
        std::make_unique<extensions::NavigationExtensionEnabler>(
            tab.GetContents());
-@@ -1872,6 +1875,7 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
+@@ -1529,6 +1533,8 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
+   Profile* profile = tab->GetBrowserWindowInterface()->GetProfile();
+ 
+   CreateSessionServiceTabHelper(new_contents);
++  // Firefox add-ons (dubna): what they keep with the tab.
++  firefox_session_values::CopyTabValues(*old_contents, *new_contents);
+ 
+   zoom::ZoomController::CreateForWebContents(new_contents);
+ 
+@@ -1872,6 +1878,7 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
    }
    extensions::WebNavigationTabObserver::CreateForWebContents(new_contents);
    extensions::TabHelper::CreateForWebContents(new_contents);
@@ -4300,7 +4499,7 @@
    "pageCapture": {
      "dependencies": ["permission:pageCapture"],
      "contexts": ["privileged_extension"]
-@@ -713,6 +776,13 @@
+@@ -713,10 +776,51 @@
      "dependencies": ["permission:search"],
      "contexts": ["privileged_extension"]
    },
@@ -4314,7 +4513,45 @@
    "sessions": {
      "dependencies": ["permission:sessions"],
      "contexts": ["privileged_extension"]
-@@ -793,6 +863,12 @@
+   },
++  // Firefox add-ons (dubna): only Firefox add-ons on the desktop, see
++  // firefox_add_on_availability.cc.
++  "sessions.forgetClosedTab": {
++    "requires_delegated_availability_check": true,
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  },
++  "sessions.forgetClosedWindow": {
++    "requires_delegated_availability_check": true,
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  },
++  "sessions.getTabValue": {
++    "requires_delegated_availability_check": true,
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  },
++  "sessions.getWindowValue": {
++    "requires_delegated_availability_check": true,
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  },
++  "sessions.removeTabValue": {
++    "requires_delegated_availability_check": true,
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  },
++  "sessions.removeWindowValue": {
++    "requires_delegated_availability_check": true,
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  },
++  "sessions.setTabValue": {
++    "requires_delegated_availability_check": true,
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  },
++  "sessions.setWindowValue": {
++    "requires_delegated_availability_check": true,
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  },
+   "settingsPrivate": [{
+     "dependencies": ["permission:settingsPrivate"],
+     "contexts": ["privileged_extension"]
+@@ -793,6 +897,12 @@
    "tabs.removeCSS": {
      "max_manifest_version": 2
    },
@@ -5280,6 +5517,149 @@
 +        optional QueryCallback callback);
    };
  };
+--- a/chrome/common/extensions/api/sessions.json
++++ b/chrome/common/extensions/api/sessions.json
+@@ -103,6 +103,140 @@
+             }
+           ]
+         }
++      },
++      // Firefox add-ons (dubna): firefox_sessions_api.h.
++      {
++        "name": "forgetClosedTab",
++        "firefox_only": true,
++        "type": "function",
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: takes a closed tab off the list of recently closed tabs.",
++        "parameters": [
++          {"type": "integer", "name": "windowId", "description": "The $(ref:tabs.Tab.windowId) of the closed tab."},
++          {"type": "string", "name": "sessionId", "description": "The $(ref:tabs.Tab.sessionId) of the closed tab."}
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
++      {
++        "name": "forgetClosedWindow",
++        "firefox_only": true,
++        "type": "function",
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: takes a closed window off the list of recently closed windows.",
++        "parameters": [
++          {"type": "string", "name": "sessionId", "description": "The $(ref:windows.Window.sessionId) of the closed window."}
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
++      {
++        "name": "setTabValue",
++        "firefox_only": true,
++        "type": "function",
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: keeps a value of the add-on with a tab. It comes back when the tab is restored.",
++        "parameters": [
++          {"type": "integer", "name": "tabId", "minimum": 0, "description": "The ID of the tab."},
++          {"type": "string", "name": "key", "description": "The add-on's own key for the value."},
++          {"type": "any", "name": "value", "description": "The value, which is kept as JSON."}
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
++      {
++        "name": "getTabValue",
++        "firefox_only": true,
++        "type": "function",
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: gives a value that the add-on keeps with a tab.",
++        "parameters": [
++          {"type": "integer", "name": "tabId", "minimum": 0, "description": "The ID of the tab."},
++          {"type": "string", "name": "key", "description": "The add-on's own key for the value."}
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": [
++            {"type": "any", "name": "value", "optional": true, "description": "The value, or nothing if the key has none."}
++          ]
++        }
++      },
++      {
++        "name": "removeTabValue",
++        "firefox_only": true,
++        "type": "function",
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: removes a value that the add-on keeps with a tab.",
++        "parameters": [
++          {"type": "integer", "name": "tabId", "minimum": 0, "description": "The ID of the tab."},
++          {"type": "string", "name": "key", "description": "The add-on's own key for the value."}
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
++      {
++        "name": "setWindowValue",
++        "firefox_only": true,
++        "type": "function",
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: keeps a value of the add-on with a window. It comes back when the window is restored.",
++        "parameters": [
++          {"type": "integer", "name": "windowId", "minimum": -2, "description": "The ID of the window."},
++          {"type": "string", "name": "key", "description": "The add-on's own key for the value."},
++          {"type": "any", "name": "value", "description": "The value, which is kept as JSON."}
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
++      {
++        "name": "getWindowValue",
++        "firefox_only": true,
++        "type": "function",
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: gives a value that the add-on keeps with a window.",
++        "parameters": [
++          {"type": "integer", "name": "windowId", "minimum": -2, "description": "The ID of the window."},
++          {"type": "string", "name": "key", "description": "The add-on's own key for the value."}
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": [
++            {"type": "any", "name": "value", "optional": true, "description": "The value, or nothing if the key has none."}
++          ]
++        }
++      },
++      {
++        "name": "removeWindowValue",
++        "firefox_only": true,
++        "type": "function",
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: removes a value that the add-on keeps with a window.",
++        "parameters": [
++          {"type": "integer", "name": "windowId", "minimum": -2, "description": "The ID of the window."},
++          {"type": "string", "name": "key", "description": "The add-on's own key for the value."}
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
+       }
+     ],
+     "events": [
 --- a/chrome/common/extensions/api/tabs.json
 +++ b/chrome/common/extensions/api/tabs.json
 @@ -82,7 +82,12 @@
@@ -5930,6 +6310,41 @@
    std::unique_ptr<views::MenuRunner> menu_runner_;
  
    // Weak. Owned by menu_runner_;
+--- a/components/sessions/core/tab_restore_service_helper.cc
++++ b/components/sessions/core/tab_restore_service_helper.cc
+@@ -782,6 +782,18 @@ void TabRestoreServiceHelper::RemoveEntryById(SessionID id) {
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): sessions.forgetClosedTab() takes one tab off a
++  // closed group. The group's other tabs stay.
++  if ((*it)->type == tab_restore::Type::GROUP) {
++    auto& group = static_cast<Group&>(**it);
++    if (std::erase_if(group.tabs,
++                      [id](const auto& tab) { return tab->id == id; }) > 0 &&
++        !group.tabs.empty()) {
++      NotifyEntriesChanged();
++      return;
++    }
++  }
++
+   entries_.erase(it);
+   NotifyEntriesChanged();
+ }
+--- a/components/sessions/core/tab_restore_service_impl.cc
++++ b/components/sessions/core/tab_restore_service_impl.cc
+@@ -1926,6 +1926,11 @@ std::vector<LiveTab*> TabRestoreServiceImpl::RestoreMostRecentEntry(
+ 
+ void TabRestoreServiceImpl::RemoveEntryById(SessionID id) {
+   helper_.RemoveEntryById(id);
++  // Firefox add-ons (dubna): sessions.forgetClosedTab() and forgetClosedWindow()
++  // are for good, so the file that the next start reads forgets it too.
++  if (persistence_delegate_) {
++    persistence_delegate_->OnEntriesModified();
++  }
+ }
+ 
+ void TabRestoreServiceImpl::RemoveLeastRecentlyUsedEntries(int num_to_remove) {
 --- a/content/browser/BUILD.gn
 +++ b/content/browser/BUILD.gn
 @@ -994,6 +994,9 @@ source_set("browser") {
@@ -9126,7 +9541,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +384,28 @@ source_set("renderer") {
+@@ -289,6 +384,30 @@ source_set("renderer") {
      ]
    }
  
@@ -9143,6 +9558,8 @@
 +    "bindings/firefox_command_shortcuts.h",
 +    "bindings/firefox_download_times.cc",
 +    "bindings/firefox_download_times.h",
++    "bindings/firefox_session_value_json.cc",
++    "bindings/firefox_session_value_json.h",
 +
 +    # Firefox add-ons (dubna): an event page waits once for its listeners'
 +    # promises.
@@ -9417,7 +9834,7 @@
      if (handler_entry.method == method_name) {
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -24,6 +24,10 @@
+@@ -24,6 +24,11 @@
  #include "extensions/renderer/bindings/api_type_reference_map.h"
  #include "extensions/renderer/bindings/binding_access_checker.h"
  #include "extensions/renderer/bindings/declarative_event.h"
@@ -9425,10 +9842,11 @@
 +#include "extensions/renderer/bindings/firefox_command_shortcuts.h"
 +#include "extensions/renderer/bindings/firefox_download_times.h"
 +#include "extensions/renderer/bindings/firefox_invocation_errors.h"
++#include "extensions/renderer/bindings/firefox_session_value_json.h"
  #include "gin/arguments.h"
  #include "gin/per_context_data.h"
  #include "gin/public/gin_embedders.h"
-@@ -607,6 +611,9 @@
+@@ -607,6 +612,9 @@ void APIBinding::HandleCall(const std::string& name,
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -9438,7 +9856,7 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
-@@ -615,6 +622,26 @@
+@@ -615,6 +623,33 @@ void APIBinding::HandleCall(const std::string& name,
  
    v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
  
@@ -9461,11 +9879,18 @@
 +    arguments->ThrowTypeError(firefox_error);
 +    return;
 +  }
++  // Firefox add-ons (dubna): firefox_session_value_json.h.
++  if (std::string firefox_error =
++          StringifyFirefoxSessionValue(context, name, argument_list);
++      !firefox_error.empty()) {
++    arguments->ThrowTypeError(firefox_error);
++    return;
++  }
 +
    bool invalid_invocation = false;
    v8::Local<v8::Function> custom_callback;
    binding::ResultModifierFunction result_modifier;
-@@ -697,8 +724,9 @@
+@@ -697,8 +732,9 @@ void APIBinding::HandleCall(const std::string& name,
      }
    }
    if (!parse_result.succeeded()) {
