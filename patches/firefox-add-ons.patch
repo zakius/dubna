@@ -10450,7 +10450,28 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/mojom/manifest.mojom-shared.h"
  #include "mojo/public/cpp/bindings/self_owned_receiver.h"
-@@ -164,6 +166,27 @@ ExtensionFunction::ResponseAction DnsResolveFunction::Run() {
+@@ -76,6 +78,20 @@ bool MayHaveConnectionAllowlist(content::RenderFrameHost* frame) {
+   return allowlists.enforced.has_value() || allowlists.report_only.has_value();
+ }
+ 
++// Containers (dubna): the frame of a request that uBlock holds. Navigations
++// don't carry a frame id, only their frame tree node.
++content::RenderFrameHost* GetRequestFrame(const WebRequestInfo& request) {
++  if (!request.is_navigation_request) {
++    return content::RenderFrameHost::FromID(request.global_id);
++  }
++  content::WebContents* const web_contents =
++      content::WebContents::FromFrameTreeNodeId(
++          request.navigation_frame_tree_node_id);
++  return web_contents ? web_contents->UnsafeFindFrameByFrameTreeNodeId(
++                            request.navigation_frame_tree_node_id)
++                      : nullptr;
++}
++
+ }  // namespace
+ 
+ // Looks up a blocked request's proxy in its own partition, and starts the
+@@ -164,6 +180,27 @@ ExtensionFunction::ResponseAction DnsResolveFunction::Run() {
    std::optional<Resolve::Params> params = Resolve::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
  
@@ -10478,6 +10499,55 @@
    hostname_ = params->hostname;
    include_canonical_name_ =
        params->flags &&
+@@ -214,9 +251,22 @@ ExtensionFunction::ResponseAction DnsResolveFunction::Run() {
+         base::BindOnce(&DnsResolveFunction::OnProxyLookupComplete,
+                        base::Unretained(this), net::ERR_TIMED_OUT,
+                        std::nullopt));
+-    browser_context()
+-        ->GetDefaultStoragePartition()
+-        ->GetNetworkContext()
++    // Containers (dubna): a proxy add-on can choose by the request's container,
++    // so its own partition is asked. Otherwise a host that goes through the
++    // container's proxy is resolved here, where the local network sees it.
++    content::StoragePartition* partition =
++        browser_context()->GetDefaultStoragePartition();
++    const WebRequestInfo* const request =
++        request_id_ ? WebRequestEventRouter::Get(browser_context())
++                          ->GetBlockedRequestInfo(
++                              browser_context(), *request_id_, extension()->id())
++                    : nullptr;
++    if (request) {
++      if (content::RenderFrameHost* const frame = GetRequestFrame(*request)) {
++        partition = frame->GetStoragePartition();
++      }
++    }
++    partition->GetNetworkContext()
+         ->LookUpProxyForURL(request_url,
+                             net::NetworkAnonymizationKey::CreateSameSite(
+                                 net::SchemefulSite(extension_->origin())),
+@@ -321,20 +371,8 @@ void DnsResolveFunction::PrefetchRequestHost() {
+   }
+ 
+   // The lookup has to go to the request's own storage partition, e.g. a
+-  // container's, which only its frame knows. Navigations don't carry a frame
+-  // id, only their frame tree node.
+-  content::RenderFrameHost* frame = nullptr;
+-  if (request->is_navigation_request) {
+-    if (content::WebContents* web_contents =
+-            content::WebContents::FromFrameTreeNodeId(
+-                request->navigation_frame_tree_node_id)) {
+-      frame = web_contents->UnsafeFindFrameByFrameTreeNodeId(
+-          request->navigation_frame_tree_node_id);
+-    }
+-  } else {
+-    frame = content::RenderFrameHost::FromID(request->global_id);
+-  }
+-
++  // container's, which only its frame knows.
++  content::RenderFrameHost* frame = GetRequestFrame(*request);
+   if (!frame) {
+     return;
+   }
 --- a/extensions/browser/api/i18n/BUILD.gn
 +++ b/extensions/browser/api/i18n/BUILD.gn
 @@ -9,6 +9,8 @@ assert(enable_extensions_core,
