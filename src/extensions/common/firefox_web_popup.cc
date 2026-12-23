@@ -19,4 +19,8 @@ bool IsFirefoxWebPopup(const Extension& extension, const GURL& url) {
 #endif
 }
 
+bool IsFirefoxWebSidebar(const Extension& extension, const GURL& url) {
+  return url.SchemeIsHTTPOrHTTPS() && IsFirefoxAddOn(extension);
+}
+
 }  // namespace extensions

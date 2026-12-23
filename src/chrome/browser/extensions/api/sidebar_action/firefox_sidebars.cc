@@ -102,6 +102,18 @@ base::CallbackListSubscription FirefoxSidebars::AddChangedCallback(
   return changed_callbacks_.Add(std::move(callback));
 }
 
+void FirefoxSidebars::OpenInOtherProfile(const ExtensionId& extension_id,
+                                         int window_id,
+                                         const GURL& url) {
+  other_profile_callbacks_.Notify(extension_id, window_id, url);
+}
+
+base::CallbackListSubscription FirefoxSidebars::AddOtherProfileCallback(
+    base::RepeatingCallback<void(const ExtensionId&, int, const GURL&)>
+        callback) {
+  return other_profile_callbacks_.Add(std::move(callback));
+}
+
 void FirefoxSidebars::OnExtensionUnloaded(
     content::BrowserContext* browser_context,
     const Extension* extension,

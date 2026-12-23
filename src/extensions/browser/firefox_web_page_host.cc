@@ -37,6 +37,13 @@ bool ShowsFirefoxWebPage(const ExtensionHost& host) {
   return page != url::SchemeHostPort(extension->url());
 }
 
+bool MayGoToFirefoxWebPage(const ExtensionHost& host) {
+  const Extension* extension = host.extension();
+  return ShowsFirefoxWebPage(host) ||
+         (extension && IsFirefoxAddOn(*extension) &&
+          host.extension_host_type() == mojom::ViewType::kExtensionSidePanel);
+}
+
 void NotifyFirefoxWebPopup(ExtensionHost& host,
                            content::NavigationHandle& navigation) {
   const Extension* extension = host.extension();

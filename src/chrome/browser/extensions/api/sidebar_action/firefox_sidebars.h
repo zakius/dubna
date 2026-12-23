@@ -75,6 +75,20 @@ class FirefoxSidebars : public BrowserContextKeyedAPI,
   base::CallbackListSubscription AddChangedCallback(
       base::RepeatingCallback<void(const ExtensionId&)> callback);
 
+  // The sidebar of `extension_id` in the private window `window_id` goes to
+  // `url`, which belongs in the window's other profile: a website in the
+  // private one, a page of an add-on that isn't split in the normal one. A
+  // page can't change its profile, so the sidebar must open anew
+  // (firefox_sidebar_navigation_throttle.h).
+  void OpenInOtherProfile(const ExtensionId& extension_id,
+                          int window_id,
+                          const GURL& url);
+
+  // `callback` gets the arguments of each OpenInOtherProfile().
+  base::CallbackListSubscription AddOtherProfileCallback(
+      base::RepeatingCallback<void(const ExtensionId&, int, const GURL&)>
+          callback);
+
  private:
   friend class BrowserContextKeyedAPIFactory<FirefoxSidebars>;
 
@@ -91,6 +105,8 @@ class FirefoxSidebars : public BrowserContextKeyedAPI,
 
   std::map<ExtensionId, std::map<int, Values>> values_;
   base::RepeatingCallbackList<void(const ExtensionId&)> changed_callbacks_;
+  base::RepeatingCallbackList<void(const ExtensionId&, int, const GURL&)>
+      other_profile_callbacks_;
   base::ScopedObservation<ExtensionRegistry, ExtensionRegistryObserver>
       registry_observation_{this};
 };

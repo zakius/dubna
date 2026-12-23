@@ -21,6 +21,11 @@ class Extension;
 // extensions/browser/firefox_web_page_host.h.
 bool IsFirefoxWebPopup(const Extension& extension, const GURL& url);
 
+// Whether `url` is a web page that `extension` may have in its sidebar, from
+// setPanel() or a navigation of the sidebar's page. As in Firefox, an add-on of
+// either manifest version may.
+bool IsFirefoxWebSidebar(const Extension& extension, const GURL& url);
+
 }  // namespace extensions
 
 #endif  // EXTENSIONS_COMMON_FIREFOX_WEB_POPUP_H_
