@@ -339,14 +339,17 @@ void FirefoxSearchEngines::Register(const Extension& extension) {
       // The browser gives an engine its site's icon once the user has searched.
       (engine->favicon_url().SchemeIs(kExtensionScheme) &&
        engine->favicon_url() != data->favicon_url)) {
-    bool was_default = false;
+    bool was_picked = false;
     if (engine) {
       data->is_active = engine->is_active();
-      was_default = engine == service_->GetDefaultSearchProvider();
+      was_picked = IsPicked(*engine);
       Remove(engine);
     }
     engine = service_->Add(std::make_unique<TemplateURL>(*data));
-    if (was_default && service_->CanMakeDefault(engine)) {
+    // Not CanMakeDefault(): while a policy or an extension sets the default,
+    // the pick waits behind it.
+    if (was_picked &&
+        engine->SupportsReplacement(service_->search_terms_data())) {
       service_->SetUserSelectedDefaultSearchProvider(engine);
     }
   }
@@ -356,15 +359,20 @@ void FirefoxSearchEngines::Register(const Extension& extension) {
   }
 }
 
-void FirefoxSearchEngines::Remove(TemplateURL* engine) {
-  // The user's pick, which isn't the default while a policy or an extension
-  // sets one. Left behind, it would bring the engine back.
+bool FirefoxSearchEngines::IsPicked(const TemplateURL& engine) const {
+  if (&engine == service_->GetDefaultSearchProvider()) {
+    return true;
+  }
   const base::Value* picked = profile_->GetPrefs()->GetUserPrefValue(
       DefaultSearchManager::kDefaultSearchProviderDataPrefName);
-  std::unique_ptr<TemplateURLData> picked_data =
+  std::unique_ptr<TemplateURLData> data =
       picked ? TemplateURLDataFromDictionary(picked->GetDict()) : nullptr;
-  if (engine == service_->GetDefaultSearchProvider() ||
-      (picked_data && picked_data->sync_guid == engine->sync_guid())) {
+  return data && data->sync_guid == engine.sync_guid();
+}
+
+void FirefoxSearchEngines::Remove(TemplateURL* engine) {
+  // A pick left behind would bring the engine back.
+  if (IsPicked(*engine)) {
     DefaultSearchManager& manager = *service_->GetDefaultSearchManager();
     const bool dialog = manager.GetUnacknowledgedDefaultSearchEngineReset();
     service_->SetUserSelectedDefaultSearchProvider(nullptr);

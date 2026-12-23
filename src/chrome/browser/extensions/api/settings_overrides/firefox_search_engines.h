@@ -61,6 +61,9 @@ class FirefoxSearchEngines : public ExtensionRegistryObserver {
   // Adds the add-on's engine, or brings it up to date.
   void Register(const Extension& extension);
   void Remove(TemplateURL* engine);
+  // Whether the user picked the engine as the default. It isn't the default
+  // while a policy or an extension sets one.
+  bool IsPicked(const TemplateURL& engine) const;
 
   // Has the browser's icon database hold the icon at `icon_url`, a file of the
   // add-on, where Settings and search.get() look for an engine's icon.
