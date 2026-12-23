@@ -4657,7 +4657,7 @@
    },
 --- a/chrome/common/extensions/api/_permission_features.json
 +++ b/chrome/common/extensions/api/_permission_features.json
-@@ -85,6 +85,23 @@
+@@ -85,6 +85,33 @@
      "channel": "stable",
      "extension_types": ["extension", "legacy_packaged_app"]
    },
@@ -4678,10 +4678,20 @@
 +    "channel": "stable",
 +    "extension_types": ["extension"]
 +  },
++  // Firefox add-ons (dubna): Firefox's permissions for
++  // webRequest.filterResponseData(). Without a warning, as in Firefox.
++  "webRequestFilterResponse": {
++    "channel": "stable",
++    "extension_types": ["extension"]
++  },
++  "webRequestFilterResponse.serviceWorkerScript": {
++    "channel": "stable",
++    "extension_types": ["extension"]
++  },
    "chromePrivate": {
      "channel": "stable",
      "extension_types": ["extension", "legacy_packaged_app"],
-@@ -451,6 +468,12 @@
+@@ -451,6 +478,12 @@
      "channel": "stable",
      "extension_types": ["extension"]
    },
@@ -4694,7 +4704,7 @@
    "fontSettings": {
      "channel": "stable",
      "extension_types": ["extension", "legacy_packaged_app"]
-@@ -751,10 +774,10 @@
+@@ -751,10 +784,10 @@
        "08455FA7CB8734168378F731B00B354CEEE0088F"   // Chrome Reporting Ext. Beta
      ]
    },
@@ -6156,7 +6166,7 @@
  }
 --- a/chrome/common/extensions/permissions/chrome_api_permissions.cc
 +++ b/chrome/common/extensions/permissions/chrome_api_permissions.cc
-@@ -110,6 +110,11 @@ constexpr APIPermissionInfo::InitInfo permissions_to_register[] = {
+@@ -110,6 +110,14 @@ constexpr APIPermissionInfo::InitInfo permissions_to_register[] = {
      {APIPermissionID::kPlatformKeys, "platformKeys",
       APIPermissionInfo::kFlagDoesNotRequireManagedSessionFullLoginWarning},
      {APIPermissionID::kPrivacy, "privacy"},
@@ -6165,10 +6175,13 @@
 +    {APIPermissionID::kTheme, "theme"},
 +    {APIPermissionID::kContextualIdentities, "contextualIdentities"},
 +    {APIPermissionID::kFind, "find"},
++    {APIPermissionID::kWebRequestFilterResponse, "webRequestFilterResponse"},
++    {APIPermissionID::kWebRequestFilterResponseServiceWorkerScript,
++     "webRequestFilterResponse.serviceWorkerScript"},
      {APIPermissionID::kProcesses, "processes",
       APIPermissionInfo::kFlagRequiresManagementUIWarning},
      {APIPermissionID::kReadingList, "readingList"},
-@@ -223,7 +228,9 @@ base::span<const APIPermissionInfo::InitInfo> GetPermissionInfos() {
+@@ -223,7 +231,9 @@ base::span<const APIPermissionInfo::InitInfo> GetPermissionInfos() {
  base::span<const Alias> GetPermissionAliases() {
    // In alias constructor, first value is the alias name; second value is the
    // real name. See also alias.h.
@@ -6699,7 +6712,7 @@
    // throughout the navigation.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -303,6 +303,29 @@ source_set("browser_sources") {
+@@ -303,6 +303,33 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -6724,6 +6737,10 @@
 +    "api/web_request/firefox_proxy_info.h",
 +    "api/web_request/firefox_proxy_request.cc",
 +    "api/web_request/firefox_proxy_request.h",
++    "api/web_request/firefox_response_filter_pump.cc",
++    "api/web_request/firefox_response_filter_pump.h",
++    "api/web_request/firefox_response_filters.cc",
++    "api/web_request/firefox_response_filters.h",
 +    "api/web_request/firefox_web_request_errors.cc",
 +    "api/web_request/firefox_web_request_errors.h",
      "extension_allowlist.cc",
@@ -7602,9 +7619,117 @@
    return DoesExtensionHasAnyOfPermission(extension, kPermissions);
  }
  
+@@ -388,6 +393,35 @@ void WebRequestAPI::ProxySet::OnDNRExtensionUnloaded(
+   }
+ }
+ 
++// Firefox add-ons (dubna): only the proxies of loads have response bodies.
++FirefoxResponseFilters* WebRequestAPI::Proxy::GetFirefoxResponseFilters(
++    uint64_t request_id,
++    const Extension& extension,
++    content::BrowserContext* extension_context) {
++  return nullptr;
++}
++
++FirefoxResponseFilters* WebRequestAPI::ProxySet::GetFirefoxResponseFilters(
++    uint64_t request_id,
++    const Extension& extension,
++    content::BrowserContext* extension_context) {
++  for (const auto& proxy : proxies_) {
++    if (FirefoxResponseFilters* filters = proxy->GetFirefoxResponseFilters(
++            request_id, extension, extension_context)) {
++      return filters;
++    }
++  }
++  return nullptr;
++}
++
++FirefoxResponseFilters* WebRequestAPI::GetFirefoxResponseFilters(
++    uint64_t request_id,
++    const Extension& extension,
++    content::BrowserContext* extension_context) {
++  return proxies_->GetFirefoxResponseFilters(request_id, extension,
++                                             extension_context);
++}
++
+ WebRequestAPI::RequestIDGenerator::RequestIDGenerator() = default;
+ WebRequestAPI::RequestIDGenerator::~RequestIDGenerator() = default;
+ 
+--- a/extensions/browser/api/web_request/web_request_api.h
++++ b/extensions/browser/api/web_request/web_request_api.h
+@@ -68,6 +68,7 @@ class URLLoaderFactoryBuilder;
+ 
+ namespace extensions {
+ class ExtensionRegistry;
++class FirefoxResponseFilters;
+ class WebViewGuest;
+ 
+ // Support class for the WebRequest API. Lives on the UI thread. Most of the
+@@ -104,6 +105,12 @@ class WebRequestAPI : public BrowserContextKeyedAPI,
+     // is unloaded, so orphaned DNR actions on current requests can be cleaned
+     // up.
+     virtual void OnDNRExtensionUnloaded(const Extension* extension) = 0;
++
++    // Firefox add-ons (dubna): see WebRequestAPI's.
++    virtual FirefoxResponseFilters* GetFirefoxResponseFilters(
++        uint64_t request_id,
++        const Extension& extension,
++        content::BrowserContext* extension_context);
+   };
+ 
+   // A ProxySet is a set of proxies used by WebRequestAPI: It holds Proxy
+@@ -145,6 +152,12 @@ class WebRequestAPI : public BrowserContextKeyedAPI,
+ 
+     void OnDNRExtensionUnloaded(const Extension* extension);
+ 
++    // Firefox add-ons (dubna): see WebRequestAPI's.
++    FirefoxResponseFilters* GetFirefoxResponseFilters(
++        uint64_t request_id,
++        const Extension& extension,
++        content::BrowserContext* extension_context);
++
+    private:
+     // Although these members are initialized on the UI thread, we expect at
+     // least one memory barrier before actually calling Generate in the IO
+@@ -308,6 +321,15 @@ class WebRequestAPI : public BrowserContextKeyedAPI,
+ 
+   bool HasExtraHeadersListenerForTesting();
+ 
++  // Firefox add-ons (dubna): where `extension`, whose page is in
++  // `extension_context`, adds a filter of the response of the request with this
++  // ID in webRequest's events (firefox_response_filters.h). Null when there is
++  // no such request, its response started, or the add-on has no access to it.
++  FirefoxResponseFilters* GetFirefoxResponseFilters(
++      uint64_t request_id,
++      const Extension& extension,
++      content::BrowserContext* extension_context);
++
+  private:
+   // These values are persisted to logs. Entries should not be renumbered and
+   // numeric values should never be reused.
 --- a/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h
 +++ b/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h
-@@ -178,6 +178,8 @@ class WebRequestProxyingURLLoaderFactory
+@@ -65,6 +65,7 @@ struct URLLoaderCompletionStatus;
+ namespace extensions {
+ 
+ class ExtensionNavigationUIData;
++class FirefoxResponseFilters;
+ 
+ // Owns URLLoaderFactory bindings for WebRequest proxies with the Network
+ // Service enabled.
+@@ -152,6 +153,11 @@ class WebRequestProxyingURLLoaderFactory
+     // `extension_id`.
+     void EraseDNRActionsForExtension(const ExtensionId& extension_id);
+ 
++    // Firefox add-ons (dubna): see WebRequestAPI's.
++    FirefoxResponseFilters* GetFirefoxResponseFilters(
++        const Extension& extension,
++        content::BrowserContext* extension_context);
++
+    private:
+     // The state of an InProgressRequest. This is reported via UMA and UKM
+     // at the end of the request, so do not change enum values.
+@@ -178,6 +184,8 @@ class WebRequestProxyingURLLoaderFactory
      // These two methods combined form the implementation of Restart().
      void UpdateRequestInfo();
      void RestartInternal();
@@ -7613,6 +7738,27 @@
  
      void ContinueToBeforeSendHeaders(State state_on_error, int error_code);
      void ContinueToBeforeSendHeadersWithOk();
+@@ -323,6 +331,9 @@ class WebRequestProxyingURLLoaderFactory
+     // called at most once. It is added to debug crbug.com/463388771.
+     bool has_forwarded_response_ = false;
+ 
++    // Firefox add-ons (dubna): null until an add-on filters the response.
++    std::unique_ptr<FirefoxResponseFilters> firefox_response_filters_;
++
+     // A task runner that should be used for the request's Mojo receivers when
+     // non-null. Non-null for non-CORS-preflight requests created on navigation
+     // factories or on document subresource factories whose creator opted in to
+@@ -408,6 +419,10 @@ class WebRequestProxyingURLLoaderFactory
+       int32_t request_id,
+       WebRequestAPI::AuthRequestCallback callback) override;
+   void OnDNRExtensionUnloaded(const Extension* extension) override;
++  FirefoxResponseFilters* GetFirefoxResponseFilters(
++      uint64_t request_id,
++      const Extension& extension,
++      content::BrowserContext* extension_context) override;
+ 
+   content::ContentBrowserClient::URLLoaderFactoryType loader_factory_type()
+       const {
 --- a/extensions/browser/crx_installer.cc
 +++ b/extensions/browser/crx_installer.cc
 @@ -1139,6 +1139,17 @@ void CrxInstaller::ReportSuccessFromUIThread() {
@@ -7809,7 +7955,13 @@
  std::optional<crypto::keypair::PrivateKey> ExtensionCreator::ReadInputKey(
 --- a/extensions/browser/extension_frame_host.cc
 +++ b/extensions/browser/extension_frame_host.cc
-@@ -19,6 +19,7 @@
+@@ -14,11 +14,13 @@
+ #include "content/public/browser/global_routing_id.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/web_contents.h"
++#include "extensions/browser/api/web_request/firefox_response_filters.h"
+ #include "extensions/browser/bad_message.h"
+ #include "extensions/browser/extension_function_dispatcher.h"
  #include "extensions/browser/extension_host.h"
  #include "extensions/browser/extension_registry.h"
  #include "extensions/browser/extension_web_contents_observer.h"
@@ -7817,7 +7969,7 @@
  #include "extensions/browser/message_service_api.h"
  #include "extensions/browser/process_manager.h"
  #include "extensions/buildflags/buildflags.h"
-@@ -195,7 +196,6 @@ void ExtensionFrameHost::DecrementLazyKeepaliveCount() {
+@@ -195,7 +197,6 @@ void ExtensionFrameHost::DecrementLazyKeepaliveCount() {
    }
  }
  
@@ -7825,7 +7977,7 @@
  void ExtensionFrameHost::ReleaseIpcKeepaliveData(
      const FrameIpcKeepaliveData& data) {
    auto* registry = ExtensionRegistry::Get(browser_context_);
-@@ -303,4 +303,11 @@ void ExtensionFrameHost::OpenChannelToTab(
+@@ -303,4 +304,20 @@ void ExtensionFrameHost::OpenChannelToTab(
        channel_type, channel_name, std::move(port), std::move(port_host));
  }
  
@@ -7834,6 +7986,15 @@
 +  const FirefoxFrameIds ids =
 +      GetFirefoxFrameIds(receivers_.CurrentTargetFrame(), frame_token);
 +  std::move(callback).Run(ids.document_id, ids.frame_id);
++}
++
++void ExtensionFrameHost::AddFirefoxResponseFilter(
++    const std::string& request_id,
++    mojo::PendingRemote<mojom::FirefoxResponseFilter> filter,
++    mojo::PendingReceiver<mojom::FirefoxResponseFilterHost> host) {
++  extensions::AddFirefoxResponseFilter(receivers_.CurrentTargetFrame(),
++                                       request_id, std::move(filter),
++                                       std::move(host));
 +}
 +
  }  // namespace extensions
@@ -7848,13 +8009,18 @@
  
  namespace extensions {
  
-@@ -96,9 +96,11 @@ class ExtensionFrameHost : public mojom::LocalFrameHost {
+@@ -96,9 +96,16 @@ class ExtensionFrameHost : public mojom::LocalFrameHost {
        mojo::PendingAssociatedRemote<extensions::mojom::MessagePort> port,
        mojo::PendingAssociatedReceiver<extensions::mojom::MessagePortHost>
            port_host) override;
 +  // Firefox add-ons (dubna): see firefox_frame_ids.h.
 +  void GetFrameIds(const blink::FrameToken& frame_token,
 +                   GetFrameIdsCallback callback) override;
++  // Firefox add-ons (dubna): see firefox_response_filters.h.
++  void AddFirefoxResponseFilter(
++      const std::string& request_id,
++      mojo::PendingRemote<mojom::FirefoxResponseFilter> filter,
++      mojo::PendingReceiver<mojom::FirefoxResponseFilterHost> host) override;
  
   protected:
 -
@@ -8378,7 +8544,17 @@
  
 --- a/extensions/common/BUILD.gn
 +++ b/extensions/common/BUILD.gn
-@@ -402,6 +402,40 @@ static_library("common") {
+@@ -95,6 +95,9 @@ mojom("mojom") {
+     "mojom/extension_id.mojom",
+     "mojom/extra_response_data.mojom",
+     "mojom/feature_session_type.mojom",
++
++    # Firefox add-ons (dubna): webRequest.filterResponseData().
++    "mojom/firefox_response_filter.mojom",
+     "mojom/frame.mojom",
+     "mojom/host_id.mojom",
+     "mojom/injection_type.mojom",
+@@ -402,6 +405,40 @@ static_library("common") {
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -8541,6 +8717,18 @@
    "system.cpu": {
      "dependencies": ["permission:system.cpu"],
      "contexts": ["privileged_extension"]
+@@ -976,6 +1025,11 @@
+     "dependencies": ["permission:webRequest"],
+     "contexts": ["privileged_extension"]
+   },
++  // Firefox add-ons (dubna): Firefox's webRequest.filterResponseData().
++  "webRequest.filterResponseData": {
++    "requires_delegated_availability_check": true,
++    "dependencies": ["permission:webRequest", "permission:webRequestBlocking"]
++  },
+   "webRequestInternal": [{
+     "internal": true,
+     "channel": "stable",
 --- a/extensions/common/api/_manifest_features.json
 +++ b/extensions/common/api/_manifest_features.json
 @@ -80,13 +80,12 @@
@@ -8920,6 +9108,36 @@
        {
          "name": "getPackageDirectoryEntry",
          "type": "function",
+--- a/extensions/common/api/web_request.json
++++ b/extensions/common/api/web_request.json
+@@ -263,6 +263,27 @@
+         "description": "Needs to be called when the behavior of the webRequest handlers has changed to prevent incorrect handling due to caching. This function call is expensive. Don't call it often.",
+         "parameters": [],
+         "returns_async": {"name": "callback", "optional": true, "parameters": []}
++      },
++      {
++        // Firefox add-ons (dubna): firefox_stream_filter.h.
++        "name": "filterResponseData",
++        "firefox_only": true,
++        "type": "function",
++        "nocompile": true,
++        "nodoc": true,
++        "description": "Filters the body of a request's response.",
++        "parameters": [
++          {
++            "name": "requestId",
++            "type": "string",
++            "description": "The request's ID in the webRequest events."
++          }
++        ],
++        "returns": {
++          "type": "object",
++          "additionalProperties": {"type": "any"},
++          "description": "The StreamFilter."
++        }
+       }
+     ],
+     "events": [
 --- a/extensions/common/command.cc
 +++ b/extensions/common/command.cc
 @@ -105,7 +105,8 @@ Command::Command(std::string_view command_name,
@@ -9657,7 +9875,7 @@
                         var_end_delimiter.size(),
 --- a/extensions/common/mojom/api_permission_id.mojom
 +++ b/extensions/common/mojom/api_permission_id.mojom
-@@ -300,6 +300,15 @@ enum APIPermissionID {
+@@ -300,6 +300,19 @@ enum APIPermissionID {
    kPublicSuffix = 273,
    kEnterpriseWebrtc = 274,
    kMimeTypesHandlerPdf = 275,
@@ -9670,6 +9888,10 @@
 +  kContextualIdentities = 997,
 +  // Firefox add-ons (dubna): Firefox's find API, as theme.
 +  kFind = 990,
++  // Firefox add-ons (dubna): webRequest.filterResponseData() in Manifest V3,
++  // and of a service worker's scripts.
++  kWebRequestFilterResponse = 996,
++  kWebRequestFilterResponseServiceWorkerScript = 995,
  
    // Add new entries at the end of the enum and be sure to update the
    // "ExtensionPermission3" enum in
@@ -9693,7 +9915,15 @@
  struct DispatchEventParams {
 --- a/extensions/common/mojom/frame.mojom
 +++ b/extensions/common/mojom/frame.mojom
-@@ -21,6 +21,7 @@ import "mojo/public/mojom/base/values.mojom";
+@@ -11,6 +11,7 @@ import "extensions/common/mojom/extra_response_data.mojom";
+ import "extensions/common/mojom/host_id.mojom";
+ import "extensions/common/mojom/injection_type.mojom";
+ import "extensions/common/mojom/extension_id.mojom";
++import "extensions/common/mojom/firefox_response_filter.mojom";
+ import "extensions/common/mojom/match_origin_as_fallback.mojom";
+ import "extensions/common/mojom/message_port.mojom";
+ import "extensions/common/mojom/run_location.mojom";
+@@ -21,6 +22,7 @@ import "mojo/public/mojom/base/values.mojom";
  import "ui/gfx/geometry/mojom/geometry.mojom";
  import "url/mojom/url.mojom";
  import "third_party/blink/public/mojom/devtools/console_message.mojom";
@@ -9701,7 +9931,7 @@
  
  // Allows an extension to execute code in a tab.
  struct ExecuteCodeParams {
-@@ -234,4 +235,13 @@ interface LocalFrameHost {
+@@ -234,4 +236,23 @@ interface LocalFrameHost {
      string channel_name, extensions.mojom.PortId port_id,
      pending_associated_remote<extensions.mojom.MessagePort> port,
      pending_associated_receiver<extensions.mojom.MessagePortHost> port_host);
@@ -9714,10 +9944,20 @@
 +  [Sync]
 +  GetFrameIds(blink.mojom.FrameToken frame_token)
 +      => (string document_id, int32 frame_id);
++
++  // Firefox add-ons (dubna): webRequest.filterResponseData(): the frame's
++  // add-on filters the response of the request that webRequest's events call
++  // `request_id`. `filter` gets an error when it can't. It is here so that it
++  // comes before a blocking listener's answer. See
++  // extensions/browser/api/web_request/firefox_response_filters.h.
++  AddFirefoxResponseFilter(
++    string request_id,
++    pending_remote<extensions.mojom.FirefoxResponseFilter> filter,
++    pending_receiver<extensions.mojom.FirefoxResponseFilterHost> host);
  };
 --- a/extensions/common/mojom/frame_mojom_unittest.cc
 +++ b/extensions/common/mojom/frame_mojom_unittest.cc
-@@ -120,6 +120,10 @@ class TestFrameImpl : public mojom::LocalFrame, public mojom::LocalFrameHost {
+@@ -120,6 +120,14 @@ class TestFrameImpl : public mojom::LocalFrame, public mojom::LocalFrameHost {
                          mojo::PendingAssociatedRemote<mojom::MessagePort> port,
                          mojo::PendingAssociatedReceiver<mojom::MessagePortHost>
                              port_host) override {}
@@ -9725,6 +9965,10 @@
 +                   GetFrameIdsCallback callback) override {
 +    std::move(callback).Run(std::string(), -1);
 +  }
++  void AddFirefoxResponseFilter(
++      const std::string& request_id,
++      mojo::PendingRemote<mojom::FirefoxResponseFilter> filter,
++      mojo::PendingReceiver<mojom::FirefoxResponseFilterHost> host) override {}
  
   private:
    mojo::Receiver<mojom::LocalFrame> local_frame_receiver_;
@@ -9755,7 +9999,7 @@
      "api/core_extensions_renderer_api_provider.cc",
      "api/core_extensions_renderer_api_provider.h",
      "api/declarative_content_hooks_delegate.cc",
-@@ -27,8 +31,37 @@ source_set("renderer") {
+@@ -27,8 +31,41 @@ source_set("renderer") {
      "api/feedback_private_hooks_delegate.h",
      "api/file_system_natives.cc",
      "api/file_system_natives.h",
@@ -9767,6 +10011,10 @@
 +    # Firefox add-ons (dubna): Firefox's substitutions in i18n.getMessage().
 +    "api/firefox_i18n_substitutions.cc",
 +    "api/firefox_i18n_substitutions.h",
++
++    # Firefox add-ons (dubna): webRequest.filterResponseData().
++    "api/firefox_stream_filter.cc",
++    "api/firefox_stream_filter.h",
 +    "api/messaging/firefox_message_target.cc",
 +    "api/messaging/firefox_message_target.h",
 +
@@ -9793,7 +10041,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +132,19 @@ source_set("renderer") {
+@@ -99,6 +136,19 @@ source_set("renderer") {
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -9813,7 +10061,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +290,55 @@ source_set("renderer") {
+@@ -244,6 +294,55 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -9869,7 +10117,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +384,30 @@ source_set("renderer") {
+@@ -289,6 +388,30 @@ source_set("renderer") {
      ]
    }
  
@@ -9925,6 +10173,46 @@
  }
  
  }  // namespace extensions
+--- a/extensions/renderer/api/core_extensions_renderer_api_provider.cc
++++ b/extensions/renderer/api/core_extensions_renderer_api_provider.cc
+@@ -7,12 +7,14 @@
+ #include "base/containers/fixed_flat_map.h"
+ #include "components/guest_view/buildflags/buildflags.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/grit/extensions_renderer_generated_resources.h"
+ #include "extensions/renderer/api/context_menus_custom_bindings.h"
+ #include "extensions/renderer/api/declarative_content_hooks_delegate.h"
+ #include "extensions/renderer/api/dom_hooks_delegate.h"
+ #include "extensions/renderer/api/feedback_private_hooks_delegate.h"
+ #include "extensions/renderer/api/file_system_natives.h"
++#include "extensions/renderer/api/firefox_stream_filter.h"
+ #include "extensions/renderer/api/i18n_hooks_delegate.h"
+ #include "extensions/renderer/api/messaging/messaging_bindings.h"
+ #include "extensions/renderer/api/public_suffix_hooks_delegate.h"
+@@ -129,6 +131,12 @@ void CoreExtensionsRendererAPIProvider::RegisterNativeHandlers(
+   module_system->RegisterNativeHandler(
+       "web_request_natives",
+       std::make_unique<WebRequestNatives>(context, bindings_system));
++  // Firefox add-ons (dubna): webRequest.filterResponseData().
++  if (context->extension() && IsFirefoxAddOn(*context->extension())) {
++    module_system->RegisterNativeHandler(
++        "firefoxStreamFilter",
++        std::make_unique<FirefoxStreamFilterNatives>(context));
++  }
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   module_system->RegisterNativeHandler(
+@@ -195,6 +203,9 @@ void CoreExtensionsRendererAPIProvider::PopulateSourceMap(
+        IDR_EXTENSIONS_RENDERER_GENERATED_FILE_ENTRY_BINDING_UTIL_JS},
+       {"fileSystem",
+        IDR_EXTENSIONS_RENDERER_GENERATED_FILE_SYSTEM_CUSTOM_BINDINGS_JS},
++      // Firefox add-ons (dubna): webRequest.filterResponseData().
++      {"firefoxStreamFilter",
++       IDR_EXTENSIONS_RENDERER_GENERATED_FIREFOX_STREAM_FILTER_JS},
+ 
+ #if BUILDFLAG(ENABLE_GUEST_VIEW)
+       {"guestView", IDR_EXTENSIONS_RENDERER_GENERATED_GUEST_VIEW_GUEST_VIEW_JS},
 --- a/extensions/renderer/api/i18n_hooks_delegate.cc
 +++ b/extensions/renderer/api/i18n_hooks_delegate.cc
 @@ -14,7 +14,9 @@
@@ -10160,6 +10448,52 @@
    Handler handler = nullptr;
    for (const auto& handler_entry : kHandlers) {
      if (handler_entry.method == method_name) {
+--- a/extensions/renderer/api/web_request_hooks.cc
++++ b/extensions/renderer/api/web_request_hooks.cc
+@@ -9,6 +9,7 @@
+ #include "content/public/renderer/v8_value_converter.h"
+ #include "extensions/common/api/web_request.h"
+ #include "extensions/common/extension_api.h"
++#include "extensions/renderer/api/firefox_stream_filter.h"
+ #include "extensions/renderer/bindings/api_binding_hooks.h"
+ #include "extensions/renderer/bindings/js_runner.h"
+ #include "extensions/renderer/get_script_context.h"
+@@ -106,4 +107,19 @@ bool WebRequestHooks::CreateCustomEvent(v8::Local<v8::Context> context,
+   return true;
+ }
+ 
++// Firefox add-ons (dubna): only their schema has filterResponseData().
++APIBindingHooks::RequestResult WebRequestHooks::HandleRequest(
++    const std::string& method_name,
++    const APISignature* signature,
++    v8::Local<v8::Context> context,
++    v8::LocalVector<v8::Value>* arguments,
++    const APITypeReferenceMap& refs) {
++  if (method_name == "webRequest.filterResponseData") {
++    return HandleFirefoxFilterResponseData(
++        GetScriptContextFromV8Context(context), signature, *arguments, refs);
++  }
++  return APIBindingHooks::RequestResult(
++      APIBindingHooks::RequestResult::NOT_HANDLED);
++}
++
+ }  // namespace extensions
+--- a/extensions/renderer/api/web_request_hooks.h
++++ b/extensions/renderer/api/web_request_hooks.h
+@@ -31,6 +31,13 @@ class WebRequestHooks : public APIBindingHooksDelegate {
+   bool CreateCustomEvent(v8::Local<v8::Context> context,
+                          const std::string& event_name,
+                          v8::Local<v8::Value>* event_out) override;
++  // Firefox add-ons (dubna): filterResponseData().
++  APIBindingHooks::RequestResult HandleRequest(
++      const std::string& method_name,
++      const APISignature* signature,
++      v8::Local<v8::Context> context,
++      v8::LocalVector<v8::Value>* arguments,
++      const APITypeReferenceMap& refs) override;
+ };
+ 
+ }  // namespace extensions
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
 @@ -24,6 +24,11 @@
@@ -10846,13 +11180,16 @@
        content::RenderFrame::FromWebFrame(frame),
 --- a/extensions/renderer/resources/BUILD.gn
 +++ b/extensions/renderer/resources/BUILD.gn
-@@ -88,6 +88,9 @@ generate_grd("build_grdp") {
+@@ -88,6 +88,12 @@ generate_grd("build_grdp") {
      "uncaught_exception_handler.js",
      "utils.js",
      "web_request_event.js",
 +
 +    # Firefox add-ons (dubna): Firefox's extension.css in a popup.
 +    "firefox_extension.css",
++
++    # Firefox add-ons (dubna): webRequest.filterResponseData().
++    "firefox_stream_filter.js",
    ]
  
    if (is_chromeos) {
@@ -13149,16 +13486,17 @@
  }  // namespace extensions
 --- a/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.cc
 +++ b/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.cc
-@@ -38,6 +38,8 @@
+@@ -38,6 +38,9 @@
  #include "content/public/common/child_process_id_util.h"
  #include "content/public/common/url_utils.h"
  #include "extensions/browser/api/web_request/extension_web_request_event_router.h"
 +#include "extensions/browser/api/web_request/firefox_proxy_info.h"
++#include "extensions/browser/api/web_request/firefox_response_filters.h"
 +#include "extensions/browser/api/web_request/firefox_web_request_errors.h"
  #include "extensions/browser/api/web_request/permission_helper.h"
  #include "extensions/browser/api/web_request/web_request_api.h"
  #include "extensions/browser/extension_navigation_ui_data.h"
-@@ -297,6 +299,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -297,6 +300,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        factory_->loader_factory_type_ ==
        content::ContentBrowserClient::URLLoaderFactoryType::kDocumentSubResource;
    info_.emplace(std::move(info_params));
@@ -13170,7 +13508,7 @@
  
    // The value of `has_any_extra_headers_listeners_` is constant for the
    // lifetime of InProgressRequest and determines whether the request is made
-@@ -320,10 +327,36 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -320,10 +328,36 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
                                                &info_.value());
  }
  
@@ -13207,7 +13545,7 @@
    // If the header client will be used, we start the request immediately, and
    // OnBeforeSendHeaders and OnSendHeaders will be handled there. Otherwise,
    // send these events before the request starts.
-@@ -419,10 +452,21 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::FollowRedirect(
+@@ -419,10 +453,21 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::FollowRedirect(
    }
    request_.headers.MergeFrom(headers_update_params.modified_headers);
  
@@ -13229,7 +13567,21 @@
    if (target_loader_.is_bound()) {
      // If header_client_ is used, then we have to call FollowRedirect now as
      // that's what triggers the network service calling back to
-@@ -611,6 +655,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::HandleAuthRequest(
+@@ -573,6 +618,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnComplete(
+       "error_code", status.error_code, "extended_error_code",
+       status.extended_error_code);
+ 
++  // Firefox add-ons (dubna): add-ons' filters still have the body, and call
++  // this again at its end.
++  if (firefox_response_filters_ &&
++      firefox_response_filters_->HoldCompletion(status)) {
++    return;
++  }
++
+   if (status.error_code != net::OK) {
+     OnNetworkError(status);
+     return;
+@@ -611,6 +663,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::HandleAuthRequest(
      current_response_ = network::mojom::URLResponseHead::New();
      current_response_->headers = response_headers;
    }
@@ -13238,7 +13590,33 @@
    // We first need to simulate |onHeadersReceived| for the response headers
    // which indicated a need to authenticate.
    HandleResponseOrRedirectHeaders(base::BindOnce(
-@@ -1394,6 +1440,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1335,6 +1389,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+     response_to_forward->cache_storage_side_data_writer =
+         std::move(current_response_->cache_storage_side_data_writer);
+   }
++  // Firefox add-ons (dubna): the body goes through add-ons' filters.
++  if (firefox_response_filters_) {
++    firefox_response_filters_->Start(
++        *response_to_forward, current_body_, current_cached_metadata_,
++        base::BindOnce(&InProgressRequest::OnComplete,
++                       weak_factory_.GetWeakPtr()));
++  }
+   target_client_->OnReceiveResponse(std::move(response_to_forward),
+                                     std::move(current_body_),
+                                     std::move(current_cached_metadata_));
+@@ -1357,6 +1418,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): a filter is for one response.
++  if (firefox_response_filters_) {
++    firefox_response_filters_->OnRedirect(*info_);
++  }
++
+   info_->AddResponseInfoFromResourceResponse(*current_response_);
+ 
+   if (proxied_client_receiver_.is_bound()) {
+@@ -1394,6 +1460,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        request_.url.SchemeIs(url::kUuidInPackageScheme)) {
      DCHECK(info_.has_value());
      bool should_collapse_initiator = false;
@@ -13247,6 +13625,40 @@
      int result = WebRequestEventRouter::Get(factory_->browser_context_)
                       ->OnHeadersReceived(
                           factory_->browser_context_, &info_.value(),
+@@ -1799,6 +1867,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
+   }
+ }
+ 
++// Firefox add-ons (dubna): see WebRequestAPI's.
++FirefoxResponseFilters*
++WebRequestProxyingURLLoaderFactory::GetFirefoxResponseFilters(
++    uint64_t request_id,
++    const Extension& extension,
++    content::BrowserContext* extension_context) {
++  const auto request = requests_.find(request_id);
++  return request == requests_.end()
++             ? nullptr
++             : request->second->GetFirefoxResponseFilters(extension,
++                                                          extension_context);
++}
++
++FirefoxResponseFilters* WebRequestProxyingURLLoaderFactory::InProgressRequest::
++    GetFirefoxResponseFilters(const Extension& extension,
++                              content::BrowserContext* extension_context) {
++  if (for_cors_preflight_ || has_forwarded_response_ || !info_ ||
++      !MayFilterFirefoxResponse(*info_, factory_->browser_context_, extension,
++                                extension_context)) {
++    return nullptr;
++  }
++  if (!firefox_response_filters_) {
++    firefox_response_filters_ = std::make_unique<FirefoxResponseFilters>();
++  }
++  return firefox_response_filters_.get();
++}
++
+ WebRequestProxyingURLLoaderFactory::~WebRequestProxyingURLLoaderFactory() =
+     default;
+ 
 --- a/extensions/browser/api/web_request/web_request_proxying_websocket.cc
 +++ b/extensions/browser/api/web_request/web_request_proxying_websocket.cc
 @@ -11,6 +11,7 @@

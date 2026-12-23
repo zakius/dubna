@@ -44,6 +44,7 @@ constexpr auto kFeatures = std::to_array<std::string_view>({
     "storage.session",
     "tabs.moveInSuccession",
     "theme",
+    "webRequest.filterResponseData",
 });
 
 bool IsAvailable(std::string_view api_full_name,

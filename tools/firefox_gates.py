@@ -76,6 +76,11 @@ ALLOWED_CHANGES = {
         'theme': 'the theme namespace is Firefox add-ons\' alone',
         'contextualIdentities': 'the contextualIdentities namespace is Firefox add-ons\' alone',
         'find': 'the find namespace is Firefox add-ons\' alone',
+
+
+        'webRequestFilterResponse': 'only webRequest.filterResponseData() reads it, which is '
+                                    'Firefox add-ons\' alone',
+        'webRequestFilterResponse.serviceWorkerScript': 'as webRequestFilterResponse',
         'scripting': 'the scripting namespace in Manifest V2 is Firefox add-ons\' alone',
     },
     'extensions/common/api/_manifest_features.json': {
