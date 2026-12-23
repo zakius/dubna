@@ -9260,6 +9260,32 @@
  };
  
  }  // namespace download
+--- a/components/paint_preview/renderer/paint_preview_recorder_impl.cc
++++ b/components/paint_preview/renderer/paint_preview_recorder_impl.cc
+@@ -32,6 +32,11 @@
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+ 
++// Firefox add-ons (dubna)
++#include "third_party/blink/public/common/metrics/document_update_reason.h"
++#include "third_party/blink/public/web/web_frame_widget.h"
++#include "third_party/blink/public/web/web_lifecycle_update.h"
++
+ namespace paint_preview {
+ 
+ namespace {
+@@ -365,6 +370,11 @@ void PaintPreviewRecorderImpl::CapturePaintPreviewInternal(
+ 
+   DCHECK_EQ(is_main_frame_, params->is_main_frame);
+ 
++  // Firefox add-ons (dubna): a background tab's page has no layout of what has
++  // just changed, such as its zoom, and the sizes below come from the layout.
++  frame->LocalRoot()->FrameWidget()->UpdateLifecycle(
++      blink::WebLifecycleUpdate::kLayout, blink::DocumentUpdateReason::kPrinting);
++
+   ASSIGN_OR_RETURN(const CaptureGeometry geometry,
+                    ComputeCaptureGeometry(
+                        frame->GetScrollOffset(), frame->DocumentSize(),
 --- a/components/performance_manager/decorators/tab_page_decorator.cc
 +++ b/components/performance_manager/decorators/tab_page_decorator.cc
 @@ -131,7 +131,9 @@ void TabPageDecorator::OnAboutToBeDiscarded(const PageNode* page_node,
@@ -12862,6 +12888,18 @@
  
      std::string command_name = binding->command_name();
      // Set the command only if it's correct for the manifest's action type. This
+@@ -133,7 +122,10 @@ bool CommandsHandler::Parse(Extension* extension, std::u16string* error) {
+         commands_info->page_action_command = std::move(binding);
+       else
+         invalid_action_command_specified = true;
+-    } else if (command_name[0] != '_') {  // Commands w/underscore are reserved.
++    } else if (command_name[0] != '_' ||  // Commands w/underscore are reserved.
++               // Firefox add-ons (dubna): Firefox's shortcut of the sidebar.
++               (command_name == "_execute_sidebar_action" &&
++                IsFirefoxAddOn(*extension))) {
+       commands_info->named_commands[command_name] = *binding;
+     }
+   }
 --- a/extensions/common/api/cookies.json
 +++ b/extensions/common/api/cookies.json
 @@ -37,6 +37,7 @@
@@ -15151,20 +15189,22 @@
  #include "gin/converter.h"
  #include "gin/data_object_builder.h"
  #include "gin/dictionary.h"
-@@ -85,6 +86,12 @@ ArgumentSpec::ArgumentSpec(const base::DictValue& dict) {
+@@ -85,6 +86,14 @@ ArgumentSpec::ArgumentSpec(const base::DictValue& dict) {
      name_ = *name;
  
    InitializeType(dict);
 +
-+  // Firefox add-ons (dubna): see chromium_view_.
-+  if (dict.contains("id") && firefox_schema_view::HasMarks(dict)) {
++  // Firefox add-ons (dubna): see chromium_view_. A setting's value
++  // (chrome_setting.cc) is a specification of its own without an "id".
++  if ((dict.contains("id") || dict.contains("chromium")) &&
++      firefox_schema_view::HasMarks(dict)) {
 +    chromium_view_ =
 +        std::make_unique<ArgumentSpec>(firefox_schema_view::ChromiumView(dict));
 +  }
  }
  
  ArgumentSpec::ArgumentSpec(ArgumentType type) : type_(type) {}
-@@ -278,12 +285,25 @@ bool ArgumentSpec::ParseArgument(v8::Local<v8::Context> context,
+@@ -278,12 +287,25 @@ bool ArgumentSpec::ParseArgument(v8::Local<v8::Context> context,
                                   std::optional<base::Value>* out_value,
                                   v8::Local<v8::Value>* v8_out_value,
                                   std::string* error) const {
@@ -16386,14 +16426,16 @@
  using base::TimeTicks;
  
  namespace net {
-@@ -1304,6 +1307,14 @@ int ConfiguredProxyResolutionService::ProcessResolutionResult(
+@@ -1304,6 +1307,16 @@ int ConfiguredProxyResolutionService::ProcessResolutionResult(
  
    // Log the result of the proxy resolution.
    if (result_code == OK) {
 +    // Firefox add-ons (dubna): the proxyDNS of proxy.settings, for the proxies
-+    // of its PAC script (proxy_config.h). The fixed ones have it already.
-+    if (config_ && config_->value().HasAutomaticSettings() &&
-+        config_->value().proxy_rules().firefox_proxy_dns.value_or(false)) {
++    // of its PAC script (proxy_config.h). The fixed ones have it already. The
++    // fetched settings have it, not what the script's search made of them.
++    if (fetched_config_ && fetched_config_->value().HasAutomaticSettings() &&
++        fetched_config_->value().proxy_rules().firefox_proxy_dns.value_or(
++            false)) {
 +      result->OverrideProxyList(
 +          WithFirefoxProxyDns(result->proxy_list(), /*proxy_dns=*/true));
 +    }

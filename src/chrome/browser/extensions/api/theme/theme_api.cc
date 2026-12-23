@@ -660,8 +660,14 @@ void ThemeAPI::MakeLook(FirefoxWindowTheme& theme,
                 for (auto& [index, image] : loaded) {
                   images[index] = std::move(image);
                 }
-                api->read_images_ = {FirefoxThemeSupplier::ImageValues(details),
-                                     on_toolbars, images};
+                // Not a failed read, which the next theme tries again.
+                if (std::ranges::none_of(images, [](const auto& image) {
+                      return image.image.isNull();
+                    })) {
+                  api->read_images_ = {
+                      FirefoxThemeSupplier::ImageValues(details), on_toolbars,
+                      images};
+                }
                 if (!theme) {
                   // Another theme came meanwhile.
                   return;
