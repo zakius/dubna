@@ -1,6 +1,7 @@
 {
   "chrome/browser/android/tab_features.cc#815890915067": "The browser's own behaviour on addons.mozilla.org, not an extension API: AMO sees Firefox's user agent, so it offers its .xpi files",
   "chrome/browser/chrome_content_browser_client.cc#5084bfc3fbcf": "Plumbing: FirefoxProxyAutoLogin::Start() does nothing without the autoLogin of proxy.settings, which only a Firefox add-on's value has",
+  "chrome/browser/download/bubble/download_bubble_ui_controller.cc#5b72842bfd29": "A retried download keeps the container of the first one, for the user's downloads too: no extension API",
   "chrome/browser/extensions/api/api_browser_context_keyed_service_factories.cc#e2c8a014e2e7": "Registers the services of theme, contextualIdentities, proxy.onRequest and sidebarAction, which only Firefox add-ons have (firefox_add_on_availability.cc, firefox_schema_view.h)",
   "chrome/browser/extensions/api/downloads/downloads_api.cc#94ec17966f07": "Plumbing: RunDownloadQuery() takes and applies the rest of a Firefox add-on's query (FirefoxDownloadQuery::Take()), null for every other extension",
   "chrome/browser/extensions/api/extension_action/extension_action_api.cc#2de5351e6994": "RunFirefoxAction() handles windowId and null values, which only Firefox add-ons' schema takes; other calls run as Chromium's",
@@ -71,6 +72,7 @@
   "chrome/browser/ui/views/frame/browser_widget.cc#feb602656bb7": "The color mode of a theme.update() theme, which only Firefox add-ons can give (theme.update in firefox_add_on_availability.cc); without such a theme nothing changes",
   "chrome/browser/ui/views/tabs/tab/tab_context_menu_controller.cc#224cc8ea0526": "Plumbing: the click's event flags reach the menu matcher, where only a Firefox add-on's items read them (firefox_menu_clicks.cc)",
   "chrome/browser/ui/views/toolbar/toolbar_action_view.cc#d72f6fe3c6ee": "Plumbing: the click's event reaches onClicked's OnClickData, which only a Firefox add-on's onClicked gets (firefox_action_click.cc)",
+  "chrome/browser/ui/webui/downloads/downloads_dom_handler.cc#961cd2806a0d": "A retried download keeps the container of the first one, for the user's downloads too: no extension API",
   "chrome/common/extensions/api/notifications.webidl#69046347f426": "Declares notifications.onShown, which only Firefox add-ons have (firefox_add_on_availability.cc)",
   "chrome/common/extensions/api/notifications.webidl#a99a6f6a4b78": "Declares notifications.onShown, which only Firefox add-ons have (firefox_add_on_availability.cc)",
   "chrome/common/extensions/api/search.idl#67e0ad4d43b4": "Declares search.get() and search.search(), which only Firefox add-ons have (firefox_add_on_availability.cc)",
@@ -93,6 +95,7 @@
   "components/web_distiller/core/html/web_distiller_viewer.html#8fe4b7d7205d": "The look of the DOM distiller's viewer, which only tabs.toggleReaderMode opens on the desktop; Android hides this part",
   "components/web_distiller/core/html/web_distiller_viewer.html#ec21fbcbe799": "The look of the DOM distiller's viewer, which only tabs.toggleReaderMode opens on the desktop; Android hides this part",
   "components/web_distiller/core/html/web_distiller_viewer.html#f0e123191b55": "The look of the DOM distiller's viewer, which only tabs.toggleReaderMode opens on the desktop; Android hides this part",
+  "content/browser/download/download_manager_impl.cc#8d87056ce15f": "A fix for every extension: a private download no longer gets the ID of a regular one, so that the downloads API finds the right one",
   "content/browser/renderer_host/navigation_request.cc#ff22b42d3fbc": "A browser fix for every page, on purpose: a same-document navigation to about:blank#ref keeps its document's origin",
   "content/browser/renderer_host/render_frame_host_impl.cc#d35ffe349b98": "Only for a discard that keeps the tab, which without Chromium's feature only a Firefox add-on's tabs.discard does (firefox_kept_tab.h)",
   "content/browser/web_contents/web_contents_impl.cc#7c820da4ad3d": "Only removes a check that crashed on a call without Chromium's feature; without it only a Firefox add-on's tabs.discard makes that call (firefox_kept_tab.h)",

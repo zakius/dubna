@@ -33,6 +33,7 @@ class Extension;
 // - `query`: a term with a "-" leaves out what has the rest of it. A term is
 //   looked for in the URL and the filename.
 // - `url`, `filename`, `urlRegex` and `filenameRegex` ignore case.
+// - `cookieStoreId` finds the downloads of a store (firefox_download_store.h).
 // - `startedBefore`, `startedAfter`, `endedBefore` and `endedAfter` include a
 //   download of that very millisecond. The renderer makes each of Firefox's
 //   forms of a time an ISO string (firefox_download_times.h).

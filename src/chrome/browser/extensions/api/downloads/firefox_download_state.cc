@@ -7,6 +7,7 @@
 #include <string_view>
 #include <utility>
 
+#include "chrome/browser/extensions/api/downloads/firefox_download_store.h"
 #include "components/download/public/common/download_interrupt_reasons.h"
 #include "components/download/public/common/download_item.h"
 
@@ -74,6 +75,7 @@ base::DictValue FirefoxDownloadItem(const DownloadItem& item,
   }
   chromium_item.Remove("error");
   chromium_item.Merge(std::move(state));
+  chromium_item.Set("cookieStoreId", FirefoxDownloadCookieStoreId(item));
   return chromium_item;
 }
 

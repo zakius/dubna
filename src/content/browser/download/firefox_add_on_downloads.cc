@@ -7,11 +7,17 @@
 // (DownloadUrlParameters::firefox_add_on()) the download is made first, and the
 // request then goes out like that of a resumed one, for a download that exists.
 // Its response takes the steps that a new download's takes.
+//
+// The add-on names the storage partition of its download, a container's or the
+// default one (partition_data()), which needn't be that of the page that calls
+// download().
 
 #include <memory>
 #include <string>
 #include <utility>
 
+#include "base/functional/bind.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/time/time.h"
 #include "base/uuid.h"
 #include "components/download/public/common/download_create_info.h"
@@ -19,12 +25,37 @@
 #include "components/download/public/common/download_item_impl.h"
 #include "components/download/public/common/download_save_info.h"
 #include "components/download/public/common/download_url_parameters.h"
+#include "content/browser/blob_storage/chrome_blob_storage_context.h"
 #include "content/browser/devtools/devtools_instrumentation.h"
 #include "content/browser/download/download_manager_impl.h"
 #include "content/public/browser/download_manager_delegate.h"
 #include "content/public/browser/download_request_utils.h"
+#include "content/public/browser/render_process_host.h"
+#include "services/network/public/cpp/shared_url_loader_factory.h"
 
 namespace content {
+
+void DownloadManagerImpl::DownloadUrlInPartition(
+    std::unique_ptr<download::DownloadUrlParameters> params) {
+  if (params->firefox_add_on()) {
+    GetNextId(base::BindOnce(&DownloadManagerImpl::CreateFirefoxAddOnDownload,
+                             weak_factory_.GetWeakPtr(), std::move(params)));
+    return;
+  }
+
+  // A blob: URL is known only in the partition of the page that made it, not in
+  // a container's or the private profile's.
+  scoped_refptr<network::SharedURLLoaderFactory> blob_url_loader_factory;
+  RenderProcessHost* process =
+      RenderProcessHost::FromID(params->render_process_host_id());
+  if (process && params->url().SchemeIsBlob()) {
+    blob_url_loader_factory = ChromeBlobStorageContext::URLLoaderFactoryForUrl(
+        process->GetStoragePartition(), params->url());
+  }
+  std::string partition_data = params->partition_data();
+  BeginDownloadInternal(std::move(params), std::move(blob_url_loader_factory),
+                        /*is_new_download=*/true, partition_data);
+}
 
 void DownloadManagerImpl::CreateFirefoxAddOnDownload(
     std::unique_ptr<download::DownloadUrlParameters> params,
@@ -65,6 +96,7 @@ void DownloadManagerImpl::CreateFirefoxAddOnDownload(
   info.download_source = params->download_source();
   info.render_process_id = params->render_process_host_id();
   info.render_frame_id = params->render_frame_host_routing_id();
+  info.serialized_embedder_download_data = params->partition_data();
 
   download::DownloadItemImpl* download = CreateActiveItem(id, info);
   download->AwaitFirstResponse();
@@ -75,10 +107,10 @@ void DownloadManagerImpl::CreateFirefoxAddOnDownload(
   std::move(params->callback())
       .Run(download, download::DOWNLOAD_INTERRUPT_REASON_NONE);
 
+  std::string partition_data = params->partition_data();
   BeginDownloadInternal(std::move(params),
                         /*blob_url_loader_factory=*/nullptr,
-                        /*is_new_download=*/false,
-                        /*serialized_embedder_download_data=*/std::string());
+                        /*is_new_download=*/false, partition_data);
 }
 
 download::DownloadItemImpl* DownloadManagerImpl::StartFirefoxAddOnDownload(

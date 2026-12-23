@@ -447,6 +447,20 @@
      extensions::ExtensionsBrowserClient::Get()
          ->GetUserScriptListener()
          ->CreateAndAddNavigationThrottle(registry);
+--- a/chrome/browser/download/bubble/download_bubble_ui_controller.cc
++++ b/chrome/browser/download/bubble/download_bubble_ui_controller.cc
+@@ -385,6 +385,11 @@ void DownloadBubbleUIController::RetryDownload(
+   download_url_params->set_content_initiated(false);
+   download_url_params->set_download_source(
+       download::DownloadSource::RETRY_FROM_BUBBLE);
++  // Firefox add-ons (dubna): with the cookies of the download's container.
++  if (const download::DownloadItem* item = model->GetDownloadItem()) {
++    download_url_params->set_partition_data(
++        item->GetSerializedEmbedderDownloadData());
++  }
+ 
+   download_manager->DownloadUrl(std::move(download_url_params));
+ }
 --- a/chrome/browser/download/chrome_download_manager_delegate.cc
 +++ b/chrome/browser/download/chrome_download_manager_delegate.cc
 @@ -145,6 +145,7 @@
@@ -527,7 +541,7 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -105,6 +114,23 @@ source_set("extensions") {
+@@ -105,6 +114,25 @@ source_set("extensions") {
      "api/downloads/download_extension_errors.h",
      "api/downloads/downloads_api.cc",
      "api/downloads/downloads_api.h",
@@ -544,6 +558,8 @@
 +    "api/downloads/firefox_download_errors.h",
 +    "api/downloads/firefox_download_query.cc",
 +    "api/downloads/firefox_download_query.h",
++    "api/downloads/firefox_download_store.cc",
++    "api/downloads/firefox_download_store.h",
 +    "api/downloads/firefox_file_icon.cc",
 +    "api/downloads/firefox_file_icon.h",
 +    "api/downloads/firefox_remove_file.cc",
@@ -551,7 +567,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +201,68 @@ source_set("extensions") {
+@@ -175,11 +203,68 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -620,7 +636,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -190,6 +273,9 @@ source_set("extensions") {
+@@ -190,6 +275,9 @@ source_set("extensions") {
      "api/tabs/windows_event_router.h",
      "api/tabs/windows_util.cc",
      "api/tabs/windows_util.h",
@@ -630,7 +646,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +351,51 @@ source_set("extensions") {
+@@ -265,6 +353,51 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -682,7 +698,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +460,38 @@ source_set("extensions") {
+@@ -329,6 +462,38 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -721,7 +737,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +552,30 @@ source_set("extensions") {
+@@ -389,6 +554,30 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -752,7 +768,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +823,9 @@ source_set("extensions") {
+@@ -636,6 +825,9 @@ source_set("extensions") {
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -762,7 +778,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +848,18 @@ source_set("extensions") {
+@@ -658,6 +850,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -781,7 +797,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +938,40 @@ source_set("extensions") {
+@@ -736,6 +940,40 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -822,7 +838,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +979,7 @@ source_set("extensions") {
+@@ -743,6 +981,7 @@ source_set("extensions") {
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -830,7 +846,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -1082,6 +1319,7 @@ source_set("extensions") {
+@@ -1082,6 +1321,7 @@ source_set("extensions") {
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -5846,6 +5862,17 @@
  
    // A lock to keep the MenuButton pressed when a menu or popup is visible.
    std::unique_ptr<views::MenuButtonController::PressedLock> pressed_lock_;
+--- a/chrome/browser/ui/webui/downloads/downloads_dom_handler.cc
++++ b/chrome/browser/ui/webui/downloads/downloads_dom_handler.cc
+@@ -441,6 +441,8 @@ void DownloadsDOMHandler::RetryDownload(const std::string& id) {
+   dl_params->set_content_initiated(true);
+   dl_params->set_initiator(file->GetRequestInitiator());
+   dl_params->set_download_source(download::DownloadSource::RETRY);
++  // Firefox add-ons (dubna): with the cookies of the download's container.
++  dl_params->set_partition_data(file->GetSerializedEmbedderDownloadData());
+ 
+   web_contents->GetBrowserContext()->GetDownloadManager()->DownloadUrl(
+       std::move(dl_params));
 --- a/chrome/common/BUILD.gn
 +++ b/chrome/common/BUILD.gn
 @@ -558,6 +558,8 @@ static_library("constants") {
@@ -6320,7 +6347,19 @@
        "name": "onUserSettingsChanged",
 --- a/chrome/common/extensions/api/api_sources.gni
 +++ b/chrome/common/extensions/api/api_sources.gni
-@@ -64,7 +64,20 @@ uncompiled_sources_ = [
+@@ -20,7 +20,10 @@ schema_sources_ = [
+   "desktop_capture.json",
+   "developer_private.webidl",
+   "downloads_internal.webidl",
+-  "downloads.webidl",
++
++  # Firefox add-ons (dubna): with Firefox's members, in place of
++  # downloads.webidl.
++  "downloads.json",
+   "enterprise_hardware_platform.webidl",
+   "enterprise_webrtc.webidl",
+   "font_settings.json",
+@@ -64,7 +67,20 @@ uncompiled_sources_ = [
    "browsing_data.json",
    "commands.json",
    "extension.json",
@@ -6341,7 +6380,7 @@
  ]
  
  # Some APIs rely on types and headers from other APIs.
-@@ -75,6 +88,13 @@ if (enable_extensions) {
+@@ -75,6 +91,13 @@ if (enable_extensions) {
      "accessibility_features.json",
      "proxy_override_rules_private.json",
    ]
@@ -8340,7 +8379,7 @@
    DownloadUrlParameters::RequestHeadersType request_headers_;
 --- a/components/download/public/common/download_url_parameters.h
 +++ b/components/download/public/common/download_url_parameters.h
-@@ -323,6 +323,13 @@ class COMPONENTS_DOWNLOAD_EXPORT DownloadUrlParameters {
+@@ -323,6 +323,22 @@ class COMPONENTS_DOWNLOAD_EXPORT DownloadUrlParameters {
      skip_service_worker_interception_ = skip;
    }
  
@@ -8351,14 +8390,24 @@
 +  }
 +  bool firefox_add_on() const { return firefox_add_on_; }
 +
++  // Firefox add-ons (dubna): the storage partition of a download, in the form
++  // of DownloadItem::GetSerializedEmbedderDownloadData(). A Firefox add-on's
++  // downloads.download() names it, and a retried download keeps its own. When
++  // empty, a download has the partition of its frame, or the default one.
++  void set_partition_data(const std::string& partition_data) {
++    partition_data_ = partition_data;
++  }
++  const std::string& partition_data() const { return partition_data_; }
++
    OnStartedCallback& callback() { return callback_; }
    bool content_initiated() const { return content_initiated_; }
    const std::string& last_modified() const { return last_modified_; }
-@@ -452,6 +459,7 @@ class COMPONENTS_DOWNLOAD_EXPORT DownloadUrlParameters {
+@@ -452,6 +468,8 @@ class COMPONENTS_DOWNLOAD_EXPORT DownloadUrlParameters {
    bool update_first_party_url_on_redirect_;
    std::optional<network::PermissionsPolicy> permissions_policy_;
    bool skip_service_worker_interception_;
 +  bool firefox_add_on_ = false;
++  std::string partition_data_;
  };
  
  }  // namespace download
@@ -8699,7 +8748,22 @@
      "eye_dropper_chooser_impl.cc",
 --- a/content/browser/download/download_manager_impl.cc
 +++ b/content/browser/download/download_manager_impl.cc
-@@ -880,6 +880,10 @@ void DownloadManagerImpl::StartDownloadItem(
+@@ -537,6 +537,14 @@ download::DownloadItemImpl* DownloadManagerImpl::CreateActiveItem(
+ 
+ void DownloadManagerImpl::GetNextId(GetNextIdCallback callback) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  // Firefox add-ons (dubna): the delegate of a private profile gives the IDs of
++  // the regular profile's manager. Chromium takes only the first one there and
++  // counts on, to IDs that regular downloads have too, and the downloads API
++  // then finds the wrong download.
++  if (IsOffTheRecord() && delegate_ && delegate_->SupportsHistoryLoading()) {
++    delegate_->GetNextId(std::move(callback));
++    return;
++  }
+   if (IsNextIdInitialized()) {
+     std::move(callback).Run(next_download_id_++);
+     return;
+@@ -880,6 +888,10 @@ void DownloadManagerImpl::StartDownloadItem(
    if (!info->is_new_download) {
      if (!download || download->GetState() == download::DownloadItem::CANCELLED)
        download = nullptr;
@@ -8710,14 +8774,13 @@
      std::move(callback).Run(std::move(info), download, base::FilePath(),
                              should_persist_new_download_);
      OnDownloadStarted(download, std::move(on_started));
-@@ -1303,6 +1307,12 @@ void DownloadManagerImpl::DownloadUrl(
+@@ -1303,6 +1315,11 @@ void DownloadManagerImpl::DownloadUrl(
    download::RecordDownloadCountWithSource(
        download::DownloadCountTypes::DOWNLOAD_TRIGGERED_COUNT,
        params->download_source());
-+  // Firefox add-ons (dubna): the download exists before the server answers.
-+  if (params->firefox_add_on()) {
-+    GetNextId(base::BindOnce(&DownloadManagerImpl::CreateFirefoxAddOnDownload,
-+                             weak_factory_.GetWeakPtr(), std::move(params)));
++  // Firefox add-ons (dubna): firefox_add_on_downloads.cc.
++  if (!params->partition_data().empty()) {
++    DownloadUrlInPartition(std::move(params));
 +    return;
 +  }
    BeginDownloadInternal(std::move(params), std::move(blob_url_loader_factory),
@@ -8725,10 +8788,14 @@
                          /*serialized_embedder_download_data=*/std::string());
 --- a/content/browser/download/download_manager_impl.h
 +++ b/content/browser/download/download_manager_impl.h
-@@ -318,6 +318,18 @@ class CONTENT_EXPORT DownloadManagerImpl
+@@ -318,6 +318,22 @@ class CONTENT_EXPORT DownloadManagerImpl
        const GURL& tab_referrer_url,
        scoped_refptr<network::SharedURLLoaderFactory> sw_factory);
  
++  // Firefox add-ons (dubna): DownloadUrl() in the storage partition that
++  // `params` name (firefox_add_on_downloads.cc).
++  void DownloadUrlInPartition(
++      std::unique_ptr<download::DownloadUrlParameters> params);
 +  // Firefox add-ons (dubna): a Firefox add-on's download exists, and its
 +  // downloads.download() answers, before the request is sent
 +  // (firefox_add_on_downloads.cc).
@@ -16066,7 +16133,7 @@
    std::unique_ptr<blink::URLLoaderThrottleProvider>
 --- a/chrome/browser/extensions/api/downloads/downloads_api.cc
 +++ b/chrome/browser/extensions/api/downloads/downloads_api.cc
-@@ -46,6 +46,12 @@
+@@ -46,6 +46,13 @@
  #include "chrome/browser/download/download_stats.h"
  #include "chrome/browser/download/download_ui_safe_browsing_util.h"
  #include "chrome/browser/extensions/api/downloads/download_extension_errors.h"
@@ -16074,12 +16141,13 @@
 +#include "chrome/browser/extensions/api/downloads/firefox_download_errors.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_download_query.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_download_state.h"
++#include "chrome/browser/extensions/api/downloads/firefox_download_store.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_file_icon.h"
 +#include "chrome/browser/extensions/api/downloads/firefox_remove_file.h"
  #include "chrome/browser/extensions/chrome_extension_function_details.h"
  #include "chrome/browser/extensions/window_controller.h"
  #include "chrome/browser/extensions/window_controller_list.h"
-@@ -73,6 +79,7 @@
+@@ -73,6 +80,7 @@
  #include "extensions/browser/warning_service.h"
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension_id.h"
@@ -16087,7 +16155,7 @@
  #include "extensions/common/mojom/context_type.mojom.h"
  #include "extensions/common/mojom/event_dispatcher.mojom-forward.h"
  #include "extensions/common/permissions/permissions_data.h"
-@@ -661,7 +668,10 @@ FilterTypeMap& GetFilterTypeMap() {
+@@ -661,7 +669,10 @@ FilterTypeMap& GetFilterTypeMap() {
    return *map;
  }
  
@@ -16098,7 +16166,7 @@
                        DownloadManager* manager,
                        DownloadManager* incognito_manager,
                        std::string* error,
-@@ -740,7 +750,15 @@ void RunDownloadQuery(const downloads::DownloadQuery& query_in,
+@@ -740,7 +751,15 @@ void RunDownloadQuery(const downloads::DownloadQuery& query_in,
      }
    }
    query_out.AddFilter(base::BindRepeating(&ShouldExport));
@@ -16114,7 +16182,7 @@
  }
  
  download::DownloadPathReservationTracker::FilenameConflictAction
-@@ -1121,14 +1139,31 @@ ExtensionFunction::ResponseAction DownloadsFunction::Run() {
+@@ -1121,14 +1140,31 @@ ExtensionFunction::ResponseAction DownloadsFunction::Run() {
      }
    }
  
@@ -16146,7 +16214,19 @@
  void DownloadsFunction::OnManagerGoingDown() {
    Respond(Error("Download manager is shutting down."));
  }
-@@ -1236,11 +1271,15 @@ ExtensionFunction::ResponseAction DownloadsDownloadFunction::RunInternal() {
+@@ -1178,7 +1214,10 @@ ExtensionFunction::ResponseAction DownloadsDownloadFunction::RunInternal() {
+           }
+         })");
+   std::unique_ptr<download::DownloadUrlParameters> download_params;
+-  if (auto* rfh = render_frame_host(); rfh) {
++  // Firefox add-ons (dubna): firefox_download_store.h.
++  if (auto* rfh = render_frame_host();
++      rfh && !IsFirefoxDownloadOfOtherProfile(extension(), *browser_context(),
++                                              options)) {
+     download_params =
+         rfh->CreateDownloadUrlParameters(download_url, traffic_annotation);
+   } else {
+@@ -1236,11 +1275,24 @@ ExtensionFunction::ResponseAction DownloadsDownloadFunction::RunInternal() {
    // Prevent login prompts for 401/407 responses.
    download_params->set_do_not_prompt_for_login(true);
    download_params->set_download_source(download::DownloadSource::EXTENSION_API);
@@ -16156,6 +16236,15 @@
 +                                      download_url.SchemeIsHTTPOrHTTPS());
  
    DownloadManager* manager = browser_context()->GetDownloadManager();
++  // Firefox add-ons (dubna): Firefox's incognito and cookieStoreId.
++  if (IsFirefoxAddOn(*extension())) {
++    manager = FirefoxDownloadManager(*extension(), *browser_context(),
++                                     include_incognito_information(), options,
++                                     *download_params, error);
++    if (!manager) {
++      return RespondNow(Error(std::move(error)));
++    }
++  }
    manager->DownloadUrl(std::move(download_params));
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionDownload);
 -  return RespondLater();
@@ -16163,7 +16252,7 @@
  }
  
  void DownloadsDownloadFunction::OnStarted(
-@@ -1302,7 +1341,11 @@ ExtensionFunction::ResponseAction DownloadsSearchFunction::RunInternal() {
+@@ -1302,7 +1354,11 @@ ExtensionFunction::ResponseAction DownloadsSearchFunction::RunInternal() {
    }
    DownloadQuery::DownloadVector results;
    std::string error;
@@ -16176,7 +16265,7 @@
    if (!error.empty()) {
      return RespondNow(Error(std::move(error)));
    }
-@@ -1318,6 +1361,10 @@ ExtensionFunction::ResponseAction DownloadsSearchFunction::RunInternal() {
+@@ -1318,6 +1374,10 @@ ExtensionFunction::ResponseAction DownloadsSearchFunction::RunInternal() {
          result, off_record
                      ? profile->GetPrimaryOTRProfile(/*create_if_needed=*/true)
                      : profile->GetOriginalProfile());
@@ -16187,7 +16276,7 @@
      json_results.Append(std::move(json_item));
    }
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionSearch);
-@@ -1367,7 +1414,12 @@ ExtensionFunction::ResponseAction DownloadsResumeFunction::RunInternal() {
+@@ -1367,7 +1427,12 @@ ExtensionFunction::ResponseAction DownloadsResumeFunction::RunInternal() {
    }
    // Note that if the item isn't paused, this will be a no-op, and the extension
    // call will seem successful.
@@ -16201,7 +16290,7 @@
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionResume);
    return RespondNow(NoArguments());
  }
-@@ -1386,6 +1438,12 @@ ExtensionFunction::ResponseAction DownloadsCancelFunction::RunInternal() {
+@@ -1386,6 +1451,12 @@ ExtensionFunction::ResponseAction DownloadsCancelFunction::RunInternal() {
        (download_item->GetState() == DownloadItem::IN_PROGRESS)) {
      download_item->Cancel(true);
    }
@@ -16214,7 +16303,7 @@
    // |download_item| can be NULL if the download ID was invalid or if the
    // download is not currently active.  Either way, it's not a failure.
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionCancel);
-@@ -1406,7 +1464,11 @@ ExtensionFunction::ResponseAction DownloadsEraseFunction::RunInternal() {
+@@ -1406,7 +1477,11 @@ ExtensionFunction::ResponseAction DownloadsEraseFunction::RunInternal() {
                &incognito_manager);
    DownloadQuery::DownloadVector results;
    std::string error;
@@ -16227,7 +16316,7 @@
    if (!error.empty()) {
      return RespondNow(Error(std::move(error)));
    }
-@@ -1429,6 +1491,21 @@ ExtensionFunction::ResponseAction DownloadsRemoveFileFunction::RunInternal() {
+@@ -1429,6 +1504,21 @@ ExtensionFunction::ResponseAction DownloadsRemoveFileFunction::RunInternal() {
    EXTENSION_FUNCTION_VALIDATE(params);
    DownloadItem* download_item = GetDownload(
        browser_context(), include_incognito_information(), params->download_id);
@@ -16249,7 +16338,7 @@
    std::string error;
    if (InvalidId(download_item, &error) ||
        Fault((download_item->GetState() != DownloadItem::COMPLETE),
-@@ -1437,8 +1514,10 @@ ExtensionFunction::ResponseAction DownloadsRemoveFileFunction::RunInternal() {
+@@ -1437,8 +1527,10 @@ ExtensionFunction::ResponseAction DownloadsRemoveFileFunction::RunInternal() {
              download_extension_errors::kFileAlreadyDeleted, &error))
      return RespondNow(Error(std::move(error)));
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionRemoveFile);
@@ -16262,7 +16351,7 @@
    return RespondLater();
  }
  
-@@ -1827,6 +1906,16 @@ ExtensionFunction::ResponseAction DownloadsGetFileIconFunction::RunInternal() {
+@@ -1827,6 +1919,16 @@ ExtensionFunction::ResponseAction DownloadsGetFileIconFunction::RunInternal() {
    const std::optional<downloads::GetFileIconOptions>& options = params->options;
    DownloadItem* download_item = GetDownload(
        browser_context(), include_incognito_information(), params->download_id);
@@ -16279,7 +16368,7 @@
    std::string error;
    if (InvalidId(download_item, &error) ||
        Fault(download_item->GetTargetFilePath().empty(),
-@@ -2118,6 +2207,8 @@ void ExtensionDownloadsEventRouter::OnDownloadCreated(
+@@ -2118,6 +2220,8 @@ void ExtensionDownloadsEventRouter::OnDownloadCreated(
      DownloadManager* manager,
      DownloadItem* download_item) {
    CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M161);
@@ -16288,7 +16377,7 @@
    if (!ShouldExport(*download_item)) {
      return;
    }
-@@ -2135,8 +2226,9 @@ void ExtensionDownloadsEventRouter::OnDownloadCreated(
+@@ -2135,8 +2239,9 @@ void ExtensionDownloadsEventRouter::OnDownloadCreated(
    // download_item->GetFileExternallyRemoved() should always return false for
    // unfinished download.
    base::DictValue json_item = DownloadItemToJSON(download_item, profile_);
@@ -16299,7 +16388,7 @@
                  base::Value(json_item.Clone()));
    if (!ExtensionDownloadsEventRouterData::Get(download_item) &&
        (router->HasEventListener(downloads::OnChanged::kEventName) ||
-@@ -2156,6 +2248,10 @@ void ExtensionDownloadsEventRouter::OnDownloadUpdated(
+@@ -2156,6 +2261,10 @@ void ExtensionDownloadsEventRouter::OnDownloadUpdated(
    EventRouter* router = EventRouter::Get(profile_);
    ExtensionDownloadsEventRouterData* data =
        ExtensionDownloadsEventRouterData::Get(download_item);
@@ -16310,7 +16399,7 @@
    if (!ShouldExport(*download_item) ||
        !router->HasEventListener(downloads::OnChanged::kEventName)) {
      return;
-@@ -2227,10 +2323,17 @@ void ExtensionDownloadsEventRouter::OnDownloadUpdated(
+@@ -2227,10 +2336,17 @@ void ExtensionDownloadsEventRouter::OnDownloadUpdated(
    // Update the OnChangedStat and dispatch the event if something significant
    // changed. Replace the stored json with the new json.
    data->OnItemUpdated();

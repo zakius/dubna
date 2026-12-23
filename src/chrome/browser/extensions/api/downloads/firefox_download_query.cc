@@ -15,6 +15,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
 #include "chrome/browser/extensions/api/downloads/firefox_download_state.h"
+#include "chrome/browser/extensions/api/downloads/firefox_download_store.h"
 #include "components/download/public/common/download_item.h"
 #include "content/public/browser/download_item_utils.h"
 #include "extensions/common/firefox_add_on.h"
@@ -72,6 +73,8 @@ bool Matches(const api::downloads::DownloadQuery& query,
   if ((query.query && !MatchesTerms(*query.query, url, filename)) ||
       (query.url && Lower(*query.url) != url) ||
       (query.filename && Lower(*query.filename) != filename) ||
+      (query.cookie_store_id &&
+       *query.cookie_store_id != FirefoxDownloadCookieStoreId(item)) ||
       !IsBetween(item.GetStartTime(), query.started_after,
                  query.started_before) ||
       !IsBetween(item.GetEndTime(), query.ended_after, query.ended_before)) {
@@ -148,6 +151,7 @@ FirefoxDownloadQuery::FirefoxDownloadQuery(
   taken_.query = std::exchange(query.query, std::nullopt);
   taken_.url = std::exchange(query.url, std::nullopt);
   taken_.filename = std::exchange(query.filename, std::nullopt);
+  taken_.cookie_store_id = std::exchange(query.cookie_store_id, std::nullopt);
   taken_.started_before = std::exchange(query.started_before, std::nullopt);
   taken_.started_after = std::exchange(query.started_after, std::nullopt);
   taken_.ended_before = std::exchange(query.ended_before, std::nullopt);
