@@ -3,6 +3,7 @@
 
 #include "chrome/browser/extensions/api/theme/theme_api.h"
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -27,9 +28,16 @@
 #include "extensions/common/event_args.h"
 
 #if !BUILDFLAG(IS_ANDROID)
+#include "base/barrier_callback.h"
+#include "base/base64.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/strings/escape.h"
+#include "base/strings/strcat.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
+#include "base/strings/string_view_util.h"
 #include "base/task/thread_pool.h"
 #include "chrome/browser/extensions/chrome_extension_function_details.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
@@ -54,10 +62,14 @@
 #include "extensions/common/firefox_theme.h"
 #include "net/base/data_url.h"
 #include "services/data_decoder/public/cpp/decode_image.h"
+#include "third_party/re2/src/re2/re2.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
 #include "ui/color/color_provider_manager.h"
 #include "ui/gfx/geometry/size.h"
+#include "ui/gfx/geometry/size_conversions.h"
+#include "ui/gfx/geometry/size_f.h"
+#include "ui/gfx/image/image_skia.h"
 #include "url/gurl.h"
 #endif
 
@@ -224,13 +236,6 @@ void CompleteDetails(const Extension& extension, base::DictValue& details) {
   }
 }
 
-// images.theme_frame, or null.
-const std::string* FrameImage(const base::DictValue& details) {
-  const std::string* image =
-      details.FindStringByDottedPath("images.theme_frame");
-  return image && !image->empty() ? image : nullptr;
-}
-
 // The bytes of an image that ResolveImage() left, empty for none.
 std::vector<uint8_t> ReadImage(const GURL& url, const base::FilePath& root) {
   if (url.SchemeIs(url::kDataScheme)) {
@@ -258,6 +263,60 @@ bool IsSvg(const GURL& url) {
                                 base::CompareCase::INSENSITIVE_ASCII)
              : base::EndsWith(url.path(), ".svg",
                               base::CompareCase::INSENSITIVE_ASCII);
+}
+
+// What an image without a size of its own is drawn for, to be scaled to the
+// window: a large window's contents, or its toolbars.
+gfx::Size NominalBox(bool on_toolbars) {
+  return gfx::Size(2560, on_toolbars ? 96 : 1440);
+}
+
+// An image of a CSS gradient of Firefox's schema: {"linear-gradient": "to
+// right, red, blue"}. Empty for anything else. The hidden page that draws SVG
+// files draws it too, since it takes a CSS parser.
+GURL GradientUrl(const base::DictValue& gradient, const gfx::Size& size) {
+  constexpr const char* kNames[] = {"linear-gradient",
+                                    "radial-gradient",
+                                    "conic-gradient",
+                                    "repeating-linear-gradient",
+                                    "repeating-radial-gradient",
+                                    "repeating-conic-gradient"};
+  for (const char* name : kNames) {
+    const std::string* arguments = gradient.FindString(name);
+    if (!arguments) {
+      continue;
+    }
+    const std::string svg =
+        base::StrCat({"<svg xmlns='http://www.w3.org/2000/svg' width='",
+                      base::NumberToString(size.width()), "' height='",
+                      base::NumberToString(size.height()),
+                      "' style='background-image:", name, "(",
+                      base::EscapeForHTML(*arguments), ")'/>"});
+    return GURL(
+        base::StrCat({"data:image/svg+xml;base64,", base::Base64Encode(svg)}));
+  }
+  return GURL();
+}
+
+// The largest size in `box` with the aspect ratio of an SVG's viewBox, empty
+// without one.
+gfx::Size ViewBoxSize(const std::vector<uint8_t>& svg, const gfx::Size& box) {
+  static const base::NoDestructor<re2::RE2> kViewBox(
+      R"(<svg\b[^>]*\sviewBox\s*=\s*["']([^"']+)["'])");
+  std::string value;
+  if (!re2::RE2::PartialMatch(base::as_string_view(svg), *kViewBox, &value)) {
+    return gfx::Size();
+  }
+  const std::vector<std::string_view> parts = base::SplitStringPiece(
+      value, ", \t\r\n", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
+  double width = 0;
+  double height = 0;
+  if (parts.size() != 4 || !base::StringToDouble(parts[2], &width) ||
+      !base::StringToDouble(parts[3], &height) || width <= 0 || height <= 0) {
+    return gfx::Size();
+  }
+  const double scale = std::min(box.width() / width, box.height() / height);
+  return gfx::ToFlooredSize(gfx::SizeF(width * scale, height * scale));
 }
 
 BrowserWindowInterface* FindWindow(int window_id) {
@@ -392,6 +451,9 @@ void ThemeAPI::OnThemeChanged() {
 }
 
 void ThemeAPI::OnNativeThemeUpdated(ui::NativeTheme* observed_theme) {
+#if !BUILDFLAG(IS_ANDROID)
+  UpdateOwnTheme();
+#endif
   ScheduleOnUpdated();
 }
 
@@ -477,6 +539,10 @@ void ThemeAPI::DispatchOnUpdated() {
 
 void ThemeAPI::Shutdown() {
   registry_observation_.Reset();
+  native_theme_observation_.Reset();
+#if BUILDFLAG(IS_LINUX)
+  linux_theme_observation_.Reset();
+#endif
   // Before ThemeService, which their providers use.
   FirefoxWindowThemes& themes = FirefoxWindowThemes::Get(*profile_);
   themes.own.reset();
@@ -500,12 +566,18 @@ void ThemeAPI::Update(const Extension& extension,
   // the browser's theme has its own colours for that.
   const base::Value& given = *details.Find("colors");
   const base::Value none;
-  const std::string* frame_image = FrameImage(details);
-  const bool same_image = previous && previous->supplier && frame_image &&
-                          previous->supplier->frame_image_url() == *frame_image;
-  MakeLook(*theme, given == Colors(window) ? none : given,
-           same_image ? previous->supplier->frame_image() : SkBitmap(),
-           previous, extension.path());
+  const scoped_refptr<FirefoxThemeSupplier> shown =
+      previous ? previous->supplier : nullptr;
+  const base::ListValue images = FirefoxThemeSupplier::ImageValues(details);
+  if (shown && previous->details == theme->details &&
+      shown->image_values() == images) {
+    // The same theme again, which some add-ons give at every tab switch.
+    theme->color_mode = previous->color_mode;
+    theme->supplier = shown;
+  } else {
+    MakeLook(*theme, details, given == Colors(window) ? none : given,
+             SkBitmap(), shown, extension.path());
+  }
 
   ChangeThemes([&](FirefoxWindowThemes& themes) {
     if (window_id) {
@@ -521,22 +593,12 @@ void ThemeAPI::Update(const Extension& extension,
 }
 
 void ThemeAPI::MakeLook(FirefoxWindowTheme& theme,
+                        const base::DictValue& details,
                         const base::Value& colors,
-                        SkBitmap image,
-                        const FirefoxWindowTheme* previous,
+                        const SkBitmap& frame_image,
+                        scoped_refptr<FirefoxThemeSupplier> previous,
                         const base::FilePath& root) {
-  theme.color_mode = ColorMode(theme.details);
-  const std::string* frame_image = FrameImage(theme.details);
-  const bool has_image = !image.drawsNothing();
-  scoped_refptr<FirefoxThemeSupplier> shown =
-      previous ? previous->supplier : nullptr;
-  if (shown && previous->details == theme.details &&
-      (!frame_image || has_image)) {
-    // The same theme again, which some add-ons give at every tab switch.
-    theme.supplier = shown;
-    return;
-  }
-
+  theme.color_mode = ColorMode(details);
   std::map<std::string, SkColor> parsed;
   if (colors.is_dict()) {
     for (const auto [name, value] : colors.GetDict()) {
@@ -545,57 +607,166 @@ void ThemeAPI::MakeLook(FirefoxWindowTheme& theme,
       }
     }
   }
-  if (parsed.empty() && !frame_image) {
+  const base::ListValue values = FirefoxThemeSupplier::ImageValues(details);
+  if (parsed.empty() && values.empty()) {
     return;
   }
   theme.supplier = base::MakeRefCounted<FirefoxThemeSupplier>(parsed);
-  if (!frame_image) {
+  if (values.empty()) {
     return;
   }
-  if (has_image) {
-    theme.supplier->SetFrameImage(*frame_image, image);
+  if (previous && previous->image_values() == values) {
+    theme.supplier->SetImages(details, previous->images());
     return;
   }
-  // Until the image is there, the window keeps the last theme's look, so that
-  // it changes once, or else has the colours alone.
-  if (shown) {
-    theme.supplier = shown;
-  }
-  const GURL url(*frame_image);
-  auto on_image = base::BindOnce(
-      &ThemeAPI::OnFrameImage, weak_factory_.GetWeakPtr(),
-      theme.weak_factory.GetWeakPtr(),
-      base::MakeRefCounted<FirefoxThemeSupplier>(parsed), *frame_image);
-  if (IsSvg(url)) {
-    FirefoxSvgImages* svg_images =
-        ImageLoader::Get(profile_)->firefox_svg_images();
-    if (url.SchemeIs(url::kDataScheme)) {
-      svg_images->LoadDataUrl(theme.extension_id, url, gfx::Size(),
-                              std::move(on_image));
-    } else {
-      svg_images->LoadFile(
-          ExtensionResource(theme.extension_id, root,
-                            file_util::ExtensionURLToRelativeFilePath(url)),
-          gfx::Size(), std::move(on_image));
+
+  std::vector<FirefoxThemeImage> known(values.size());
+  if (!frame_image.drawsNothing()) {
+    known[0].image = gfx::ImageSkia::CreateFrom1xBitmap(frame_image);
+    theme.supplier->SetImages(details, known);
+    if (values.size() == 1) {
+      return;
     }
+  } else if (previous) {
+    // The window keeps the last theme's look until the images are there, so
+    // that it changes once, or else has the colours alone.
+    theme.supplier = std::move(previous);
+  }
+
+  using Loaded = std::pair<size_t, FirefoxThemeImage>;
+  const base::RepeatingCallback<void(Loaded)> on_loaded =
+      base::BarrierCallback<Loaded>(
+          values.size(),
+          base::BindOnce(
+              [](base::WeakPtr<ThemeAPI> api,
+                 base::WeakPtr<FirefoxWindowTheme> theme,
+                 scoped_refptr<FirefoxThemeSupplier> supplier,
+                 base::DictValue details, std::vector<Loaded> loaded) {
+                if (!api || !theme) {
+                  // Another theme came meanwhile.
+                  return;
+                }
+                std::vector<FirefoxThemeImage> images(loaded.size());
+                for (auto& [index, image] : loaded) {
+                  images[index] = std::move(image);
+                }
+                supplier->SetImages(details, std::move(images));
+                api->ChangeThemes(
+                    [&](FirefoxWindowThemes&) { theme->supplier = supplier; });
+              },
+              weak_factory_.GetWeakPtr(), theme.weak_factory.GetWeakPtr(),
+              base::MakeRefCounted<FirefoxThemeSupplier>(parsed),
+              details.Clone()));
+  for (size_t i = 0; i < values.size(); ++i) {
+    if (!known[i].image.isNull()) {
+      on_loaded.Run(Loaded(i, known[i]));
+      continue;
+    }
+    LoadImage(theme.extension_id, values[i], root,
+              FirefoxThemeSupplier::ImagesOnToolbars(details),
+              base::BindOnce(
+                  [](base::RepeatingCallback<void(Loaded)> on_loaded,
+                     size_t index, FirefoxThemeImage image) {
+                    on_loaded.Run(Loaded(index, std::move(image)));
+                  },
+                  on_loaded, i));
+  }
+}
+
+struct ThemeAPI::Svg {
+  std::string extension_id;
+  GURL url;
+  base::FilePath root;
+  // What it is drawn for if it has only a viewBox.
+  gfx::Size box;
+};
+
+void ThemeAPI::LoadImage(const std::string& extension_id,
+                         const base::Value& value,
+                         const base::FilePath& root,
+                         bool on_toolbars,
+                         ImageCallback callback) {
+  const gfx::Size box = NominalBox(on_toolbars);
+  const GURL url = value.is_dict()     ? GradientUrl(value.GetDict(), box)
+                   : value.is_string() ? GURL(value.GetString())
+                                       : GURL();
+  if (!url.is_valid()) {
+    std::move(callback).Run(FirefoxThemeImage());
+    return;
+  }
+  if (IsSvg(url)) {
+    DrawSvg(Svg(extension_id, url, root, box), gfx::Size(),
+            std::move(callback));
     return;
   }
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE, {base::MayBlock()}, base::BindOnce(&ReadImage, url, root),
       base::BindOnce(
-          [](base::WeakPtr<ThemeAPI> api,
-             base::OnceCallback<void(const SkBitmap&)> done,
+          [](base::WeakPtr<ThemeAPI> api, ImageCallback callback,
              std::vector<uint8_t> bytes) {
             if (!api) {
               return;
             }
-            data_decoder::DecodeImage(&api->decoder_, bytes,
-                                      data_decoder::mojom::ImageCodec::kDefault,
-                                      /*shrink_to_fit=*/true,
-                                      data_decoder::kDefaultMaxSizeInBytes,
-                                      gfx::Size(), std::move(done));
+            data_decoder::DecodeImage(
+                &api->decoder_, bytes,
+                data_decoder::mojom::ImageCodec::kDefault,
+                /*shrink_to_fit=*/true, data_decoder::kDefaultMaxSizeInBytes,
+                gfx::Size(),
+                base::BindOnce(
+                    [](ImageCallback callback, const SkBitmap& bitmap) {
+                      std::move(callback).Run(
+                          {gfx::ImageSkia::CreateFrom1xBitmap(bitmap)});
+                    },
+                    std::move(callback)));
           },
-          weak_factory_.GetWeakPtr(), std::move(on_image)));
+          weak_factory_.GetWeakPtr(), std::move(callback)));
+}
+
+void ThemeAPI::DrawSvg(Svg svg, const gfx::Size& size, ImageCallback callback) {
+  FirefoxSvgImages* svg_images =
+      ImageLoader::Get(profile_)->firefox_svg_images();
+  auto on_drawn =
+      base::BindOnce(&ThemeAPI::OnSvgDrawn, weak_factory_.GetWeakPtr(), svg,
+                     size, std::move(callback));
+  if (svg.url.SchemeIs(url::kDataScheme)) {
+    svg_images->LoadDataUrl(svg.extension_id, svg.url, size,
+                            std::move(on_drawn));
+    return;
+  }
+  svg_images->LoadFile(
+      ExtensionResource(svg.extension_id, svg.root,
+                        file_util::ExtensionURLToRelativeFilePath(svg.url)),
+      size, std::move(on_drawn));
+}
+
+void ThemeAPI::OnSvgDrawn(Svg svg,
+                          const gfx::Size& size,
+                          ImageCallback callback,
+                          const SkBitmap& bitmap) {
+  if (!bitmap.drawsNothing() || !size.IsEmpty()) {
+    std::move(callback).Run(
+        {.image = gfx::ImageSkia::CreateFrom1xBitmap(bitmap),
+         .fits = !size.IsEmpty()});
+    return;
+  }
+  // An SVG with only a viewBox has no size of its own to be drawn at.
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock()},
+      base::BindOnce(
+          [](const Svg& svg) {
+            return ViewBoxSize(ReadImage(svg.url, svg.root), svg.box);
+          },
+          svg),
+      base::BindOnce(
+          [](base::WeakPtr<ThemeAPI> api, Svg svg, ImageCallback callback,
+             gfx::Size size) {
+            if (!api || size.IsEmpty()) {
+              std::move(callback).Run(FirefoxThemeImage());
+              return;
+            }
+            api->DrawSvg(std::move(svg), size, std::move(callback));
+          },
+          weak_factory_.GetWeakPtr(), svg, std::move(callback)));
 }
 
 void ThemeAPI::Reset(const std::string& extension_id,
@@ -640,28 +811,42 @@ void ThemeAPI::UpdateOwnTheme() {
   }
 
   CustomThemeSupplier* source = service->GetThemeSupplier();
-  if (had_own && own_theme_source_ == source) {
+  const base::DictValue* dark_theme = GetFirefoxDarkTheme(*extension);
+  const bool dark = dark_theme && service->BrowserUsesDarkColors();
+  const bool same_theme = had_own && own_theme_source_ == source;
+  if (same_theme && own_theme_dark_ == dark) {
     return;
   }
   own_theme_source_ = source;
+  own_theme_dark_ = dark;
   base::DictValue details = manifest_theme->Clone();
   CompleteDetails(*extension, details);
+  // As in Firefox, getCurrent() and onUpdated know only the manifest's theme,
+  // also while the dark one shows.
   auto theme =
       std::make_unique<FirefoxWindowTheme>(extension->id(), details.Clone());
-  // ThemeService has the image at once when the browser starts, so the first
-  // window has it from its first frame.
+  base::DictValue shown = dark ? dark_theme->Clone() : details.Clone();
+  CompleteDetails(*extension, shown);
+  // ThemeService has the theme's image at once when the browser starts, so the
+  // first window has it from its first frame.
   MakeLook(
-      *theme, *details.Find("colors"),
-      source ? source->GetImageNamed(IDR_THEME_FRAME).AsBitmap() : SkBitmap(),
-      /*previous=*/nullptr, extension->path());
+      *theme, shown, *shown.Find("colors"),
+      source && !dark ? source->GetImageNamed(IDR_THEME_FRAME).AsBitmap()
+                      : SkBitmap(),
+      same_theme ? FirefoxWindowThemes::Get(*profile_).own->supplier : nullptr,
+      extension->path());
   ChangeThemes([&](FirefoxWindowThemes& themes) {
-    // As in Firefox, a theme that the user installs or turns on ends
-    // theme.update()'s.
-    themes.by_window.clear();
-    themes.for_all.reset();
+    if (!same_theme) {
+      // As in Firefox, a theme that the user installs or turns on ends
+      // theme.update()'s.
+      themes.by_window.clear();
+      themes.for_all.reset();
+    }
     themes.own = std::move(theme);
   });
-  DispatchAddOnTheme(std::move(details), std::nullopt);
+  if (!same_theme) {
+    DispatchAddOnTheme(std::move(details), std::nullopt);
+  }
 }
 
 void ThemeAPI::OnExtensionLoaded(content::BrowserContext* browser_context,
@@ -739,20 +924,6 @@ void ThemeAPI::ChangeThemes(
                                      ? BrowserThemeChangeType::kWebAppTheme
                                      : BrowserThemeChangeType::kBrowserTheme);
   }
-}
-
-void ThemeAPI::OnFrameImage(base::WeakPtr<FirefoxWindowTheme> theme,
-                            scoped_refptr<FirefoxThemeSupplier> supplier,
-                            const std::string& url,
-                            const SkBitmap& image) {
-  if (!theme) {
-    // Another theme came meanwhile.
-    return;
-  }
-  if (!image.drawsNothing()) {
-    supplier->SetFrameImage(url, image);
-  }
-  ChangeThemes([&](FirefoxWindowThemes&) { theme->supplier = supplier; });
 }
 
 void ThemeAPI::DispatchAddOnTheme(base::DictValue theme,

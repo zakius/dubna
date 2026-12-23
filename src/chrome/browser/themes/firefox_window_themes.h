@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "base/containers/flat_map.h"
 #include "base/memory/scoped_refptr.h"
@@ -15,15 +16,31 @@
 #include "base/supports_user_data.h"
 #include "base/values.h"
 #include "chrome/browser/themes/custom_theme_supplier.h"
-#include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/theme_provider.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider_key.h"
+#include "ui/gfx/geometry/size.h"
 #include "ui/gfx/image/image.h"
+#include "ui/gfx/image/image_skia.h"
 
 class BrowserWindowInterface;
 class Profile;
+
+namespace gfx {
+class Canvas;
+class Rect;
+}  // namespace gfx
+
+// One of a Firefox theme's images: images.theme_frame or one of
+// images.additional_backgrounds.
+struct FirefoxThemeImage {
+  // Null for one that the theme leaves out or that can't be read.
+  gfx::ImageSkia image;
+  // Whether it has an aspect ratio but no size, as an SVG with only a viewBox:
+  // CSS makes it as large as fits.
+  bool fits = false;
+};
 
 // Firefox add-ons (dubna's webextensions/README.md): the look of a Firefox
 // add-on's theme, from Firefox's colour keys.
@@ -31,11 +48,26 @@ class FirefoxThemeSupplier : public CustomThemeSupplier {
  public:
   explicit FirefoxThemeSupplier(const std::map<std::string, SkColor>& colors);
 
-  // Firefox's images.theme_frame, over the frame's colour. `url` is where it
-  // came from. Before the supplier is shown.
-  void SetFrameImage(const std::string& url, const SkBitmap& image);
-  const std::string& frame_image_url() const { return frame_image_url_; }
-  const SkBitmap& frame_image() const { return frame_image_; }
+  // The theme's images in the order of ImageValues(), to show as `details`
+  // says. Before the supplier is shown.
+  void SetImages(const base::DictValue& details,
+                 std::vector<FirefoxThemeImage> images);
+  // The images that SetImages() got, and the ImageValues() they are of.
+  const std::vector<FirefoxThemeImage>& images() const { return images_; }
+  const base::ListValue& image_values() const { return image_values_; }
+
+  // The values of images.theme_frame, null when there is none, and of
+  // images.additional_backgrounds. Empty for a theme with neither.
+  static base::ListValue ImageValues(const base::DictValue& details);
+  // Whether the images are on the toolbars alone, not on the whole window.
+  static bool ImagesOnToolbars(const base::DictValue& details);
+
+  // The frame of a window as tall as `window` and with its toolbars' bottom at
+  // `toolbars_bottom`: the images over the frame's colour, for the frame
+  // image's ID `id`.
+  gfx::ImageSkia FrameImage(int id,
+                            const gfx::Size& window,
+                            int toolbars_bottom) const;
 
   // CustomThemeSupplier:
   bool GetColor(int id, SkColor* color) const override;
@@ -49,13 +81,34 @@ class FirefoxThemeSupplier : public CustomThemeSupplier {
   void SetColor(int id, SkColor color) override;
 
  private:
+  class FrameImageSource;
+  // Where an image is, as properties.additional_backgrounds_alignment and
+  // _tiling say.
+  struct Placement {
+    // 0 at the left and top, 1 at the right and bottom.
+    float x;
+    float y;
+    bool repeat_x;
+    bool repeat_y;
+    // A gradient, which has no size of its own.
+    bool fills;
+  };
+
+  // Paints the images, the first one on top, into `box`.
+  void PaintImages(gfx::Canvas& canvas, const gfx::Rect& box) const;
+
   // By ThemeProperties' IDs, as in Chromium's theme extensions.
   base::flat_map<int, SkColor> colors_;
   // Colours that a Chromium theme extension can't give.
   base::flat_map<ui::ColorId, SkColor> more_colors_;
-  std::string frame_image_url_;
-  SkBitmap frame_image_;
-  base::flat_map<int, gfx::Image> images_;
+  // Backgrounds of the browser's own texts, which show only where those stay
+  // readable.
+  base::flat_map<ui::ColorId, SkColor> backgrounds_;
+
+  base::ListValue image_values_;
+  std::vector<FirefoxThemeImage> images_;
+  std::vector<Placement> placements_;
+  bool images_on_toolbars_ = false;
 };
 
 // A theme that theme.update() gave, or a static theme of the manifest.

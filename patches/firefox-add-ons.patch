@@ -4920,7 +4920,7 @@
      WebContents* tab = tab_interface->GetContents();
 --- a/chrome/browser/themes/BUILD.gn
 +++ b/chrome/browser/themes/BUILD.gn
-@@ -111,12 +111,16 @@ source_set("themes") {
+@@ -111,12 +111,19 @@ source_set("themes") {
      deps += [ "//chrome/browser/ui/android/night_mode:jni_headers" ]
    }
    if (!is_android) {
@@ -4928,12 +4928,15 @@
 +    public += [ "firefox_window_themes.h" ]
 +    sources += [ "firefox_window_themes.cc" ]
      deps += [
++      "//cc/paint",
        "//chrome/app/theme:theme_resources",
++      "//chrome/browser/ui:view_ids",
        "//chrome/browser/ui/frame",
        "//chrome/browser/ui/tabs:features",
        "//chrome/browser/ui/tabs:tab_group",
        "//components/resources:components_scaled_resources",
 +      "//components/sessions:session_id",
++      "//ui/views",
      ]
    }
  }

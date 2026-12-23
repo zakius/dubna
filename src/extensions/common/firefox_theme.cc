@@ -20,6 +20,12 @@ const base::DictValue* GetFirefoxTheme(const Extension& extension) {
              : nullptr;
 }
 
+const base::DictValue* GetFirefoxDarkTheme(const Extension& extension) {
+  return GetFirefoxTheme(extension)
+             ? extension.manifest()->FindDictPath("dark_theme")
+             : nullptr;
+}
+
 std::optional<base::DictValue> FirefoxThemeForChromium(
     const Extension& extension) {
   const base::DictValue* theme = GetFirefoxTheme(extension);

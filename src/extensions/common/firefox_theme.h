@@ -17,6 +17,10 @@ class Extension;
 // when it isn't a Firefox add-on's theme.
 const base::DictValue* GetFirefoxTheme(const Extension& extension);
 
+// The manifest's dark_theme, which Firefox shows in place of the theme while
+// the system is dark; null for a theme without one.
+const base::DictValue* GetFirefoxDarkTheme(const Extension& extension);
+
 // What ThemeHandler reads in place of that theme, null when there is none: the
 // frame image alone, which Chromium's theme code then makes safe to decode as
 // the theme installs, and keeps for the next start. Chromium's keys take only

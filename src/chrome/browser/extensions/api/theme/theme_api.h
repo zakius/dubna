@@ -21,7 +21,10 @@
 #include "ui/native_theme/native_theme_observer.h"
 
 #if !BUILDFLAG(IS_ANDROID)
+#include <vector>
+
 #include "base/files/file_path.h"
+#include "base/functional/callback.h"
 #include "base/memory/scoped_refptr.h"
 #include "chrome/browser/themes/custom_theme_supplier.h"
 #include "chrome/browser/themes/firefox_window_themes.h"
@@ -29,6 +32,7 @@
 #include "extensions/browser/extension_registry_observer.h"
 #include "services/data_decoder/public/cpp/data_decoder.h"
 #include "third_party/skia/include/core/SkBitmap.h"
+#include "ui/gfx/geometry/size.h"
 #endif
 
 class Profile;
@@ -104,28 +108,38 @@ class ThemeAPI : public BrowserContextKeyedAPI,
 
   // Follows ThemeService's theme when that becomes, or was, the static theme of
   // a Firefox add-on: ThemeService installs, keeps and ends it as any theme
-  // extension, and FirefoxWindowThemes shows it.
+  // extension, and FirefoxWindowThemes shows it. Also follows the system
+  // between that theme and its dark one.
   void UpdateOwnTheme();
 
-  // Gives `theme` its supplier: the given colours, over the browser's for the
-  // rest, and its frame image, which is `image` or else read from its URL or
-  // from the add-on's folder. Until that is read, `theme` has the look of
-  // `previous`, the theme that it replaces.
+  // Gives `theme` the look of `details`: `colors`, over the browser's for the
+  // rest, and the images, each from its URL or from the add-on's folder, or the
+  // first one from `frame_image` when that isn't null. Until they are read,
+  // `theme` has the look `previous` of the theme that it replaces, if any.
   void MakeLook(FirefoxWindowTheme& theme,
+                const base::DictValue& details,
                 const base::Value& colors,
-                SkBitmap image,
-                const FirefoxWindowTheme* previous,
+                const SkBitmap& frame_image,
+                scoped_refptr<FirefoxThemeSupplier> previous,
                 const base::FilePath& root);
+
+  using ImageCallback = base::OnceCallback<void(FirefoxThemeImage)>;
+  // Reads an image of the theme of `extension_id`, whose folder is `root`.
+  void LoadImage(const std::string& extension_id,
+                 const base::Value& value,
+                 const base::FilePath& root,
+                 bool on_toolbars,
+                 ImageCallback callback);
+  struct Svg;
+  // Draws `svg` at `size`, or at its own when that is empty.
+  void DrawSvg(Svg svg, const gfx::Size& size, ImageCallback callback);
+  void OnSvgDrawn(Svg svg,
+                  const gfx::Size& size,
+                  ImageCallback callback,
+                  const SkBitmap& bitmap);
 
   // Runs `change` and repaints the windows that show another theme after it.
   void ChangeThemes(base::FunctionRef<void(FirefoxWindowThemes&)> change);
-
-  // Shows `supplier` once its frame image is decoded, or without an image that
-  // can't be.
-  void OnFrameImage(base::WeakPtr<FirefoxWindowTheme> theme,
-                    scoped_refptr<FirefoxThemeSupplier> supplier,
-                    const std::string& url,
-                    const SkBitmap& image);
 
   // onUpdated for an add-on's theme.
   void DispatchAddOnTheme(base::DictValue theme, std::optional<int> window_id);
@@ -155,6 +169,8 @@ class ThemeAPI : public BrowserContextKeyedAPI,
   std::optional<base::DictValue> last_incognito_theme_;
   // ThemeService's theme that FirefoxWindowThemes::own came from.
   scoped_refptr<CustomThemeSupplier> own_theme_source_;
+  // Whether FirefoxWindowThemes::own has the look of its dark theme.
+  bool own_theme_dark_ = false;
   // The next onUpdated tells that it ended.
   bool own_theme_ended_ = false;
 #endif
