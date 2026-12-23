@@ -25,6 +25,7 @@
 #include "content/public/browser/containers_partition.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/storage_partition_config.h"
+#include "extensions/browser/api/web_request/firefox_proxy_request.h"
 #include "extensions/common/firefox_cookie_store.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "mojo/public/cpp/bindings/self_owned_receiver.h"
@@ -32,6 +33,7 @@
 #include "net/proxy_resolution/proxy_config.h"
 #include "net/proxy_resolution/proxy_config_service.h"
 #include "net/proxy_resolution/proxy_config_with_annotation.h"
+#include "net/proxy_resolution/proxy_host_matching_rules.h"
 #include "net/proxy_resolution/proxy_info.h"
 #include "net/proxy_resolution/proxy_list.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
@@ -73,7 +75,8 @@ std::map<std::string, base::WeakPtr<ConfigService>>& Wrappers() {
 }
 
 class ConfigService : public net::ProxyConfigService,
-                      public net::ProxyConfigService::Observer {
+                      public net::ProxyConfigService::Observer,
+                      public FirefoxProxySource {
  public:
   ConfigService(content::BrowserContext* context,
                 std::unique_ptr<net::ProxyConfigService> inner)
@@ -82,6 +85,7 @@ class ConfigService : public net::ProxyConfigService,
         token_(base::UnguessableToken::Create().ToString()) {
     Wrappers()[token_] = weak_factory_.GetWeakPtr();
     inner_->AddObserver(this);
+    SetFirefoxProxySource(context, this);
     if (FirefoxProxyRequests* requests = FirefoxProxyRequests::Get(context)) {
       listening_ = requests->Listening(context);
       subscription_ = requests->OnListeningChanged(base::BindRepeating(
@@ -93,6 +97,7 @@ class ConfigService : public net::ProxyConfigService,
   ConfigService& operator=(const ConfigService&) = delete;
 
   ~ConfigService() override {
+    SetFirefoxProxySource(context_, nullptr);
     inner_->RemoveObserver(this);
     Wrappers().erase(token_);
   }
@@ -133,41 +138,86 @@ class ConfigService : public net::ProxyConfigService,
     }
   }
 
-  // Asks the add-ons for the proxy of a request to `url`, named by `key`
-  // (net/base/firefox_proxy_request.h), in the storage partition at
-  // `partition_path`, building on the browser's own. As in Firefox, a host on
-  // the browser's proxy exceptions goes direct whatever they answer; they are
-  // still asked, as Firefox asks them before it checks the exceptions. Where
-  // Firefox waits for their answer, such a request doesn't, since the answer
-  // changes nothing.
+  // FirefoxProxySource:
+  void FindProxies(const GURL& url,
+                   uint64_t key,
+                   const std::string& cookie_store_id,
+                   Callback callback) override {
+    // The network service never asks a PAC script, such as the wrapper's,
+    // about localhost and the like.
+    if (net::ProxyHostMatchingRules::MatchesImplicitRules(url)) {
+      std::move(callback).Run(Direct());
+      return;
+    }
+    if (listening_) {
+      Ask(url, key, cookie_store_id, std::move(callback));
+      return;
+    }
+    net::ProxyConfigWithAnnotation config;
+    if (inner_->GetLatestProxyConfig(&config) == CONFIG_PENDING ||
+        config.value().HasAutomaticSettings()) {
+      std::move(callback).Run(net::ProxyList());
+      return;
+    }
+    std::move(callback).Run(Fallback(url).proxy_list());
+  }
+
+  // Answers the network service, with the proxies that the request had in its
+  // webRequest events if it had some: Firefox asks the add-ons once for each
+  // request.
   void Resolve(const GURL& url,
                uint64_t key,
                const base::FilePath& partition_path,
                base::OnceCallback<void(const net::ProxyInfo&)> callback) {
+    auto answer = base::BindOnce(&ConfigService::OnAnswer, std::move(callback));
+    const std::string cookie_store_id = CookieStoreId(partition_path);
+    if (const net::ProxyList* found =
+            GetFirefoxProxies(key, url, cookie_store_id)) {
+      std::move(answer).Run(*found);
+      return;
+    }
+    Ask(url, key, cookie_store_id, std::move(answer));
+  }
+
+ private:
+  static net::ProxyList Direct() {
+    net::ProxyList direct;
+    direct.AddProxyChain(net::ProxyChain::Direct());
+    return direct;
+  }
+
+  // Asks the add-ons for the proxies of a request to `url`, named by `key`
+  // (net/base/firefox_proxy_request.h), in the cookie store
+  // `cookie_store_id`, building on the browser's own. As in Firefox, a host on
+  // the browser's proxy exceptions goes direct whatever they answer; they are
+  // still asked, as Firefox asks them before it checks the exceptions. Where
+  // Firefox waits for their answer, such a request doesn't, since the answer
+  // changes nothing.
+  void Ask(const GURL& url,
+           uint64_t key,
+           const std::string& cookie_store_id,
+           Callback callback) {
     net::ProxyInfo own = Fallback(url);
     FirefoxProxyRequests* requests = FirefoxProxyRequests::Get(context_);
     if (!requests) {
-      std::move(callback).Run(own);
+      std::move(callback).Run(own.proxy_list());
       return;
     }
     FirefoxProxyRequests::Resolution resolution;
     resolution.url = url;
     resolution.key = key;
-    resolution.cookie_store_id = CookieStoreId(partition_path);
+    resolution.cookie_store_id = cookie_store_id;
     resolution.own = own.proxy_list();
     if (own.did_bypass_proxy()) {
-      std::move(callback).Run(own);
+      std::move(callback).Run(own.proxy_list());
       requests->Ask(context_, std::move(resolution), base::DoNothing());
       return;
     }
-    requests->Ask(
-        context_, std::move(resolution),
-        base::BindOnce(&ConfigService::OnAnswer, std::move(callback)));
+    requests->Ask(context_, std::move(resolution), std::move(callback));
   }
 
- private:
   static void OnAnswer(base::OnceCallback<void(const net::ProxyInfo&)> callback,
-                       net::ProxyList proxies) {
+                       const net::ProxyList& proxies) {
     net::ProxyInfo info;
     info.UseProxyList(proxies);
     std::move(callback).Run(info);

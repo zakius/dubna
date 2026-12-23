@@ -10,14 +10,27 @@
 #include <vector>
 
 #include "base/containers/adapters.h"
+#include "base/functional/bind.h"
 #include "base/no_destructor.h"
+#include "base/strings/strcat.h"
 #include "base/time/time.h"
+#include "content/public/browser/browser_context.h"
+#include "content/public/browser/containers_partition.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_process_host.h"
+#include "content/public/browser/security_principal.h"
+#include "content/public/browser/site_instance.h"
+#include "content/public/browser/storage_partition.h"
+#include "content/public/browser/storage_partition_config.h"
+#include "content/public/browser/web_contents.h"
 #include "extensions/browser/api/web_request/web_request_event_details.h"
 #include "extensions/browser/api/web_request/web_request_info.h"
+#include "extensions/browser/extension_registry.h"
 #include "extensions/common/api/web_request/web_request_resource_type.h"
 #include "extensions/common/extension.h"
+#include "extensions/common/extension_set.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/firefox_cookie_store.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "net/base/firefox_proxy_request.h"
@@ -40,6 +53,50 @@ std::map<uint64_t, const WebRequestInfo*>& Requests() {
 std::vector<const WebRequestInfo*>& WebSockets() {
   static base::NoDestructor<std::vector<const WebRequestInfo*>> web_sockets;
   return *web_sockets;
+}
+
+std::map<content::BrowserContext*, FirefoxProxySource*>& Sources() {
+  static base::NoDestructor<
+      std::map<content::BrowserContext*, FirefoxProxySource*>>
+      sources;
+  return *sources;
+}
+
+// The cookieStoreId of the storage partition that `info`'s request is made in,
+// as far as the browser can tell before the network service has it.
+std::string CookieStoreOf(const WebRequestInfo& info,
+                          content::BrowserContext* context) {
+  if (context->IsOffTheRecord()) {
+    return kFirefoxPrivateCookieStore;
+  }
+  std::optional<content::StoragePartitionConfig> config;
+  if (content::WebContents* contents =
+          content::WebContents::FromFrameTreeNodeId(
+              info.navigation_frame_tree_node_id)) {
+    config = contents->GetSiteInstance()
+                 ->GetSecurityPrincipal()
+                 .GetStoragePartitionConfig();
+  } else if (content::RenderProcessHost* process =
+                 content::RenderProcessHost::FromID(info.global_id.child_id)) {
+    config = process->GetStoragePartition()->GetConfig();
+  }
+  if (config && content::IsContainersPartition(*config)) {
+    return base::StrCat({kFirefoxContainerPrefix, config->partition_name()});
+  }
+  return kFirefoxDefaultCookieStore;
+}
+
+// Whether a Firefox add-on may see webRequest's events.
+bool HasFirefoxWebRequest(content::BrowserContext* context) {
+  for (const auto& extension :
+       ExtensionRegistry::Get(context)->enabled_extensions()) {
+    if (IsFirefoxAddOn(*extension) &&
+        extension->permissions_data()->HasAPIPermission(
+            mojom::APIPermissionID::kWebRequest)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Whether a request to `info`'s URL resolves its proxy for `url`, which is
@@ -98,6 +155,15 @@ bool IsThirdParty(const WebRequestInfo& info) {
 
 }  // namespace
 
+void SetFirefoxProxySource(content::BrowserContext* context,
+                           FirefoxProxySource* source) {
+  if (source) {
+    Sources()[context] = source;
+  } else {
+    Sources().erase(context);
+  }
+}
+
 FirefoxProxyRequestEntry::FirefoxProxyRequestEntry() = default;
 
 FirefoxProxyRequestEntry::~FirefoxProxyRequestEntry() {
@@ -115,7 +181,7 @@ FirefoxProxyRequestEntry::~FirefoxProxyRequestEntry() {
   }
 }
 
-void FirefoxProxyRequestEntry::Add(const WebRequestInfo& info,
+void FirefoxProxyRequestEntry::Add(WebRequestInfo& info,
                                    int render_process_id,
                                    int32_t request_id) {
   key_ = net::FirefoxProxyRequestKey(render_process_id, request_id);
@@ -126,9 +192,54 @@ void FirefoxProxyRequestEntry::Add(const WebRequestInfo& info,
   Requests()[key_] = &info;
 }
 
-void FirefoxProxyRequestEntry::AddWebSocket(const WebRequestInfo& info) {
+void FirefoxProxyRequestEntry::AddWebSocket(WebRequestInfo& info) {
   info_ = &info;
   WebSockets().push_back(&info);
+}
+
+bool FirefoxProxyRequestEntry::FindProxies(content::BrowserContext* context,
+                                           base::OnceClosure resume) {
+  // Webview guests' and privileged pages' requests are hidden from webRequest.
+  if (!info_ || !cookie_store_id_.empty() || info_->is_web_view ||
+      info_->is_privileged ||
+      !(info_->url.SchemeIsHTTPOrHTTPS() || info_->url.SchemeIsWSOrWSS()) ||
+      !HasFirefoxWebRequest(context)) {
+    return false;
+  }
+  auto source = Sources().find(context);
+  if (source == Sources().end()) {
+    return false;
+  }
+  cookie_store_id_ = CookieStoreOf(*info_, context);
+  source->second->FindProxies(
+      info_->url, key_, cookie_store_id_,
+      base::BindOnce(&FirefoxProxyRequestEntry::OnProxies,
+                     weak_factory_.GetWeakPtr(), base::Unretained(context)));
+  if (answered_) {
+    return false;
+  }
+  resume_ = std::move(resume);
+  return true;
+}
+
+void FirefoxProxyRequestEntry::OnProxies(content::BrowserContext* context,
+                                         const net::ProxyList& proxies) {
+  answered_ = true;
+  proxies_ = proxies;
+  if (!proxies_.IsEmpty()) {
+    info_->firefox_proxy = proxies_.First();
+  }
+  // When the profile shuts down, the asks still open are answered, but the
+  // request must not go on to services that shut down too.
+  if (resume_ && !context->ShutdownStarted()) {
+    std::move(resume_).Run();
+  }
+}
+
+const net::ProxyList* FirefoxProxyRequestEntry::proxies(
+    const std::string& cookie_store_id) const {
+  return !proxies_.IsEmpty() && cookie_store_id == cookie_store_id_ ? &proxies_
+                                                                    : nullptr;
 }
 
 FirefoxProxyRequest GetFirefoxProxyRequest(uint64_t key, const GURL& url) {
@@ -162,6 +273,13 @@ FirefoxProxyRequest GetFirefoxProxyRequest(uint64_t key, const GURL& url) {
   request.details.Set("fromCache", false);
   request.window_id = info->frame_data.window_id;
   return request;
+}
+
+const net::ProxyList* GetFirefoxProxies(uint64_t key,
+                                        const GURL& url,
+                                        const std::string& cookie_store_id) {
+  const WebRequestInfo* info = Find(key, url);
+  return info ? info->firefox_proxy_request.proxies(cookie_store_id) : nullptr;
 }
 
 bool NeedsFirefoxProxyRequests(const Extension& extension) {

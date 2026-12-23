@@ -48,7 +48,7 @@ class FirefoxProxyRequests : public BrowserContextKeyedAPI,
                              public ExtensionHostRegistry::Observer {
  public:
   // The proxies to try in turn.
-  using Answer = base::OnceCallback<void(net::ProxyList)>;
+  using Answer = base::OnceCallback<void(const net::ProxyList&)>;
 
   // A request whose proxy is resolved, as the proxy resolution knows it.
   struct Resolution {

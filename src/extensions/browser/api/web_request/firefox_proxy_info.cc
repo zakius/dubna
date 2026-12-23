@@ -95,8 +95,7 @@ void AddFirefoxProxyInfo(const net::ProxyChain& proxy,
           // Whether the proxy looks up the host, which Chromium leaves to
           // every SOCKS 5 proxy and to no SOCKS 4 one. False for an HTTP
           // proxy, as in Firefox.
-          .Set("proxyDNS",
-               server.scheme() == net::ProxyServer::SCHEME_SOCKS5));
+          .Set("proxyDNS", server.scheme() == net::ProxyServer::SCHEME_SOCKS5));
 }
 
 }  // namespace extensions

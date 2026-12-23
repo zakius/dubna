@@ -318,8 +318,9 @@
 # doesn't fire when none of them changed (firefox_download_changes.h).
 # A Firefox add-on's blocking webRequest listener may answer with a promise, as
 # Chromium allows the extensions that policy installs.
-# A Firefox add-on's webRequest details have Firefox's proxyInfo from the time
-# the network service names the request's proxy (firefox_proxy_info.h).
+# A Firefox add-on's webRequest details have Firefox's proxyInfo
+# (firefox_proxy_info.h): the webRequest proxies find a request's proxy before
+# its first event, as Firefox does (firefox_proxy_request.h).
 # A Firefox add-on's event page suspends with one of its tabs or a runtime.Port
 # open, after Firefox's 30 idle seconds; a message cancels the suspend, and a
 # listener's pending promise puts it off once (firefox_event_page.h,
@@ -5669,6 +5670,17 @@
    return DoesExtensionHasAnyOfPermission(extension, kPermissions);
  }
  
+--- a/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h
++++ b/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h
+@@ -178,6 +178,8 @@ class WebRequestProxyingURLLoaderFactory
+     // These two methods combined form the implementation of Restart().
+     void UpdateRequestInfo();
+     void RestartInternal();
++    // Firefox add-ons (dubna): goes on once the proxy is known.
++    void RestartWithFirefoxProxy();
+ 
+     void ContinueToBeforeSendHeaders(State state_on_error, int error_code);
+     void ContinueToBeforeSendHeadersWithOk();
 --- a/extensions/browser/crx_installer.cc
 +++ b/extensions/browser/crx_installer.cc
 @@ -1139,6 +1139,17 @@ void CrxInstaller::ReportSuccessFromUIThread() {
@@ -10365,7 +10377,44 @@
  
    // The value of `has_any_extra_headers_listeners_` is constant for the
    // lifetime of InProgressRequest and determines whether the request is made
-@@ -419,10 +426,21 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::FollowRedirect(
+@@ -320,10 +327,36 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+                                               &info_.value());
+ }
+ 
++void WebRequestProxyingURLLoaderFactory::InProgressRequest::
++    RestartWithFirefoxProxy() {
++  if (proxied_client_receiver_.is_bound()) {
++    proxied_client_receiver_.Resume();
++  }
++  if (header_client_receiver_.is_bound()) {
++    header_client_receiver_.Resume();
++  }
++  RestartInternal();
++}
++
+ void WebRequestProxyingURLLoaderFactory::InProgressRequest::RestartInternal() {
+   DCHECK_EQ(info_->url, request_.url)
+       << "UpdateRequestInfo must have been called first";
+   is_header_client_receiver_paused_ = false;
++  // Firefox add-ons (dubna): the request's proxy is known before its events
++  // (firefox_proxy_request.h).
++  if (!for_cors_preflight_ &&
++      info_->firefox_proxy_request.FindProxies(
++          factory_->browser_context_,
++          base::BindOnce(&InProgressRequest::RestartWithFirefoxProxy,
++                         weak_factory_.GetWeakPtr()))) {
++    if (proxied_client_receiver_.is_bound()) {
++      proxied_client_receiver_.Pause();
++    }
++    if (header_client_receiver_.is_bound()) {
++      header_client_receiver_.Pause();
++    }
++    return;
++  }
+   // If the header client will be used, we start the request immediately, and
+   // OnBeforeSendHeaders and OnSendHeaders will be handled there. Otherwise,
+   // send these events before the request starts.
+@@ -419,10 +452,21 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::FollowRedirect(
    }
    request_.headers.MergeFrom(headers_update_params.modified_headers);
  
@@ -10387,7 +10436,7 @@
    if (target_loader_.is_bound()) {
      // If header_client_ is used, then we have to call FollowRedirect now as
      // that's what triggers the network service calling back to
-@@ -611,6 +629,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::HandleAuthRequest(
+@@ -611,6 +655,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::HandleAuthRequest(
      current_response_ = network::mojom::URLResponseHead::New();
      current_response_->headers = response_headers;
    }
@@ -10396,7 +10445,7 @@
    // We first need to simulate |onHeadersReceived| for the response headers
    // which indicated a need to authenticate.
    HandleResponseOrRedirectHeaders(base::BindOnce(
-@@ -1394,6 +1414,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1394,6 +1440,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        request_.url.SchemeIs(url::kUuidInPackageScheme)) {
      DCHECK(info_.has_value());
      bool should_collapse_initiator = false;
@@ -10425,7 +10474,21 @@
    // base::Unretained is safe here because the callback will be canceled when
    // |shutdown_notifier_subscription_| is destroyed, and |proxies_| owns this.
    shutdown_notifier_subscription_ =
-@@ -259,6 +263,8 @@ void WebRequestProxyingWebSocket::OnAuthRequired(
+@@ -114,6 +118,13 @@ WebRequestProxyingWebSocket::~WebRequestProxyingWebSocket() {
+ }
+ 
+ void WebRequestProxyingWebSocket::Start() {
++  // Firefox add-ons (dubna): the request's proxy is known before its events
++  // (firefox_proxy_request.h).
++  if (info_.firefox_proxy_request.FindProxies(
++          browser_context_, base::BindOnce(&WebRequestProxyingWebSocket::Start,
++                                           weak_factory_.GetWeakPtr()))) {
++    return;
++  }
+   // If the header client will be used, we start the request immediately, and
+   // OnBeforeSendHeaders and OnSendHeaders will be handled there. Otherwise,
+   // send these events before the request starts.
+@@ -259,6 +270,8 @@ void WebRequestProxyingWebSocket::OnAuthRequired(
    response_->headers = headers;
    response_->remote_endpoint = remote_endpoint;
    auth_required_callback_ = std::move(callback);
