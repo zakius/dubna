@@ -546,7 +546,17 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +325,47 @@ source_set("extensions") {
+@@ -190,6 +250,9 @@ source_set("extensions") {
+     "api/tabs/windows_event_router.h",
+     "api/tabs/windows_util.cc",
+     "api/tabs/windows_util.h",
++
++    # Firefox add-ons (dubna): topSites.get's options in Firefox.
++    "api/top_sites/firefox_top_sites.cc",
+     "api/top_sites/top_sites_api.cc",
+     "api/top_sites/top_sites_api.h",
+     "api/webstore_private/chrome_webstore_private_api_delegate.cc",
+@@ -265,6 +328,47 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -594,7 +604,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +430,35 @@ source_set("extensions") {
+@@ -329,6 +433,35 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -630,7 +640,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +519,26 @@ source_set("extensions") {
+@@ -389,6 +522,26 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -657,7 +667,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +808,15 @@ source_set("extensions") {
+@@ -658,6 +811,15 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -673,7 +683,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +895,11 @@ source_set("extensions") {
+@@ -736,6 +898,11 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1754,7 +1764,26 @@
    options.index = index_;
    options.split_with_tab_id = split_with_tab_id_;
  
-@@ -1828,7 +1867,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
+@@ -1544,6 +1583,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+                                   ? contents->GetVisibleURL().spec()
+                                   : std::string();
+ 
++    // Firefox add-ons (dubna): Firefox's loadReplace.
++    load_replace_ = params->update_properties.load_replace.value_or(false);
+     if (!UpdateURL(original_contents, updated_url, tab_id, &error)) {
+       return RespondNow(Error(std::move(error)));
+     }
+@@ -1756,6 +1797,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
+   // will stay in the omnibox - see https://crbug.com/40693812.
+   load_params.transition_type = ui::PAGE_TRANSITION_FROM_API;
+ 
++  // Firefox add-ons (dubna): Firefox's loadReplace.
++  load_params.should_replace_current_entry = load_replace_;
++
+ #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
+   if (extension()) {
+     enterprise_connectors::ExtensionActorTracker::SetActiveActor(
+@@ -1828,7 +1872,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
    if (num_tabs == 0) {
      return RespondNow(Error("No tabs given."));
    }
@@ -1778,6 +1807,16 @@
  
    // The validated URL to open.
    GURL validated_url_;
+@@ -184,6 +189,9 @@ class TabsUpdateFunction : public ExtensionFunction {
+                             ::tabs::TabInterface& target_tab,
+                             std::string& error);
+ 
++  // Firefox add-ons (dubna): Firefox's loadReplace.
++  bool load_replace_ = false;
++
+   DECLARE_EXTENSION_FUNCTION("tabs.update", TABS_UPDATE)
+ };
+ class TabsMoveFunction : public ExtensionFunction {
 --- a/chrome/browser/extensions/api/tabs/tabs_event_router.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_event_router.cc
 @@ -10,7 +10,9 @@
@@ -2107,6 +2146,62 @@
    // Whether to set the calling extension context as the opener of the newly-
    // created window. Not supported for service worker callers.
    bool set_self_as_opener_ = false;
+--- a/chrome/browser/extensions/api/top_sites/top_sites_api.cc
++++ b/chrome/browser/extensions/api/top_sites/top_sites_api.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "components/history/core/browser/top_sites.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "extensions/common/firefox_add_on.h"
+ 
+ static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
+ 
+@@ -24,6 +25,11 @@ TopSitesGetFunction::TopSitesGetFunction() = default;
+ TopSitesGetFunction::~TopSitesGetFunction() = default;
+ 
+ ExtensionFunction::ResponseAction TopSitesGetFunction::Run() {
++  // Firefox add-ons (dubna): Firefox's options (firefox_top_sites.cc).
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    return RunForFirefox();
++  }
++
+   scoped_refptr<history::TopSites> ts = TopSitesFactory::GetForProfile(
+       Profile::FromBrowserContext(browser_context()));
+   if (!ts) {
+--- a/chrome/browser/extensions/api/top_sites/top_sites_api.h
++++ b/chrome/browser/extensions/api/top_sites/top_sites_api.h
+@@ -5,6 +5,15 @@
+ #ifndef CHROME_BROWSER_EXTENSIONS_API_TOP_SITES_TOP_SITES_API_H_
+ #define CHROME_BROWSER_EXTENSIONS_API_TOP_SITES_TOP_SITES_API_H_
+ 
++#include <stddef.h>
++
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "base/task/cancelable_task_tracker.h"
++#include "base/values.h"
++#include "chrome/common/extensions/api/top_sites.h"
+ #include "components/history/core/browser/history_types.h"
+ #include "extensions/browser/extension_function.h"
+ #include "extensions/buildflags/buildflags.h"
+@@ -27,6 +36,15 @@ class TopSitesGetFunction : public ExtensionFunction {
+ 
+  private:
+   void OnMostVisitedURLsAvailable(const history::MostVisitedURLList& data);
++
++  // Firefox add-ons (dubna): Firefox's options (firefox_top_sites.cc).
++  using FirefoxOptions = api::top_sites::Get::Params::Options;
++  ResponseAction RunForFirefox();
++  void OnFirefoxSites(FirefoxOptions options,
++                      const history::MostVisitedURLList& data);
++  void OnFirefoxFavicons(base::ListValue sites,
++                         std::vector<std::pair<size_t, std::string>> favicons);
++  base::CancelableTaskTracker firefox_tracker_;
+ };
+ 
+ }  // namespace extensions
 --- a/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc
 +++ b/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc
 @@ -19,6 +19,7 @@
@@ -5123,6 +5218,62 @@
                }
              }
            }
+@@ -691,6 +730,14 @@
+                 "type": "boolean",
+                 "optional": true,
+                 "description": "Whether the tab should be discarded automatically by the browser when resources are low."
++              },
++              // Firefox add-ons (dubna): Firefox's loadReplace.
++              "loadReplace": {
++                "firefox_only": true,
++                "type": "boolean",
++                "optional": true,
++                "nodoc": true,
++                "description": "Firefox's: whether url replaces the tab's current history entry."
+               }
+             }
+           }
+--- a/chrome/common/extensions/api/top_sites.json
++++ b/chrome/common/extensions/api/top_sites.json
+@@ -13,7 +13,10 @@
+         "description": "An object encapsulating a most visited URL, such as the default shortcuts on the new tab page.",
+         "properties": {
+           "url": {"type": "string", "description": "The most visited URL."},
+-          "title": {"type": "string", "description": "The title of the page"}
++          "title": {"type": "string", "description": "The title of the page"},
++          // Firefox add-ons (dubna): firefox_top_sites.cc.
++          "favicon": {"firefox_only": true, "type": "string", "optional": true, "nodoc": true, "description": "Firefox's: data URL for the favicon, with includeFavicon."},
++          "type": {"firefox_only": true, "type": "string", "optional": true, "nodoc": true, "description": "Firefox's: always url, a normal page link."}
+         }
+       }
+     ],
+@@ -22,7 +25,25 @@
+         "name": "get",
+         "type": "function",
+         "description": "Gets a list of top sites.",
+-        "parameters": [],
++        "parameters": [
++          // Firefox add-ons (dubna): firefox_top_sites.cc.
++          {
++            "name": "options",
++            "firefox_only": true,
++            "type": "object",
++            "optional": true,
++            "properties": {
++              "providers": {"type": "array", "items": {"type": "string"}, "optional": true, "description": "Deprecated in Firefox, which ignores it."},
++              "limit": {"type": "integer", "minimum": 1, "maximum": 100, "optional": true, "description": "The number of top sites to return, 12 by default."},
++              "onePerDomain": {"type": "boolean", "optional": true, "description": "Limit the result to a single top site link per domain, true by default."},
++              "includeBlocked": {"type": "boolean", "optional": true, "description": "Include sites that the user has blocked from appearing on the new tab page."},
++              "includeFavicon": {"type": "boolean", "optional": true, "description": "Include sites' favicons if available."},
++              "includePinned": {"type": "boolean", "optional": true, "description": "Include sites that the user has pinned on the Firefox new tab page, which this browser doesn't have."},
++              "includeSearchShortcuts": {"type": "boolean", "optional": true, "description": "Include search shortcuts of the Firefox new tab page, which this browser doesn't have."},
++              "newtab": {"type": "boolean", "optional": true, "description": "Return the sites of the user's new tab page. The other options are ignored except limit and includeFavicon."}
++            }
++          }
++        ],
+         "returns_async": {
+           "name": "callback",
+           "parameters": [
 --- a/chrome/common/extensions/api/windows.json
 +++ b/chrome/common/extensions/api/windows.json
 @@ -246,6 +246,15 @@
