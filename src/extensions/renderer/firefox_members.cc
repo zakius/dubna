@@ -3,6 +3,7 @@
 
 #include "extensions/renderer/firefox_members.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <tuple>
 
@@ -11,7 +12,9 @@
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 #include "extensions/common/mojom/context_type.mojom.h"
+#include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/permissions/permissions_data.h"
+#include "extensions/common/url_pattern.h"
 #include "extensions/renderer/script_context.h"
 #include "gin/converter.h"
 #include "v8/include/v8-container.h"
@@ -45,6 +48,11 @@ void AddMissing(v8::Local<v8::Context> context,
   }
 }
 
+bool HasAllUrls(const PermissionsData& permissions) {
+  return std::ranges::any_of(permissions.active_permissions().explicit_hosts(),
+                             &URLPattern::match_all_urls);
+}
+
 }  // namespace
 
 bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
@@ -56,9 +64,16 @@ bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
   if (feature_name == "storage.session") {
     return script_context.context_type() == mojom::ContextType::kContentScript;
   }
+  const PermissionsData& permissions = *extension->permissions_data();
+  if (feature_name == "tabs.captureTab") {
+    return !HasAllUrls(permissions);
+  }
+  if (feature_name == "tabs.captureVisibleTab") {
+    return !HasAllUrls(permissions) &&
+           !permissions.HasAPIPermission(mojom::APIPermissionID::kActiveTab);
+  }
   return feature_name == "downloads.open" &&
-         !extension->permissions_data()->HasAPIPermission(
-             mojom::APIPermissionID::kDownloadsOpen);
+         !permissions.HasAPIPermission(mojom::APIPermissionID::kDownloadsOpen);
 }
 
 void AddNewFirefoxMembers(

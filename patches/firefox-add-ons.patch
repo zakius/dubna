@@ -506,7 +506,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +201,45 @@ source_set("extensions") {
+@@ -175,11 +201,52 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -537,6 +537,13 @@
 +    "api/tabs/firefox_moved_tab_window.cc",
 +    "api/tabs/firefox_moved_tab_window.h",
 +
++    # Firefox add-ons (dubna): Firefox's tabs.captureTab,
++    # captureVisibleTab and warmup.
++    "api/tabs/firefox_tab_capture.cc",
++    "api/tabs/firefox_tab_capture.h",
++    "api/tabs/firefox_tabs_api.cc",
++    "api/tabs/firefox_tabs_api.h",
++
 +    # Firefox add-ons (dubna): tabs.onUpdated's status in Firefox.
 +    "api/tabs/firefox_tab_status.cc",
 +    "api/tabs/firefox_tab_status.h",
@@ -552,7 +559,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -190,6 +250,9 @@ source_set("extensions") {
+@@ -190,6 +257,9 @@ source_set("extensions") {
      "api/tabs/windows_event_router.h",
      "api/tabs/windows_util.cc",
      "api/tabs/windows_util.h",
@@ -562,7 +569,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +328,47 @@ source_set("extensions") {
+@@ -265,6 +335,47 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -610,7 +617,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +433,35 @@ source_set("extensions") {
+@@ -329,6 +440,35 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -646,7 +653,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +522,26 @@ source_set("extensions") {
+@@ -389,6 +529,26 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -673,7 +680,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +811,15 @@ source_set("extensions") {
+@@ -658,6 +818,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -686,10 +693,13 @@
 +
 +    # Firefox add-ons (dubna): tabs in a cookieStoreId's container.
 +    "//chrome/browser/containers",
++
++    # Firefox add-ons (dubna): tabs.captureTab.
++    "//components/paint_preview/browser",
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +898,20 @@ source_set("extensions") {
+@@ -736,6 +908,20 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1740,16 +1750,17 @@
  static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
 --- a/chrome/browser/extensions/api/tabs/tabs_api.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
-@@ -19,6 +19,8 @@
+@@ -19,6 +19,9 @@
  #include "base/types/optional_util.h"
  #include "base/unguessable_token.h"
  #include "chrome/browser/devtools/devtools_window.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
++#include "chrome/browser/extensions/api/tabs/firefox_tab_capture.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/api/tabs/tabs_util.h"
  #include "chrome/browser/extensions/browser_extension_window_controller.h"
-@@ -67,6 +69,7 @@
+@@ -67,6 +70,7 @@
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
@@ -1757,7 +1768,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/incognito_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -820,6 +823,13 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -820,6 +824,13 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
      return false;
    }
  
@@ -1771,7 +1782,7 @@
    // "title" and "url" properties are considered privileged data and can
    // only be checked if the extension has access to the tab's data.
    // Otherwise, this tab is considered not matched.
-@@ -911,6 +921,19 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+@@ -911,6 +922,19 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
    }
  #endif
  
@@ -1791,7 +1802,7 @@
    opener_tab_id_ = create_properties.opener_tab_id;
  
    // TODO(jstritar): Add a constant, chrome.tabs.TAB_ID_ACTIVE, that
-@@ -1148,8 +1171,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+@@ -1148,8 +1172,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
                                            content::WebContents* opener_tab) {
    OpenTabHelper::Params options;
  
@@ -1816,7 +1827,7 @@
    options.index = index_;
    options.split_with_tab_id = split_with_tab_id_;
  
-@@ -1526,6 +1565,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1526,6 +1566,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
      }
    }
  
@@ -1833,7 +1844,7 @@
    // TODO(rafaelw): handle setting remaining tab properties:
    // -title
    // -favIconUrl
-@@ -1544,6 +1593,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1544,6 +1594,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
                                    ? contents->GetVisibleURL().spec()
                                    : std::string();
  
@@ -1842,7 +1853,7 @@
      if (!UpdateURL(original_contents, updated_url, tab_id, &error)) {
        return RespondNow(Error(std::move(error)));
      }
-@@ -1756,6 +1807,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
+@@ -1756,6 +1808,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
    // will stay in the omnibox - see https://crbug.com/40693812.
    load_params.transition_type = ui::PAGE_TRANSITION_FROM_API;
  
@@ -1852,7 +1863,7 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1828,7 +1882,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
+@@ -1828,7 +1883,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
    if (num_tabs == 0) {
      return RespondNow(Error("No tabs given."));
    }
@@ -1862,6 +1873,57 @@
      CHECK_EQ(1u, tab_values.size());
      return RespondNow(WithArguments(std::move(tab_values[0])));
    }
+@@ -2676,6 +2732,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
+   }
+   content::WebContents* contents = tab->GetContents();
+ 
++  // Firefox add-ons (dubna): Firefox's captureVisibleTab
++  // (firefox_tab_capture.h).
++  if (IsFirefoxAddOn(*extension())) {
++    return CanFirefoxAddOnCapture(*extension(), *contents,
++                                  /*active_tab_suffices=*/true, error)
++               ? contents
++               : nullptr;
++  }
++
+   if (!extension()->permissions_data()->CanCaptureVisiblePage(
+           contents->GetLastCommittedURL(),
+           sessions::SessionTabHelper::IdForTab(contents).id(), error,
+@@ -2717,6 +2782,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
+       /*new_url=*/std::string(), js_callstack());
+ #endif
+ 
++  // Firefox add-ons (dubna): Firefox's captureVisibleTab
++  // (firefox_tab_capture.h).
++  if (IsFirefoxAddOn(*extension())) {
++    CaptureFirefoxTab(
++        *contents, image_details,
++        base::BindOnce(
++            [](scoped_refptr<TabsCaptureVisibleTabFunction> function,
++               FirefoxTabCapture capture) {
++              function->Respond(
++                  capture.has_value()
++                      ? function->WithArguments(std::move(*capture))
++                      : function->Error(std::move(capture.error())));
++            },
++            base::WrapRefCounted(this)));
++    return did_respond() ? AlreadyResponded() : RespondLater();
++  }
++
+   // NOTE: CaptureAsync() may invoke its callback from a background thread,
+   // hence the BindPostTask().
+   const CaptureResult capture_result = CaptureAsync(
+@@ -2743,7 +2825,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
+ }
+ 
+ bool TabsCaptureVisibleTabFunction::ShouldSkipQuotaLimiting() const {
+-  return user_gesture() || disable_throttling_for_test_;
++  // Firefox add-ons (dubna): Firefox has no quota.
++  return user_gesture() || disable_throttling_for_test_ ||
++         IsFirefoxAddOn(*extension());
+ }
+ 
+ void TabsCaptureVisibleTabFunction::OnCaptureSuccess(const SkBitmap& bitmap) {
 --- a/chrome/browser/extensions/api/tabs/tabs_api.h
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.h
 @@ -14,6 +14,7 @@
@@ -5662,7 +5724,18 @@
      "events": [
 --- a/chrome/common/extensions/api/tabs.json
 +++ b/chrome/common/extensions/api/tabs.json
-@@ -82,7 +82,12 @@
+@@ -6,6 +6,10 @@
+   {
+     "namespace": "tabs",
+     "description": "Use the <code>chrome.tabs</code> API to interact with the browser's tab system. You can use this API to create, modify, and rearrange tabs in the browser.",
++    // Firefox add-ons (dubna): Firefox's functions (firefox_tabs_api.h).
++    "compiler_options": {
++      "implemented_in": "chrome/browser/extensions/api/tabs/firefox_tabs_api.h"
++    },
+     "types": [
+       {
+         "id": "TabStatus",
+@@ -82,7 +86,12 @@
            "incognito": {"type": "boolean", "description": "Whether the tab is in an incognito window."},
            "width": {"type": "integer", "optional": true, "description": "The width of the tab in pixels."},
            "height": {"type": "integer", "optional": true, "description": "The height of the tab in pixels."},
@@ -5676,7 +5749,7 @@
          }
        },
        {
-@@ -409,6 +414,31 @@
+@@ -409,6 +418,31 @@
                  "minimum": 0,
                  "optional": true,
                  "description": "The ID of an existing tab to create a split view with. If specified, the split-with tab must meet the following conditions: <ul><li>It must not be an already split tab.</li><li>It must be in the same window as the newly created tab.</li><li>If <var>windowId</var> is specified, it must be the same as the split-with tab's window ID.</li><li>If <var>index</var> is specified, it must be an index adjacent to the split-with tab and will affect the relative positioning of the newly created tab.</li></ul>"
@@ -5708,7 +5781,7 @@
                }
              }
            }
-@@ -580,6 +610,18 @@
+@@ -580,6 +614,18 @@
                  "optional": true,
                  "minimum": 0,
                  "description": "The position of the tabs within their windows."
@@ -5727,7 +5800,7 @@
                }
              }
            }
-@@ -691,6 +733,22 @@
+@@ -691,6 +737,22 @@
                  "type": "boolean",
                  "optional": true,
                  "description": "Whether the tab should be discarded automatically by the browser when resources are low."
@@ -5750,7 +5823,7 @@
                }
              }
            }
-@@ -708,6 +766,49 @@
+@@ -708,6 +770,49 @@
            ]
          }
        },
@@ -5800,6 +5873,66 @@
        {
          "name": "move",
          "type": "function",
+@@ -929,6 +1034,59 @@
+           ]
+         }
+       },
++      // Firefox add-ons (dubna): Firefox's captureTab and warmup
++      // (firefox_tabs_api.h).
++      {
++        "firefox_only": true,
++        "name": "captureTab",
++        "type": "function",
++        "nodoc": true,
++        "description": "Firefox's: captures a tab, also one in the background, or an area of its page.",
++        "parameters": [
++          {
++            "type": "integer",
++            "name": "tabId",
++            "minimum": 0,
++            "optional": true,
++            "description": "The tab to capture. Defaults to the active tab of the current window."
++          },
++          {
++            "$ref": "extensionTypes.ImageDetails",
++            "name": "options",
++            "optional": true
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "type": "string",
++              "name": "dataUrl",
++              "description": "A data URL that encodes the image."
++            }
++          ]
++        }
++      },
++      {
++        "firefox_only": true,
++        "name": "warmup",
++        "type": "function",
++        "nodoc": true,
++        "description": "Firefox's: tells the browser that the user may select the tab soon.",
++        "parameters": [
++          {
++            "type": "integer",
++            "name": "tabId",
++            "minimum": 0,
++            "description": "The ID of the tab."
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": []
++        }
++      },
+       {
+         "name": "executeScript",
+         "deprecated": "Replaced by $(ref:scripting.executeScript) in Manifest V3.",
 --- a/chrome/common/extensions/api/top_sites.json
 +++ b/chrome/common/extensions/api/top_sites.json
 @@ -13,7 +13,10 @@
@@ -8451,6 +8584,58 @@
    }
  
    dnr_api::ManifestKeys manifest_keys;
+--- a/extensions/common/api/extension_types.json
++++ b/extensions/common/api/extension_types.json
+@@ -38,24 +38,25 @@
+         "type": "object",
+         "description": "An object specifying the area of the document to capture, in CSS pixels, relative to the page. All properties default to 0.",
+         "properties": {
++          // Firefox add-ons (dubna): Firefox takes any numbers.
+           "x": {
+-            "type": "integer",
+-            "minimum": 0,
++            "type": "number",
++            "chromium": {"type": "integer", "minimum": 0},
+             "description": "The x coordinate of the rectangle."
+           },
+           "y": {
+-            "type": "integer",
+-            "minimum": 0,
++            "type": "number",
++            "chromium": {"type": "integer", "minimum": 0},
+             "description": "The y coordinate of the rectangle."
+           },
+           "width": {
+-            "type": "integer",
+-            "minimum": 0,
++            "type": "number",
++            "chromium": {"type": "integer", "minimum": 0},
+             "description": "The width of the rectangle."
+           },
+           "height": {
+-            "type": "integer",
+-            "minimum": 0,
++            "type": "number",
++            "chromium": {"type": "integer", "minimum": 0},
+             "description": "The height of the rectangle."
+           }
+         },
+@@ -90,6 +91,15 @@
+             "minimum": 0,
+             "description": "The scale factor to apply to the image. Defaults to devicePixelRatio.",
+             "nodoc": true
++          },
++          // Firefox add-ons (dubna): Firefox heeds it for Mozilla's own add-ons
++          // only.
++          "resetScrollPosition": {
++            "firefox_only": true,
++            "type": "boolean",
++            "optional": true,
++            "nodoc": true,
++            "description": "Firefox's: has no effect."
+           }
+         }
+       },
 --- a/extensions/common/api/i18n.json
 +++ b/extensions/common/api/i18n.json
 @@ -26,6 +26,19 @@

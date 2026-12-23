@@ -23,6 +23,8 @@ class ScriptContext;
 //   background page calls setAccessLevel(), which Firefox doesn't have.
 // - downloads.open without the downloads.open permission, where Chromium's
 //   call fails.
+// - tabs.captureTab without the <all_urls> permission, and
+//   tabs.captureVisibleTab without it and activeTab, where the calls fail.
 bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
                               std::string_view feature_name);
 
