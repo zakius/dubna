@@ -1256,6 +1256,41 @@
  
    bool ExtractDataFromArguments();
    void NotifyChange();
+--- a/chrome/browser/extensions/api/history/BUILD.gn
++++ b/chrome/browser/extensions/api/history/BUILD.gn
+@@ -8,6 +8,7 @@ assert(enable_extensions_core)
+ 
+ source_set("history") {
+   sources = [
++    "firefox_history_title.cc",
+     "history_api.cc",
+     "history_api.h",
+   ]
+--- a/chrome/browser/extensions/api/history/history_api.cc
++++ b/chrome/browser/extensions/api/history/history_api.cc
+@@ -197,6 +197,9 @@ HistoryAPI::HistoryAPI(content::BrowserContext* context)
+   event_router->RegisterObserver(this, api::history::OnVisited::kEventName);
+   event_router->RegisterObserver(this,
+                                  api::history::OnVisitRemoved::kEventName);
++  // Firefox add-ons (dubna): firefox_history_title.cc.
++  event_router->RegisterObserver(this,
++                                 api::history::OnTitleChanged::kEventName);
+ }
+ 
+ HistoryAPI::~HistoryAPI() = default;
+--- a/chrome/browser/extensions/api/history/history_api.h
++++ b/chrome/browser/extensions/api/history/history_api.h
+@@ -47,6 +47,10 @@ class HistoryEventRouter : public history::HistoryServiceObserver {
+                     const history::VisitedURLInfo& visited_url_info) override;
+   void OnHistoryDeletions(history::HistoryService* history_service,
+                           const history::DeletionInfo& deletion_info) override;
++  // Firefox add-ons (dubna): history.onTitleChanged
++  // (firefox_history_title.cc).
++  void OnURLsModified(history::HistoryService* history_service,
++                      const history::URLRows& changed_urls) override;
+ 
+   void DispatchEvent(Profile* profile,
+                      events::HistogramValue histogram_value,
 --- a/chrome/browser/extensions/api/preference/BUILD.gn
 +++ b/chrome/browser/extensions/api/preference/BUILD.gn
 @@ -10,12 +10,17 @@ assert(enable_extensions_core,
@@ -4547,6 +4582,33 @@
 +        "nodoc": true,
 +        "description": "Fired when a menu is hidden.",
 +        "parameters": []
+       }
+     ]
+   }
+--- a/chrome/common/extensions/api/history.json
++++ b/chrome/common/extensions/api/history.json
+@@ -209,6 +209,24 @@
+             }
+           }
+         ]
++      },
++      // Firefox add-ons (dubna): firefox_history_title.cc.
++      {
++        "name": "onTitleChanged",
++        "firefox_only": true,
++        "type": "function",
++        "description": "Fired when the title of a URL is changed in the browser history.",
++        "parameters": [
++          {
++            "name": "changed",
++            "type": "object",
++            "properties": {
++              "id": { "type": "string", "description": "The ID of the <code>HistoryItem</code> whose title has changed." },
++              "url": { "type": "string", "description": "The URL for which the title has changed." },
++              "title": { "type": "string", "description": "The new title for the URL." }
++            }
++          }
++        ]
        }
      ]
    }
