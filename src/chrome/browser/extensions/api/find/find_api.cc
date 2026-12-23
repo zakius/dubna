@@ -3,6 +3,7 @@
 
 #include "chrome/browser/extensions/api/find/find_api.h"
 
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <string_view>
@@ -12,6 +13,7 @@
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/json/json_writer.h"
+#include "base/numerics/clamped_math.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
@@ -191,17 +193,22 @@ Offset ToOffset(const base::DictValue* point) {
 void MoveRects(base::ListValue& rect_data, const Offset& offset) {
   for (base::Value& match : rect_data) {
     base::ListValue* const rects =
-        match.GetDict().FindListByDottedPath("rectsAndTexts.rectList");
+        match.is_dict()
+            ? match.GetDict().FindListByDottedPath("rectsAndTexts.rectList")
+            : nullptr;
     if (!rects) {
       continue;
     }
     for (base::Value& value : *rects) {
-      base::DictValue& rect = value.GetDict();
+      base::DictValue* const rect = value.GetIfDict();
+      if (!rect) {
+        continue;
+      }
       for (const char* side : {"left", "right"}) {
-        rect.Set(side, rect.FindDouble(side).value_or(0) + offset.x);
+        rect->Set(side, rect->FindDouble(side).value_or(0) + offset.x);
       }
       for (const char* side : {"top", "bottom"}) {
-        rect.Set(side, rect.FindDouble(side).value_or(0) + offset.y);
+        rect->Set(side, rect->FindDouble(side).value_or(0) + offset.y);
       }
     }
   }
@@ -296,19 +303,22 @@ void FindFindFunction::OnSearched(
       }
     }
 
-    const int frame_count = result.FindInt("count").value_or(0);
+    // From the page's process, as all of `result`, which may lie.
+    const int frame_count = std::max(result.FindInt("count").value_or(0), 0);
     if (frames_[i].allowed) {
       last_results.push_back({frames_[i].document, frame_count});
     }
     if (!frame_count) {
       continue;
     }
-    count += frame_count;
+    count = base::ClampAdd(count, frame_count);
     ++frame_pos;
     if (base::ListValue* const ranges = result.FindList("rangeData")) {
       for (base::Value& range : *ranges) {
-        range.GetDict().Set("framePos", frame_pos);
-        range_data.Append(std::move(range));
+        if (range.is_dict()) {
+          range.GetDict().Set("framePos", frame_pos);
+          range_data.Append(std::move(range));
+        }
       }
     }
     if (base::ListValue* const rects = result.FindList("rectData")) {
@@ -358,7 +368,7 @@ ExtensionFunction::ResponseAction FindHighlightResultsFunction::Run() {
 
   int count = 0;
   for (const LastResults::Frame& frame : last->frames) {
-    count += frame.count;
+    count = base::ClampAdd(count, frame.count);
   }
   int index = options.range_index.value_or(-1);
   std::string error;
