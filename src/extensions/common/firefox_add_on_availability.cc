@@ -63,7 +63,12 @@ bool IsAvailable(std::string_view api_full_name,
                  int context_id,
                  bool check_developer_mode,
                  const ContextData& context_data) {
-  return extension && IsFirefoxAddOn(*extension);
+  if (!extension) {
+    return false;
+  }
+  return api_full_name == "webRequest.filterResponseData"
+             ? HasFirefoxResponseFilters(*extension)
+             : IsFirefoxAddOn(*extension);
 }
 
 }  // namespace

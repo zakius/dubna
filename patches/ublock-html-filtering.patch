@@ -1,0 +1,38 @@
+# uBlock Origin uses its HTML filters (`##^`) and its `replace=` filters, as in Firefox: pages lose
+# elements, and responses change, before the page sees them. firefox-add-ons.patch gives the
+# browser's own uBO webRequest.filterResponseData() (HasFirefoxResponseFilters()), and uBO's
+# Chromium build has all of the code and looks for that function. Two things are left to change:
+# - Lists have such filters behind `!#if cap_html_filtering`, which uBO sets for Firefox only.
+# - A profile keeps its compiled lists, made without these filters, until each list's next update,
+#   unless uBO's format number changes. The first start with this patch compiles them again. Once
+#   uBO raises its own number from 72, take the new one and drop this change.
+--- a/third_party/ublock/js/vapi-common.js
++++ b/third_party/ublock/js/vapi-common.js
+@@ -167,6 +167,12 @@
+     soup.add('ublock').add('webext');
+     soup.add('ipaddress');
+ 
++    // dubna: this browser gives uBO the function, which only Firefox has
++    // otherwise, so lists' `!#if cap_html_filtering` parts are for it too.
++    if ( typeof browser.webRequest?.filterResponseData === 'function' ) {
++        soup.add('html_filtering');
++    }
++
+     // Whether this is a dev build.
+     const manifest = browser.runtime.getManifest();
+     const version = manifest.version_name || manifest.version;
+--- a/third_party/ublock/js/background.js
++++ b/third_party/ublock/js/background.js
+@@ -182,8 +182,10 @@
+ 
+     // Read-only
+     systemSettings: {
+-        compiledMagic: 72,  // Increase when compiled format changes
+-        selfieMagic: 72,    // Increase when selfie format changes
++        // dubna: 72 is uBO's own number. The lists it compiled before it had
++        // HTML and response body filtering lack those filters.
++        compiledMagic: 7201,  // Increase when compiled format changes
++        selfieMagic: 7201,    // Increase when selfie format changes
+     },
+ 
+     // https://github.com/uBlockOrigin/uBlock-issues/issues/759#issuecomment-546654501

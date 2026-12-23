@@ -53,8 +53,11 @@ AVAILABILITY = SRC / 'extensions/common/firefox_add_on_availability.cc'
 EVERYONE = ROOT / 'webextensions/everyone.json'
 
 # What decides that a Firefox add-on gets the change and other extensions don't.
+# HasFirefoxResponseFilters() lets the browser's own uBlock Origin have
+# webRequest.filterResponseData() too.
 GATE = re.compile(r'IsFirefoxAddOn|IsFirefoxContext|IsHiddenFromFirefoxAddOn|firefox_add_on\b|'
-                  r'firefox_add_on_\b|HideFirefoxOnlyMembers|ForContext\(|chromium_view_')
+                  r'firefox_add_on_\b|HideFirefoxOnlyMembers|ForContext\(|chromium_view_|'
+                  r'HasFirefoxResponseFilters')
 # Files whose hunks change no behaviour of their own: build files, strings, tests, and
 # declarations (headers, mojom), whose code runs where a source file calls it.
 NOT_CODE = re.compile(r'BUILD\.gn$|\.gni$|\.grdp?$|_unittest\.cc$|_browsertest\.cc$|\.json$|'
@@ -81,8 +84,8 @@ ALLOWED_CHANGES = {
         'find': 'the find namespace is Firefox add-ons\' alone',
 
 
-        'webRequestFilterResponse': 'only webRequest.filterResponseData() reads it, which is '
-                                    'Firefox add-ons\' alone',
+        'webRequestFilterResponse': 'only webRequest.filterResponseData() reads it, which only '
+                                    'Firefox add-ons and the browser\'s own uBlock Origin have',
         'webRequestFilterResponse.serviceWorkerScript': 'as webRequestFilterResponse',
 
 

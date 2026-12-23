@@ -24,7 +24,8 @@ class ScriptContext;
 // The browser moves the data
 // (extensions/browser/api/web_request/firefox_response_filters.h).
 //
-// Only Firefox add-ons (IsFirefoxAddOn()) have the function: its feature is in
+// Only Firefox add-ons and the browser's own uBlock Origin have the function
+// (HasFirefoxResponseFilters()): its feature is in
 // firefox_add_on_availability.cc.
 APIBindingHooks::RequestResult HandleFirefoxFilterResponseData(
     ScriptContext* script_context,

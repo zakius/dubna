@@ -109,8 +109,9 @@ class FirefoxResponseFilters {
 };
 
 // Whether `extension`, whose page is in `extension_context`, may filter the
-// response of `request`, a request of `request_context`: a Firefox add-on with
-// Firefox's permissions for it, and access to the request.
+// response of `request`, a request of `request_context`: a Firefox add-on or
+// the browser's own uBlock Origin (HasFirefoxResponseFilters()), with Firefox's
+// permissions for it, and access to the request.
 bool MayFilterFirefoxResponse(const WebRequestInfo& request,
                               content::BrowserContext* request_context,
                               const Extension& extension,

@@ -11200,11 +11200,12 @@
    "system.cpu": {
      "dependencies": ["permission:system.cpu"],
      "contexts": ["privileged_extension"]
-@@ -976,6 +1031,11 @@
+@@ -976,6 +1031,12 @@
      "dependencies": ["permission:webRequest"],
      "contexts": ["privileged_extension"]
    },
-+  // Firefox add-ons (dubna): Firefox's webRequest.filterResponseData().
++  // Firefox add-ons (dubna): Firefox's webRequest.filterResponseData(), which
++  // the browser's own uBlock Origin has too.
 +  "webRequest.filterResponseData": {
 +    "requires_delegated_availability_check": true,
 +    "dependencies": ["permission:webRequest", "permission:webRequestBlocking"]
@@ -12772,12 +12773,13 @@
  #include "extensions/renderer/api/i18n_hooks_delegate.h"
  #include "extensions/renderer/api/messaging/messaging_bindings.h"
  #include "extensions/renderer/api/public_suffix_hooks_delegate.h"
-@@ -129,6 +131,12 @@ void CoreExtensionsRendererAPIProvider::RegisterNativeHandlers(
+@@ -129,6 +131,13 @@ void CoreExtensionsRendererAPIProvider::RegisterNativeHandlers(
    module_system->RegisterNativeHandler(
        "web_request_natives",
        std::make_unique<WebRequestNatives>(context, bindings_system));
 +  // Firefox add-ons (dubna): webRequest.filterResponseData().
-+  if (context->extension() && IsFirefoxAddOn(*context->extension())) {
++  if (context->extension() &&
++      HasFirefoxResponseFilters(*context->extension())) {
 +    module_system->RegisterNativeHandler(
 +        "firefoxStreamFilter",
 +        std::make_unique<FirefoxStreamFilterNatives>(context));
@@ -12785,7 +12787,7 @@
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
    module_system->RegisterNativeHandler(
-@@ -195,6 +203,9 @@ void CoreExtensionsRendererAPIProvider::PopulateSourceMap(
+@@ -195,6 +204,9 @@ void CoreExtensionsRendererAPIProvider::PopulateSourceMap(
         IDR_EXTENSIONS_RENDERER_GENERATED_FILE_ENTRY_BINDING_UTIL_JS},
        {"fileSystem",
         IDR_EXTENSIONS_RENDERER_GENERATED_FILE_SYSTEM_CUSTOM_BINDINGS_JS},
@@ -13058,11 +13060,12 @@
  #include "extensions/renderer/bindings/api_binding_hooks.h"
  #include "extensions/renderer/bindings/js_runner.h"
  #include "extensions/renderer/get_script_context.h"
-@@ -106,4 +107,19 @@ bool WebRequestHooks::CreateCustomEvent(v8::Local<v8::Context> context,
+@@ -106,4 +107,20 @@ bool WebRequestHooks::CreateCustomEvent(v8::Local<v8::Context> context,
    return true;
  }
  
-+// Firefox add-ons (dubna): only their schema has filterResponseData().
++// Firefox add-ons (dubna): only they and the browser's own uBlock Origin have
++// filterResponseData() (HasFirefoxResponseFilters()).
 +APIBindingHooks::RequestResult WebRequestHooks::HandleRequest(
 +    const std::string& method_name,
 +    const APISignature* signature,

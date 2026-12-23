@@ -75,9 +75,11 @@ v8::Local<v8::Object> GetObject(v8::Local<v8::Context> context,
   return value.As<v8::Object>();
 }
 
-// The functions or events in `list` that are Firefox add-ons' alone.
+// The functions or events in `list` that are Firefox add-ons' alone, but for
+// the one named `kept`.
 void HideListed(v8::Local<v8::Context> context,
                 const base::ListValue* list,
+                std::string_view kept,
                 v8::Local<v8::Object> object) {
   if (!list) {
     return;
@@ -85,7 +87,7 @@ void HideListed(v8::Local<v8::Context> context,
   for (const base::Value& item : *list) {
     const std::string* name =
         item.is_dict() ? item.GetDict().FindString("name") : nullptr;
-    if (name && IsFirefoxOnly(item)) {
+    if (name && *name != kept && IsFirefoxOnly(item)) {
       Delete(context, object, *name);
     }
   }
@@ -274,8 +276,15 @@ void HideFirefoxOnlyMembers(v8::Local<v8::Context> context,
   if (IsFirefoxAddOnContext(context) || !HasMarks(schema)) {
     return;
   }
-  HideListed(context, schema.FindList("functions"), object);
-  HideListed(context, schema.FindList("events"), object);
+  const ScriptContext* script_context = GetScriptContextFromV8Context(context);
+  const Extension* extension =
+      script_context ? script_context->extension() : nullptr;
+  HideListed(context, schema.FindList("functions"),
+             extension && HasFirefoxResponseFilters(*extension)
+                 ? "filterResponseData"
+                 : "",
+             object);
+  HideListed(context, schema.FindList("events"), "", object);
   if (const base::DictValue* properties = schema.FindDict("properties")) {
     HideProperties(context, *properties, object);
   }

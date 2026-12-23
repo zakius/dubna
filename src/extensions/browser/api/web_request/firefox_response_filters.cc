@@ -215,7 +215,7 @@ bool MayFilterFirefoxResponse(const WebRequestInfo& request,
                               const Extension& extension,
                               content::BrowserContext* extension_context) {
   const PermissionsData* permissions = extension.permissions_data();
-  if (!IsFirefoxAddOn(extension) ||
+  if (!HasFirefoxResponseFilters(extension) ||
       !permissions->HasAPIPermission(APIPermissionID::kWebRequest) ||
       !permissions->HasAPIPermission(APIPermissionID::kWebRequestBlocking)) {
     return false;
