@@ -7431,11 +7431,23 @@
    },
    "runtime.getURL": {
      "contexts": [
-@@ -814,10 +842,19 @@
+@@ -810,14 +838,29 @@
+       "chrome-untrusted://terminal/*"
+     ]
+   }],
+-  "runtime.sendNativeMessage": {
++  "runtime.sendNativeMessage": [{
      "dependencies": ["permission:nativeMessaging"],
      "contexts": ["privileged_extension"]
-   },
+-  },
 -  "scripting": {
++  }, {
++    // Firefox add-ons (dubna): as runtime.connectNative. The message fails.
++    "requires_delegated_availability_check": true,
++    "dependencies": ["permission:nativeMessaging"],
++    "contexts": ["content_script"],
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  }],
 +  // Firefox add-ons (dubna): Firefox add-ons have scripting in Manifest V2
 +  // too, as in Firefox.
 +  "scripting": [{
@@ -7454,7 +7466,7 @@
    "scripting.globalParams": {
      "channel": "trunk",
      "dependencies": ["permission:scripting"],
-@@ -881,9 +918,15 @@
+@@ -881,9 +924,15 @@
        "content_script"
      ]
    },
@@ -8819,15 +8831,16 @@
      // goes.
 --- a/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
 +++ b/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,8 @@
  #include "base/memory/raw_ptr.h"
  #include "base/notreached.h"
  #include "base/supports_user_data.h"
 +#include "base/task/single_thread_task_runner.h"
++#include "base/values.h"
  #include "content/public/common/content_constants.h"
  #include "content/public/renderer/render_frame.h"
  #include "content/public/renderer/v8_value_converter.h"
-@@ -27,10 +28,13 @@
+@@ -27,10 +29,14 @@
  #include "extensions/common/mojom/event_dispatcher.mojom.h"
  #include "extensions/common/mojom/message_port.mojom-shared.h"
  #include "extensions/common/utils/extension_utils.h"
@@ -8836,12 +8849,13 @@
  #include "extensions/renderer/api/messaging/messaging_util.h"
  #include "extensions/renderer/api_activity_logger.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
++#include "extensions/renderer/bindings/api_request_handler.h"
 +#include "extensions/renderer/bindings/firefox_document_ids.h"
 +#include "extensions/renderer/bindings/firefox_schema_view.h"
  #include "extensions/renderer/bindings/get_per_context_data.h"
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/get_script_context.h"
-@@ -107,6 +111,14 @@
+@@ -107,6 +113,22 @@ class NativeRendererMessagingService::MessagePortScope
          /*restrict_to_render_frame=*/GetRestrictToRenderFrame());
    }
  
@@ -8853,10 +8867,18 @@
 +        /*restrict_to_render_frame=*/GetRestrictToRenderFrame());
 +  }
 +
++  // Firefox add-ons (dubna): see SendOneTimeMessage().
++  void RefuseFirefoxNativeMessage(int request_id) {
++    messaging_service_->bindings_system_->api_system()
++        ->request_handler()
++        ->CompleteRequest(request_id, base::ListValue(),
++                          "An unexpected error occurred");
++  }
++
    void DeliverMessage(extensions::Message message) override {
      auto target_port_id = message_port_dispatchers_.current_context();
      messaging_service_->DeliverMessage(
-@@ -394,6 +406,18 @@
+@@ -394,6 +416,18 @@ GinPort* NativeRendererMessagingService::Connect(
                                data->next_port_id++, is_opener, format);
    GinPort* port =
        CreatePort(script_context, channel_name, channel_type, port_id);
@@ -8875,7 +8897,32 @@
    scope->BindNewMessagePort(port_id, messsage_port, messsage_port_host);
  
    bindings_system_->GetIPCMessageSender()->SendOpenMessageChannel(
-@@ -690,7 +714,9 @@
+@@ -418,6 +452,24 @@ v8::Local<v8::Promise> NativeRendererMessagingService::SendOneTimeMessage(
+ 
+   MessagePortScope* scope =
+       GetMessagePortScope(script_context->GetRenderFrame());
++
++  // Firefox add-ons (dubna): a content script's message to a native application
++  // fails with Firefox's error, and the browser hears nothing of it. Only a
++  // Firefox add-on's content scripts have sendNativeMessage().
++  if (channel_type == mojom::ChannelType::kNative &&
++      script_context->context_type() == mojom::ContextType::kContentScript) {
++    CHECK(firefox_schema_view::IsFirefoxContext(script_context->v8_context()));
++    APIRequestHandler::RequestDetails request =
++        bindings_system_->api_system()->request_handler()->AddPendingRequest(
++            script_context->v8_context(), async_type, response_callback,
++            binding::ResultModifierFunction());
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(&MessagePortScope::RefuseFirefoxNativeMessage,
++                       scope->GetWeakPtr(), request.request_id));
++    return request.promise;
++  }
++
+   bool is_opener = true;
+ 
+   // TODO(crbug.com/40321352): Instead of inferring the
+@@ -690,7 +742,9 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
      sender_builder.Set("frameId", source.frame_id);
    }
    if (!source.document_id.empty()) {
@@ -8886,7 +8933,7 @@
    }
    if (!source.document_lifecycle.empty()) {
      sender_builder.Set("documentLifecycle", source.document_lifecycle);
-@@ -807,6 +833,10 @@
+@@ -807,6 +861,10 @@ void NativeRendererMessagingService::DispatchOnDisconnectToListeners(
      bindings_system_->api_system()->request_handler()->last_error()->SetError(
          v8_context, error_message);
    }
@@ -8897,7 +8944,7 @@
  
    port->DispatchOnDisconnect(v8_context);
    // Note: Arbitrary JS may have run; the context may now be deleted.
-@@ -858,6 +888,8 @@
+@@ -858,6 +916,8 @@ GinPort* NativeRendererMessagingService::CreatePort(
  
    v8::Local<v8::Object> port_object = port->GetWrapper(isolate).ToLocalChecked();
    data->ports[port_id].Reset(isolate, port_object);

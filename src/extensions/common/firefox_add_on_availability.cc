@@ -28,6 +28,7 @@ constexpr auto kFeatures = std::to_array<std::string_view>({
     "runtime.connectNative",
     "runtime.getDocumentId",
     "runtime.getFrameId",
+    "runtime.sendNativeMessage",
     "scripting",
     "search.get",
     "search.search",
