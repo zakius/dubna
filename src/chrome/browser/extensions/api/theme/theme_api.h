@@ -164,6 +164,14 @@ class ThemeAPI : public BrowserContextKeyedAPI,
   // Decodes frame images outside the browser process. Kept, since some add-ons
   // give a new image at every tab switch.
   data_decoder::DataDecoder decoder_;
+  // The last images read, for a theme that comes with the same ones: an add-on
+  // may change its colours faster than its images load.
+  struct ReadImages {
+    base::ListValue values;
+    bool on_toolbars = false;
+    std::vector<FirefoxThemeImage> images;
+  };
+  std::optional<ReadImages> read_images_;
   int theme_changes_ = 0;
   // As last_theme_, for an incognito window.
   std::optional<base::DictValue> last_incognito_theme_;

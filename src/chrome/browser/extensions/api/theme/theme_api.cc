@@ -615,8 +615,18 @@ void ThemeAPI::MakeLook(FirefoxWindowTheme& theme,
   if (values.empty()) {
     return;
   }
-  if (previous && previous->image_values() == values) {
+  // Not from a theme that still has the first image alone.
+  if (previous && previous->image_values() == values &&
+      std::ranges::none_of(previous->images(), [](const auto& image) {
+        return image.image.isNull();
+      })) {
     theme.supplier->SetImages(details, previous->images());
+    return;
+  }
+  const bool on_toolbars = FirefoxThemeSupplier::ImagesOnToolbars(details);
+  if (read_images_ && read_images_->values == values &&
+      read_images_->on_toolbars == on_toolbars) {
+    theme.supplier->SetImages(details, read_images_->images);
     return;
   }
 
@@ -641,14 +651,20 @@ void ThemeAPI::MakeLook(FirefoxWindowTheme& theme,
               [](base::WeakPtr<ThemeAPI> api,
                  base::WeakPtr<FirefoxWindowTheme> theme,
                  scoped_refptr<FirefoxThemeSupplier> supplier,
-                 base::DictValue details, std::vector<Loaded> loaded) {
-                if (!api || !theme) {
-                  // Another theme came meanwhile.
+                 base::DictValue details, bool on_toolbars,
+                 std::vector<Loaded> loaded) {
+                if (!api) {
                   return;
                 }
                 std::vector<FirefoxThemeImage> images(loaded.size());
                 for (auto& [index, image] : loaded) {
                   images[index] = std::move(image);
+                }
+                api->read_images_ = {FirefoxThemeSupplier::ImageValues(details),
+                                     on_toolbars, images};
+                if (!theme) {
+                  // Another theme came meanwhile.
+                  return;
                 }
                 supplier->SetImages(details, std::move(images));
                 api->ChangeThemes(
@@ -656,14 +672,13 @@ void ThemeAPI::MakeLook(FirefoxWindowTheme& theme,
               },
               weak_factory_.GetWeakPtr(), theme.weak_factory.GetWeakPtr(),
               base::MakeRefCounted<FirefoxThemeSupplier>(parsed),
-              details.Clone()));
+              details.Clone(), on_toolbars));
   for (size_t i = 0; i < values.size(); ++i) {
     if (!known[i].image.isNull()) {
       on_loaded.Run(Loaded(i, known[i]));
       continue;
     }
-    LoadImage(theme.extension_id, values[i], root,
-              FirefoxThemeSupplier::ImagesOnToolbars(details),
+    LoadImage(theme.extension_id, values[i], root, on_toolbars,
               base::BindOnce(
                   [](base::RepeatingCallback<void(Loaded)> on_loaded,
                      size_t index, FirefoxThemeImage image) {
@@ -861,6 +876,8 @@ void ThemeAPI::OnExtensionLoaded(content::BrowserContext* browser_context,
 void ThemeAPI::OnExtensionUnloaded(content::BrowserContext* browser_context,
                                    const Extension* extension,
                                    UnloadedExtensionReason reason) {
+  // An update may have other images at the same addresses.
+  read_images_.reset();
   if (extension->is_theme()) {
     // ThemeService ends it, and UpdateOwnTheme() follows.
     return;

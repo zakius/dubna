@@ -623,6 +623,15 @@ class FirefoxWindowThemes::WindowProvider
     return themes_->FindShown(window_id_) || OwnTheme().ShouldUseCustomFrame();
   }
 
+  // Frees the frame's images, which are as large as the window was, once the
+  // window has closed.
+  void ForgetClosedWindow() {
+    if (!GlobalBrowserCollection::GetInstance()->FindBrowserWithID(
+            SessionID::FromSerializedValue(window_id_))) {
+      frames_.clear();
+    }
+  }
+
  private:
   struct Frame {
     scoped_refptr<FirefoxThemeSupplier> supplier;
@@ -702,6 +711,11 @@ ui::ThemeProvider* FirefoxWindowThemes::ShownProvider(
   }
   std::unique_ptr<WindowProvider>& provider = themes->providers_[window_id];
   if (!provider) {
+    for (const auto& [id, other] : themes->providers_) {
+      if (other) {
+        other->ForgetClosedWindow();
+      }
+    }
     provider = std::make_unique<WindowProvider>(*themes, *window.GetProfile(),
                                                 window_id);
   }
