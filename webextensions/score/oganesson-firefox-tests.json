@@ -2,10 +2,10 @@
  "date": "2026-12-23",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
  "commits": {
-  "oganesson": "84f3747722320b76bca2ef17a65d20d0cd3dad24",
-  "dubna": "fbfe914f3269037d28edbc46f07a87e373e881cd"
+  "oganesson": "fac8b0587b3b41b3b153f934f629dca8e5a839e3",
+  "dubna": "7f804f35fce8d204aeb7d5ed86fa5aa183485874"
  },
- "passing": 247,
+ "passing": 258,
  "ported": 379,
  "total": 826,
  "tests": {
@@ -155,7 +155,7 @@
   "browser/components/extensions/test/browser/browser_ext_browserAction_pageAction_icon.js": {
    "port": "firefox/browser_ext_browserAction_pageAction_icon.py",
    "passed": false,
-   "error": "FAIL: test_01_details_objects (firefox.browser_ext_browserAction_pageAction_icon.BrowserActionPageActionIconHiDpiTest.test_01_details_objects): AssertionError: browser.test: browserActionImageURL of test 4 - Expected: chrome-extension://jomjekbjojnpggjfkibdoinbaikbdgco/data/a-x2.png, Actual: chrome-",
+   "error": "FAIL: test_01_details_objects (firefox.browser_ext_browserAction_pageAction_icon.BrowserActionPageActionIconHiDpiTest.test_01_details_objects): AssertionError: browser.test: browserActionImageURL of test 4 - Expected: chrome-extension://hffkgeflllpkbhnolebifecojlfklcbd/data/a-x2.png, Actual: chrome-",
    "passing": [
     "test_02_page_action_icon_loading_on_browser_action_themed_icon",
     "test_02_page_action_icon_loading_on_browser_action_themed_icon"
@@ -279,9 +279,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_commands_execute_sidebar_action.js": {
    "port": "firefox/browser_ext_commands_execute_sidebar_action.py",
-   "passed": false,
-   "error": "FAIL: test_01_execute_sidebar_action (firefox.browser_ext_commands_execute_sidebar_action.CommandsExecuteSidebarActionTest.test_01_execute_sidebar_action): AssertionError: browser.test: Sidebar box is not visible after \"not-first\" startup.",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_execute_sidebar_action"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_commands_getAll.js": {
    "port": "firefox/browser_ext_commands_getAll.py",
@@ -321,10 +323,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_commands_update.js": {
    "port": "firefox/browser_ext_commands_update.py",
-   "passed": false,
-   "error": "FAIL: test_02_extension_sidebar_shortcuts (firefox.browser_ext_commands_update.CommandsUpdateTest.test_02_extension_sidebar_shortcuts): AssertionError: timed out after 15s waiting for the sidebar to close",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_update_defined_command",
+    "test_02_extension_sidebar_shortcuts",
     "test_03_extended_function_keys"
    ]
   },
@@ -456,7 +459,7 @@
   "browser/components/extensions/test/browser/browser_ext_devtools_inspectedWindow_reload.js": {
    "port": "firefox/browser_ext_devtools_inspectedWindow_reload.py",
    "passed": false,
-   "error": "ERROR: test_02_devtools_inspectedWindow_reload_custom_user_agent (firefox.browser_ext_devtools_inspectedWindow_reload.DevToolsInspectedWindowReloadTest.test_02_devtools_inspectedWindow_reload_custom_user_agent): ConnectionError: websocket upgrade to ws://127.0.0.1:38421/devtools/page/51DD50AEF5068CA",
+   "error": "FAIL: test_02_devtools_inspectedWindow_reload_custom_user_agent (firefox.browser_ext_devtools_inspectedWindow_reload.DevToolsInspectedWindowReloadTest.test_02_devtools_inspectedWindow_reload_custom_user_agent): AssertionError: timed out after 15s waiting for the cross origin sub frame",
    "passing": [
     "test_01_devtools_inspectedWindow_reload_ignore_cache"
    ]
@@ -774,7 +777,7 @@
   "browser/components/extensions/test/browser/browser_ext_openPanel.js": {
    "port": "firefox/browser_ext_openPanel.py",
    "passed": false,
-   "error": "ERROR: test_01_openPopup_requires_user_interaction (firefox.browser_ext_openPanel.OpenPanelTest.test_01_openPopup_requires_user_interaction): ConnectionError: websocket closed",
+   "error": "FAIL: test_01_openPopup_requires_user_interaction (firefox.browser_ext_openPanel.OpenPanelTest.test_01_openPopup_requires_user_interaction): AssertionError: '[\"ready\", \"panel-opened\", \"panel-opened\", \"panel-opened\", \"panel-opened\"]' != '[]'",
    "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_optionsPage_activity.js": {
@@ -807,11 +810,10 @@
   },
   "browser/components/extensions/test/browser/browser_ext_optionsPage_popups.js": {
    "port": "firefox/browser_ext_optionsPage_popups.py",
-   "passed": true,
-   "error": null,
+   "passed": false,
+   "error": "FAIL: test_02_overrideContext_in_options_page (firefox.browser_ext_optionsPage_popups.OptionsPagePopupsTest.test_02_overrideContext_in_options_page): AssertionError: timed out after 30s waiting for the message 'contextmenu-overridden'; the add-ons logged: []",
    "passing": [
-    "test_01_tab_options_popups",
-    "test_02_overrideContext_in_options_page"
+    "test_01_tab_options_popups"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_optionsPage_privileges.js": {
@@ -980,10 +982,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_popup_sendMessage.js": {
    "port": "firefox/browser_ext_popup_sendMessage.py",
-   "passed": false,
-   "error": "FAIL: test_02_popup_close_then_sendMessage (firefox.browser_ext_popup_sendMessage.PopupSendMessageTest.test_02_popup_close_then_sendMessage): AssertionError: timed out after 30s waiting for the message 'done'; the add-ons logged: []",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_popup_sendMessage_reply"
+    "test_01_popup_sendMessage_reply",
+    "test_02_popup_close_then_sendMessage"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_popup_shutdown.js": {
@@ -1063,13 +1066,15 @@
   },
   "browser/components/extensions/test/browser/browser_ext_sidebarAction.js": {
    "port": "firefox/browser_ext_sidebarAction.py",
-   "passed": false,
-   "error": "ERROR: test_05_sidebar_isOpen (firefox.browser_ext_sidebarAction.SidebarActionTest.test_05_sidebar_isOpen): ConnectionError: websocket closed",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_sidebar_initial_install",
     "test_02_sidebar__install_closed",
     "test_03_sidebar_two_sidebar_addons",
-    "test_04_sidebar_empty_panel"
+    "test_04_sidebar_empty_panel",
+    "test_05_sidebar_isOpen",
+    "test_06_sidebar_action_icon_update"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_sidebarAction_browser_style.js": {
@@ -1093,10 +1098,11 @@
   "browser/components/extensions/test/browser/browser_ext_sidebarAction_context.js": {
    "port": "firefox/browser_ext_sidebarAction_context.py",
    "passed": false,
-   "error": "ERROR: test_04_multiple_windows (firefox.browser_ext_sidebarAction_context.SidebarActionContextTest.test_04_multiple_windows): ConnectionError: websocket closed",
+   "error": "FAIL: test_03_property_removal (firefox.browser_ext_sidebarAction_context.SidebarActionContextTest.test_03_property_removal): AssertionError: browser.test: expected value from getTitle in {\"windowId\":870379947} - Expected: window, Actual: global | expected value from getPanel in {\"windowId\":87037994",
    "passing": [
     "test_01_tab_switch_context",
-    "test_02_default_title"
+    "test_02_default_title",
+    "test_04_multiple_windows"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_sidebarAction_contextMenu.js": {
@@ -1109,9 +1115,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_sidebarAction_httpAuth.js": {
    "port": "firefox/browser_ext_sidebarAction_httpAuth.py",
-   "passed": false,
-   "error": "FAIL: test_sidebar_httpAuthPrompt (firefox.browser_ext_sidebarAction_httpAuth.SidebarActionHttpAuthTest.test_sidebar_httpAuthPrompt): AssertionError: timed out after 15s waiting for the login prompt to go",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_sidebar_httpAuthPrompt"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_sidebarAction_incognito.js": {
    "port": "firefox/browser_ext_sidebarAction_incognito.py",
@@ -1139,9 +1147,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_sidebarAction_windows.js": {
    "port": "firefox/browser_ext_sidebarAction_windows.py",
-   "passed": false,
-   "error": "ERROR: test_01_sidebar_windows (firefox.browser_ext_sidebarAction_windows.SidebarActionWindowsTest.test_01_sidebar_windows): TimeoutError: timed out",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_sidebar_windows"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_sidebar_requestPermission.js": {
    "port": "firefox/browser_ext_sidebar_requestPermission.py",
@@ -1180,9 +1190,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_discard_reversed.js": {
    "port": "firefox/browser_ext_tabs_discard_reversed.py",
-   "passed": false,
-   "error": "FAIL: test_01_tabs_discarded_load_and_discard (firefox.browser_ext_tabs_discard_reversed.TabsDiscardReversedTest.test_01_tabs_discarded_load_and_discard): AssertionError: browser.test: onCompleted for tab - Expected: 2116705798, Actual: 2116705797 | URL ater load - Expected: http://example.com/brows",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tabs_discarded_load_and_discard"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_discarded.js": {
    "port": "firefox/browser_ext_tabs_discarded.py",
@@ -1249,15 +1261,14 @@
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_onUpdated_filter.js": {
    "port": "firefox/browser_ext_tabs_onUpdated_filter.py",
-   "passed": true,
-   "error": null,
+   "passed": false,
+   "error": "FAIL: test_06_filter_isArticle (firefox.browser_ext_tabs_onUpdated_filter.TabsOnUpdatedFilterTest.test_06_filter_isArticle): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: []",
    "passing": [
     "test_01_filter_url",
     "test_02_filter_url_activeTab",
     "test_03_filter_tabId",
     "test_04_filter_windowId",
     "test_05_filter_cookieStoreId",
-    "test_06_filter_isArticle",
     "test_07_filter_property"
    ]
   },
@@ -1271,11 +1282,9 @@
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_readerMode.js": {
    "port": "firefox/browser_ext_tabs_readerMode.py",
-   "passed": true,
-   "error": null,
-   "passing": [
-    "test_01_reader_mode"
-   ]
+   "passed": false,
+   "error": "FAIL: test_01_reader_mode (firefox.browser_ext_tabs_readerMode.TabsReaderModeTest.test_01_reader_mode): AssertionError: timed out after 30s waiting for the message 'isArticle'; the add-ons logged: []",
+   "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_saveAsPDF.js": {
    "port": "firefox/browser_ext_tabs_saveAsPDF.py",
@@ -1325,9 +1334,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_webNavigation_frameId0.js": {
    "port": "firefox/browser_ext_webNavigation_frameId0.py",
-   "passed": false,
-   "error": "FAIL: test_01_webNavigation_getFrameId_of_existing_main_frame (firefox.browser_ext_webNavigation_frameId0.WebNavigationFrameId0Test.test_01_webNavigation_getFrameId_of_existing_main_frame): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught Synt",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webNavigation_getFrameId_of_existing_main_frame"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_webNavigation_getFrames.js": {
    "port": "firefox/browser_ext_webNavigation_getFrames.py",
@@ -1342,9 +1353,12 @@
   },
   "browser/components/extensions/test/browser/browser_ext_webNavigation_onCreatedNavigationTarget.js": {
    "port": "firefox/browser_ext_webNavigation_onCreatedNavigationTarget.py",
-   "passed": false,
-   "error": "ERROR: test_01_on_created_navigation_target_from_mouse_click (firefox.browser_ext_webNavigation_onCreatedNavigationTarget.WebNavigationOnCreatedNavigationTargetTest.test_01_on_created_navigation_target_from_mouse_click): ConnectionError: websocket closed",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_on_created_navigation_target_from_mouse_click",
+    "test_02_on_created_navigation_target_from_mouse_click_subframe"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_webNavigation_onCreatedNavigationTarget_contextmenu.js": {
    "port": "firefox/browser_ext_webNavigation_onCreatedNavigationTarget_contextmenu.py",
@@ -1365,15 +1379,19 @@
   },
   "browser/components/extensions/test/browser/browser_ext_webNavigation_onCreatedNavigationTarget_subframe_window_open.js": {
    "port": "firefox/browser_ext_webNavigation_onCreatedNavigationTarget_subframe_window_open.py",
-   "passed": false,
-   "error": "ERROR: test_01_window_open_from_subframe (firefox.browser_ext_webNavigation_onCreatedNavigationTarget_subframe_window_open.WebNavigationOnCreatedNavigationTargetSubframeWindowOpenTest.test_01_window_open_from_subframe): ConnectionError: websocket closed",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_window_open_from_subframe",
+    "test_02_window_open_close_from_browserAction_popup"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_webNavigation_onCreatedNavigationTarget_window_open.js": {
    "port": "firefox/browser_ext_webNavigation_onCreatedNavigationTarget_window_open.py",
-   "passed": false,
-   "error": "ERROR: test_01_window_open (firefox.browser_ext_webNavigation_onCreatedNavigationTarget_window_open.WebNavigationOnCreatedNavigationTargetWindowOpenTest.test_01_window_open): ConnectionError: websocket closed",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_window_open",
     "test_02_window_open_close_from_browserAction_popup"
    ]
   },
@@ -1442,10 +1460,12 @@
   },
   "browser/components/extensions/test/browser/browser_ext_windows_create_tabId.js": {
    "port": "firefox/browser_ext_windows_create_tabId.py",
-   "passed": false,
-   "error": "ERROR: test_02_testWebNavigationOnWindowCreateTabId (firefox.browser_ext_windows_create_tabId.WindowsCreateTabIdTest.test_02_testWebNavigationOnWindowCreateTabId): ConnectionError: websocket closed",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_testWindowCreate"
+    "test_01_testWindowCreate",
+    "test_02_testWebNavigationOnWindowCreateTabId",
+    "test_03_testGetLastFocusedDoesNotLeakDuringTabAdoption"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_windows_events.js": {
@@ -1459,7 +1479,7 @@
   "browser/components/extensions/test/browser/browser_ext_windows_incognito.js": {
    "port": "firefox/browser_ext_windows_incognito.py",
    "passed": false,
-   "error": "FAIL: test_01_test_window_incognito (firefox.browser_ext_windows_incognito.WindowsIncognitoTest.test_01_test_window_incognito): AssertionError: timed out after 30s waiting for the message 'data'; the add-ons logged: ['\"Uncaught SyntaxError: missing ) after argument list\", source: chrome-extension://",
+   "error": "FAIL: test_01_test_window_incognito (firefox.browser_ext_windows_incognito.WindowsIncognitoTest.test_01_test_window_incognito): AssertionError: browser.test: Promise resolved, expected rejection '/Invalid window/': should not be able to get incognito top window | Promise resolved, expected rejection",
    "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_windows_onFocusChanged.js": {
@@ -1575,7 +1595,7 @@
   "toolkit/components/extensions/test/browser/browser_ext_background_serviceworker.js": {
    "port": "firefox/browser_ext_background_serviceworker.py",
    "passed": false,
-   "error": "FAIL: test_01_serviceWorker_register (firefox.browser_ext_background_serviceworker.BackgroundServiceWorkerTest.test_01_serviceWorker_register): AssertionError: timed out after 10s waiting for the background's reports; the add-ons logged: []",
+   "error": "FAIL: test_01_serviceWorker_register (firefox.browser_ext_background_serviceworker.BackgroundServiceWorkerTest.test_01_serviceWorker_register): AssertionError: timed out after 15s waiting for the background's test API",
    "passing": [
     "test_03_background_serviceworker_with_no_ext_apis"
    ]
@@ -1824,8 +1844,9 @@
   "toolkit/components/extensions/test/mochitest/test_ext_browserAction_openPopup_windowId.html": {
    "port": "firefox/test_ext_browserAction_openPopup_windowId.py",
    "passed": false,
-   "error": "FAIL: test_01_browserAction_openPopup_window_inactive (firefox.test_ext_browserAction_openPopup_windowId.BrowserActionOpenPopupWindowIdTest.test_01_browserAction_openPopup_window_inactive): AssertionError: browser.test: Promise resolved, expected rejection '\"Cannot show popup for an inactive window,",
+   "error": "FAIL: test_02_browserAction_openPopup_window_minimized (firefox.test_ext_browserAction_openPopup_windowId.BrowserActionOpenPopupWindowIdTest.test_02_browserAction_openPopup_window_minimized): AssertionError: browser.test: Promise resolved, expected rejection '\"Cannot show popup for an inactive windo",
    "passing": [
+    "test_01_browserAction_openPopup_window_inactive",
     "test_03_browserAction_openPopup_invalid_window"
    ]
   },
@@ -1968,15 +1989,18 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_dnr_upgradeScheme.html": {
    "port": "firefox/test_ext_dnr_upgradeScheme.py",
-   "passed": false,
-   "error": "FAIL: test_01_upgradeScheme_with_dnr (firefox.test_ext_dnr_upgradeScheme.DnrUpgradeSchemeTest.test_01_upgradeScheme_with_dnr): AssertionError: '(async () => {\\n            const results = [];\\n            for (const url of [\"http://example.net/tests/toolkit/components/extensions/test/mochitest/file_",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_upgradeScheme_with_dnr"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_notifications.html": {
    "port": "firefox/test_ext_notifications.py",
    "passed": false,
-   "error": "ERROR: test_03_notifications_events_in_event_page (firefox.test_ext_notifications.NotificationsTest.test_03_notifications_events_in_event_page): TypeError: Page.wait_loaded() missing 1 required positional argument: 'what'",
+   "error": "FAIL: test_01_notification (firefox.test_ext_notifications.NotificationsTest.test_01_notification): AssertionError: '02ce865c-b51e-45ae-97e0-f0a906cdc7c0' != '0'",
    "passing": [
+    "test_03_notifications_events_in_event_page",
     "test_04_notification_clear",
     "test_06_notifications_empty_getAll",
     "test_07_notifications_populated_getAll",
@@ -2055,7 +2079,7 @@
   "toolkit/components/extensions/test/mochitest/test_ext_scripting_documentId.html": {
    "port": "firefox/test_ext_scripting_documentId.py",
    "passed": false,
-   "error": "FAIL: test_01_executeScript_documentId_top_and_iframe (firefox.test_ext_scripting_documentId.ScriptingDocumentIdTest.test_01_executeScript_documentId_top_and_iframe): AssertionError: browser.test: scripting.executeScript with documentId for both frames works - Expected: [{\"frameId\":8,\"documentId\":\"b",
+   "error": "FAIL: test_01_executeScript_documentId_top_and_iframe (firefox.test_ext_scripting_documentId.ScriptingDocumentIdTest.test_01_executeScript_documentId_top_and_iframe): AssertionError: browser.test: scripting.executeScript with documentId for both frames works - Expected: [{\"frameId\":8,\"documentId\":\"d",
    "passing": [
     "test_02_executeScript_documentId_validation",
     "test_03_insertCSS_removeCSS_documentId"
@@ -2176,18 +2200,13 @@
   "toolkit/components/extensions/test/mochitest/test_ext_tabs_captureTab.html": {
    "port": "firefox/test_ext_tabs_captureTab.py",
    "passed": false,
-   "error": "FAIL: test_04_oop_iframe (firefox.test_ext_tabs_captureTab.TabsCaptureTabTest.test_04_oop_iframe): AssertionError: browser.test: jpeg image color.red is correct at (50, 50) | jpeg image color.green is correct at (50, 50) | jpeg image color.blue is correct at (50, 50) | png image color is correct at ",
+   "error": "FAIL: test_01_capture_edge_to_edge (firefox.test_ext_tabs_captureTab.TabsCaptureTabTest.test_01_capture_edge_to_edge): AssertionError: browser.test: Error: Error: The 'activeTab' permission is not in effect because this extension has not been in invoked. :: Error: The 'activeTab' permission is not i",
    "passing": [
-    "test_01_capture_edge_to_edge",
-    "test_02_scrolled_viewport",
-    "test_03_rect_and_scale",
     "test_06_without_all_urls_permission_mv2",
     "test_07_without_all_urls_permission_mv3",
     "test_08_with_all_urls_permission_mv3",
     "test_09_capture_visible_tab_with_active_tab",
     "test_10_capture_visible_tab_with_active_tab_and_not_user_interaction",
-    "test_11_capture_visible_tab_with_active_tab_and_all_urls",
-    "test_12_capture_tab_inactive_tab",
     "test_13_capture_tab_discarded_tab"
    ]
   },
@@ -2284,8 +2303,12 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_background_early_shutdown.js": {
    "port": "firefox/test_ext_background_early_shutdown.py",
    "passed": false,
-   "error": "FAIL: test_01_crash_while_starting_event_page_without_context (firefox.test_ext_background_early_shutdown.BackgroundEarlyShutdownTest.test_01_crash_while_starting_event_page_without_context): AssertionError: timed out after 15s waiting for the crashed background to go",
-   "passing": []
+   "error": "FAIL: test_01_crash_while_starting_event_page_without_context (firefox.test_ext_background_early_shutdown.BackgroundEarlyShutdownTest.test_01_crash_while_starting_event_page_without_context): AssertionError: browser.test: Background startup should have been interrupted | Expected exactly one request",
+   "passing": [
+    "test_03_crash_after_event_page_startup",
+    "test_04_crash_and_wakeup_via_persistent_listeners",
+    "test_05_background_restarted_after_crash"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_empty.js": {
    "port": "firefox/test_ext_background_empty.py",
@@ -2534,7 +2557,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://fimnogemanonmckcdhlkefoeiojlnagg/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
+   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://jkaoedghccckpegioppplmnnohnindhf/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
    "passing": [
     "test_01_setup",
     "test_04_cookies_background",
@@ -2680,7 +2703,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_private_browsing.js": {
    "port": "firefox/test_ext_dnr_private_browsing.py",
    "passed": false,
-   "error": "FAIL: test_03_testMatchOutcome_unaffected_by_privateBrowsing (firefox.test_ext_dnr_private_browsing.DnrPrivateBrowsingTest.test_03_testMatchOutcome_unaffected_by_privateBrowsing): AssertionError: timed out after 15s waiting for chrome-extension://fhidaonhaocihphgpfgjihpblmhfopcl/page.html to load",
+   "error": "FAIL: test_03_testMatchOutcome_unaffected_by_privateBrowsing (firefox.test_ext_dnr_private_browsing.DnrPrivateBrowsingTest.test_03_testMatchOutcome_unaffected_by_privateBrowsing): AssertionError: timed out after 15s waiting for chrome-extension://kpdaopimmlkbdcjfjllnbfojdiagicap/page.html to load",
    "passing": [
     "test_01_private_browsing_not_allowed_by_default",
     "test_02_private_browsing_allowed"
@@ -2751,7 +2774,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_update_static_rules.js": {
    "port": "firefox/test_ext_dnr_update_static_rules.py",
    "passed": false,
-   "error": "FAIL: test_01_update_individual_static_rules (firefox.test_ext_dnr_update_static_rules.DnrUpdateStaticRulesTest.test_01_update_individual_static_rules): AssertionError: browser.test: Got the expected count value from dnr.getAvailableStaticRuleCount API method - Expected: 29998, Actual: 329998 | Got ",
+   "error": "FAIL: test_01_update_individual_static_rules (firefox.test_ext_dnr_update_static_rules.DnrUpdateStaticRulesTest.test_01_update_individual_static_rules): AssertionError: browser.test: Got the expected enabled ruleset ids from dnr.getEnabledRulesets API method - Expected: ['ruleset2'], Actual: [] | Go",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_urlFilter.js": {
@@ -2878,8 +2901,9 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_eventpage_idle.js": {
    "port": "firefox/test_ext_eventpage_idle.py",
    "passed": false,
-   "error": "FAIL: test_01_eventpage_idle (firefox.test_ext_eventpage_idle.EventPageIdleTest.test_01_eventpage_idle): AssertionError: '[\"allowPopupsForUserEvents\"]' != '[]'",
+   "error": "FAIL: test_12_eventpage_idle_reset_on_async_listener_unresolved (firefox.test_ext_eventpage_idle.EventPageIdleTest.test_12_eventpage_idle_reset_on_async_listener_unresolved): AssertionError: timed out after 30s waiting for the message 'allowPopupsForUserEvents:awaiting'; the add-ons logged: []",
    "passing": [
+    "test_01_eventpage_idle",
     "test_02_eventpage_runtime_parentApiCall_resets_timeout",
     "test_03_extension_page_reset_idle",
     "test_04_persistent_background_reset_idle",
@@ -2890,6 +2914,8 @@
     "test_09_wakeupBackground_after_extension_hasShutdown",
     "test_10_mv2_suspend_shutdown_race",
     "test_11_mv3_suspend_shutdown_race",
+    "test_13_pending_async_listeners_promises_rejected_on_shutdown",
+    "test_14_eventpage_idle_reset_once_on_pending_async_listeners",
     "test_15_reset_idle_while_stopped_is_ignored"
    ]
   },
@@ -3350,9 +3376,12 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_storage_session_on_crash.js": {
    "port": "firefox/test_ext_storage_session_on_crash.py",
-   "passed": false,
-   "error": "FAIL: test_01_storage_session_after_crash_persistent (firefox.test_ext_storage_session_on_crash.StorageSessionOnCrashTest.test_01_storage_session_after_crash_persistent): AssertionError: timed out after 15s waiting for the crashed background to go",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_storage_session_after_crash_persistent",
+    "test_02_storage_session_after_crash_event_page"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_StreamFilter_disconnect_transitions.js": {
    "port": "firefox/test_ext_webRequest_StreamFilter_disconnect_transitions.py",
@@ -3415,11 +3444,9 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_startup_StreamFilter.js": {
    "port": "firefox/test_ext_webRequest_startup_StreamFilter.py",
-   "passed": true,
-   "error": null,
-   "passing": [
-    "test_01_StreamFilter_at_restart"
-   ]
+   "passed": false,
+   "error": "FAIL: test_01_StreamFilter_at_restart (firefox.test_ext_webRequest_startup_StreamFilter.StartupStreamFilterTest.test_01_StreamFilter_at_restart): AssertionError: browser.test: Stream filter was properly installed for a load during startup - Expected: <!DOCTYPE html>",
+   "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_streaming_upload.js": {
    "port": "firefox/test_ext_webRequest_streaming_upload.py",
@@ -3447,9 +3474,10 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_viewsource_StreamFilter.js": {
    "port": "firefox/test_ext_webRequest_viewsource_StreamFilter.py",
-   "passed": false,
-   "error": "FAIL: test_01_StreamFilter_viewsource (firefox.test_ext_webRequest_viewsource_StreamFilter.ViewSourceStreamFilterTest.test_01_StreamFilter_viewsource): AssertionError: browser.test: expected URL - Expected: http://example.com/dummy, Actual: https://example.com/dummy | Unexpected error: Invalid reque",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_StreamFilter_viewsource",
     "test_02_StreamFilter_viewsource_redirect_target",
     "test_03_StreamFilter_viewsource_cancel"
    ]
