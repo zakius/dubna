@@ -27,11 +27,22 @@ source_set("theme") {
   ]
 
   if (!is_android) {
+    public_deps += [
+      "//services/data_decoder/public/cpp",
+      "//skia",
+    ]
     deps += [
+      "//chrome/browser/ui:browser_window_header",
       "//chrome/browser/ui/browser_window",
+      "//chrome/browser/ui/browser_window_theme_observer",
       "//chrome/browser/ui/color:color_headers",
+      "//components/sessions:session_id",
       "//components/tabs:public",
+      "//content/public/common",
+      "//net",
       "//ui/color",
+      "//ui/gfx/geometry",
+      "//url",
     ]
   }
 }

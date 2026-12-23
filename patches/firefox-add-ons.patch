@@ -3875,6 +3875,25 @@
    int index = 0;
    for (const tabs::TabInterface* tab_interface : *tab_strip) {
      WebContents* tab = tab_interface->GetContents();
+--- a/chrome/browser/themes/BUILD.gn
++++ b/chrome/browser/themes/BUILD.gn
+@@ -111,12 +111,16 @@ source_set("themes") {
+     deps += [ "//chrome/browser/ui/android/night_mode:jni_headers" ]
+   }
+   if (!is_android) {
++    # Firefox add-ons (dubna): theme.update().
++    public += [ "firefox_window_themes.h" ]
++    sources += [ "firefox_window_themes.cc" ]
+     deps += [
+       "//chrome/app/theme:theme_resources",
+       "//chrome/browser/ui/frame",
+       "//chrome/browser/ui/tabs:features",
+       "//chrome/browser/ui/tabs:tab_group",
+       "//components/resources:components_scaled_resources",
++      "//components/sessions:session_id",
+     ]
+   }
+ }
 --- a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
 +++ b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
 @@ -47,6 +47,7 @@
@@ -4332,6 +4351,87 @@
  
    const raw_ptr<BrowserWindowInterface, DanglingUntriaged> browser_;
  
+--- a/chrome/browser/ui/views/frame/browser_frame_view_factory_views.cc
++++ b/chrome/browser/ui/views/frame/browser_frame_view_factory_views.cc
+@@ -17,6 +17,7 @@
+ #endif
+ 
+ #if BUILDFLAG(IS_LINUX)
++#include "chrome/browser/themes/firefox_window_themes.h"
+ #include "chrome/browser/ui/views/frame/browser_frame_view_layout_linux.h"
+ #include "chrome/browser/ui/views/frame/browser_frame_view_layout_linux_native.h"
+ #include "chrome/browser/ui/views/frame/browser_frame_view_linux.h"
+@@ -50,8 +51,12 @@ std::unique_ptr<OpaqueBrowserFrameView> CreateOpaqueBrowserFrameViewLinux(
+       app_controller && (app_controller->AppUsesWindowControlsOverlay() ||
+                          app_controller->AppUsesUnframedMode());
+ 
++  // Firefox add-ons (dubna): theme.update()'s colors replace the system's.
++  const bool has_add_on_theme =
++      FirefoxWindowThemes::Shown(*browser_view->browser());
++
+   if (linux_ui_theme && theme_service_factory->UsingSystemTheme() &&
+-      !app_uses_wco_or_unframed) {
++      !app_uses_wco_or_unframed && !has_add_on_theme) {
+     auto nav_button_provider =
+         linux_ui_theme->CreateNavButtonProvider(ui::FrameType::kBrowser);
+     if (nav_button_provider) {
+--- a/chrome/browser/ui/views/frame/browser_widget.cc
++++ b/chrome/browser/ui/views/frame/browser_widget.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/app_mode/app_mode_utils.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/themes/custom_theme_supplier.h"
++#include "chrome/browser/themes/firefox_window_themes.h"
+ #include "chrome/browser/themes/theme_service.h"
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/ui/browser_init_state.h"
+@@ -374,6 +375,10 @@ const ui::ThemeProvider* BrowserWidget::GetBaseThemeProvider() const {
+                          app_controller->AppUsesWindowControlsOverlay())) {
+     return app_controller->GetThemeProvider();
+   }
++  // Firefox add-ons (dubna): theme.update().
++  if (const auto* add_on_theme = FirefoxWindowThemes::Shown(*browser)) {
++    return add_on_theme->provider.get();
++  }
+   return &ThemeService::GetThemeProviderForProfile(browser->GetProfile());
+ }
+ 
+@@ -397,6 +402,10 @@ ui::ColorProviderKey::ThemeInitializerSupplier* BrowserWidget::GetCustomTheme()
+                          app_controller->AppUsesWindowControlsOverlay())) {
+     return app_controller->GetThemeSupplier();
+   }
++  // Firefox add-ons (dubna): theme.update().
++  if (const auto* add_on_theme = FirefoxWindowThemes::Shown(*browser)) {
++    return add_on_theme->supplier.get();
++  }
+   auto* theme_service =
+       ThemeServiceFactory::GetForProfile(browser->GetProfile());
+   return theme_service->UsingDeviceTheme() ? nullptr
+@@ -525,6 +534,11 @@ ui::ColorProviderKey BrowserWidget::GetColorProviderKey() const {
+   key = theme_service->GetColorProviderKey(key, profile);
+   key.custom_theme = GetCustomTheme();
+ 
++  // Firefox add-ons (dubna): theme.update()'s color_scheme.
++  if (const auto color_mode = FirefoxWindowThemes::ColorMode(*browser)) {
++    key.color_mode = *color_mode;
++  }
++
+   // Re-apply Widget overrides because GetColorProviderKey might have
+   // overwritten them.
+   if (color_mode_override().has_value()) {
+@@ -577,6 +591,12 @@ void BrowserWidget::SelectNativeTheme() {
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): theme.update()'s colors replace the system's.
++  if (FirefoxWindowThemes::Shown(*browser_view_->browser())) {
++    SetNativeTheme(native_theme);
++    return;
++  }
++
+   // Ignore the system theme for web apps with window-controls-overlay as the
+   // display_override so the web contents can blend with the overlay by using
+   // the developer-provided theme color for a better experience. Context:
 --- a/chrome/browser/ui/views/renderer_context_menu/render_view_context_menu_views.cc
 +++ b/chrome/browser/ui/views/renderer_context_menu/render_view_context_menu_views.cc
 @@ -7,6 +7,7 @@
@@ -4466,7 +4566,7 @@
      "tts.json",
 --- a/chrome/common/extensions/api/_api_features.json
 +++ b/chrome/common/extensions/api/_api_features.json
-@@ -198,6 +198,20 @@
+@@ -198,6 +198,28 @@
      "dependencies": ["permission:browsingData"],
      "contexts": ["privileged_extension"]
    },
@@ -4484,10 +4584,18 @@
 +    "extension_types": ["extension"],
 +    "contexts": ["privileged_extension"]
 +  },
++  "theme.reset": {
++    "requires_delegated_availability_check": true,
++    "dependencies": ["permission:theme"]
++  },
++  "theme.update": {
++    "requires_delegated_availability_check": true,
++    "dependencies": ["permission:theme"]
++  },
    "chromeosInfoPrivate": [{
      "dependencies": ["permission:chromeosInfoPrivate"],
      "contexts": ["privileged_extension"]
-@@ -270,6 +284,28 @@
+@@ -270,6 +292,28 @@
      "dependencies": ["manifest:commands"],
      "contexts": ["privileged_extension"]
    },
@@ -4516,7 +4624,7 @@
    "contentSettings": {
      "dependencies": ["permission:contentSettings"],
      "contexts": [
-@@ -279,9 +315,17 @@
+@@ -279,9 +323,17 @@
    "contentSettings.clipboard": {
      "feature_flag": "ApiContentSettingsClipboard"
    },
@@ -4535,7 +4643,7 @@
    },
    "crashReportPrivate": [{
      "dependencies": ["permission:crashReportPrivate"],
-@@ -516,6 +560,13 @@
+@@ -516,6 +568,13 @@
      "channel": "stable",
      "contexts": []
    },
@@ -4549,7 +4657,7 @@
    "fontSettings": {
      "dependencies": ["permission:fontSettings"],
      "contexts": ["privileged_extension"]
-@@ -625,18 +676,37 @@
+@@ -625,18 +684,37 @@
      "dependencies": ["permission:mdns"],
      "contexts": ["privileged_extension"]
    },
@@ -4590,7 +4698,7 @@
    "pageCapture": {
      "dependencies": ["permission:pageCapture"],
      "contexts": ["privileged_extension"]
-@@ -713,10 +783,51 @@
+@@ -713,10 +791,51 @@
      "dependencies": ["permission:search"],
      "contexts": ["privileged_extension"]
    },
@@ -4642,7 +4750,7 @@
    "settingsPrivate": [{
      "dependencies": ["permission:settingsPrivate"],
      "contexts": ["privileged_extension"]
-@@ -793,6 +904,12 @@
+@@ -793,6 +912,12 @@
    "tabs.removeCSS": {
      "max_manifest_version": 2
    },

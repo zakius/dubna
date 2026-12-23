@@ -5,11 +5,14 @@
 #define CHROME_BROWSER_EXTENSIONS_API_THEME_THEME_API_H_
 
 #include <optional>
+#include <string>
 
+#include "base/functional/function_ref.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
 #include "base/values.h"
+#include "build/build_config.h"
 #include "chrome/browser/themes/theme_service.h"
 #include "chrome/browser/themes/theme_service_observer.h"
 #include "extensions/browser/browser_context_keyed_api_factory.h"
@@ -17,15 +20,30 @@
 #include "ui/native_theme/native_theme.h"
 #include "ui/native_theme/native_theme_observer.h"
 
+#if !BUILDFLAG(IS_ANDROID)
+#include "base/memory/scoped_refptr.h"
+#include "chrome/browser/themes/firefox_window_themes.h"
+#include "extensions/browser/extension_registry.h"
+#include "extensions/browser/extension_registry_observer.h"
+#include "services/data_decoder/public/cpp/data_decoder.h"
+#include "third_party/skia/include/core/SkBitmap.h"
+#endif
+
 class Profile;
 
 namespace extensions {
 
-// Firefox add-ons (dubna's webextensions/README.md): Firefox's theme API, read
-// only. Fires theme.onUpdated when the browser's theme changes: the browser's
+class Extension;
+
+// Firefox add-ons (dubna's webextensions/README.md): Firefox's theme API. Keeps
+// the themes that add-ons give the windows (firefox_window_themes.h), and fires
+// theme.onUpdated for them and when the browser's theme changes: the browser's
 // own (ThemeService) or the system's (light or dark, a GTK theme), which the
 // browser follows.
 class ThemeAPI : public BrowserContextKeyedAPI,
+#if !BUILDFLAG(IS_ANDROID)
+                 public ExtensionRegistryObserver,
+#endif
                  public ThemeServiceObserver,
                  public ui::NativeThemeObserver {
  public:
@@ -35,6 +53,17 @@ class ThemeAPI : public BrowserContextKeyedAPI,
   ~ThemeAPI() override;
 
   static BrowserContextKeyedAPIFactory<ThemeAPI>* GetFactoryInstance();
+
+#if !BUILDFLAG(IS_ANDROID)
+  // theme.update() and theme.reset(), for the window with an ID or for all.
+  void Update(const Extension& extension,
+              std::optional<int> window_id,
+              base::DictValue details);
+  void Reset(const std::string& extension_id, std::optional<int> window_id);
+
+  // KeyedService:
+  void Shutdown() override;
+#endif
 
  private:
   friend class BrowserContextKeyedAPIFactory<ThemeAPI>;
@@ -56,6 +85,26 @@ class ThemeAPI : public BrowserContextKeyedAPI,
   void ScheduleOnUpdated();
   void DispatchOnUpdated();
 
+#if !BUILDFLAG(IS_ANDROID)
+  // ExtensionRegistryObserver:
+  void OnExtensionUnloaded(content::BrowserContext* browser_context,
+                           const Extension* extension,
+                           UnloadedExtensionReason reason) override;
+
+  // Runs `change` and repaints the windows that show another theme after it.
+  void ChangeThemes(base::FunctionRef<void(FirefoxWindowThemes&)> change);
+
+  // Shows `supplier` once its frame image is decoded, or without an image that
+  // can't be.
+  void OnFrameImage(base::WeakPtr<FirefoxWindowTheme> theme,
+                    scoped_refptr<FirefoxThemeSupplier> supplier,
+                    const std::string& url,
+                    const SkBitmap& image);
+
+  // onUpdated for an add-on's theme.
+  void DispatchAddOnTheme(base::DictValue theme, std::optional<int> window_id);
+#endif
+
   raw_ptr<Profile> profile_;
   base::ScopedObservation<ThemeService, ThemeServiceObserver> observation_{
       this};
@@ -65,13 +114,21 @@ class ThemeAPI : public BrowserContextKeyedAPI,
   // The theme at the last change, which the last onUpdated gave if anyone
   // listened.
   std::optional<base::DictValue> last_theme_;
+#if !BUILDFLAG(IS_ANDROID)
+  base::ScopedObservation<ExtensionRegistry, ExtensionRegistryObserver>
+      registry_observation_{this};
+  // Decodes frame images outside the browser process. Kept, since some add-ons
+  // give a new image at every tab switch.
+  data_decoder::DataDecoder decoder_;
+  int theme_changes_ = 0;
+#endif
   base::WeakPtrFactory<ThemeAPI> weak_factory_{this};
 };
 
 template <>
 void BrowserContextKeyedAPIFactory<ThemeAPI>::DeclareFactoryDependencies();
 
-// Its histogram value is UNKNOWN, so that the upstreams' additions to that
+// Their histogram value is UNKNOWN, so that the upstreams' additions to that
 // enum can't conflict with it.
 class ThemeGetCurrentFunction : public ExtensionFunction {
  public:
@@ -79,6 +136,24 @@ class ThemeGetCurrentFunction : public ExtensionFunction {
 
  protected:
   ~ThemeGetCurrentFunction() override = default;
+  ResponseAction Run() override;
+};
+
+class ThemeUpdateFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("theme.update", UNKNOWN)
+
+ protected:
+  ~ThemeUpdateFunction() override = default;
+  ResponseAction Run() override;
+};
+
+class ThemeResetFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("theme.reset", UNKNOWN)
+
+ protected:
+  ~ThemeResetFunction() override = default;
   ResponseAction Run() override;
 };
 
