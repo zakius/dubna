@@ -24,6 +24,7 @@ def main_checkout():
     return Path(common).parent
 
 
+# From here to main(), security_watch.py imports most of it.
 WORK = main_checkout() / 'work'
 PAUSE = WORK / 'rounds-paused'
 LOG = WORK / 'nightly.log'

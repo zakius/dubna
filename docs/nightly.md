@@ -58,10 +58,10 @@ The daily chain: space, the upstream checks, updates, then rounds, then release 
 After a round's climb, the router starts the next round only when all of these hold. Check in order.
 
 1. The rounds aren't paused: `work/rounds-paused` doesn't exist. The maintainer pauses them with `tools/rounds.py pause <reason>` to edit something, and the chain then goes on to its release. When paused, report the file's reason.
-2. The round landed: its tasks or its climb ended `landed`, or the climb `stopped security`. Otherwise there is nothing left to do today.
+2. The round landed: its tasks or its climb ended `landed`, or the climb `stopped security` and a `finding` line came after it. Otherwise there is nothing left to do today, or the security run died and every climb would stop again: report which.
 3. At least 3 hours are left until the deadline.
 4. tools/usage_pace.py prints "headroom: yes" first ("headroom: unknown" counts as no). Fable's limit doesn't count: Opus reviews when Fable can't. The week's usage, this thread's included, must be under an even pace (93 points over the 7 days), so the rounds last the whole week and leave room for the maintainer's other work. The projection to the reset counts only the work outside this thread.
-   The 5-hour window alone doesn't end the day. When its line is the only one over its limit (50% or more used, while the week is under its even pace and has the points it needs at the reset), and it resets at least 3 hours before the deadline, wait for the reset, then check 1 to 4 again. Wait in Bash calls of at most 10 minutes, in this turn, and look between them for `work/security-pending`, `work/rounds-paused` and a queued run (t3_thread_read on the router's thread, runLimit 5, limit 1). A security run or another queued run: end the turn, it carries the chain. A pause: check 1 fails.
+   The 5-hour window alone doesn't end the day. When its line is the only one over its limit (50% or more used, while the week is under its even pace and has the points it needs at the reset), and it resets at least 3 hours before the deadline, wait for the reset, then check 1 to 4 again. Wait in Bash calls of at most 10 minutes, in this turn, and look between them for `work/security-pending`, `work/rounds-paused` and a queued run (t3_thread_read on the router's thread, runLimit 5, limit 1). A queued run: end the turn, it carries the chain. The security file alone, with no queued run, is no reason to end. A pause: check 1 fails.
 
 All hold: append `round <N>` (2 for the chain's second round) and start its tasks. Other active T3 threads don't hold up a round, but one that measures performance holds up its builds and tests ("While a thread measures performance"). One fails: append `rounds done <why>`. That is final for the chain, so usage that comes back during the release doesn't open the day again.
 
@@ -74,7 +74,7 @@ Every Chromium release in our milestone carries security fixes, so an upstream r
 The security run waits in the thread's queue like any run, so it never overlaps a stage. It goes before the router that the running stage starts at its end, so the 18:00 run waits for it too. Updates, tasks, the release and the site finish first; a climb stops for it:
 
 - The climb checks for `work/security-pending` before each step, and between waits on a long job: wait at most 10 minutes per call.
-- When the file exists, it stops its running build or test (kill the job's process group), commits what each unfinished step has, and pushes it to its climb-<repo>-<N> branch with a comment on the issue: what is done and what is left. The next climb carries it on (1b). It pushes nothing to main.
+- When the file exists, it stops its running build or test (kill the job's process group), commits what each unfinished step has, and pushes it to its climb-<repo>-<N> branch with a comment on the issue: what is done and what is left. The next climb carries it on (1a). It pushes nothing to main.
 - It ends `end climb stopped security: <summary>` and starts the router as usual.
 
 The security stage builds nothing. It logs what is due, and the router starts the update stages. It has no `start` or `end` line, so of "Starting a stage" only step 1 applies:
@@ -201,11 +201,11 @@ A build costs minutes when it is incremental and one to three hours when it isn'
 
 ## While a thread measures performance
 
-A build or test beside a benchmark skews its numbers. So while another T3 thread works on performance (benchmarks, profiling, timing, memory or size), every stage goes on with its reading, coding and reviews, but starts no build, test, corpus run or release tag (a tag builds on this machine). Any other thread is no reason to wait: browser builds queue on the builds lock, and containers share a memory budget.
+A build or test beside a benchmark skews its numbers. So while another T3 thread works on performance (benchmarks, profiling, timing, memory or size), every stage goes on with its reading, coding and reviews, an update too, but starts no build, test, corpus run or release tag (a tag builds on this machine). Any other thread is no reason to wait: browser builds queue on the builds lock, and containers share a memory budget.
 
-Before each of those jobs, list the active threads (t3_thread_list, allProjects true, statuses running, starting, preparing, queued, waiting). Judge each by its title, and by its latest messages when the title doesn't settle it. A job that already runs when such a thread starts is left to finish.
+Before each of those jobs, list the active threads (t3_thread_list, allProjects true, statuses running, starting, preparing, queued, waiting). Judge each by its title, and by its latest messages when the title doesn't settle it. A thread that waits for an answer from the user (`waitingForInput`) measures nothing, so it doesn't count. A job that already runs when such a thread starts is left to finish.
 
-First write all the code of the batch, and give the reviewer what can be reviewed without a build. Then wait in Bash calls of at most 10 minutes, in this turn, and list the threads again after each. A climb also looks for `work/security-pending`, as always. When the threads are done, build and test as usual: nothing reaches main untested because of the wait. At the deadline, tasks and climb push what is still untested to its branch, with a comment on the issue, and name the threads in the end line. The release waits on past the deadline.
+First write all the code of the batch, and give the reviewer what can be reviewed without a build. With usage headroom, then go on coding: tasks takes another batch onto the same branch, and the climb takes the next steps, each on its climb-<repo>-<N> branch. List the threads again after each issue or step. When no clear work is left, wait as "Long jobs" says, and list them after each call. A climb also looks for `work/security-pending`, as always. When the threads are done, build and test as usual: nothing reaches main untested because of the wait. At the deadline, tasks and climb push what is still untested to its branch, with a comment on each issue that names the branch, and name the threads in the end line. The next run carries it on. The release waits on past the deadline.
 
 ## Long jobs
 
@@ -216,6 +216,8 @@ setsid nohup sh -c '<commands>; echo "EXIT $?"' > LOG 2>&1 < /dev/null &
 ```
 
 Logs go in the main checkout's work/. Wait for the EXIT line, or on the job's PID, with a time limit (12 hours per build).
+
+Wait in this turn, in Bash calls of at most 10 minutes (`timeout 590 …`), for a release run on GitHub too. Never end the turn while a job or run of yours goes on, and don't use a background wait: the next queued run starts when your turn ends, takes the stage for dead, and starts another one beside it. This overrides the global rule that a top-level session waits in the background.
 
 Before calling a build or test failure real, read uptime. At a load above 8, it counts only if a rerun at low load also fails.
 
@@ -241,7 +243,7 @@ Commit messages follow the repo's own: the version, the policy rule that let it 
 
 ## Candidate builds
 
-When the daily report says `waiting:`, the upstream ahead may already have the exact Chromium version the release will use. At the end of the daily `tasks` stage, when the batch is empty, no `finding release` is open (a warm-up must not hold the day's release back) and a climb can run, check the `finding info:` line for the leading product's next-milestone tag. Prepare that tag before returning to the router. Only do this with spare usage headroom, idle build capacity, at least 20% space free, no other active work and no pending security run. Skip a tag already warmed. If a release or security update needs the machine, stop the candidate job as for a climb. This is speculative work and never satisfies a release gate.
+When the daily report says `waiting:`, the upstream ahead may already have the exact Chromium version the release will use. At the end of the chain's first `tasks` stage, when the batch is empty, no `finding release` is open (a warm-up must not hold the day's release back) and a climb can run, check the `finding info:` line for the leading product's next-milestone tag. Prepare that tag before returning to the router. Only do this with spare usage headroom, idle build capacity, at least 20% space free, no other active work and no pending security run. Skip a tag already warmed. If a release or security update needs the machine, stop the candidate job as for a climb. This is speculative work and never satisfies a release gate.
 
 For this optional work, use a standing `.worktrees/<product>-candidate` from origin/main with its **own** work directory. Follow the ordinary upstream pin and patch checks including the next-milestone issues. Save proposed fixes as a diff in the candidate work directory for the update, without leaving unpushed commits that would block the tasks stage. Never publish, tag, change main or move the shared milestone in this stage. Never warm Windows ("Builds to skip"). Do not warm raw Chromium betas or unreviewed pull requests.
 
