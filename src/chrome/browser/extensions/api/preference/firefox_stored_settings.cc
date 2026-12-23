@@ -52,6 +52,7 @@ void RegisterFirefoxStoredSettings(PrefRegistrySimple* registry) {
   registry->RegisterStringPref(PrefName(kColorManagementMode),
                                kColorManagementModes[0]);
   registry->RegisterStringPref(PrefName(kColorScheme), kColorSchemes[0]);
+  registry->RegisterStringPref(kFirefoxCookieBehavior, std::string());
 }
 
 std::string FirefoxStoredSettingPref(std::string_view name) {

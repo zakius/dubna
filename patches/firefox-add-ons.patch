@@ -1536,7 +1536,7 @@
    return RespondNow(WithArguments(std::move(result)));
 --- a/chrome/browser/extensions/api/preference/BUILD.gn
 +++ b/chrome/browser/extensions/api/preference/BUILD.gn
-@@ -10,12 +10,19 @@ assert(enable_extensions_core,
+@@ -10,12 +10,21 @@ assert(enable_extensions_core,
  
  source_set("preference") {
    sources = [
@@ -1544,6 +1544,8 @@
 +    "firefox_browser_setting_events.h",
 +    "firefox_browser_settings.cc",
 +    "firefox_browser_settings.h",
++    "firefox_cookie_config.cc",
++    "firefox_cookie_config.h",
 +    "firefox_setting_scope.cc",
 +    "firefox_setting_scope.h",
      "preference_api.cc",
@@ -1582,7 +1584,7 @@
  #include "chrome/browser/extensions/extension_service.h"
  #include "chrome/browser/extensions/pref_mapping.h"
  #include "chrome/browser/extensions/preference/preference_helpers.h"
-@@ -41,6 +45,7 @@
+@@ -41,9 +45,11 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension_id.h"
@@ -1590,7 +1592,11 @@
  #include "extensions/common/permissions/api_permission.h"
  #include "extensions/common/permissions/permissions_data.h"
  #include "media/media_buildflags.h"
-@@ -77,7 +82,8 @@ bool StringToScope(const std::string& s, ChromeSettingScope& scope) {
++#include "third_party/blink/public/mojom/devtools/console_message.mojom.h"
+ #include "third_party/blink/public/mojom/devtools/inspector_issue.mojom.h"
+ 
+ using extensions::mojom::APIPermissionID;
+@@ -77,7 +83,8 @@ bool StringToScope(const std::string& s, ChromeSettingScope& scope) {
  }  // namespace
  
  PreferenceEventRouter::PreferenceEventRouter(Profile* profile)
@@ -1600,11 +1606,11 @@
    registrar_.Init(profile_->GetPrefs());
    for (const auto& pref : PrefMapping::GetMappings()) {
      registrar_.Add(
-@@ -191,6 +197,11 @@ PreferenceAPI::PreferenceAPI(content::BrowserContext* context)
+@@ -191,6 +198,11 @@ PreferenceAPI::PreferenceAPI(content::BrowserContext* context)
      CHECK(rv, base::NotFatalUntil::M161);
      EventRouter::Get(profile_)->RegisterObserver(this, event_name);
    }
-+  // Firefox add-ons (dubna): browserSettings' onChange.
++  // Firefox add-ons (dubna): browserSettings' and privacy's onChange.
 +  for (const std::string& event_name :
 +       FirefoxBrowserSettingEvents::EventNames()) {
 +    EventRouter::Get(profile_)->RegisterObserver(this, event_name);
@@ -1612,7 +1618,7 @@
    content_settings_store()->AddObserver(this);
  }
  
-@@ -277,11 +288,46 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
+@@ -277,11 +289,46 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
    const std::string& pref_key = args()[0].GetString();
    const base::Value& details = args()[1];
  
@@ -1659,7 +1665,7 @@
    // Check incognito access.
    if (incognito) {
      // Extensions are only allowed to modify incognito preferences if they are
-@@ -318,6 +364,9 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
+@@ -318,6 +365,9 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
    std::string level_of_control =
        extensions::preference_helpers::GetLevelOfControl(
            profile, extension_id(), browser_pref, incognito);
@@ -1669,7 +1675,7 @@
  
    base::DictValue result;
    ProduceGetResult(&result, pref->GetValue(), level_of_control, browser_pref,
-@@ -334,6 +383,9 @@ void GetPreferenceFunction::ProduceGetResult(
+@@ -334,6 +384,9 @@ void GetPreferenceFunction::ProduceGetResult(
      bool incognito) {
    PrefTransformerInterface* transformer =
        PrefMapping::GetInstance()->FindTransformerForBrowserPref(browser_pref);
@@ -1679,7 +1685,7 @@
    std::optional<base::Value> transformed_value =
        transformer->BrowserToExtensionPref(*pref_value, incognito);
    if (!transformed_value) {
-@@ -367,6 +419,25 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -367,6 +420,30 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    const base::Value* value = details.Find(kValue);
    EXTENSION_FUNCTION_VALIDATE(value);
  
@@ -1689,11 +1695,16 @@
 +    return RespondNow(Error(std::move(*error)));
 +  }
 +
-+  // Firefox add-ons (dubna): browserSettings (firefox_browser_settings.h).
++  // Firefox add-ons (dubna): browserSettings and Firefox's privacy settings
++  // (firefox_browser_settings.h).
 +  if (IsFirefoxBrowserSetting(pref_key)) {
 +    if (!extension()->permissions_data()->HasAPIPermission(
 +            FirefoxSettingPermission(pref_key))) {
 +      return RespondNow(Error(kPermissionErrorMessage, pref_key));
++    }
++    if (std::optional<std::string> warning =
++            FirefoxBrowserSettingWarning(pref_key, *value)) {
++      WriteToConsole(blink::mojom::ConsoleMessageLevel::kError, *warning);
 +    }
 +    const base::expected<bool, std::string> result = SetFirefoxBrowserSetting(
 +        *Profile::FromBrowserContext(browser_context()), extension_id(),
@@ -1705,7 +1716,7 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
-@@ -425,6 +496,14 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -425,6 +502,14 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    PrefTransformerInterface* transformer =
        PrefMapping::GetInstance()->FindTransformerForBrowserPref(browser_pref);
    CHECK(transformer);
@@ -1720,7 +1731,7 @@
    if (!transformer->IsExtensionModifiable(profile)) {
      return RespondNow(Error(kNotControllableErrorMessage, pref_key));
    }
-@@ -463,6 +542,12 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -463,6 +548,12 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    prefs_helper->SetExtensionControlledPref(extension_id(), browser_pref, scope,
                                             browser_pref_value->Clone());
  
@@ -1733,7 +1744,7 @@
    return RespondNow(NoArguments());
  }
  
-@@ -476,6 +561,25 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
+@@ -476,6 +567,26 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
    std::string pref_key = args()[0].GetString();
    const base::DictValue& details = args()[1].GetDict();
  
@@ -1743,7 +1754,8 @@
 +    return RespondNow(Error(std::move(*error)));
 +  }
 +
-+  // Firefox add-ons (dubna): browserSettings (firefox_browser_settings.h).
++  // Firefox add-ons (dubna): browserSettings and Firefox's privacy settings
++  // (firefox_browser_settings.h).
 +  if (IsFirefoxBrowserSetting(pref_key)) {
 +    if (!extension()->permissions_data()->HasAPIPermission(
 +            FirefoxSettingPermission(pref_key))) {
@@ -1759,7 +1771,7 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
-@@ -506,6 +610,21 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
+@@ -506,6 +617,21 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
  
    auto* prefs_helper = ExtensionPrefsHelper::Get(browser_context());
  
@@ -1787,7 +1799,7 @@
  
  namespace extensions {
  
-+// Firefox add-ons (dubna): browserSettings' onChange.
++// Firefox add-ons (dubna): browserSettings' and privacy's onChange.
 +class FirefoxBrowserSettingEvents;
 +
  class PreferenceEventRouter : public ProfileObserver {
@@ -5894,7 +5906,7 @@
          "description": "The IP handling policy of WebRTC."
        },
        {
-@@ -57,6 +64,14 @@
+@@ -57,6 +64,35 @@
              "$ref": "types.ChromeSetting",
              "value": ["webRTCIPHandlingPolicy", {"$ref":"IPHandlingPolicy"}],
              "description": "Allow users to specify the media performance/privacy tradeoffs which impacts how WebRTC traffic will be routed and how much local address information is exposed. This preference's value is of type IPHandlingPolicy, defaulting to <code>default</code>."
@@ -5906,9 +5918,64 @@
 +            "$ref": "types.ChromeSetting",
 +            "value": ["privacy.network.peerConnectionEnabled", {"type":"boolean"}],
 +            "description": "Firefox's: whether WebRTC's RTCPeerConnection is on. Read-only: always <code>true</code>."
++          },
++          // Firefox add-ons (dubna): Firefox's settings, read-only as in
++          // Firefox, which keeps tlsVersionRestriction for its own add-ons:
++          // every call of it rejects (firefox_browser_settings.h).
++          "globalPrivacyControl": {
++            "firefox_only": true,
++            "$ref": "types.ChromeSetting",
++            "value": ["privacy.network.globalPrivacyControl", {"type":"any"}],
++            "description": "Firefox's: whether sites are sent the Global Privacy Control signal. Read-only."
++          },
++          "httpsOnlyMode": {
++            "firefox_only": true,
++            "$ref": "types.ChromeSetting",
++            "value": ["privacy.network.httpsOnlyMode", {"type":"any"}],
++            "description": "Firefox's: where the browser warns before a page without HTTPS: <code>always</code>, <code>private_browsing</code> or <code>never</code>. Read-only."
++          },
++          "tlsVersionRestriction": {
++            "firefox_only": true,
++            "$ref": "types.ChromeSetting",
++            "value": ["privacy.network.tlsVersionRestriction", {"type":"any"}],
++            "description": "Firefox's: the TLS versions, for privileged add-ons only. Every call rejects."
            }
          }
        },
+@@ -119,6 +155,33 @@
+         "value": {},
+         "description": "Settings that determine what information Chrome makes available to websites.",
+         "properties": {
++          // Firefox add-ons (dubna): Firefox's settings. cookieConfig changes
++          // the cookie settings (firefox_cookie_config.h); the others are
++          // read-only (firefox_browser_settings.h).
++          "cookieConfig": {
++            "firefox_only": true,
++            "$ref": "types.ChromeSetting",
++            "value": ["privacy.websites.cookieConfig", {"type":"any"}],
++            "description": "Firefox's: which cookies sites may keep, as an object with a <code>behavior</code>."
++          },
++          "firstPartyIsolate": {
++            "firefox_only": true,
++            "$ref": "types.ChromeSetting",
++            "value": ["privacy.websites.firstPartyIsolate", {"type":"any"}],
++            "description": "Firefox's: whether all data is kept apart for each site in the address bar. Read-only: always <code>false</code>."
++          },
++          "resistFingerprinting": {
++            "firefox_only": true,
++            "$ref": "types.ChromeSetting",
++            "value": ["privacy.websites.resistFingerprinting", {"type":"any"}],
++            "description": "Firefox's: whether Firefox's protection against fingerprinting is on. Read-only: always <code>false</code>."
++          },
++          "trackingProtectionMode": {
++            "firefox_only": true,
++            "$ref": "types.ChromeSetting",
++            "value": ["privacy.websites.trackingProtectionMode", {"type":"any"}],
++            "description": "Firefox's: where the browser itself blocks trackers. Read-only: always <code>never</code>."
++          },
+           "thirdPartyCookiesAllowed": {
+             "$ref": "types.ChromeSetting",
+             "value": ["thirdPartyCookiesAllowed", {"type": "boolean"}],
 --- a/chrome/common/extensions/api/search.idl
 +++ b/chrome/common/extensions/api/search.idl
 @@ -3,6 +3,8 @@

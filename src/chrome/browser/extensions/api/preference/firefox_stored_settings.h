@@ -22,7 +22,17 @@ namespace extensions {
 // that checks set()'s result or the value works on, where one told "no" shows
 // its user an error. Each setting has a pref that add-ons control, whose
 // default is what Chromium does.
+//
+// Of Firefox's privacy settings only a part of cookieConfig is stored. An
+// add-on that stores resistFingerprinting would tell its user of a protection
+// that this browser doesn't give, so the ones without an equal are read-only
+// (firefox_browser_settings.h).
 void RegisterFirefoxStoredSettings(PrefRegistrySimple* registry);
+
+// The add-on's cookieConfig behavior where this browser's cookie settings are
+// stricter than it (firefox_cookie_config.h); empty for the others.
+inline constexpr char kFirefoxCookieBehavior[] =
+    "firefox_add_ons.privacy.cookie_behavior";
 
 // The pref of the setting, by its name without "browserSettings."; empty for a
 // setting that isn't one of these.

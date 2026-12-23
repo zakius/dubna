@@ -4,6 +4,7 @@
 #ifndef CHROME_BROWSER_EXTENSIONS_API_PREFERENCE_FIREFOX_BROWSER_SETTINGS_H_
 #define CHROME_BROWSER_EXTENSIONS_API_PREFERENCE_FIREFOX_BROWSER_SETTINGS_H_
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,13 +27,19 @@ namespace extensions {
 // Chromium's extensions control theirs, until its clear() or its removal. A
 // setting without an equal here is only stored (firefox_stored_settings.h), and
 // homepageOverride, newTabPageOverride and ftpProtocolEnabled are read-only, as
-// in Firefox. Firefox's privacy.network.peerConnectionEnabled (privacy.json)
-// goes the same way, read-only, and is always true. On desktop,
-// contextMenuShowEvent isn't one of them: PrefMapping has it
-// (firefox_context_menu_show_event.h).
+// in Firefox. On desktop, contextMenuShowEvent isn't one of them: PrefMapping
+// has it (firefox_context_menu_show_event.h).
+//
+// Firefox's privacy settings that Chromium's privacy lacks (privacy.json) go
+// the same way, with keys that start "privacy.". An add-on sets cookieConfig
+// (firefox_cookie_config.h). The others are read-only: globalPrivacyControl and
+// httpsOnlyMode as in Firefox, and firstPartyIsolate, peerConnectionEnabled,
+// resistFingerprinting and trackingProtectionMode with the value that describes
+// this browser, since an add-on that sets one tells its user of a protection
+// that wouldn't be there.
 bool IsFirefoxBrowserSetting(std::string_view key);
 
-// The permission that the setting needs: privacy for the privacy setting,
+// The permission that the setting needs: privacy for the privacy settings,
 // browserSettings for the others.
 mojom::APIPermissionID FirefoxSettingPermission(std::string_view key);
 
@@ -56,11 +63,17 @@ base::expected<bool, std::string> ClearFirefoxBrowserSetting(
     const ExtensionId& extension_id,
     std::string_view key);
 
-// The prefs that an add-on's set() of the setting changes, by its name without
-// "browserSettings.", the one that tells who controls it first. Empty for a
-// read-only setting, and where the browser has no such pref.
+// Firefox's message in the add-on's console for a value that set() takes but
+// that has a part without effect; none for the others.
+std::optional<std::string> FirefoxBrowserSettingWarning(
+    std::string_view key,
+    const base::Value& value);
+
+// The prefs that an add-on's set() of the setting changes, the one that tells
+// who controls it first. Empty for a read-only setting, and where the browser
+// has no such pref.
 std::vector<std::string> FirefoxBrowserSettingPrefs(const PrefService& prefs,
-                                                    std::string_view name);
+                                                    std::string_view key);
 
 // Whether the add-on controls the pref, which set() and clear() resolve in
 // Firefox: another add-on's or a policy's value may win over its own.

@@ -11,6 +11,7 @@
 #include "build/build_config.h"
 #include "chrome/browser/accessibility/page_colors_controller.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+#include "chrome/browser/extensions/api/preference/firefox_cookie_config.h"
 #include "chrome/browser/extensions/api/preference/firefox_setting_error.h"
 #include "chrome/browser/extensions/api/preference/firefox_stored_settings.h"
 #include "chrome/browser/extensions/extension_url_overrides.h"
@@ -31,14 +32,14 @@ namespace extensions {
 namespace {
 
 constexpr std::string_view kPrefix = "browserSettings.";
+constexpr std::string_view kPrivacyPrefix = "privacy.";
 #if !BUILDFLAG(IS_ANDROID)
 // On desktop, Chromium's preference functions handle it, through PrefMapping
 // (firefox_context_menu_show_event.h).
 constexpr std::string_view kContextMenuShowEvent =
     "browserSettings.contextMenuShowEvent";
 #endif
-constexpr std::string_view kPeerConnectionEnabled =
-    "privacy.network.peerConnectionEnabled";
+constexpr std::string_view kCookieConfig = "websites.cookieConfig";
 
 // oganesson's tab behavior prefs (its docs/tab-behavior.md), its equals of
 // Firefox's browser.tabs.insertAfterCurrent and insertRelatedAfterCurrent.
@@ -117,8 +118,18 @@ bool VerticalTabs(const PrefService& prefs) {
   return layout && layout->GetValue()->GetIfInt() == kVerticalLayout;
 }
 
-// The value of the setting, by its name without kPrefix; none for a name that
-// isn't a setting.
+// Firefox's httpsOnlyMode in Chromium's "Always use secure connections", which
+// warns before a page without HTTPS: everywhere, or in private windows alone.
+std::string HttpsOnlyMode(const PrefService& prefs) {
+  if (prefs.GetBoolean(prefs::kHttpsOnlyModeEnabled)) {
+    return "always";
+  }
+  return prefs.GetBoolean(prefs::kHttpsFirstModeIncognito) ? "private_browsing"
+                                                           : "never";
+}
+
+// The value of the setting, by its name without its prefix; none for a name
+// that isn't a setting.
 std::optional<base::Value> CurrentValue(Profile& profile,
                                         std::string_view name) {
   const PrefService& prefs = *profile.GetPrefs();
@@ -174,6 +185,30 @@ std::optional<base::Value> CurrentValue(Profile& profile,
   if (name == "ftpProtocolEnabled") {
     return base::Value(false);
   }
+  if (name == kCookieConfig) {
+    return base::Value(FirefoxCookieConfig(profile));
+  }
+  if (name == "network.globalPrivacyControl") {
+    return base::Value(prefs.GetBoolean(prefs::kHeliumGlobalPrivacyControl));
+  }
+  if (name == "network.httpsOnlyMode") {
+    return base::Value(HttpsOnlyMode(prefs));
+  }
+  if (name == "network.peerConnectionEnabled") {
+    // WebRTC is on: turning it off is a later step.
+    return base::Value(true);
+  }
+  if (name == "websites.firstPartyIsolate" ||
+      name == "websites.resistFingerprinting") {
+    // Chromium keeps a site's storage and network state apart for each top
+    // site, but not all that Firefox's setting does, such as cookies, and
+    // Helium's noise against fingerprinting isn't Firefox's protection either.
+    return base::Value(false);
+  }
+  if (name == "websites.trackingProtectionMode") {
+    // Only add-ons, such as the bundled uBlock Origin, block trackers.
+    return base::Value("never");
+  }
   return std::nullopt;
 }
 
@@ -204,6 +239,12 @@ std::vector<base::Value> PrefValues(const PrefService& prefs,
       const int horizontal =
           user_layout == kVerticalLayout ? kClassicLayout : user_layout;
       values.emplace_back(value.GetBool() ? kVerticalLayout : horizontal);
+    }
+    return values;
+  }
+  if (name == kCookieConfig) {
+    if (value.is_dict()) {
+      values = FirefoxCookieConfigPrefValues(prefs, value.GetDict());
     }
     return values;
   }
@@ -256,14 +297,18 @@ std::vector<base::Value> PrefValues(const PrefService& prefs,
   return values;
 }
 
-// The setting's name, its key without kPrefix; empty for the privacy setting.
+// The setting's name, its key without its prefix.
 std::string_view SettingName(std::string_view key) {
-  return key.starts_with(kPrefix) ? key.substr(kPrefix.size())
-                                  : std::string_view();
+  return key.substr(key.starts_with(kPrefix) ? kPrefix.size()
+                                             : kPrivacyPrefix.size());
 }
 
-// Firefox's error for a setting that Firefox for Android hasn't.
-std::optional<std::string> PlatformError(std::string_view name) {
+// Firefox's error for every call of a setting that it keeps for its own
+// add-ons, or that Firefox for Android hasn't.
+std::optional<std::string> AccessError(std::string_view name) {
+  if (name == "network.tlsVersionRestriction") {
+    return "tlsVersionRestriction can be set by privileged extensions only.";
+  }
 #if BUILDFLAG(IS_ANDROID)
   if (name == "closeTabsByDoubleClick") {
     return "android is not a supported platform for the closeTabsByDoubleClick "
@@ -284,11 +329,11 @@ bool IsFirefoxBrowserSetting(std::string_view key) {
     return false;
   }
 #endif
-  return key.starts_with(kPrefix) || key == kPeerConnectionEnabled;
+  return key.starts_with(kPrefix) || key.starts_with(kPrivacyPrefix);
 }
 
 mojom::APIPermissionID FirefoxSettingPermission(std::string_view key) {
-  if (key == kPeerConnectionEnabled) {
+  if (key.starts_with(kPrivacyPrefix)) {
     return mojom::APIPermissionID::kPrivacy;
   }
   return mojom::APIPermissionID::kBrowserSettings;
@@ -299,21 +344,15 @@ base::expected<base::DictValue, std::string> GetFirefoxBrowserSetting(
     const ExtensionId& extension_id,
     std::string_view key) {
   const std::string_view name = SettingName(key);
-  if (std::optional<std::string> error = PlatformError(name)) {
+  if (std::optional<std::string> error = AccessError(name)) {
     return base::unexpected(std::move(*error));
   }
-  std::optional<base::Value> value;
-  if (key == kPeerConnectionEnabled) {
-    // WebRTC is on: turning it off is a later step.
-    value = base::Value(true);
-  } else {
-    value = CurrentValue(profile, name);
-  }
+  std::optional<base::Value> value = CurrentValue(profile, name);
   if (!value) {
     return base::unexpected("An unexpected error occurred");
   }
   const std::vector<std::string> prefs =
-      FirefoxBrowserSettingPrefs(*profile.GetPrefs(), name);
+      FirefoxBrowserSettingPrefs(*profile.GetPrefs(), key);
   std::string level = "not_controllable";
   if (!prefs.empty()) {
     level = preference_helpers::GetLevelOfControl(
@@ -330,11 +369,11 @@ base::expected<bool, std::string> SetFirefoxBrowserSetting(
     std::string_view key,
     const base::Value& value) {
   const std::string_view name = SettingName(key);
-  if (std::optional<std::string> error = PlatformError(name)) {
+  if (std::optional<std::string> error = AccessError(name)) {
     return base::unexpected(std::move(*error));
   }
   const std::vector<std::string> prefs =
-      FirefoxBrowserSettingPrefs(*profile.GetPrefs(), name);
+      FirefoxBrowserSettingPrefs(*profile.GetPrefs(), key);
   if (prefs.empty()) {
     return false;
   }
@@ -357,11 +396,11 @@ base::expected<bool, std::string> ClearFirefoxBrowserSetting(
     const ExtensionId& extension_id,
     std::string_view key) {
   const std::string_view name = SettingName(key);
-  if (std::optional<std::string> error = PlatformError(name)) {
+  if (std::optional<std::string> error = AccessError(name)) {
     return base::unexpected(std::move(*error));
   }
   const std::vector<std::string> prefs =
-      FirefoxBrowserSettingPrefs(*profile.GetPrefs(), name);
+      FirefoxBrowserSettingPrefs(*profile.GetPrefs(), key);
   if (prefs.empty()) {
     return false;
   }
@@ -374,8 +413,20 @@ base::expected<bool, std::string> ClearFirefoxBrowserSetting(
   return controlled;
 }
 
+std::optional<std::string> FirefoxBrowserSettingWarning(
+    std::string_view key,
+    const base::Value& value) {
+  if (SettingName(key) == kCookieConfig && value.is_dict() &&
+      value.GetDict().FindBool("nonPersistentCookies")) {
+    return "'nonPersistentCookies' has been deprecated and it has no effect "
+           "anymore.";
+  }
+  return std::nullopt;
+}
+
 std::vector<std::string> FirefoxBrowserSettingPrefs(const PrefService& prefs,
-                                                    std::string_view name) {
+                                                    std::string_view key) {
+  const std::string_view name = SettingName(key);
   std::vector<std::string> names;
   if (name == "imageAnimationBehavior") {
     names = {prefs::kAnimationPolicy};
@@ -388,6 +439,8 @@ std::vector<std::string> FirefoxBrowserSettingPrefs(const PrefService& prefs,
     names = {kLayout};
   } else if (name == "webNotificationsDisabled") {
     names = {NotificationsPref()};
+  } else if (name == kCookieConfig) {
+    names = FirefoxCookieConfigPrefs();
   } else if (std::string stored = FirefoxStoredSettingPref(name);
              !stored.empty()) {
     names = {std::move(stored)};

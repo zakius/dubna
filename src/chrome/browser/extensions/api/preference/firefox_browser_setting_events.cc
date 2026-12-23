@@ -25,33 +25,34 @@ namespace extensions {
 
 namespace {
 
-constexpr std::string_view kPrefix = "browserSettings.";
-constexpr std::string_view kHomepage = "homepageOverride";
-constexpr std::string_view kNewTabPage = "newTabPageOverride";
+constexpr std::string_view kHomepage = "browserSettings.homepageOverride";
+constexpr std::string_view kNewTabPage = "browserSettings.newTabPageOverride";
 
-// The settings that change: ftpProtocolEnabled doesn't, and PrefMapping has
-// contextMenuShowEvent.
+// The keys of the settings that change: ftpProtocolEnabled doesn't, and
+// PrefMapping has contextMenuShowEvent. Firefox fires no onChange for its
+// read-only privacy settings.
 constexpr std::string_view kSettings[] = {
-    "allowPopupsForUserEvents",
-    "cacheEnabled",
-    "closeTabsByDoubleClick",
-    "colorManagement.mode",
-    "colorManagement.useNativeSRGB",
-    "colorManagement.useWebRenderCompositor",
+    "browserSettings.allowPopupsForUserEvents",
+    "browserSettings.cacheEnabled",
+    "browserSettings.closeTabsByDoubleClick",
+    "browserSettings.colorManagement.mode",
+    "browserSettings.colorManagement.useNativeSRGB",
+    "browserSettings.colorManagement.useWebRenderCompositor",
     kHomepage,
-    "imageAnimationBehavior",
+    "browserSettings.imageAnimationBehavior",
     kNewTabPage,
-    "newTabPosition",
-    "openBookmarksInNewTabs",
-    "openSearchResultsInNewTabs",
-    "openUrlbarResultsInNewTabs",
-    "overrideContentColorScheme",
-    "overrideDocumentColors",
-    "useDocumentFonts",
-    "verticalTabs",
-    "webNotificationsDisabled",
-    "zoomFullPage",
-    "zoomSiteSpecific",
+    "browserSettings.newTabPosition",
+    "browserSettings.openBookmarksInNewTabs",
+    "browserSettings.openSearchResultsInNewTabs",
+    "browserSettings.openUrlbarResultsInNewTabs",
+    "browserSettings.overrideContentColorScheme",
+    "browserSettings.overrideDocumentColors",
+    "browserSettings.useDocumentFonts",
+    "browserSettings.verticalTabs",
+    "browserSettings.webNotificationsDisabled",
+    "browserSettings.zoomFullPage",
+    "browserSettings.zoomSiteSpecific",
+    "privacy.websites.cookieConfig",
 };
 
 std::string EventName(std::string_view key) {
@@ -59,11 +60,11 @@ std::string EventName(std::string_view key) {
 }
 
 // The prefs behind a read-only setting's value; empty for the others.
-std::vector<std::string> ReadOnlyPrefs(std::string_view name) {
-  if (name == kHomepage) {
+std::vector<std::string> ReadOnlyPrefs(std::string_view key) {
+  if (key == kHomepage) {
     return {prefs::kHomePage, prefs::kHomePageIsNewTabPage};
   }
-  if (name == kNewTabPage) {
+  if (key == kNewTabPage) {
     return {ExtensionUrlOverrides::kExtensionURLOverrides};
   }
   return {};
@@ -75,11 +76,11 @@ FirefoxBrowserSettingEvents::FirefoxBrowserSettingEvents(Profile* profile)
     : profile_(profile) {
   const PrefService& prefs = *profile->GetPrefs();
   registrar_.Init(profile->GetPrefs());
-  for (std::string_view name : kSettings) {
-    const std::string key = base::StrCat({kPrefix, name});
-    std::vector<std::string> names = ReadOnlyPrefs(name);
+  for (std::string_view setting_key : kSettings) {
+    const std::string key(setting_key);
+    std::vector<std::string> names = ReadOnlyPrefs(key);
     if (names.empty()) {
-      names = FirefoxBrowserSettingPrefs(prefs, name);
+      names = FirefoxBrowserSettingPrefs(prefs, key);
     } else if (auto setting =
                    GetFirefoxBrowserSetting(*profile, ExtensionId(), key);
                setting.has_value()) {
@@ -98,8 +99,8 @@ FirefoxBrowserSettingEvents::~FirefoxBrowserSettingEvents() = default;
 // static
 std::vector<std::string> FirefoxBrowserSettingEvents::EventNames() {
   std::vector<std::string> names;
-  for (std::string_view name : kSettings) {
-    names.push_back(EventName(base::StrCat({kPrefix, name})));
+  for (std::string_view key : kSettings) {
+    names.push_back(EventName(key));
   }
   return names;
 }
