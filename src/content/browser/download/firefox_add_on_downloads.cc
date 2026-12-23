@@ -18,6 +18,7 @@
 
 #include "base/functional/bind.h"
 #include "base/memory/scoped_refptr.h"
+#include "base/task/bind_post_task.h"
 #include "base/time/time.h"
 #include "base/uuid.h"
 #include "components/download/public/common/download_create_info.h"
@@ -38,8 +39,12 @@ namespace content {
 void DownloadManagerImpl::DownloadUrlInPartition(
     std::unique_ptr<download::DownloadUrlParameters> params) {
   if (params->firefox_add_on()) {
-    GetNextId(base::BindOnce(&DownloadManagerImpl::CreateFirefoxAddOnDownload,
-                             weak_factory_.GetWeakPtr(), std::move(params)));
+    // A download() from before the manager was ready runs while the manager tells
+    // its observers that it is. A new download is told to the same observers, so
+    // it waits for a task of its own.
+    GetNextId(base::BindPostTaskToCurrentDefault(
+        base::BindOnce(&DownloadManagerImpl::CreateFirefoxAddOnDownload,
+                       weak_factory_.GetWeakPtr(), std::move(params))));
     return;
   }
 
