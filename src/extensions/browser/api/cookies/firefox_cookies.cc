@@ -28,6 +28,14 @@ namespace extensions::firefox_cookies {
 namespace {
 
 constexpr char kPartitionKeyKey[] = "partitionKey";
+constexpr char kTopLevelSiteKey[] = "topLevelSite";
+// The site of about: pages: Firefox's name for it (ABOUT_URI_FIRST_PARTY_DOMAIN
+// in OriginAttributes.cpp), and the same under a scheme that Chromium's
+// partitions take. No page has it, as there is no .mozilla domain.
+constexpr char kFirefoxAboutSite[] =
+    "about://about.ef2a7dd5-93bc-417f-a698-142c3116864f.mozilla";
+constexpr char kAboutSite[] =
+    "https://ef2a7dd5-93bc-417f-a698-142c3116864f.mozilla";
 // Firefox's message.
 constexpr char kPartitionKeyError[] =
     "Invalid value for 'partitionKey' attribute";
@@ -90,7 +98,7 @@ void RemoveFound(mojo::Remote<network::mojom::CookieManager> manager,
   removed.partition_key =
       cookies_helpers::CreateCookie(*cookie, removed.store_id).partition_key;
   base::DictValue value = removed.ToValue();
-  AddNullPartitionKey(value);
+  WriteFirefoxPartitionKey(value);
 
   network::mojom::CookieManager* raw_manager = manager.get();
   raw_manager->DeleteCanonicalCookie(
@@ -148,6 +156,9 @@ bool ParsePartitionKey(
     partition_key.reset();
     return true;
   }
+  if (top_level_url.SchemeIs(url::kAboutScheme)) {
+    top_level_url = GURL(kAboutSite);
+  }
   if (!top_level_url.is_valid() || !top_level_url.SchemeIsHTTPOrHTTPS()) {
     error = kPartitionKeyError;
     return false;
@@ -180,7 +191,7 @@ base::Value FindCookieValue(
   }
   base::DictValue value =
       cookies_helpers::CreateCookie(*cookie, store_id).ToValue();
-  AddNullPartitionKey(value);
+  WriteFirefoxPartitionKey(value);
   return base::Value(std::move(value));
 }
 
@@ -189,7 +200,7 @@ base::ListValue GetAllResults(
   base::ListValue values;
   for (const api::cookies::Cookie& cookie : cookies) {
     base::DictValue value = cookie.ToValue();
-    AddNullPartitionKey(value);
+    WriteFirefoxPartitionKey(value);
     values.Append(std::move(value));
   }
   base::ListValue results;
@@ -198,11 +209,11 @@ base::ListValue GetAllResults(
 }
 
 void RemoveFoundCookie(scoped_refptr<const Extension> extension,
-            network::mojom::CookieManager& manager,
-            const GURL& url,
-            const net::CookiePartitionKeyCollection& partition_keys,
-            api::cookies::CookieDetails details,
-            base::OnceCallback<void(base::Value)> respond) {
+                       network::mojom::CookieManager& manager,
+                       const GURL& url,
+                       const net::CookiePartitionKeyCollection& partition_keys,
+                       api::cookies::CookieDetails details,
+                       base::OnceCallback<void(base::Value)> respond) {
   // `manager` may go before the cookies come, when the network service
   // restarts. The callbacks own a connection of their own.
   mojo::Remote<network::mojom::CookieManager> remote;
@@ -220,9 +231,26 @@ GURL SourceUrl(const GURL& url) {
   return url.ReplaceComponents(https);
 }
 
-void AddNullPartitionKey(base::DictValue& dict) {
-  if (!dict.Find(kPartitionKeyKey)) {
+std::unique_ptr<net::CanonicalCookie> Partitioned(
+    const net::CanonicalCookie& cookie,
+    const net::CookiePartitionKey& partition_key) {
+  return net::CanonicalCookie::FromStorage(
+      cookie.Name(), cookie.Value(), cookie.Domain(), cookie.Path(),
+      cookie.CreationDate(), cookie.ExpiryDate(), cookie.LastAccessDate(),
+      cookie.LastUpdateDate(), cookie.SecureAttribute(), cookie.IsHttpOnly(),
+      cookie.SameSite(), cookie.Priority(), partition_key,
+      cookie.SourceScheme(), cookie.SourcePort(), cookie.SourceType(),
+      net::CanonicalCookieFromStorageCallSite::kCookieManager);
+}
+
+void WriteFirefoxPartitionKey(base::DictValue& dict) {
+  base::DictValue* partition_key = dict.FindDict(kPartitionKeyKey);
+  if (!partition_key) {
     dict.Set(kPartitionKeyKey, base::Value());
+    return;
+  }
+  if (*partition_key->FindString(kTopLevelSiteKey) == kAboutSite) {
+    partition_key->Set(kTopLevelSiteKey, kFirefoxAboutSite);
   }
 }
 

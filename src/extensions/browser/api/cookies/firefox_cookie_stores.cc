@@ -215,7 +215,7 @@ Event::WillDispatchCallback ForFirefoxAddOns(
                                 content::StoragePartitionConfig::CreateDefault(
                                     context))
                     : base::StrCat({kFirefoxContainerPrefix, container_id}));
-    firefox_cookies::AddNullPartitionKey(*cookie);
+    firefox_cookies::WriteFirefoxPartitionKey(*cookie);
   }
   if (change.cause == net::CookieChangeCause::OVERWRITE &&
       change.cookie.IsExpired(base::Time::Now())) {

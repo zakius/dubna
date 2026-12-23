@@ -307,6 +307,10 @@
 # permission, and cookies.set() refuses with Firefox's errors: "Permission
 # denied to set cookie" and the cookie service's reason, which Chromium's
 # CookieInclusionStatus gives (firefox_cookie_errors.h).
+# A Firefox add-on's cookies.set() makes a partitioned cookie without Secure,
+# which the cookie store keeps by its source type (firefox_cookies.h,
+# canonical_cookie.cc), and partitionKey has Firefox's key order
+# (firefox_cookie_partition_keys.h).
 # A Firefox add-on's call whose argument its schema refuses throws Firefox's
 # "Type error for parameter <name> (...)" with Firefox's text for the value,
 # such as 'Unexpected property "x"' (firefox_argument_errors.h), and a write
@@ -5324,7 +5328,7 @@
  #include "extensions/common/permissions/permissions_data.h"
  #include "extensions/common/stack_frame.h"
  #include "mojo/public/cpp/bindings/callback_helpers.h"
-@@ -142,6 +146,13 @@
+@@ -142,6 +146,13 @@ CookiesEventRouter::CookiesEventRouter(content::BrowserContext* context)
        browser_context_lifetime_tracker_(
            ExtensionsBrowserClient::Get()->GetBrowserContextLifetimeTracker()) {
    MaybeStartListening();
@@ -5338,7 +5342,7 @@
    if (browser_context_lifetime_tracker_) {
      browser_context_lifetime_tracker_->StartObserving(*browser_context_, *this);
    }
-@@ -154,7 +165,8 @@
+@@ -154,7 +165,8 @@ CookiesEventRouter::~CookiesEventRouter() {
  }
  
  void CookiesEventRouter::OnCookieChange(bool otr,
@@ -5348,7 +5352,7 @@
    DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
    // There is no way to represent non-serializable
    // partition keys in JS so return to prevent a crash.
-@@ -220,9 +232,22 @@
+@@ -220,9 +232,22 @@ void CookiesEventRouter::OnCookieChange(bool otr,
  
    args->data.Append(std::move(dict));
  
@@ -5372,7 +5376,7 @@
  }
  
  void CookiesEventRouter::OnRelatedOffTheRecordBrowserContextCreated(
-@@ -288,7 +313,8 @@
+@@ -288,7 +313,8 @@ void CookiesEventRouter::DispatchEvent(
      events::HistogramValue histogram_value,
      const std::string& event_name,
      scoped_refptr<const EventArgs> event_args,
@@ -5382,7 +5386,7 @@
    EventRouter* router = context ? EventRouter::Get(context) : nullptr;
    if (!router) {
      return;
-@@ -296,6 +322,7 @@
+@@ -296,6 +322,7 @@ void CookiesEventRouter::DispatchEvent(
    auto event = std::make_unique<Event>(histogram_value, event_name,
                                         std::move(event_args), context);
    event->event_url = cookie_domain;
@@ -5390,7 +5394,7 @@
    router->BroadcastEvent(std::move(event));
  }
  
-@@ -308,14 +335,41 @@
+@@ -308,14 +335,41 @@ ExtensionFunction::ResponseAction CookiesGetFunction::Run() {
  
    // Read/validate input parameters.
    std::string error;
@@ -5435,7 +5439,7 @@
      return RespondNow(Error(std::move(error)));
    }
  
-@@ -361,6 +415,13 @@
+@@ -361,6 +415,13 @@ void CookiesGetFunction::GetCookieListCallback(
      const net::CookieAccessResultList& cookie_list,
      const net::CookieAccessResultList& excluded_cookies) {
    DCHECK_CURRENTLY_ON(BrowserThread::UI);
@@ -5449,7 +5453,7 @@
    for (const net::CookieWithAccessResult& cookie_with_access_result :
         cookie_list) {
      if (!cookies_helpers::
-@@ -410,10 +471,35 @@
+@@ -410,10 +471,35 @@ ExtensionFunction::ResponseAction CookiesGetAllFunction::Run() {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -5487,7 +5491,7 @@
      return RespondNow(Error(std::move(error)));
    }
  
-@@ -462,7 +548,11 @@
+@@ -462,7 +548,11 @@ void CookiesGetAllFunction::GetAllCookiesCallback(
          cookie_list, &parsed_args_->details, extension(), &match_vector,
          cookie_partition_key_collection);
  
@@ -5500,7 +5504,7 @@
    } else {
      // TODO(devlin): When can |extension()| be null for this function?
      Respond(NoArguments());
-@@ -478,7 +568,11 @@
+@@ -478,7 +568,11 @@ void CookiesGetAllFunction::GetCookieListCallback(
      cookies_helpers::AppendMatchingCookiesFromCookieAccessResultListToVector(
          cookie_list, &parsed_args_->details, extension(), &match_vector);
  
@@ -5513,7 +5517,7 @@
    } else {
      // TODO(devlin): When can |extension()| be null for this function?
      Respond(NoArguments());
-@@ -510,16 +604,58 @@
+@@ -510,16 +604,58 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
  
    // Read/validate input parameters.
    std::string error;
@@ -5575,7 +5579,7 @@
  
    // cookies.set api allows for an partitionKey with a `top_level_site` present
    // but no value for `has_cross_site_ancestor`. If that is the case, the
-@@ -585,9 +721,14 @@
+@@ -585,9 +721,20 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
        break;
    }
  
@@ -5584,6 +5588,12 @@
 +  const GURL source_url = IsFirefoxAddOn(*extension())
 +                              ? firefox_cookies::SourceUrl(url_)
 +                              : url_;
++  // Firefox add-ons (dubna): a partitioned cookie without Secure too. It gets
++  // its partition after Chromium's checks (firefox_cookies.h).
++  const bool partition_without_secure =
++      IsFirefoxAddOn(*extension()) &&
++      !parsed_args_->details.secure.value_or(false) &&
++      net_partition_key.value().has_value();
    std::unique_ptr<net::CanonicalCookie> cc(
        net::CanonicalCookie::CreateSanitizedCookie(
 -          url_,                                                  //
@@ -5591,16 +5601,21 @@
            parsed_args_->details.name.value_or(std::string()),    //
            parsed_args_->details.value.value_or(std::string()),   //
            parsed_args_->details.domain.value_or(std::string()),  //
-@@ -600,7 +741,7 @@
+@@ -599,8 +746,11 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
+           parsed_args_->details.http_only.value_or(false),       //
            same_site,                                             //
            net::COOKIE_PRIORITY_DEFAULT,                          //
-           net_partition_key.value(),                             //
+-          net_partition_key.value(),                             //
 -          /*status=*/nullptr));
++          partition_without_secure ? std::nullopt : net_partition_key.value(),
 +          &set_status_));
++  if (cc && partition_without_secure) {
++    cc = firefox_cookies::Partitioned(*cc, **net_partition_key);
++  }
    if (!cc) {
      // Return error through callbacks so that the proper error message
      // is generated.
-@@ -620,7 +761,7 @@
+@@ -620,7 +770,7 @@ ExtensionFunction::ResponseAction CookiesSetFunction::Run() {
        net::CookieOptions::SameSiteCookieContext::MakeInclusive());
    DCHECK(!url_.is_empty() && url_.is_valid());
    cookie_manager->SetCanonicalCookie(
@@ -5609,7 +5624,7 @@
        mojo::WrapCallbackWithDefaultInvokeIfNotRun(
            base::BindOnce(&CookiesSetFunction::SetCanonicalCookieCallback, this),
            net::CookieAccessResult()));
-@@ -639,6 +780,7 @@
+@@ -639,6 +789,7 @@ void CookiesSetFunction::SetCanonicalCookieCallback(
    DCHECK_EQ(NO_RESPONSE, state_);
    state_ = SET_COMPLETED;
    success_ = set_cookie_result.status.IsInclude();
@@ -5617,7 +5632,7 @@
  }
  
  void CookiesSetFunction::GetCookieListCallback(
-@@ -649,11 +791,26 @@
+@@ -649,11 +800,26 @@ void CookiesSetFunction::GetCookieListCallback(
    state_ = GET_COMPLETED;
  
    if (!success_) {
@@ -5644,7 +5659,7 @@
    std::optional<ResponseValue> value;
    for (const net::CookieWithAccessResult& cookie_with_access_result :
         cookie_list) {
-@@ -692,14 +849,41 @@
+@@ -692,14 +858,41 @@ ExtensionFunction::ResponseAction CookiesRemoveFunction::Run() {
  
    // Read/validate input parameters.
    std::string error;
@@ -5689,7 +5704,7 @@
      return RespondNow(Error(std::move(error)));
    }
  
-@@ -714,6 +898,22 @@
+@@ -714,6 +907,22 @@ ExtensionFunction::ResponseAction CookiesRemoveFunction::Run() {
      parsed_args_->details.store_id = store_id;
    }
  
@@ -5712,7 +5727,7 @@
    network::mojom::CookieDeletionFilterPtr filter(
        network::mojom::CookieDeletionFilter::New());
  
-@@ -862,6 +1062,13 @@
+@@ -862,6 +1071,13 @@ ExtensionFunction::ResponseAction CookiesGetPartitionKeyFunction::Run() {
  }
  
  ExtensionFunction::ResponseAction CookiesGetAllCookieStoresFunction::Run() {
@@ -8195,7 +8210,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +286,51 @@ source_set("renderer") {
+@@ -244,6 +286,55 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -8232,6 +8247,10 @@
 +    "bindings/firefox_document_ids.cc",
 +    "bindings/firefox_document_ids.h",
 +
++    # Firefox add-ons (dubna): a cookie's partitionKey in Firefox's order.
++    "bindings/firefox_cookie_partition_keys.cc",
++    "bindings/firefox_cookie_partition_keys.h",
++
 +    # Firefox add-ons (dubna): scripts in a top-level about:blank.
 +    "firefox_top_level_about_blank.cc",
 +    "firefox_top_level_about_blank.h",
@@ -8247,7 +8266,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +376,28 @@ source_set("renderer") {
+@@ -289,6 +380,28 @@ source_set("renderer") {
      ]
    }
  
@@ -8769,7 +8788,7 @@
  }
  
  ArgumentSpec::ArgumentSpec(ArgumentType type) : type_(type) {}
-@@ -278,6 +285,11 @@ bool ArgumentSpec::ParseArgument(v8::Local<v8::Context> context,
+@@ -278,12 +285,25 @@ bool ArgumentSpec::ParseArgument(v8::Local<v8::Context> context,
                                   std::optional<base::Value>* out_value,
                                   v8::Local<v8::Value>* v8_out_value,
                                   std::string* error) const {
@@ -8781,6 +8800,21 @@
    // Note: for top-level arguments (i.e., those passed directly to the function,
    // as opposed to a property on an object, or the item of an array), we will
    // have already checked the type. Doing so again should be nearly free, but
+   // if we do find this to be an issue, we could avoid the second call.
+-  if (!IsCorrectType(value, refs, error))
++  if (!IsCorrectType(value, refs, error)) {
++    // Firefox add-ons (dubna): Firefox's error names the type that a reference
++    // stands for ("object"), not the reference.
++    if (type_ == ArgumentType::REF &&
++        firefox_schema_view::IsFirefoxContext(context)) {
++      return refs.GetSpec(ref_.value())
++          ->ParseArgument(context, value, refs, out_value, v8_out_value, error);
++    }
+     return false;
++  }
+ 
+   switch (type_) {
+     case ArgumentType::INTEGER:
 --- a/extensions/renderer/bindings/argument_spec.h
 +++ b/extensions/renderer/bindings/argument_spec.h
 @@ -208,6 +208,10 @@ class ArgumentSpec {
@@ -9570,6 +9604,59 @@
  
    if (!promise.IsEmpty())
      arguments->Return(promise);
+--- a/net/cookies/canonical_cookie.cc
++++ b/net/cookies/canonical_cookie.cc
+@@ -124,6 +124,17 @@ void MaybeRecordFromStorageWithValidLengthHistogram(
+       valid);
+ }
+ 
++// Firefox add-ons (dubna): the partition key whose cookie has to be Secure. A
++// Firefox add-on's cookies.set() makes partitioned cookies without Secure, of
++// the type kOther (firefox_cookies.h). Create() and CreateSanitizedCookie()
++// refuse everyone else's, so a finished cookie of that type isn't asked again,
++// also when it comes from the cookie database or another process.
++std::optional<CookiePartitionKey> PartitionKeyThatNeedsSecure(
++    const std::optional<CookiePartitionKey>& partition_key,
++    CookieSourceType source_type) {
++  return source_type == CookieSourceType::kOther ? std::nullopt : partition_key;
++}
++
+ void AppendCookieLineEntry(const CanonicalCookie& cookie,
+                            std::string* cookie_line) {
+   if (!cookie_line->empty())
+@@ -780,9 +791,9 @@ std::unique_ptr<CanonicalCookie> CanonicalCookie::FromStorage(
+     int source_port,
+     CookieSourceType source_type,
+     CanonicalCookieFromStorageCallSite call_site) {
+-  if (!IsCanonicalForFromStorage(name, value, domain, path, creation,
+-                                 last_access, secure, httponly,
+-                                 partition_key)) {
++  if (!IsCanonicalForFromStorage(
++          name, value, domain, path, creation, last_access, secure, httponly,
++          PartitionKeyThatNeedsSecure(partition_key, source_type))) {
+     return nullptr;
+   }
+ 
+@@ -1023,14 +1034,17 @@ std::string CanonicalCookie::DebugString() const {
+ CanonicalCookie::CanonicalizationResult CanonicalCookie::IsCanonical() const {
+   return IsCanonical(Name(), Value(), Domain(), Path(), CreationDate(),
+                      expiry_date_, last_access_date_, SecureAttribute(),
+-                     IsHttpOnly(), PartitionKey(), SourceScheme());
++                     IsHttpOnly(),
++                     PartitionKeyThatNeedsSecure(PartitionKey(), SourceType()),
++                     SourceScheme());
+ }
+ 
+ CanonicalCookie::CanonicalizationResult
+ CanonicalCookie::IsCanonicalForFromStorage() const {
+   return IsCanonicalForFromStorage(
+       Name(), Value(), Domain(), Path(), CreationDate(), last_access_date_,
+-      SecureAttribute(), IsHttpOnly(), PartitionKey());
++      SecureAttribute(), IsHttpOnly(),
++      PartitionKeyThatNeedsSecure(PartitionKey(), SourceType()));
+ }
+ 
+ // static
 --- a/net/http/http_request_info.h
 +++ b/net/http/http_request_info.h
 @@ -140,6 +140,9 @@ struct NET_EXPORT HttpRequestInfo {

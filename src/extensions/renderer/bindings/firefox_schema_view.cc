@@ -3,6 +3,7 @@
 
 #include "extensions/renderer/bindings/firefox_schema_view.h"
 
+#include "extensions/renderer/bindings/firefox_cookie_partition_keys.h"
 #include "extensions/renderer/bindings/firefox_document_ids.h"
 #include "extensions/renderer/bindings/firefox_storage_clone.h"
 
@@ -107,6 +108,7 @@ void FilterResults(v8::Local<v8::Context> context,
   if (is_event) {
     RestoreFirefoxStorageChanges(context, name, values);
   }
+  OrderFirefoxPartitionKeys(context, name, values);
 }
 
 }  // namespace extensions::firefox_schema_view
