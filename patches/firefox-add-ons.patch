@@ -9049,7 +9049,7 @@
      // a bool to indicate whether the operation completed successfully.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -303,6 +303,37 @@ source_set("browser_sources") {
+@@ -303,6 +303,39 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -9082,12 +9082,14 @@
 +    "api/web_request/firefox_response_filter_pump.h",
 +    "api/web_request/firefox_response_filters.cc",
 +    "api/web_request/firefox_response_filters.h",
++    "api/web_request/firefox_security_info.cc",
++    "api/web_request/firefox_security_info.h",
 +    "api/web_request/firefox_web_request_errors.cc",
 +    "api/web_request/firefox_web_request_errors.h",
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
-@@ -702,6 +733,7 @@ source_set("browser_sources") {
+@@ -702,6 +735,7 @@ source_set("browser_sources") {
      "//ui/color",
      "//ui/display",
      "//ui/menus",
@@ -10026,6 +10028,44 @@
    frontend->GetBytesInUse(
        extension(), storage_area(), keys,
        base::BindOnce(&StorageStorageAreaGetBytesInUseFunction::
+--- a/extensions/browser/api/web_request/extension_web_request_event_router.h
++++ b/extensions/browser/api/web_request/extension_web_request_event_router.h
+@@ -319,6 +319,15 @@ class WebRequestEventRouter : public KeyedService,
+                            int worker_thread_id,
+                            int64_t service_worker_version_id);
+ 
++  // Firefox add-ons (dubna): the request `request_id` and its BrowserContext,
++  // while blocking onHeadersReceived listeners hold it, or else nulls
++  // (firefox_security_info.h).
++  struct FirefoxHeldResponse {
++    raw_ptr<const WebRequestInfo> request = nullptr;
++    raw_ptr<content::BrowserContext> browser_context = nullptr;
++  };
++  FirefoxHeldResponse GetFirefoxHeldResponse(uint64_t request_id);
++
+   // Adds a listener to the given event. `event_name` specifies the event being
+   // listened to. `sub_event_name` is an internal event uniquely generated in
+   // the extension process to correspond to the given filter and
+@@ -522,7 +531,9 @@ class WebRequestEventRouter : public KeyedService,
+ 
+     bool HasSecurityInfo() const {
+       using extension_web_request_api_helpers::ExtraInfoSpec;
+-      return extra_info_spec & ExtraInfoSpec::SECURITY_INFO;
++      // Firefox add-ons (dubna): or as Firefox's (firefox_security_info.h).
++      return firefox_security_info ||
++             (extra_info_spec & ExtraInfoSpec::SECURITY_INFO);
+     }
+ 
+     bool IsBlocking() const {
+@@ -536,6 +547,8 @@ class WebRequestEventRouter : public KeyedService,
+     events::HistogramValue histogram_value = events::UNKNOWN;
+     RequestFilter filter;
+     int extra_info_spec = 0;
++    // Firefox add-ons (dubna): may call webRequest.getSecurityInfo().
++    bool firefox_security_info = false;
+     absl::flat_hash_set<uint64_t> blocked_requests;
+   };
+ 
 --- a/extensions/browser/api/web_request/web_request_api.cc
 +++ b/extensions/browser/api/web_request/web_request_api.cc
 @@ -40,6 +40,7 @@
@@ -10135,6 +10175,14 @@
   private:
    // These values are persisted to logs. Entries should not be renumbered and
    // numeric values should never be reused.
+@@ -529,4 +551,7 @@ class WebRequestHandlerBehaviorChangedFunction
+ 
+ }  // namespace extensions
+ 
++// Firefox's functions, which the generated registration finds here.
++#include "extensions/browser/api/web_request/firefox_security_info.h"  // IWYU pragma: export
++
+ #endif  // EXTENSIONS_BROWSER_API_WEB_REQUEST_WEB_REQUEST_API_H_
 --- a/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h
 +++ b/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h
 @@ -65,6 +65,7 @@ struct URLLoaderCompletionStatus;
@@ -11899,7 +11947,7 @@
    "idle.json",
 --- a/extensions/common/api/web_request.json
 +++ b/extensions/common/api/web_request.json
-@@ -263,6 +263,27 @@
+@@ -263,6 +263,63 @@
          "description": "Needs to be called when the behavior of the webRequest handlers has changed to prevent incorrect handling due to caching. This function call is expensive. Don't call it often.",
          "parameters": [],
          "returns_async": {"name": "callback", "optional": true, "parameters": []}
@@ -11923,6 +11971,42 @@
 +          "type": "object",
 +          "additionalProperties": {"type": "any"},
 +          "description": "The StreamFilter."
++        }
++      },
++      {
++        // Firefox add-ons (dubna): firefox_security_info.h.
++        "name": "getSecurityInfo",
++        "firefox_only": true,
++        "type": "function",
++        "nodoc": true,
++        "description": "The security of a request's connection, for a blocking onHeadersReceived listener.",
++        "parameters": [
++          {
++            "name": "requestId",
++            "type": "string",
++            "description": "The request's ID in the webRequest events."
++          },
++          {
++            "name": "options",
++            "type": "object",
++            "optional": true,
++            "properties": {
++              "certificateChain": {"type": "boolean", "optional": true, "description": "Include the entire certificate chain."},
++              "rawDER": {"type": "boolean", "optional": true, "description": "Include the certificates' raw bytes."}
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "parameters": [
++            {
++              "name": "securityInfo",
++              "type": "object",
++              "optional": true,
++              "additionalProperties": {"type": "any"},
++              "description": "Firefox's SecurityInfo, or undefined when the browser has none for the request."
++            }
++          ]
 +        }
        }
      ],
@@ -17341,15 +17425,16 @@
  class DownloadsDownloadFunction : public DownloadsFunction {
 --- a/extensions/browser/api/web_request/extension_web_request_event_router.cc
 +++ b/extensions/browser/api/web_request/extension_web_request_event_router.cc
-@@ -38,6 +38,7 @@
+@@ -38,6 +38,8 @@
  #include "extensions/browser/api/declarative_webrequest/webrequest_rules_registry.h"
  #include "extensions/browser/api/extensions_api_client.h"
  #include "extensions/browser/api/web_accessible_resources/web_accessible_resources_router.h"
++#include "extensions/browser/api/web_request/firefox_security_info.h"
 +#include "extensions/browser/api/web_request/firefox_web_request_errors.h"
  #include "extensions/browser/api/web_request/permission_helper.h"
  #include "extensions/browser/api/web_request/web_request_api_constants.h"
  #include "extensions/browser/api/web_request/web_request_api_helpers.h"
-@@ -1073,6 +1074,9 @@
+@@ -1073,6 +1075,9 @@ int WebRequestEventRouter::OnBeforeRequest(
            ClearPendingCallbacks(*request);
            DCHECK_EQ(1u, actions.size());
            DCHECK(action.redirect_url);
@@ -17359,7 +17444,52 @@
            OnDNRActionMatched(browser_context, *request, action);
            *new_url = GetNewUrl(action.extension_id, action.redirect_url.value(),
                                 browser_context);
-@@ -3303,6 +3307,11 @@
+@@ -2367,6 +2372,9 @@ bool WebRequestEventRouter::AddEventListener(
+   listener->histogram_value = GetEventHistogramValue(event_name);
+   listener->filter = std::move(filter);
+   listener->extra_info_spec = extra_info_spec;
++  // Firefox add-ons (dubna): firefox_security_info.h.
++  listener->firefox_security_info = MayAskFirefoxSecurityInfo(
++      browser_context, extension_id, event_name, listener->IsBlocking());
+ 
+   if (is_lazy) {
+     // Replace any inactive listener that already exists for this sub-event
+@@ -2790,10 +2798,15 @@ bool WebRequestEventRouter::HasSecurityInfoListenerForRequest(
+ 
+   int extra_info_spec = 0;
+   for (const char* name : kWebRequestEvents) {
+-    GetMatchingListeners(browser_context, name, request, &extra_info_spec);
++    const RawListeners listeners =
++        GetMatchingListeners(browser_context, name, request, &extra_info_spec);
+     if (extra_info_spec & ExtraInfoSpec::SECURITY_INFO) {
+       return true;
+     }
++    // Firefox add-ons (dubna): firefox_security_info.h.
++    if (std::ranges::any_of(listeners, &EventListener::firefox_security_info)) {
++      return true;
++    }
+   }
+ 
+   // SecurityInfo is not supported in declarative requests.
+@@ -3028,6 +3041,17 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
+   return blocked_request;
+ }
+ 
++// Firefox add-ons (dubna): firefox_security_info.h.
++WebRequestEventRouter::FirefoxHeldResponse
++WebRequestEventRouter::GetFirefoxHeldResponse(uint64_t request_id) {
++  const BlockedRequest* blocked_request =
++      GetBlockedRequestForEvent(request_id, keys::kOnHeadersReceivedEvent);
++  if (!blocked_request) {
++    return {};
++  }
++  return {blocked_request->request, blocked_request->browser_context};
++}
++
+ bool WebRequestEventRouter::IsPageLoad(const WebRequestInfo& request) const {
+   return request.web_request_type == WebRequestResourceType::MAIN_FRAME;
+ }
+@@ -3303,6 +3327,11 @@ int WebRequestEventRouter::ExecuteDeltas(
      helpers::MergeOnBeforeRequestResponses(
          *request, blocked_request.response_deltas, blocked_request.new_url,
          &extension_id, &ignored_actions);
