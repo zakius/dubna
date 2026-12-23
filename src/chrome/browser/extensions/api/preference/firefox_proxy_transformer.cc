@@ -9,12 +9,12 @@
 #include <utility>
 #include <vector>
 
-#include "base/json/json_writer.h"
 #include "base/no_destructor.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "build/build_config.h"
+#include "chrome/browser/extensions/api/preference/firefox_setting_error.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_service.h"
 #include "components/proxy_config/proxy_config_dictionary.h"
@@ -58,16 +58,6 @@ constexpr char kFirefoxValue[] = "firefox";
 // The PAC script behind a blob: autoConfigUrl, which proxy_custom_bindings.js
 // adds to the value.
 constexpr char kAutoConfigScript[] = "autoConfigScript";
-
-// Firefox's error for a value it refuses, which shows it as JavaScript would.
-std::string InvalidValueError(const base::Value* value, std::string_view name) {
-  std::string shown = "undefined";
-  if (value) {
-    shown = value->is_string() ? value->GetString()
-                               : base::WriteJson(*value).value_or("");
-  }
-  return base::StrCat({shown, " is not a valid value for ", name, "."});
-}
 
 // What JavaScript takes for false.
 bool IsFalsy(const base::Value* value) {
@@ -245,7 +235,7 @@ std::optional<base::Value> FirefoxProxyTransformer::ExtensionToBrowserPref(
     if (!name ||
         (*name != "none" && *name != "autoDetect" && *name != "system" &&
          *name != "manual" && *name != "autoConfig")) {
-      error = InvalidValueError(given_type, kProxyType);
+      error = FirefoxInvalidValueError(given_type, kProxyType);
       return std::nullopt;
     }
     type = *name;
@@ -263,7 +253,7 @@ std::optional<base::Value> FirefoxProxyTransformer::ExtensionToBrowserPref(
     }
     proxy = ParseProxy(*address, default_port);
     if (proxy.IsEmpty()) {
-      error = InvalidValueError(address, key);
+      error = FirefoxInvalidValueError(address, key);
       return false;
     }
     value.Set(key, proxy.ToString());
@@ -282,7 +272,7 @@ std::optional<base::Value> FirefoxProxyTransformer::ExtensionToBrowserPref(
   if (type == "autoConfig" || !IsFalsy(config_url)) {
     if (!config_url || !config_url->is_string() ||
         !GURL(config_url->GetString()).is_valid()) {
-      error = InvalidValueError(config_url, kAutoConfigUrl);
+      error = FirefoxInvalidValueError(config_url, kAutoConfigUrl);
       return std::nullopt;
     }
     value.Set(kAutoConfigUrl, config_url->GetString());
@@ -291,7 +281,7 @@ std::optional<base::Value> FirefoxProxyTransformer::ExtensionToBrowserPref(
   if (const base::Value* version = given.Find(kSocksVersion)) {
     // A whole number from JavaScript is an int here.
     if (version->GetIfInt() != 4 && version->GetIfInt() != 5) {
-      error = InvalidValueError(version, kSocksVersion);
+      error = FirefoxInvalidValueError(version, kSocksVersion);
       return std::nullopt;
     }
     value.Set(kSocksVersion, version->GetInt());

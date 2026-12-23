@@ -3,19 +3,27 @@
 
 #include "chrome/browser/extensions/api/preference/firefox_browser_settings.h"
 
+#include <optional>
 #include <string>
 #include <utility>
 
+#include "base/check_op.h"
 #include "build/build_config.h"
 #include "chrome/browser/accessibility/page_colors_controller.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+#include "chrome/browser/extensions/api/preference/firefox_setting_error.h"
+#include "chrome/browser/extensions/api/preference/firefox_stored_settings.h"
 #include "chrome/browser/extensions/extension_url_overrides.h"
 #include "chrome/browser/extensions/preference/preference_helpers.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/common/webui_url_constants.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
+#include "components/content_settings/core/browser/website_settings_info.h"
+#include "components/content_settings/core/browser/website_settings_registry.h"
 #include "components/prefs/pref_service.h"
+#include "extensions/browser/extension_prefs_helper.h"
+#include "extensions/common/api/types.h"
 #include "url/gurl.h"
 
 namespace extensions {
@@ -37,7 +45,26 @@ constexpr std::string_view kPeerConnectionEnabled =
 // Browsers that don't register them open tabs as Chromium does.
 constexpr char kNewTabNextToActive[] = "helium.browser.new_tab_next_to_active";
 constexpr char kTabLinkPosition[] = "oganesson.tabs.link_position";
+constexpr int kTabLinksAfterCurrent = 1;
 constexpr int kTabLinksAtEnd = 2;
+
+// Helium's layout of the browser window, on desktop.
+constexpr char kLayout[] = "helium.browser.layout";
+constexpr int kClassicLayout = 0;
+constexpr int kVerticalLayout = 2;
+
+// The number the user chose for a pref, under any that an add-on sets, or the
+// pref's default.
+int UserChoice(const PrefService& prefs, const std::string& pref) {
+  const base::Value* value = prefs.GetUserPrefValue(pref);
+  return value ? value->GetInt() : prefs.GetDefaultPrefValue(pref)->GetInt();
+}
+
+const std::string& NotificationsPref() {
+  return content_settings::WebsiteSettingsRegistry::GetInstance()
+      ->Get(ContentSettingsType::NOTIFICATIONS)
+      ->default_value_pref_name();
+}
 
 std::string NewTabPosition(const PrefService& prefs) {
   const PrefService::Preference* next_to_active =
@@ -72,9 +99,9 @@ std::string ImageAnimationBehavior(const PrefService& prefs) {
 std::string OverrideDocumentColors(const PrefService& prefs) {
   const PrefService::Preference* page_colors =
       prefs.FindPreference(prefs::kRequestedPageColors);
-  const int requested =
-      page_colors ? page_colors->GetValue()->GetInt()
-                  : std::to_underlying(PageColors::kNoPreference);
+  const int requested = page_colors
+                            ? page_colors->GetValue()->GetInt()
+                            : std::to_underlying(PageColors::kNoPreference);
   if (requested == std::to_underlying(PageColors::kOff)) {
     return "never";
   }
@@ -85,12 +112,21 @@ std::string OverrideDocumentColors(const PrefService& prefs) {
   return "always";
 }
 
-// The value of the setting, its key without kPrefix; none for a key that isn't
-// a setting.
-std::optional<base::Value> Value(Profile& profile, std::string_view key) {
-  const PrefService& prefs = *profile.GetPrefs();
+bool VerticalTabs(const PrefService& prefs) {
+  const PrefService::Preference* layout = prefs.FindPreference(kLayout);
+  return layout && layout->GetValue()->GetIfInt() == kVerticalLayout;
+}
 
-  if (key == "homepageOverride") {
+// The value of the setting, by its name without kPrefix; none for a name that
+// isn't a setting.
+std::optional<base::Value> CurrentValue(Profile& profile,
+                                        std::string_view name) {
+  const PrefService& prefs = *profile.GetPrefs();
+  if (const std::string stored = FirefoxStoredSettingPref(name);
+      !stored.empty()) {
+    return prefs.GetValue(stored).Clone();
+  }
+  if (name == "homepageOverride") {
     // On Android, the user's home page is in Java (HomepageManager), and this
     // is the policy's or the new tab page: zakius/tennessine#44.
     const GURL home = profile.GetHomePage();
@@ -105,52 +141,138 @@ std::optional<base::Value> Value(Profile& profile, std::string_view key) {
     }
     return base::Value(home.spec());
   }
-  if (key == "newTabPageOverride") {
+  if (name == "newTabPageOverride") {
     // An add-on's chrome_url_overrides page, or the browser's own.
     GURL new_tab(chrome::kChromeUINewTabURL);
     ExtensionUrlOverrides::HandleChromeURLOverride(&new_tab, &profile);
     return base::Value(new_tab.spec());
   }
-  if (key == "newTabPosition") {
+  if (name == "newTabPosition") {
     return base::Value(NewTabPosition(prefs));
   }
-  if (key == "imageAnimationBehavior") {
+  if (name == "imageAnimationBehavior") {
     return base::Value(ImageAnimationBehavior(prefs));
   }
-  if (key == "webNotificationsDisabled") {
+  if (name == "webNotificationsDisabled") {
     return base::Value(
         HostContentSettingsMapFactory::GetForProfile(&profile)
             ->GetDefaultContentSetting(ContentSettingsType::NOTIFICATIONS) ==
         CONTENT_SETTING_BLOCK);
   }
-  if (key == "overrideDocumentColors") {
+  if (name == "overrideDocumentColors") {
     return base::Value(OverrideDocumentColors(prefs));
   }
-  if (key == "contextMenuShowEvent") {
+  if (name == "contextMenuShowEvent") {
     // Android, where the menu opens on a long press and set() does nothing,
     // as in Firefox for Android. On desktop, an add-on sets it
     // (firefox_context_menu_show_event.h).
     return base::Value("mousedown");
   }
-
-  // What Chromium always does.
-  if (key == "allowPopupsForUserEvents") {
-    // A click may open a pop-up, which the pop-up blocker lets through.
-    return base::Value(true);
+  if (name == "verticalTabs") {
+    return base::Value(VerticalTabs(prefs));
   }
-  if (key == "cacheEnabled" || key == "useDocumentFonts" ||
-      key == "zoomFullPage" || key == "zoomSiteSpecific") {
-    return base::Value(true);
-  }
-  if (key == "closeTabsByDoubleClick" || key == "ftpProtocolEnabled" ||
-      key == "openBookmarksInNewTabs" || key == "openSearchResultsInNewTabs" ||
-      key == "openUrlbarResultsInNewTabs") {
+  if (name == "ftpProtocolEnabled") {
     return base::Value(false);
   }
-  if (key == "overrideContentColorScheme") {
-    // Pages follow the browser's light or dark mode.
-    return base::Value("auto");
+  return std::nullopt;
+}
+
+// What the setting's prefs (FirefoxBrowserSettingPrefs(), in its order) are for
+// `value`; empty for a value that Firefox refuses.
+std::vector<base::Value> PrefValues(const PrefService& prefs,
+                                    std::string_view name,
+                                    const base::Value& value) {
+  std::vector<base::Value> values;
+  if (!FirefoxStoredSettingPref(name).empty()) {
+    if (std::optional<base::Value> stored =
+            FirefoxStoredSettingValue(name, value)) {
+      values.push_back(std::move(*stored));
+    }
+    return values;
   }
+  if (name == "webNotificationsDisabled") {
+    if (value.is_bool()) {
+      values.emplace_back(static_cast<int>(
+          value.GetBool() ? CONTENT_SETTING_BLOCK : CONTENT_SETTING_ASK));
+    }
+    return values;
+  }
+  if (name == "verticalTabs") {
+    if (value.is_bool()) {
+      // Off is the user's own layout, unless that has vertical tabs.
+      const int user_layout = UserChoice(prefs, kLayout);
+      const int horizontal =
+          user_layout == kVerticalLayout ? kClassicLayout : user_layout;
+      values.emplace_back(value.GetBool() ? kVerticalLayout : horizontal);
+    }
+    return values;
+  }
+  const std::string* choice = value.GetIfString();
+  if (!choice) {
+    return values;
+  }
+  if (name == "imageAnimationBehavior") {
+    if (*choice == "normal") {
+      values.emplace_back("allowed");
+    } else if (*choice == "once" || *choice == "none") {
+      values.emplace_back(*choice);
+    }
+    return values;
+  }
+  if (name == "newTabPosition") {
+    if (*choice == "relatedAfterCurrent") {
+      // The user's own place for links near the current tab, if any.
+      const int links = UserChoice(prefs, kTabLinkPosition);
+      values.emplace_back(false);
+      values.emplace_back(links == kTabLinksAtEnd ? kTabLinksAfterCurrent
+                                                  : links);
+    } else if (*choice == "afterCurrent" || *choice == "atEnd") {
+      values.emplace_back(*choice == "afterCurrent");
+      values.emplace_back(kTabLinksAtEnd);
+    }
+    return values;
+  }
+  if (name == "overrideDocumentColors") {
+    // The user's theme for page colors; Firefox has the user's own colors,
+    // black on white unless changed.
+    const int user_colors = UserChoice(prefs, prefs::kRequestedPageColors);
+    const bool has_theme =
+        user_colors != std::to_underlying(PageColors::kNoPreference) &&
+        user_colors != std::to_underlying(PageColors::kOff);
+    if (*choice == "never") {
+      values.emplace_back(std::to_underlying(PageColors::kOff));
+      values.emplace_back(false);
+    } else if (*choice == "always") {
+      values.emplace_back(has_theme ? user_colors
+                                    : std::to_underlying(PageColors::kWhite));
+      values.emplace_back(false);
+    } else if (*choice == "high-contrast-only") {
+      values.emplace_back(has_theme
+                              ? user_colors
+                              : std::to_underlying(PageColors::kNoPreference));
+      values.emplace_back(true);
+    }
+  }
+  return values;
+}
+
+// The setting's name, its key without kPrefix; empty for the privacy setting.
+std::string_view SettingName(std::string_view key) {
+  return key.starts_with(kPrefix) ? key.substr(kPrefix.size())
+                                  : std::string_view();
+}
+
+// Firefox's error for a setting that Firefox for Android hasn't.
+std::optional<std::string> PlatformError(std::string_view name) {
+#if BUILDFLAG(IS_ANDROID)
+  if (name == "closeTabsByDoubleClick") {
+    return "android is not a supported platform for the closeTabsByDoubleClick "
+           "setting.";
+  }
+  if (name == "verticalTabs") {
+    return "android is not a supported platform for verticalTabs.";
+  }
+#endif
   return std::nullopt;
 }
 
@@ -172,21 +294,110 @@ mojom::APIPermissionID FirefoxSettingPermission(std::string_view key) {
   return mojom::APIPermissionID::kBrowserSettings;
 }
 
-std::optional<base::DictValue> GetFirefoxBrowserSetting(Profile& profile,
-                                                        std::string_view key) {
+base::expected<base::DictValue, std::string> GetFirefoxBrowserSetting(
+    Profile& profile,
+    const ExtensionId& extension_id,
+    std::string_view key) {
+  const std::string_view name = SettingName(key);
+  if (std::optional<std::string> error = PlatformError(name)) {
+    return base::unexpected(std::move(*error));
+  }
   std::optional<base::Value> value;
   if (key == kPeerConnectionEnabled) {
     // WebRTC is on: turning it off is a later step.
     value = base::Value(true);
-  } else if (key.starts_with(kPrefix)) {
-    value = Value(profile, key.substr(kPrefix.size()));
+  } else {
+    value = CurrentValue(profile, name);
   }
   if (!value) {
-    return std::nullopt;
+    return base::unexpected("An unexpected error occurred");
+  }
+  const std::vector<std::string> prefs =
+      FirefoxBrowserSettingPrefs(*profile.GetPrefs(), name);
+  std::string level = "not_controllable";
+  if (!prefs.empty()) {
+    level = preference_helpers::GetLevelOfControl(
+        &profile, extension_id, prefs.front(), /*incognito=*/false);
   }
   return base::DictValue()
       .Set("value", std::move(*value))
-      .Set("levelOfControl", "not_controllable");
+      .Set("levelOfControl", level);
+}
+
+base::expected<bool, std::string> SetFirefoxBrowserSetting(
+    Profile& profile,
+    const ExtensionId& extension_id,
+    std::string_view key,
+    const base::Value& value) {
+  const std::string_view name = SettingName(key);
+  if (std::optional<std::string> error = PlatformError(name)) {
+    return base::unexpected(std::move(*error));
+  }
+  const std::vector<std::string> prefs =
+      FirefoxBrowserSettingPrefs(*profile.GetPrefs(), name);
+  if (prefs.empty()) {
+    return false;
+  }
+  std::vector<base::Value> values =
+      PrefValues(*profile.GetPrefs(), name, value);
+  if (values.empty()) {
+    return base::unexpected(FirefoxInvalidValueError(&value, name));
+  }
+  CHECK_EQ(prefs.size(), values.size());
+  for (size_t i = 0; i < prefs.size(); ++i) {
+    ExtensionPrefsHelper::Get(&profile)->SetExtensionControlledPref(
+        extension_id, prefs[i], api::types::ChromeSettingScope::kRegular,
+        std::move(values[i]));
+  }
+  return AddOnControlsPref(profile, extension_id, prefs.front());
+}
+
+base::expected<bool, std::string> ClearFirefoxBrowserSetting(
+    Profile& profile,
+    const ExtensionId& extension_id,
+    std::string_view key) {
+  const std::string_view name = SettingName(key);
+  if (std::optional<std::string> error = PlatformError(name)) {
+    return base::unexpected(std::move(*error));
+  }
+  const std::vector<std::string> prefs =
+      FirefoxBrowserSettingPrefs(*profile.GetPrefs(), name);
+  if (prefs.empty()) {
+    return false;
+  }
+  const bool controlled =
+      AddOnControlsPref(profile, extension_id, prefs.front());
+  for (const std::string& pref : prefs) {
+    ExtensionPrefsHelper::Get(&profile)->RemoveExtensionControlledPref(
+        extension_id, pref, api::types::ChromeSettingScope::kRegular);
+  }
+  return controlled;
+}
+
+std::vector<std::string> FirefoxBrowserSettingPrefs(const PrefService& prefs,
+                                                    std::string_view name) {
+  std::vector<std::string> names;
+  if (name == "imageAnimationBehavior") {
+    names = {prefs::kAnimationPolicy};
+  } else if (name == "newTabPosition") {
+    names = {kNewTabNextToActive, kTabLinkPosition};
+  } else if (name == "overrideDocumentColors") {
+    names = {prefs::kRequestedPageColors,
+             prefs::kApplyPageColorsOnlyOnIncreasedContrast};
+  } else if (name == "verticalTabs") {
+    names = {kLayout};
+  } else if (name == "webNotificationsDisabled") {
+    names = {NotificationsPref()};
+  } else if (std::string stored = FirefoxStoredSettingPref(name);
+             !stored.empty()) {
+    names = {std::move(stored)};
+  }
+  for (const std::string& pref : names) {
+    if (!prefs.FindPreference(pref)) {
+      return {};
+    }
+  }
+  return names;
 }
 
 bool AddOnControlsPref(Profile& profile,
