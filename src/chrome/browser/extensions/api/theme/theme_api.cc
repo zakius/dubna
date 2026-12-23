@@ -491,8 +491,8 @@ void ThemeAPI::Update(const Extension& extension,
   BrowserWindowInterface* window =
       window_id ? FindWindow(*window_id)
                 : LastActiveWindow(*profile_, /*include_incognito=*/false);
-  auto theme = std::make_unique<FirefoxWindowTheme>(profile_, extension.id(),
-                                                    details.Clone());
+  auto theme =
+      std::make_unique<FirefoxWindowTheme>(extension.id(), details.Clone());
   const FirefoxWindowTheme* previous =
       AddOnTheme(*profile_, window_id ? window : nullptr);
   // The browser's own colours, which getCurrent() gave, stand for Firefox's
@@ -646,8 +646,8 @@ void ThemeAPI::UpdateOwnTheme() {
   own_theme_source_ = source;
   base::DictValue details = manifest_theme->Clone();
   CompleteDetails(*extension, details);
-  auto theme = std::make_unique<FirefoxWindowTheme>(profile_, extension->id(),
-                                                    details.Clone());
+  auto theme =
+      std::make_unique<FirefoxWindowTheme>(extension->id(), details.Clone());
   // ThemeService has the image at once when the browser starts, so the first
   // window has it from its first frame.
   MakeLook(

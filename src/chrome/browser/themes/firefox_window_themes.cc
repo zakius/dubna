@@ -5,9 +5,12 @@
 
 #include <utility>
 
+#include "base/memory/raw_ref.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/themes/browser_theme_provider_delegate.h"
 #include "chrome/browser/themes/theme_properties.h"
 #include "chrome/browser/themes/theme_service.h"
+#include "chrome/browser/themes/theme_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/grit/theme_resources.h"
@@ -47,7 +50,7 @@ gfx::Image Over(const SkBitmap& image, SkColor color) {
 
 // Null for an incognito window, which keeps its own look, as with the user's
 // theme.
-const FirefoxWindowThemes* ThemesFor(const BrowserWindowInterface& window) {
+FirefoxWindowThemes* ThemesFor(const BrowserWindowInterface& window) {
   const Profile* profile = window.GetProfile();
   return profile->IsOffTheRecord() ? nullptr
                                    : static_cast<FirefoxWindowThemes*>(
@@ -224,22 +227,46 @@ void FirefoxThemeSupplier::SetColor(int id, SkColor color) {
   colors_[id] = color;
 }
 
-FirefoxWindowTheme::FirefoxWindowTheme(Profile* profile,
-                                       std::string extension_id,
+FirefoxWindowTheme::FirefoxWindowTheme(std::string extension_id,
                                        base::DictValue details)
-    : extension_id(std::move(extension_id)),
-      details(std::move(details)),
-      provider(ThemeService::CreateBoundThemeProvider(profile, this)) {}
+    : extension_id(std::move(extension_id)), details(std::move(details)) {}
 
 FirefoxWindowTheme::~FirefoxWindowTheme() = default;
 
-CustomThemeSupplier* FirefoxWindowTheme::GetThemeSupplier() const {
-  return supplier.get();
-}
+// Gives the theme that a window shows, or the user's own once it shows none.
+class FirefoxWindowThemes::WindowProvider
+    : public BrowserThemeProviderDelegate {
+ public:
+  WindowProvider(const FirefoxWindowThemes& themes,
+                 Profile& profile,
+                 int window_id)
+      : themes_(themes),
+        profile_(profile),
+        window_id_(window_id),
+        provider_(ThemeService::CreateBoundThemeProvider(&profile, this)) {}
+  ~WindowProvider() override = default;
 
-bool FirefoxWindowTheme::ShouldUseCustomFrame() const {
-  return true;
-}
+  ui::ThemeProvider* get() { return provider_.get(); }
+
+  // BrowserThemeProviderDelegate:
+  CustomThemeSupplier* GetThemeSupplier() const override {
+    const FirefoxWindowTheme* theme = themes_->FindShown(window_id_);
+    return theme ? theme->supplier.get() : OwnTheme().GetThemeSupplier();
+  }
+  bool ShouldUseCustomFrame() const override {
+    return themes_->FindShown(window_id_) || OwnTheme().ShouldUseCustomFrame();
+  }
+
+ private:
+  const BrowserThemeProviderDelegate& OwnTheme() const {
+    return *ThemeServiceFactory::GetForProfile(&*profile_);
+  }
+
+  const raw_ref<const FirefoxWindowThemes> themes_;
+  const raw_ref<Profile> profile_;
+  const int window_id_;
+  const std::unique_ptr<ui::ThemeProvider> provider_;
+};
 
 FirefoxWindowThemes::FirefoxWindowThemes() = default;
 FirefoxWindowThemes::~FirefoxWindowThemes() = default;
@@ -261,14 +288,23 @@ FirefoxWindowThemes& FirefoxWindowThemes::Get(Profile& profile) {
 const FirefoxWindowTheme* FirefoxWindowThemes::Shown(
     const BrowserWindowInterface& window) {
   const FirefoxWindowThemes* themes = ThemesFor(window);
-  if (!themes) {
+  return themes ? themes->FindShown(window.GetSessionID().id()) : nullptr;
+}
+
+// static
+ui::ThemeProvider* FirefoxWindowThemes::ShownProvider(
+    BrowserWindowInterface& window) {
+  const int window_id = window.GetSessionID().id();
+  FirefoxWindowThemes* themes = ThemesFor(window);
+  if (!themes || !themes->FindShown(window_id)) {
     return nullptr;
   }
-  const FirefoxWindowTheme* theme = themes->Find(window.GetSessionID().id());
-  if (theme && !theme->supplier) {
-    theme = themes->own.get();
+  std::unique_ptr<WindowProvider>& provider = themes->providers_[window_id];
+  if (!provider) {
+    provider = std::make_unique<WindowProvider>(*themes, *window.GetProfile(),
+                                                window_id);
   }
-  return theme && theme->supplier ? theme : nullptr;
+  return provider->get();
 }
 
 // static
@@ -289,4 +325,12 @@ FirefoxWindowTheme* FirefoxWindowThemes::Find(
     }
   }
   return for_all ? for_all.get() : own.get();
+}
+
+const FirefoxWindowTheme* FirefoxWindowThemes::FindShown(int window_id) const {
+  const FirefoxWindowTheme* theme = Find(window_id);
+  if (theme && !theme->supplier) {
+    theme = own.get();
+  }
+  return theme && theme->supplier ? theme : nullptr;
 }

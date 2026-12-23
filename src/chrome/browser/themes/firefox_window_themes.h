@@ -14,7 +14,6 @@
 #include "base/memory/weak_ptr.h"
 #include "base/supports_user_data.h"
 #include "base/values.h"
-#include "chrome/browser/themes/browser_theme_provider_delegate.h"
 #include "chrome/browser/themes/custom_theme_supplier.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -60,15 +59,9 @@ class FirefoxThemeSupplier : public CustomThemeSupplier {
 };
 
 // A theme that theme.update() gave, or a static theme of the manifest.
-struct FirefoxWindowTheme : public BrowserThemeProviderDelegate {
-  FirefoxWindowTheme(Profile* profile,
-                     std::string extension_id,
-                     base::DictValue details);
-  ~FirefoxWindowTheme() override;
-
-  // BrowserThemeProviderDelegate:
-  CustomThemeSupplier* GetThemeSupplier() const override;
-  bool ShouldUseCustomFrame() const override;
+struct FirefoxWindowTheme {
+  FirefoxWindowTheme(std::string extension_id, base::DictValue details);
+  ~FirefoxWindowTheme();
 
   const std::string extension_id;
   // What the add-on gave, which getCurrent() gives back.
@@ -77,7 +70,6 @@ struct FirefoxWindowTheme : public BrowserThemeProviderDelegate {
   scoped_refptr<FirefoxThemeSupplier> supplier;
   // Dark or light, where the add-on says which.
   std::optional<ui::ColorProviderKey::ColorMode> color_mode;
-  const std::unique_ptr<ui::ThemeProvider> provider;
   base::WeakPtrFactory<FirefoxWindowTheme> weak_factory{this};
 };
 
@@ -93,6 +85,10 @@ struct FirefoxWindowThemes : public base::SupportsUserData::Data {
 
   // The theme whose colours `window` shows, or null for the user's own theme.
   static const FirefoxWindowTheme* Shown(const BrowserWindowInterface& window);
+  // The provider of that theme, or null too. It stays while the profile does,
+  // since pages keep the one they got, and always gives the window's look of
+  // the moment.
+  static ui::ThemeProvider* ShownProvider(BrowserWindowInterface& window);
   // Dark or light, where the theme of `window` says which.
   static std::optional<ui::ColorProviderKey::ColorMode> ColorMode(
       const BrowserWindowInterface& window);
@@ -100,6 +96,8 @@ struct FirefoxWindowThemes : public base::SupportsUserData::Data {
   // The theme of the window with this ID, or without one the theme of all
   // windows; null for none.
   FirefoxWindowTheme* Find(std::optional<int> window_id) const;
+  // Shown() of the window with this ID.
+  const FirefoxWindowTheme* FindShown(int window_id) const;
 
   // theme.update()'s, for one window or for every other window.
   std::map<int, std::unique_ptr<FirefoxWindowTheme>> by_window;
@@ -107,6 +105,11 @@ struct FirefoxWindowThemes : public base::SupportsUserData::Data {
   // The user's own theme, while that is a Firefox add-on's static theme:
   // ThemeService's current theme extension, whose colours only this has.
   std::unique_ptr<FirefoxWindowTheme> own;
+
+ private:
+  class WindowProvider;
+  // By window. A closed window's stays.
+  std::map<int, std::unique_ptr<WindowProvider>> providers_;
 };
 
 #endif  // CHROME_BROWSER_THEMES_FIREFOX_WINDOW_THEMES_H_

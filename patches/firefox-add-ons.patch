@@ -5569,8 +5569,8 @@
      return app_controller->GetThemeProvider();
    }
 +  // Firefox add-ons (dubna): theme.update().
-+  if (const auto* add_on_theme = FirefoxWindowThemes::Shown(*browser)) {
-+    return add_on_theme->provider.get();
++  if (auto* add_on_theme = FirefoxWindowThemes::ShownProvider(*browser)) {
++    return add_on_theme;
 +  }
    return &ThemeService::GetThemeProviderForProfile(browser->GetProfile());
  }
