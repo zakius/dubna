@@ -23,6 +23,7 @@
 #include "components/web_distiller/core/proto/distilled_article.pb.h"
 #include "components/web_distiller/core/url_constants.h"
 #include "components/web_distiller/core/url_utils.h"
+#include "components/web_distiller/core/web_distiller_features.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/page.h"
@@ -50,9 +51,13 @@ bool HasFirefoxAddOn(content::BrowserContext* context) {
       [](const auto& extension) { return IsFirefoxAddOn(*extension); });
 }
 
-// Whether the distiller takes the tab's page: an http: or https: page.
+// Whether the distiller takes the tab's page: an http: or https: page. Never on
+// the desktop: only --enable-dom-distiller, which Android sets, gives a profile
+// the viewer that shows the article (reader_mode::RegisterViewerSource()).
+// Whether every desktop profile gets it is an open question of zakius/dubna#78.
 bool CanBeArticle(content::WebContents& contents) {
-  return web_distiller::url_utils::IsUrlDistillable(
+  return web_distiller::IsWebDistillerEnabled() &&
+         web_distiller::url_utils::IsUrlDistillable(
              contents.GetLastCommittedURL()) &&
          !contents.GetPrimaryMainFrame()->IsErrorDocument();
 }

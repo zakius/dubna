@@ -63,8 +63,6 @@
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/geometry/size_conversions.h"
 #include "ui/gfx/geometry/size_f.h"
-#include "url/gurl.h"
-#include "url/origin.h"
 
 namespace extensions {
 
@@ -433,14 +431,11 @@ bool CanFirefoxAddOnCapture(const Extension& extension,
     return false;
   }
 
-  // A data: page or about:blank belongs to no site. Chromium asks for activeTab
-  // to capture one.
-  const GURL& url = contents.GetLastCommittedURL();
-  if (all_sites && url::Origin::Create(url).opaque()) {
-    return true;
-  }
+  // A data: page or about:blank belongs to no site: unlike Firefox, this asks
+  // for activeTab to capture one, as Chromium does (zakius/dubna#71).
   return permissions.CanCaptureVisiblePage(
-      url, tab_id, error, CaptureRequirement::kActiveTabOrAllUrls);
+      contents.GetLastCommittedURL(), tab_id, error,
+      CaptureRequirement::kActiveTabOrAllUrls);
 }
 
 void CaptureFirefoxTab(content::WebContents& contents,
