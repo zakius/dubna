@@ -76,19 +76,26 @@ void ScriptInjectionManager::InjectFirefoxIdleScripts(
       ++iter;
     }
   }
-  if (waiting.empty()) {
+  RunFirefoxInjections(frame, mojom::RunLocation::kDocumentIdle,
+                       std::move(waiting));
+}
+
+void ScriptInjectionManager::RunFirefoxInjections(
+    content::RenderFrame* frame,
+    mojom::RunLocation run_location,
+    ScriptInjectionVector injections) {
+  if (injections.empty()) {
     return;
   }
   // As InjectScripts(): a script may remove its own frame, which ends the
   // run.
   active_injection_frames_.insert(frame);
-  ScriptsRunInfo scripts_run_info(frame, mojom::RunLocation::kDocumentIdle);
-  for (std::unique_ptr<ScriptInjection>& injection : waiting) {
+  ScriptsRunInfo scripts_run_info(frame, run_location);
+  for (std::unique_ptr<ScriptInjection>& injection : injections) {
     if (!active_injection_frames_.contains(frame)) {
       break;
     }
-    TryToInject(std::move(injection), mojom::RunLocation::kDocumentIdle,
-                &scripts_run_info);
+    TryToInject(std::move(injection), run_location, &scripts_run_info);
   }
   active_injection_frames_.erase(frame);
   scripts_run_info.LogRun(activity_logging_enabled_);
