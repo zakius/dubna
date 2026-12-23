@@ -629,7 +629,8 @@ void FirefoxProxyRequests::Ask(content::BrowserContext* context,
   int request_id = next_request_id_++;
   auto request = std::make_unique<Request>();
   request->incognito = incognito;
-  request->told = GetFirefoxProxyRequest(resolution.key, resolution.url);
+  request->told =
+      GetFirefoxProxyRequest(context, resolution.key, resolution.url);
   request->told.details.Set("incognito", incognito);
   request->told.details.Set("cookieStoreId", resolution.cookie_store_id);
   // A known request has webRequest's ID, so that an add-on can tell which

@@ -75,8 +75,9 @@ class FirefoxProxyRequestEntry {
   // `render_process_id` and with the ID `request_id` in the network service.
   void Add(WebRequestInfo& info, int render_process_id, int32_t request_id);
 
-  // The same for a WebSocket's, which has no ID in the network service.
-  void AddWebSocket(WebRequestInfo& info);
+  // The same for a WebSocket's in `context`, which has no ID in the network
+  // service.
+  void AddWebSocket(WebRequestInfo& info, content::BrowserContext* context);
 
   // Finds the request's proxies before its first webRequest event, if a
   // Firefox add-on may see that event. Returns false if the events can go on.
@@ -119,15 +120,18 @@ struct FirefoxProxyRequest {
 };
 
 // The request that `key` names, whose proxy is resolved for `url`. Without a
-// key it is the last WebSocket to `url` that hasn't connected yet, if there is
-// one: of two that a page opens to one host at the same time, both get the
-// details of the last.
-FirefoxProxyRequest GetFirefoxProxyRequest(uint64_t key, const GURL& url);
+// key it is the last WebSocket of `context` to `url` that hasn't connected yet,
+// if there is one: of two that a page opens to one host at the same time, both
+// get the details of the last.
+FirefoxProxyRequest GetFirefoxProxyRequest(content::BrowserContext* context,
+                                           uint64_t key,
+                                           const GURL& url);
 
 // The proxies already found for that request, or null. Null too if they were
 // asked for another cookie store than the one it turns out to be in: an add-on
 // may have picked them by it.
-const net::ProxyList* GetFirefoxProxies(uint64_t key,
+const net::ProxyList* GetFirefoxProxies(content::BrowserContext* context,
+                                        uint64_t key,
                                         const GURL& url,
                                         const std::string& cookie_store_id);
 

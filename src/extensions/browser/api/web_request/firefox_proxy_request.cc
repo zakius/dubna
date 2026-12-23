@@ -11,6 +11,7 @@
 
 #include "base/containers/adapters.h"
 #include "base/functional/bind.h"
+#include "base/memory/raw_ptr.h"
 #include "base/no_destructor.h"
 #include "base/time/time.h"
 #include "content/public/browser/browser_context.h"
@@ -48,9 +49,15 @@ std::map<uint64_t, const WebRequestInfo*>& Requests() {
   return *requests;
 }
 
+struct WebSocket {
+  raw_ptr<const WebRequestInfo> info;
+  // Only to tell profiles apart.
+  raw_ptr<const content::BrowserContext> context;
+};
+
 // The WebSockets, in the order they were opened.
-std::vector<const WebRequestInfo*>& WebSockets() {
-  static base::NoDestructor<std::vector<const WebRequestInfo*>> web_sockets;
+std::vector<WebSocket>& WebSockets() {
+  static base::NoDestructor<std::vector<WebSocket>> web_sockets;
   return *web_sockets;
 }
 
@@ -105,7 +112,9 @@ bool IsFor(const WebRequestInfo& info, const GURL& url) {
          info.url.EffectiveIntPort() == url.EffectiveIntPort();
 }
 
-const WebRequestInfo* Find(uint64_t key, const GURL& url) {
+const WebRequestInfo* Find(const content::BrowserContext* context,
+                           uint64_t key,
+                           const GURL& url) {
   if (key != net::kNoFirefoxProxyRequest) {
     auto it = Requests().find(key);
     if (it != Requests().end() && IsFor(*it->second, url)) {
@@ -116,10 +125,11 @@ const WebRequestInfo* Find(uint64_t key, const GURL& url) {
   if (!url.SchemeIsWSOrWSS()) {
     return nullptr;
   }
-  for (const WebRequestInfo* info : base::Reversed(WebSockets())) {
+  for (const WebSocket& web_socket : base::Reversed(WebSockets())) {
     // One with a response has its connection.
-    if (!info->response_headers && IsFor(*info, url)) {
-      return info;
+    if (web_socket.context == context && !web_socket.info->response_headers &&
+        IsFor(*web_socket.info, url)) {
+      return web_socket.info;
     }
   }
   return nullptr;
@@ -170,7 +180,9 @@ FirefoxProxyRequestEntry::~FirefoxProxyRequestEntry() {
     return;
   }
   if (key_ == net::kNoFirefoxProxyRequest) {
-    std::erase(WebSockets(), info_.get());
+    std::erase_if(WebSockets(), [this](const WebSocket& web_socket) {
+      return web_socket.info == info_;
+    });
     return;
   }
   // A later request may have taken the browser's own ID over.
@@ -191,9 +203,10 @@ void FirefoxProxyRequestEntry::Add(WebRequestInfo& info,
   Requests()[key_] = &info;
 }
 
-void FirefoxProxyRequestEntry::AddWebSocket(WebRequestInfo& info) {
+void FirefoxProxyRequestEntry::AddWebSocket(WebRequestInfo& info,
+                                            content::BrowserContext* context) {
   info_ = &info;
-  WebSockets().push_back(&info);
+  WebSockets().push_back({&info, context});
 }
 
 bool FirefoxProxyRequestEntry::FindProxies(content::BrowserContext* context,
@@ -254,9 +267,11 @@ net::ProxyChain FirefoxProxyRequestEntry::WithOptions(
   return net::ProxyChain(proxy.proxy_servers());
 }
 
-FirefoxProxyRequest GetFirefoxProxyRequest(uint64_t key, const GURL& url) {
+FirefoxProxyRequest GetFirefoxProxyRequest(content::BrowserContext* context,
+                                           uint64_t key,
+                                           const GURL& url) {
   FirefoxProxyRequest request;
-  const WebRequestInfo* info = Find(key, url);
+  const WebRequestInfo* info = Find(context, key, url);
   // Webview guests' and privileged pages' requests are hidden from webRequest:
   // an add-on learns only that there is a request, as of the browser's own.
   if (!info || info->is_web_view || info->is_privileged) {
@@ -287,10 +302,11 @@ FirefoxProxyRequest GetFirefoxProxyRequest(uint64_t key, const GURL& url) {
   return request;
 }
 
-const net::ProxyList* GetFirefoxProxies(uint64_t key,
+const net::ProxyList* GetFirefoxProxies(content::BrowserContext* context,
+                                        uint64_t key,
                                         const GURL& url,
                                         const std::string& cookie_store_id) {
-  const WebRequestInfo* info = Find(key, url);
+  const WebRequestInfo* info = Find(context, key, url);
   return info ? info->firefox_proxy_request.proxies(cookie_store_id) : nullptr;
 }
 

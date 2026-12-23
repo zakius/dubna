@@ -172,7 +172,7 @@ class ConfigService : public net::ProxyConfigService,
     auto answer = base::BindOnce(&ConfigService::OnAnswer, std::move(callback));
     const std::string cookie_store_id = CookieStoreId(partition_path);
     if (const net::ProxyList* found =
-            GetFirefoxProxies(key, url, cookie_store_id)) {
+            GetFirefoxProxies(context_, key, url, cookie_store_id)) {
       std::move(answer).Run(*found);
       return;
     }
