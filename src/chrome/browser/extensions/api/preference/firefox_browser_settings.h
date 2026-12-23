@@ -5,9 +5,11 @@
 #define CHROME_BROWSER_EXTENSIONS_API_PREFERENCE_FIREFOX_BROWSER_SETTINGS_H_
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "base/values.h"
+#include "extensions/common/extension_id.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 
 class Profile;
@@ -31,6 +33,12 @@ mojom::APIPermissionID FirefoxSettingPermission(std::string_view key);
 // it; none for a key that isn't a setting.
 std::optional<base::DictValue> GetFirefoxBrowserSetting(Profile& profile,
                                                         std::string_view key);
+
+// Whether the add-on controls the pref, which set() and clear() resolve in
+// Firefox: another add-on's or a policy's value may win over its own.
+bool AddOnControlsPref(Profile& profile,
+                       const ExtensionId& extension_id,
+                       const std::string& browser_pref);
 
 }  // namespace extensions
 

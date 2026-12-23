@@ -10,6 +10,7 @@
 #include "chrome/browser/accessibility/page_colors_controller.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
 #include "chrome/browser/extensions/extension_url_overrides.h"
+#include "chrome/browser/extensions/preference/preference_helpers.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/common/webui_url_constants.h"
@@ -186,6 +187,14 @@ std::optional<base::DictValue> GetFirefoxBrowserSetting(Profile& profile,
   return base::DictValue()
       .Set("value", std::move(*value))
       .Set("levelOfControl", "not_controllable");
+}
+
+bool AddOnControlsPref(Profile& profile,
+                       const ExtensionId& extension_id,
+                       const std::string& browser_pref) {
+  return preference_helpers::GetLevelOfControl(
+             &profile, extension_id, browser_pref, /*incognito=*/false) ==
+         std::string_view("controlled_by_this_extension");
 }
 
 }  // namespace extensions

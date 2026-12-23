@@ -506,7 +506,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +201,52 @@ source_set("extensions") {
+@@ -175,11 +201,56 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -514,6 +514,10 @@
 +    # Firefox add-ons (dubna): browserSettings.contextMenuShowEvent.
 +    "api/preference/firefox_context_menu_show_event.cc",
 +    "api/preference/firefox_context_menu_show_event.h",
++
++    # Firefox add-ons (dubna): proxy.settings with Firefox's value.
++    "api/preference/firefox_proxy_transformer.cc",
++    "api/preference/firefox_proxy_transformer.h",
 +
 +    # Firefox add-ons (dubna): no "pinned" update for a closing tab.
 +    "api/tabs/firefox_closing_tab.cc",
@@ -559,7 +563,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -190,6 +257,9 @@ source_set("extensions") {
+@@ -190,6 +261,9 @@ source_set("extensions") {
      "api/tabs/windows_event_router.h",
      "api/tabs/windows_util.cc",
      "api/tabs/windows_util.h",
@@ -569,7 +573,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +335,47 @@ source_set("extensions") {
+@@ -265,6 +339,47 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -617,7 +621,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +440,35 @@ source_set("extensions") {
+@@ -329,6 +444,35 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -653,7 +657,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +529,26 @@ source_set("extensions") {
+@@ -389,6 +533,26 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -680,7 +684,17 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +818,18 @@ source_set("extensions") {
+@@ -636,6 +800,9 @@ source_set("extensions") {
+     "//extensions/browser:webstore_installer",
+     "//extensions/browser/api/content_settings",
+     "//extensions/browser/api/cookies",
++
++    # Firefox add-ons (dubna): firefox_proxy_transformer.cc.
++    "//extensions/browser/api/proxy",
+     "//extensions/browser/api/storage:settings_namespace",
+     "//extensions/browser/api/storage:settings_observer",
+     "//extensions/browser/api/system_display:display_info_provider",
+@@ -658,6 +825,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -699,7 +713,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +908,25 @@ source_set("extensions") {
+@@ -736,6 +915,25 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1534,16 +1548,17 @@
        static_cast<int>(prefetch::NetworkPredictionOptions::kDisabled));
 --- a/chrome/browser/extensions/api/preference/preference_api.cc
 +++ b/chrome/browser/extensions/api/preference/preference_api.cc
-@@ -19,6 +19,8 @@
+@@ -19,6 +19,9 @@
  #include "base/notreached.h"
  #include "base/values.h"
  #include "build/build_config.h"
 +#include "chrome/browser/extensions/api/preference/firefox_browser_settings.h"
++#include "chrome/browser/extensions/api/preference/firefox_proxy_transformer.h"
 +#include "chrome/browser/extensions/api/preference/firefox_setting_scope.h"
  #include "chrome/browser/extensions/extension_service.h"
  #include "chrome/browser/extensions/pref_mapping.h"
  #include "chrome/browser/extensions/preference/preference_helpers.h"
-@@ -41,6 +43,7 @@
+@@ -41,6 +44,7 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension_id.h"
@@ -1551,7 +1566,7 @@
  #include "extensions/common/permissions/api_permission.h"
  #include "extensions/common/permissions/permissions_data.h"
  #include "media/media_buildflags.h"
-@@ -277,11 +280,31 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
+@@ -277,11 +281,38 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
    const std::string& pref_key = args()[0].GetString();
    const base::Value& details = args()[1];
  
@@ -1566,6 +1581,13 @@
 +        *Profile::FromBrowserContext(browser_context()), pref_key);
 +    EXTENSION_FUNCTION_VALIDATE(result);
 +    return RespondNow(WithArguments(std::move(*result)));
++  }
++
++  // Firefox add-ons (dubna): Firefox's errors for proxy.settings.
++  if (std::optional<std::string> error =
++          FirefoxProxySettingsError(*extension(), pref_key, *browser_context(),
++                                    /*is_set=*/false)) {
++    return RespondNow(Error(std::move(*error)));
 +  }
 +
    bool incognito = false;
@@ -1583,7 +1605,7 @@
    // Check incognito access.
    if (incognito) {
      // Extensions are only allowed to modify incognito preferences if they are
-@@ -318,6 +341,9 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
+@@ -318,6 +349,9 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
    std::string level_of_control =
        extensions::preference_helpers::GetLevelOfControl(
            profile, extension_id(), browser_pref, incognito);
@@ -1593,7 +1615,17 @@
  
    base::DictValue result;
    ProduceGetResult(&result, pref->GetValue(), level_of_control, browser_pref,
-@@ -367,6 +393,17 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -334,6 +368,9 @@ void GetPreferenceFunction::ProduceGetResult(
+     bool incognito) {
+   PrefTransformerInterface* transformer =
+       PrefMapping::GetInstance()->FindTransformerForBrowserPref(browser_pref);
++  // Firefox add-ons (dubna): proxy.settings has Firefox's value.
++  transformer =
++      FirefoxSettingTransformer(*extension(), browser_pref, transformer);
+   std::optional<base::Value> transformed_value =
+       transformer->BrowserToExtensionPref(*pref_value, incognito);
+   if (!transformed_value) {
+@@ -367,6 +404,17 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    const base::Value* value = details.Find(kValue);
    EXTENSION_FUNCTION_VALIDATE(value);
  
@@ -1611,18 +1643,35 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
-@@ -463,6 +500,10 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -425,6 +473,14 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+   PrefTransformerInterface* transformer =
+       PrefMapping::GetInstance()->FindTransformerForBrowserPref(browser_pref);
+   CHECK(transformer);
++  // Firefox add-ons (dubna): proxy.settings has Firefox's value and errors.
++  transformer =
++      FirefoxSettingTransformer(*extension(), browser_pref, transformer);
++  if (std::optional<std::string> firefox_error =
++          FirefoxProxySettingsError(*extension(), pref_key, *browser_context(),
++                                    /*is_set=*/true)) {
++    return RespondNow(Error(std::move(*firefox_error)));
++  }
+   if (!transformer->IsExtensionModifiable(profile)) {
+     return RespondNow(Error(kNotControllableErrorMessage, pref_key));
+   }
+@@ -463,6 +519,12 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    prefs_helper->SetExtensionControlledPref(extension_id(), browser_pref, scope,
                                             browser_pref_value->Clone());
  
-+  // Firefox add-ons (dubna): set() resolves true, as in Firefox.
++  // Firefox add-ons (dubna): set() resolves whether the add-on controls the
++  // setting now, as in Firefox: another add-on's or a policy's value may win.
 +  if (IsFirefoxAddOn(*extension())) {
-+    return RespondNow(WithArguments(true));
++    return RespondNow(WithArguments(
++        AddOnControlsPref(*profile, extension_id(), browser_pref)));
 +  }
    return RespondNow(NoArguments());
  }
  
-@@ -476,6 +517,17 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
+@@ -476,6 +538,17 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
    std::string pref_key = args()[0].GetString();
    const base::DictValue& details = args()[1].GetDict();
  
@@ -1640,6 +1689,28 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
+@@ -506,6 +579,21 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
+ 
+   auto* prefs_helper = ExtensionPrefsHelper::Get(browser_context());
+ 
++  // Firefox add-ons (dubna): Firefox's errors for proxy.settings, and clear()
++  // resolves whether the add-on controlled the setting.
++  if (IsFirefoxAddOn(*extension())) {
++    if (std::optional<std::string> error = FirefoxProxySettingsError(
++            *extension(), pref_key, *browser_context(), /*is_set=*/false)) {
++      return RespondNow(Error(std::move(*error)));
++    }
++    const bool controlled =
++        AddOnControlsPref(*Profile::FromBrowserContext(browser_context()),
++                          extension_id(), browser_pref);
++    prefs_helper->RemoveExtensionControlledPref(extension_id(), browser_pref,
++                                                scope);
++    return RespondNow(WithArguments(controlled));
++  }
++
+   prefs_helper->RemoveExtensionControlledPref(extension_id(), browser_pref,
+                                               scope);
+ 
 --- a/chrome/browser/extensions/api/search/BUILD.gn
 +++ b/chrome/browser/extensions/api/search/BUILD.gn
 @@ -8,6 +8,8 @@ assert(enable_extensions_core)
@@ -3535,6 +3606,54 @@
  };
  
  class IdentityPrefTransformer : public PrefTransformerInterface {
+--- a/chrome/browser/extensions/preference/preference_helpers.cc
++++ b/chrome/browser/extensions/preference/preference_helpers.cc
+@@ -10,6 +10,7 @@
+ #include "base/check.h"
+ #include "base/json/json_writer.h"
+ #include "base/values.h"
++#include "chrome/browser/extensions/api/preference/firefox_proxy_transformer.h"
+ #include "chrome/browser/extensions/extension_util.h"
+ #include "chrome/browser/extensions/pref_mapping.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -22,6 +23,7 @@
+ #include "extensions/browser/pref_transformer_interface.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_handlers/incognito_info.h"
+ #include "extensions/common/permissions/permissions_data.h"
+ 
+@@ -110,6 +112,11 @@ void DispatchEventToExtensionsImpl(Profile* profile,
+     if (router->ExtensionHasEventListener(extension->id(), event_name) &&
+         extension->permissions_data()->HasAPIPermission(permission) &&
+         (!incognito || util::IsIncognitoEnabled(extension->id(), profile))) {
++      // Firefox add-ons (dubna): Firefox has no private-window settings, whose
++      // event would repeat the regular one.
++      if (incognito && IsFirefoxAddOn(*extension)) {
++        continue;
++      }
+       // Inject level of control key-value.
+       CHECK(!args.empty(), base::NotFatalUntil::M161);
+       CHECK(args[0].is_dict(), base::NotFatalUntil::M161);
+@@ -147,7 +154,16 @@ void DispatchEventToExtensionsImpl(Profile* profile,
+         }
+       }
+ 
+-      auto event_args = base::MakeRefCounted<EventArgs>(args.Clone());
++      // Firefox add-ons (dubna): proxy.settings has Firefox's value.
++      base::ListValue firefox_args;
++      if (IsFirefoxAddOn(*extension)) {
++        firefox_args.Append(
++            FirefoxSettingChange(*extension, *profile->GetPrefs(), browser_pref,
++                                 args[0].GetDict().Clone()));
++      }
++
++      auto event_args = base::MakeRefCounted<EventArgs>(
++          firefox_args.empty() ? args.Clone() : std::move(firefox_args));
+       auto event =
+           std::make_unique<Event>(histogram_value, event_name,
+                                   std::move(event_args), restrict_to_profile);
 --- a/chrome/browser/extensions/tab_helper.cc
 +++ b/chrome/browser/extensions/tab_helper.cc
 @@ -13,6 +13,7 @@
@@ -9130,7 +9249,18 @@
          "nocompile": true,
 --- a/extensions/common/api/proxy.json
 +++ b/extensions/common/api/proxy.json
-@@ -99,6 +99,39 @@
+@@ -70,7 +70,9 @@
+         "description": "Proxy settings to be used. The value of this setting is a ProxyConfig object.",
+         "value": [
+           "proxy",
+-          {"$ref": "ProxyConfig"}
++          // Firefox add-ons (dubna): Firefox's value, which the setting's
++          // functions check, with Firefox's errors.
++          {"type": "any", "chromium": {"type": null, "$ref": "ProxyConfig"}}
+         ]
+       }
+     },
+@@ -99,6 +101,39 @@
              }
            }
          ]
