@@ -1,7 +1,7 @@
 // Copyright 2026 The oganesson Authors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 
-#include "extensions/browser/firefox_document_id.h"
+#include "extensions/browser/firefox_frame_ids.h"
 
 #include "content/public/browser/global_routing_id.h"
 #include "content/public/browser/render_frame_host.h"
@@ -10,8 +10,8 @@
 
 namespace extensions {
 
-std::string FirefoxDocumentId(content::RenderFrameHost& caller,
-                              const blink::FrameToken& frame_token) {
+FirefoxFrameIds GetFirefoxFrameIds(content::RenderFrameHost& caller,
+                                   const blink::FrameToken& frame_token) {
   int process_id = caller.GetProcess()->GetDeprecatedID();
   content::RenderFrameHost* frame = nullptr;
   if (frame_token.Is<blink::LocalFrameToken>()) {
@@ -23,9 +23,10 @@ std::string FirefoxDocumentId(content::RenderFrameHost& caller,
         process_id, frame_token.GetAs<blink::RemoteFrameToken>());
   }
   if (!frame) {
-    return std::string();
+    return {std::string(), ExtensionApiFrameIdMap::kInvalidFrameId};
   }
-  return ExtensionApiFrameIdMap::GetDocumentId(frame).ToString();
+  return {ExtensionApiFrameIdMap::GetDocumentId(frame).ToString(),
+          ExtensionApiFrameIdMap::GetFrameId(frame)};
 }
 
 }  // namespace extensions
