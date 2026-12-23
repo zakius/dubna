@@ -6,18 +6,26 @@
 #include <stdint.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 #include "base/functional/bind.h"
+#include "base/strings/strcat.h"
 #include "base/values.h"
 #include "content/public/renderer/v8_value_converter.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/renderer/bindings/api_binding_util.h"
+#include "extensions/renderer/bindings/api_invocation_errors.h"
+#include "extensions/renderer/bindings/api_request_handler.h"
+#include "extensions/renderer/bindings/api_signature.h"
+#include "extensions/renderer/bindings/firefox_storage_clone.h"
 #include "extensions/renderer/get_script_context.h"
 #include "extensions/renderer/script_context.h"
+#include "gin/arguments.h"
 #include "gin/converter.h"
 #include "v8/include/v8-container.h"
 #include "v8/include/v8-context.h"
@@ -40,8 +48,7 @@ void AddDefault(v8::Local<v8::Context> context,
                 v8::Local<v8::Object> items,
                 const std::string& key,
                 v8::Local<v8::Value> value) {
-  v8::Local<v8::String> name =
-      gin::StringToV8(v8::Isolate::GetCurrent(), key);
+  v8::Local<v8::String> name = gin::StringToV8(v8::Isolate::GetCurrent(), key);
   bool has_key = false;
   if (!items->HasOwnProperty(context, name).To(&has_key) || has_key) {
     return;
@@ -69,7 +76,133 @@ binding::V8ArgumentList AddDefaults(base::DictValue defaults,
   return result;
 }
 
+// `items`, an object of the add-on's, as the values to store, or nullopt if
+// one can't be cloned.
+std::optional<base::DictValue> ToStoredItems(v8::Local<v8::Context> context,
+                                             v8::Local<v8::Object> items) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  // What a getter throws refuses the call too.
+  v8::TryCatch try_catch(isolate);
+  v8::Local<v8::Array> names;
+  if (!items->GetOwnPropertyNames(context).ToLocal(&names)) {
+    return std::nullopt;
+  }
+  base::DictValue stored;
+  for (uint32_t i = 0; i < names->Length(); ++i) {
+    v8::Local<v8::Value> name;
+    v8::Local<v8::Value> item;
+    if (!names->Get(context, i).ToLocal(&name) ||
+        !items->Get(context, name).ToLocal(&item)) {
+      return std::nullopt;
+    }
+    std::optional<base::Value> value = ToFirefoxStorageValue(context, item);
+    if (!value) {
+      return std::nullopt;
+    }
+    v8::String::Utf8Value key(isolate, name);
+    stored.Set(std::string_view(*key, key.length()), *std::move(value));
+  }
+  return stored;
+}
+
+// get()'s result modifier. `defaults` are stored values, as `result`'s are.
+binding::V8ArgumentList RestoreItems(base::DictValue defaults,
+                                     const binding::V8ArgumentList& result,
+                                     v8::Local<v8::Context> context,
+                                     binding::AsyncResponseType type) {
+  if (result.empty() || !result[0]->IsObject()) {
+    return result;
+  }
+  binding::V8ArgumentList items =
+      AddDefaults(std::move(defaults), {}, result, context, type);
+  RestoreFirefoxStorageClones(context, items[0].As<v8::Object>());
+  return items;
+}
+
 }  // namespace
+
+bool HandleFirefoxStorageCall(v8::Local<v8::Context> context,
+                              std::string_view area,
+                              std::string_view method,
+                              const APISignature& signature,
+                              const APITypeReferenceMap& type_refs,
+                              APIRequestHandler& request_handler,
+                              gin::Arguments& call) {
+  if ((method != "get" && method != "set") ||
+      !KeepsFirefoxStorageClones(area)) {
+    return false;
+  }
+  ScriptContext* script_context = GetScriptContextFromV8Context(context);
+  if (!script_context || !InFirefoxAddOn(*script_context)) {
+    return false;
+  }
+
+  // The items of set(), or the defaults of get(). The bindings would turn them
+  // to JSON, so they check the call with an empty object in their place.
+  v8::LocalVector<v8::Value> arguments = call.GetAll();
+  const bool has_items = !arguments.empty() && arguments[0]->IsObject() &&
+                         !arguments[0]->IsArray() &&
+                         !arguments[0]->IsFunction();
+  std::optional<base::DictValue> items;
+  if (has_items) {
+    items = ToStoredItems(context, arguments[0].As<v8::Object>());
+    // A getter may have removed the call's frame.
+    if (!binding::IsContextValid(context)) {
+      return true;
+    }
+    arguments[0] = v8::Object::New(v8::Isolate::GetCurrent());
+  }
+
+  const std::string full_name = base::StrCat({"storage.", method});
+  APISignature::JSONParseResult parse_result =
+      signature.ParseArgumentsToJSON(context, arguments, type_refs);
+  if (!parse_result.succeeded()) {
+    call.ThrowTypeError(api_errors::InvocationError(
+        full_name, signature.GetExpectedSignature(), *parse_result.error));
+    return true;
+  }
+
+  if (has_items && !items) {
+    APIRequestHandler::RequestDetails request =
+        request_handler.AddPendingRequest(context, parse_result.async_type,
+                                          parse_result.callback,
+                                          binding::ResultModifierFunction());
+    request_handler.CompleteRequest(
+        request.request_id, base::ListValue(),
+        "DataCloneError: The object could not be cloned.");
+    if (!request.promise.IsEmpty()) {
+      call.Return(request.promise);
+    }
+    return true;
+  }
+
+  base::ListValue& request_arguments = *parse_result.arguments_list;
+  binding::ResultModifierFunction result_modifier;
+  if (method == "get") {
+    base::DictValue defaults;
+    if (items) {
+      base::ListValue keys;
+      for (const auto [key, value] : *items) {
+        keys.Append(key);
+      }
+      request_arguments[0] = base::Value(std::move(keys));
+      defaults = *std::move(items);
+    }
+    result_modifier = base::BindOnce(&RestoreItems, std::move(defaults));
+  } else if (items) {
+    request_arguments[0] = base::Value(*std::move(items));
+  }
+  request_arguments.Insert(request_arguments.begin(), base::Value(area));
+
+  v8::Local<v8::Promise> promise = request_handler.StartRequest(
+      context, full_name, std::move(request_arguments), parse_result.async_type,
+      parse_result.callback, v8::Local<v8::Function>(),
+      std::move(result_modifier));
+  if (!promise.IsEmpty()) {
+    call.Return(promise);
+  }
+  return true;
+}
 
 binding::ResultModifierFunction FirefoxStorageGetDefaults(
     v8::Local<v8::Context> context,
@@ -91,10 +224,8 @@ binding::ResultModifierFunction FirefoxStorageGetDefaults(
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   v8::TryCatch try_catch(isolate);
   v8::Local<v8::Array> names;
-  if (!arguments[0]
-           .As<v8::Object>()
-           ->GetOwnPropertyNames(context)
-           .ToLocal(&names)) {
+  if (!arguments[0].As<v8::Object>()->GetOwnPropertyNames(context).ToLocal(
+          &names)) {
     return binding::ResultModifierFunction();
   }
   base::DictValue& defaults = keys.GetDict();

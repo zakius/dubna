@@ -1,7 +1,7 @@
 // Copyright 2026 The oganesson Authors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 
-#include "extensions/browser/api/storage/firefox_session_size.h"
+#include "extensions/browser/api/storage/firefox_storage_size.h"
 
 #include <algorithm>
 #include <string>
@@ -10,6 +10,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
+#include "extensions/common/firefox_storage_clone.h"
 
 namespace extensions {
 
@@ -73,9 +74,24 @@ size_t ValueSize(const base::Value& value) {
 
 }  // namespace
 
-size_t FirefoxSessionItemSize(std::string_view key, const base::Value& value) {
+size_t FirefoxStorageItemSize(std::string_view key, const base::Value& value) {
   // A structured clone starts with a header word.
-  return base::UTF8ToUTF16(key).size() + kWord + ValueSize(value);
+  const size_t size = base::UTF8ToUTF16(key).size() + kWord;
+  if (const std::string* clone = FindFirefoxStorageClone(value)) {
+    // base64 has three bytes in four characters.
+    return size + base::bits::AlignUp(clone->size() / 4 * 3, kWord);
+  }
+  return size + ValueSize(value);
+}
+
+size_t FirefoxStorageSize(StorageFrontend::GetResult result) {
+  size_t size = 0;
+  if (result.data) {
+    for (const auto [key, value] : *result.data) {
+      size += FirefoxStorageItemSize(key, value);
+    }
+  }
+  return size;
 }
 
 }  // namespace extensions
