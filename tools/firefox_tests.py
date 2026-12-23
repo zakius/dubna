@@ -21,7 +21,8 @@ tests and its state.
 A run keeps a file that is `ported` (with its `port`) or set by hand. Every
 other file follows NOT_APPLICABLE again, so a changed rule changes its files. A file that is no
 longer in Firefox's tree is left out, and the run names it. It also names each file that is new
-since the list it read ("new in Firefox's tree"), which the climb ports before its batch.
+since the list it read ("new in Firefox's tree"), which the climb ports before its batch when
+their API is here or started (webextensions/README.md, "Test score").
 
 The API is the namespace that the file name's first words name (ALIASES for
 Firefox's own short names), or else the namespace the file calls most
