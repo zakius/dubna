@@ -8,7 +8,9 @@
 #include <optional>
 #include <utility>
 
+#include "base/functional/bind.h"
 #include "base/no_destructor.h"
+#include "base/one_shot_event.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -18,13 +20,18 @@
 #include "extensions/browser/api/web_request/firefox_proxy_request.h"
 #include "extensions/browser/event_router_factory.h"
 #include "extensions/browser/extension_event_histogram_value.h"
-#include "extensions/browser/extension_registry.h"
+#include "extensions/browser/extension_host.h"
+#include "extensions/browser/extension_prefs.h"
+#include "extensions/browser/extension_prefs_factory.h"
 #include "extensions/browser/extension_registry_factory.h"
+#include "extensions/browser/extension_system.h"
 #include "extensions/browser/extension_util.h"
 #include "extensions/browser/extensions_browser_client.h"
 #include "extensions/common/event_args.h"
 #include "extensions/common/extension.h"
+#include "extensions/common/manifest_handlers/background_info.h"
 #include "extensions/common/mojom/event_dispatcher.mojom.h"
+#include "extensions/common/mojom/view_type.mojom.h"
 #include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "extensions/common/url_pattern.h"
@@ -42,10 +49,18 @@ namespace {
 constexpr char kOnRequest[] = "proxy.onRequest";
 constexpr char kOnError[] = "proxy.onError";
 
+// In an add-on's preferences: it listened to proxy.onRequest.
+constexpr char kListenedPref[] = "firefox_proxy_on_request";
+
 // How long an add-on may take to answer before the next one is asked. Firefox
 // waits for ever; here a request whose event never reaches the add-on would
 // hang.
 constexpr base::TimeDelta kAnswerTimeout = base::Seconds(20);
+
+// How long requests may wait for the background pages of the add-ons to load
+// after the browser starts. A page whose own request holds its load up would
+// wait for itself.
+constexpr base::TimeDelta kStartTimeout = base::Seconds(20);
 
 // Firefox asks the add-ons once for each request, where the browser may
 // resolve a request's proxy twice: the first request after an add-on started
@@ -359,6 +374,8 @@ struct FirefoxProxyRequests::Request {
   // far, at first the browser's own.
   std::vector<ExtensionId> left;
   ExtensionId asked;
+  // For an add-on that is starting: none was asked yet.
+  bool waiting = false;
   net::ProxyList proxies;
   // Each waits for the proxies decided, kSameRequest's too.
   std::vector<Answer> answers;
@@ -374,6 +391,22 @@ struct FirefoxProxyRequests::Request {
 FirefoxProxyRequests::FirefoxProxyRequests(content::BrowserContext* context)
     : context_(context) {
   EventRouter::Get(context)->RegisterObserver(this, kOnRequest);
+  ExtensionPrefs* prefs = ExtensionPrefs::Get(context);
+  for (const ExtensionId& id : prefs->GetExtensions()) {
+    bool listened = false;
+    if (prefs->ReadPrefAsBoolean(id, kListenedPref, &listened) && listened &&
+        !prefs->IsExtensionDisabled(id)) {
+      starting_.insert(id);
+    }
+  }
+  if (starting_.empty()) {
+    return;
+  }
+  registry_observation_.Observe(ExtensionRegistry::Get(context));
+  host_observation_.Observe(ExtensionHostRegistry::Get(context));
+  ExtensionSystem::Get(context)->ready().Post(
+      FROM_HERE, base::BindOnce(&FirefoxProxyRequests::OnExtensionsReady,
+                                weak_factory_.GetWeakPtr()));
 }
 
 FirefoxProxyRequests::~FirefoxProxyRequests() = default;
@@ -394,12 +427,24 @@ FirefoxProxyRequests* FirefoxProxyRequests::Get(
 
 void FirefoxProxyRequests::Shutdown() {
   EventRouter::Get(context_)->UnregisterObserver(this);
+  registry_observation_.Reset();
+  host_observation_.Reset();
+  weak_factory_.InvalidateWeakPtrs();
+  starting_timeout_.Stop();
   while (!requests_.empty()) {
     Finish(requests_.begin()->first);
   }
 }
 
 void FirefoxProxyRequests::OnListenerAdded(const EventListenerInfo& details) {
+  ExtensionPrefs* prefs = ExtensionPrefs::Get(context_);
+  bool listened = false;
+  if (!prefs->ReadPrefAsBoolean(details.extension_id, kListenedPref,
+                                &listened) ||
+      !listened) {
+    prefs->UpdateExtensionPref(details.extension_id, kListenedPref,
+                               base::Value(true));
+  }
   listening_changed_.Notify();
 }
 
@@ -407,8 +452,87 @@ void FirefoxProxyRequests::OnListenerRemoved(const EventListenerInfo& details) {
   listening_changed_.Notify();
 }
 
+void FirefoxProxyRequests::OnExtensionUnloaded(content::BrowserContext* context,
+                                               const Extension* extension,
+                                               UnloadedExtensionReason reason) {
+  if (starting_.contains(extension->id())) {
+    Started({extension->id()});
+  }
+}
+
+void FirefoxProxyRequests::OnExtensionHostCompletedFirstLoad(
+    content::BrowserContext* context,
+    ExtensionHost* host) {
+  const ExtensionId id = host->extension_id();
+  if (host->extension_host_type() !=
+          mojom::ViewType::kExtensionBackgroundPage ||
+      !starting_.contains(id)) {
+    return;
+  }
+  // As in Firefox, a listener that the page doesn't add while it loads is
+  // forgotten. One that it adds later is remembered again.
+  if (!EventRouter::Get(context_)->ExtensionHasEventListener(id, kOnRequest)) {
+    ExtensionPrefs::Get(context_)->UpdateExtensionPref(id, kListenedPref,
+                                                       std::nullopt);
+  }
+  Started({id});
+}
+
+void FirefoxProxyRequests::OnExtensionsReady() {
+  // An event page's listeners are there already, and an event starts it.
+  const ExtensionSet& enabled =
+      ExtensionRegistry::Get(context_)->enabled_extensions();
+  std::set<ExtensionId> started;
+  for (const ExtensionId& id : starting_) {
+    const Extension* extension = enabled.GetByID(id);
+    if (!extension || !BackgroundInfo::HasPersistentBackgroundPage(extension)) {
+      started.insert(id);
+    }
+  }
+  Started(started);
+}
+
+void FirefoxProxyRequests::Started(const std::set<ExtensionId>& ids) {
+  std::erase_if(starting_,
+                [&ids](const ExtensionId& id) { return ids.contains(id); });
+  if (starting_.empty()) {
+    starting_timeout_.Stop();
+  }
+  listening_changed_.Notify();
+  std::vector<int> waiting;
+  for (const auto& [request_id, request] : requests_) {
+    if (request->waiting && !MustWait(*request)) {
+      waiting.push_back(request_id);
+    }
+  }
+  // An answer may end other requests, or ask for more.
+  for (int request_id : waiting) {
+    if (requests_.contains(request_id)) {
+      AskListeners(request_id);
+    }
+  }
+}
+
+bool FirefoxProxyRequests::MustWait(const Request& request) const {
+  const bool ready = ExtensionSystem::Get(context_)->is_ready();
+  const ExtensionSet& enabled =
+      ExtensionRegistry::Get(context_)->enabled_extensions();
+  return std::ranges::any_of(starting_, [&](const ExtensionId& id) {
+    if (request.incognito && !util::IsIncognitoEnabled(id, context_)) {
+      return false;
+    }
+    const Extension* extension = enabled.GetByID(id);
+    // Until all are loaded, one that isn't there may still come.
+    return extension ? MaySee(*extension, request.resolution.url) : !ready;
+  });
+}
+
 bool FirefoxProxyRequests::Listening(content::BrowserContext* context) const {
-  return !Listeners(context, GURL()).empty();
+  const bool incognito = context->IsOffTheRecord();
+  return !Listeners(incognito, GURL()).empty() ||
+         std::ranges::any_of(starting_, [&](const ExtensionId& id) {
+           return !incognito || util::IsIncognitoEnabled(id, context_);
+         });
 }
 
 base::CallbackListSubscription FirefoxProxyRequests::OnListeningChanged(
@@ -417,7 +541,7 @@ base::CallbackListSubscription FirefoxProxyRequests::OnListeningChanged(
 }
 
 std::vector<ExtensionId> FirefoxProxyRequests::Listeners(
-    content::BrowserContext* context,
+    bool incognito,
     const GURL& url) const {
   std::vector<ExtensionId> ids;
   const ExtensionSet& enabled =
@@ -430,7 +554,7 @@ std::vector<ExtensionId> FirefoxProxyRequests::Listeners(
     if (!extension || std::ranges::find(ids, id) != ids.end()) {
       continue;
     }
-    if (context->IsOffTheRecord() && !util::IsIncognitoEnabled(id, context)) {
+    if (incognito && !util::IsIncognitoEnabled(id, context_)) {
       continue;
     }
     // As in Firefox, an add-on sees the requests to its host permissions.
@@ -465,7 +589,6 @@ void FirefoxProxyRequests::Ask(content::BrowserContext* context,
   int request_id = next_request_id_++;
   auto request = std::make_unique<Request>();
   request->incognito = incognito;
-  request->started = now;
   request->told = GetFirefoxProxyRequest(resolution.key, resolution.url);
   request->told.details.Set("incognito", incognito);
   request->told.details.Set("cookieStoreId", resolution.cookie_store_id);
@@ -477,10 +600,29 @@ void FirefoxProxyRequests::Ask(content::BrowserContext* context,
         base::StrCat({"proxy-", base::NumberToString(request_id)}));
   }
   request->proxies = resolution.own;
-  request->left = Listeners(context, resolution.url);
   request->resolution = std::move(resolution);
   request->answers.push_back(std::move(answer));
+  request->waiting = MustWait(*request);
+  const bool waiting = request->waiting;
   requests_[request_id] = std::move(request);
+  if (!waiting) {
+    AskListeners(request_id);
+  } else if (!starting_timeout_.IsRunning()) {
+    starting_timeout_.Start(
+        FROM_HERE, kStartTimeout,
+        base::BindOnce(
+            [](FirefoxProxyRequests* self) {
+              self->Started(std::set<ExtensionId>(self->starting_));
+            },
+            base::Unretained(this)));
+  }
+}
+
+void FirefoxProxyRequests::AskListeners(int request_id) {
+  Request& request = *requests_[request_id];
+  request.waiting = false;
+  request.started = base::TimeTicks::Now();
+  request.left = Listeners(request.incognito, request.resolution.url);
   AskNext(request_id);
 }
 
@@ -559,6 +701,8 @@ void BrowserContextKeyedAPIFactory<
     FirefoxProxyRequests>::DeclareFactoryDependencies() {
   DependsOn(ExtensionsBrowserClient::Get()->GetExtensionSystemFactory());
   DependsOn(EventRouterFactory::GetInstance());
+  DependsOn(ExtensionHostRegistry::GetFactory());
+  DependsOn(ExtensionPrefsFactory::GetInstance());
   DependsOn(ExtensionRegistryFactory::GetInstance());
 }
 

@@ -8,16 +8,23 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "base/callback_list.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/scoped_observation.h"
+#include "base/timer/timer.h"
 #include "base/values.h"
 #include "extensions/browser/browser_context_keyed_api_factory.h"
 #include "extensions/browser/event_router.h"
 #include "extensions/browser/extension_function.h"
+#include "extensions/browser/extension_host_registry.h"
+#include "extensions/browser/extension_registry.h"
+#include "extensions/browser/extension_registry_observer.h"
 #include "extensions/common/extension_id.h"
 #include "net/proxy_resolution/proxy_list.h"
 #include "url/gurl.h"
@@ -31,8 +38,14 @@ namespace extensions {
 // listeners' answers builds on the one before, as in Firefox (ApplyAnswer()
 // in the .cc). An answer Firefox refuses goes to that add-on's proxy.onError,
 // and changes nothing.
+//
+// The profile remembers which add-ons listened. After the browser starts, the
+// requests that such an add-on may see wait until its background page has
+// loaded, as in Firefox, so that none goes around its proxy.
 class FirefoxProxyRequests : public BrowserContextKeyedAPI,
-                             public EventRouter::Observer {
+                             public EventRouter::Observer,
+                             public ExtensionRegistryObserver,
+                             public ExtensionHostRegistry::Observer {
  public:
   // The proxies to try in turn.
   using Answer = base::OnceCallback<void(net::ProxyList)>;
@@ -66,8 +79,9 @@ class FirefoxProxyRequests : public BrowserContextKeyedAPI,
   // The original profile's, for an incognito one too. Null in unit tests.
   static FirefoxProxyRequests* Get(content::BrowserContext* context);
 
-  // Whether an add-on listens that may see the requests of `context`: in an
-  // incognito profile, one allowed in incognito.
+  // Whether an add-on listens, or is starting and listened before, that may
+  // see the requests of `context`: in an incognito profile, one allowed in
+  // incognito.
   bool Listening(content::BrowserContext* context) const;
 
   // Runs `callback` whenever Listening() may have changed.
@@ -108,10 +122,29 @@ class FirefoxProxyRequests : public BrowserContextKeyedAPI,
   void OnListenerAdded(const EventListenerInfo& details) override;
   void OnListenerRemoved(const EventListenerInfo& details) override;
 
-  // The add-ons whose listeners may see `context`'s requests to `url`, or,
-  // for an empty `url`, any of its requests.
-  std::vector<ExtensionId> Listeners(content::BrowserContext* context,
-                                     const GURL& url) const;
+  // ExtensionRegistryObserver:
+  void OnExtensionUnloaded(content::BrowserContext* context,
+                           const Extension* extension,
+                           UnloadedExtensionReason reason) override;
+
+  // ExtensionHostRegistry::Observer:
+  void OnExtensionHostCompletedFirstLoad(content::BrowserContext* context,
+                                         ExtensionHost* host) override;
+
+  // The installed extensions are loaded, and their background pages start.
+  void OnExtensionsReady();
+
+  // Takes the add-ons out of `starting_`, and lets the requests go on that
+  // waited for them alone.
+  void Started(const std::set<ExtensionId>& ids);
+
+  // Whether an add-on of `starting_` may see the request.
+  bool MustWait(const Request& request) const;
+
+  // The add-ons whose listeners may see the requests to `url`, or, for an
+  // empty `url`, any request; of an incognito profile if `incognito`.
+  std::vector<ExtensionId> Listeners(bool incognito, const GURL& url) const;
+  void AskListeners(int request_id);
   void AskNext(int request_id);
   void Finish(int request_id);
   void DispatchError(const ExtensionId& extension_id,
@@ -123,6 +156,18 @@ class FirefoxProxyRequests : public BrowserContextKeyedAPI,
   // Those answered lately, for kSameRequest.
   std::vector<std::unique_ptr<Request>> answered_;
   int next_request_id_ = 1;
+
+  // The add-ons that listened when the browser last ran, and whose background
+  // pages haven't loaded yet since it started.
+  std::set<ExtensionId> starting_;
+  // Runs from the first request that waits for them.
+  base::OneShotTimer starting_timeout_;
+  base::ScopedObservation<ExtensionRegistry, ExtensionRegistryObserver>
+      registry_observation_{this};
+  base::ScopedObservation<ExtensionHostRegistry,
+                          ExtensionHostRegistry::Observer>
+      host_observation_{this};
+  base::WeakPtrFactory<FirefoxProxyRequests> weak_factory_{this};
 };
 
 template <>
