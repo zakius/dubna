@@ -65,6 +65,19 @@ After a round's climb, the router starts the next round only when all of these h
 
 All hold: append `round <N>` (2 for the chain's second round) and start its tasks. Other active T3 threads don't hold up a round, but one that measures performance holds up its builds and tests ("While a thread measures performance"). One fails: append `rounds done <why>`. That is final for the chain, so usage that comes back during the release doesn't open the day again.
 
+### A climb until a set time
+
+When the maintainer asks for the climb to run without a break until some time, that time goes in `work/climb-until` (UTC, written as in the log; a second line may give the reason). While the file exists, these rules replace "Rounds" and the 18-hour deadline:
+
+- The deadline, for every stage, is the file's time.
+- Before that time, the router starts no tasks, release or site stage: it starts a climb, and another one after each climb, with its `round <N>` line. Of the checks above only the first (a pause) counts. An update stage that is due still goes first and releases by itself, and a security run still stops the climb. Then the climb goes on.
+- The usage pace doesn't count, but a session that hits the 5-hour limit dies. With that window 90% used or more, wait for its reset before starting the next climb, as check 4 waits.
+- The 18:00 run carries the open chain on. It doesn't begin a new one.
+- A climb that `died` or ended `stopped` is started again. After two in a row, or a climb that ended `nothing`, append `rounds done <why>`, delete the file and go on to the release.
+- Once the time has passed, delete the file and append `rounds done climb-until passed`. The release and the site follow as usual.
+
+The performance rule, the reviews and the pull requests hold as always.
+
 ## Security runs
 
 Every Chromium release in our milestone carries security fixes, so an upstream release that the policy takes now (an `update` or `zeroday` finding) doesn't wait for 18:00. A systemd user timer (tools/systemd/) runs tools/security_watch.py at half past every hour. The script runs tools/upstream_status.py and keeps its `update` and `zeroday` lines. A line is new when no `finding` line in the log has it and the script hasn't sent it before (`work/security-sent`). For new lines it posts to the `security` stage's webhook. When nothing is new, no agent runs. A `milestone` finding still waits for 18:00. The policy is unchanged: we take the upstream's release, and bump Chromium ourselves only for a zero-day (rule 3).
