@@ -26,6 +26,10 @@ source_set("theme") {
     "//extensions/common",
   ]
 
+  if (is_linux) {
+    deps += [ "//ui/linux:linux_ui" ]
+  }
+
   if (!is_android) {
     public_deps += [
       "//services/data_decoder/public/cpp",

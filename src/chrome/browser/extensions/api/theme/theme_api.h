@@ -80,6 +80,13 @@ class ThemeAPI : public BrowserContextKeyedAPI,
   // ui::NativeThemeObserver:
   void OnNativeThemeUpdated(ui::NativeTheme* observed_theme) override;
 
+#if BUILDFLAG(IS_LINUX)
+  // Observes the GTK or Qt theme while the regular windows follow it
+  // (BrowserWidget::SelectNativeTheme()): only that theme tells that its
+  // colours changed.
+  void ObserveLinuxTheme();
+#endif
+
   // Dispatches onUpdated once the windows have their new colours: they take
   // them from their own observers, which may run after these. One change can
   // reach both observers, and gives one event; a notice that changes no colour
@@ -129,9 +136,13 @@ class ThemeAPI : public BrowserContextKeyedAPI,
       this};
   base::ScopedObservation<ui::NativeTheme, ui::NativeThemeObserver>
       native_theme_observation_{this};
+#if BUILDFLAG(IS_LINUX)
+  base::ScopedObservation<ui::NativeTheme, ui::NativeThemeObserver>
+      linux_theme_observation_{this};
+#endif
   bool on_updated_scheduled_ = false;
-  // The theme at the last change, which the last onUpdated gave if anyone
-  // listened.
+  // The theme of a regular window at the last change, which the last onUpdated
+  // gave if anyone listened.
   std::optional<base::DictValue> last_theme_;
 #if !BUILDFLAG(IS_ANDROID)
   base::ScopedObservation<ExtensionRegistry, ExtensionRegistryObserver>
@@ -140,6 +151,8 @@ class ThemeAPI : public BrowserContextKeyedAPI,
   // give a new image at every tab switch.
   data_decoder::DataDecoder decoder_;
   int theme_changes_ = 0;
+  // As last_theme_, for an incognito window.
+  std::optional<base::DictValue> last_incognito_theme_;
   // ThemeService's theme that FirefoxWindowThemes::own came from.
   scoped_refptr<CustomThemeSupplier> own_theme_source_;
   // The next onUpdated tells that it ended.

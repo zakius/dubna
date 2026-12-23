@@ -45,6 +45,7 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/color_parser.h"
 #include "extensions/browser/extension_registry_factory.h"
+#include "extensions/browser/extension_util.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_resource.h"
 #include "extensions/common/file_util.h"
@@ -56,6 +57,10 @@
 #include "ui/color/color_provider_manager.h"
 #include "ui/gfx/geometry/size.h"
 #include "url/gurl.h"
+#endif
+
+#if BUILDFLAG(IS_LINUX)
+#include "ui/linux/linux_ui.h"
 #endif
 
 namespace extensions {
@@ -276,6 +281,53 @@ base::DictValue ThemeOf(Profile& profile, BrowserWindowInterface* window) {
   return theme ? theme->details.Clone() : Theme(Colors(window));
 }
 
+// The browser's theme as a window shows it.
+struct WindowTheme {
+  // Null without a window, and for one with an add-on's theme.
+  std::optional<base::DictValue> theme;
+  // Since the last time.
+  bool changed = false;
+};
+
+// The browser's theme of `window`, which becomes `last`.
+WindowTheme TakeTheme(Profile& profile,
+                      BrowserWindowInterface* window,
+                      std::optional<base::DictValue>& last) {
+  if (!window || AddOnTheme(profile, window)) {
+    return WindowTheme();
+  }
+  base::DictValue theme = Theme(Colors(window));
+  const bool changed = theme != last;
+  last = theme.Clone();
+  return WindowTheme{std::move(theme), changed};
+}
+
+// Event::WillDispatchCallback: gives the listener the theme that its
+// getCurrent() gives, of the last focused regular or incognito window. A
+// listener with a regular window gets no event when only the incognito
+// window's theme changed.
+bool GiveTheme(const WindowTheme& regular,
+               const WindowTheme& incognito,
+               content::BrowserContext* context,
+               mojom::ContextType context_type,
+               const Extension* extension,
+               const base::DictValue* listener_filter,
+               std::optional<base::ListValue>& event_args_out,
+               mojom::EventFilteringInfoPtr& event_filtering_info_out,
+               bool* dispatch_separate_event_out) {
+  BrowserWindowInterface* window = LastActiveWindow(
+      *Profile::FromBrowserContext(context),
+      extension && util::CanCrossIncognito(extension, context));
+  const bool is_incognito = window && window->GetProfile()->IsOffTheRecord();
+  const WindowTheme& shown = is_incognito ? incognito : regular;
+  if (!shown.theme || (!is_incognito && !shown.changed)) {
+    return false;
+  }
+  event_args_out.emplace();
+  event_args_out->Append(base::DictValue().Set("theme", shown.theme->Clone()));
+  return true;
+}
+
 // The ID of the window that a function's optional first argument names, null
 // without one. Sets `error` to Firefox's when there is no such window.
 std::optional<int> WindowIdArgument(ExtensionFunction& function,
@@ -300,6 +352,9 @@ ThemeAPI::ThemeAPI(content::BrowserContext* context)
     : profile_(Profile::FromBrowserContext(context)) {
   observation_.Observe(ThemeServiceFactory::GetForProfile(profile_));
   native_theme_observation_.Observe(ui::NativeTheme::GetInstanceForNativeUi());
+#if BUILDFLAG(IS_LINUX)
+  ObserveLinuxTheme();
+#endif
 #if !BUILDFLAG(IS_ANDROID)
   registry_observation_.Observe(ExtensionRegistry::Get(profile_));
 #endif
@@ -314,6 +369,10 @@ BrowserContextKeyedAPIFactory<ThemeAPI>* ThemeAPI::GetFactoryInstance() {
 }
 
 void ThemeAPI::OnThemeChanged() {
+#if BUILDFLAG(IS_LINUX)
+  // The user may have turned the GTK or Qt theme on or off.
+  ObserveLinuxTheme();
+#endif
 #if !BUILDFLAG(IS_ANDROID)
   UpdateOwnTheme();
 #endif
@@ -323,6 +382,22 @@ void ThemeAPI::OnThemeChanged() {
 void ThemeAPI::OnNativeThemeUpdated(ui::NativeTheme* observed_theme) {
   ScheduleOnUpdated();
 }
+
+#if BUILDFLAG(IS_LINUX)
+void ThemeAPI::ObserveLinuxTheme() {
+  const ui::LinuxUiTheme* linux_ui_theme =
+      ui::LinuxUiTheme::GetForProfile(profile_);
+  ui::NativeTheme* theme =
+      linux_ui_theme ? linux_ui_theme->GetNativeTheme() : nullptr;
+  if (theme == linux_theme_observation_.GetSource()) {
+    return;
+  }
+  linux_theme_observation_.Reset();
+  if (theme && !native_theme_observation_.IsObservingSource(theme)) {
+    linux_theme_observation_.Observe(theme);
+  }
+}
+#endif
 
 void ThemeAPI::ScheduleOnUpdated() {
   if (on_updated_scheduled_) {
@@ -336,30 +411,39 @@ void ThemeAPI::ScheduleOnUpdated() {
 
 void ThemeAPI::DispatchOnUpdated() {
   on_updated_scheduled_ = false;
-  // The theme of a regular window: the event reaches add-ons that may not see
-  // incognito windows. Recorded with no listener too, so that a later change
-  // back to it fires.
+  // Recorded with no listener too, so that a later change back to it fires.
 #if BUILDFLAG(IS_ANDROID)
   base::DictValue theme = Theme(base::Value());
-  const bool add_on_theme_ended = false;
-#else
-  const bool add_on_theme_ended = std::exchange(own_theme_ended_, false);
-  BrowserWindowInterface* window =
-      LastActiveWindow(*profile_, /*include_incognito=*/false);
-  if (AddOnTheme(*profile_, window)) {
-    // The window doesn't show the browser's theme.
-    return;
-  }
-  base::DictValue theme = Theme(Colors(window));
-#endif
-  if (theme == last_theme_ && !add_on_theme_ended) {
+  if (theme == last_theme_) {
     return;
   }
   last_theme_ = theme.Clone();
-  if (add_on_theme_ended) {
-    // Firefox's event for it.
-    theme.clear();
+  Event::WillDispatchCallback theme_for_listener;
+#else
+  // Each listener gets the theme that its getCurrent() gives: an incognito
+  // window has colours of its own, which not every add-on may see.
+  Profile* incognito =
+      profile_->GetPrimaryOTRProfile(/*create_if_needed=*/false);
+  WindowTheme regular = TakeTheme(
+      *profile_, LastActiveWindow(*profile_, /*include_incognito=*/false),
+      last_theme_);
+  WindowTheme private_window = TakeTheme(
+      *profile_,
+      incognito ? LastActiveWindow(*incognito, /*include_incognito=*/false)
+                : nullptr,
+      last_incognito_theme_);
+  // Firefox's event when the add-on's theme ends is the empty theme, for
+  // every listener.
+  base::DictValue theme;
+  Event::WillDispatchCallback theme_for_listener;
+  if (!std::exchange(own_theme_ended_, false)) {
+    if (!regular.changed && !private_window.changed) {
+      return;
+    }
+    theme_for_listener = base::BindRepeating(&GiveTheme, std::move(regular),
+                                             std::move(private_window));
   }
+#endif
   EventRouter* router = EventRouter::Get(profile_);
   if (!router || !router->HasEventListener(kOnUpdated)) {
     return;
@@ -370,9 +454,11 @@ void ThemeAPI::DispatchOnUpdated() {
   // additions to that enum, and UNKNOWN fails a DCHECK. Not restricted to the
   // regular profile, so that the incognito background of a split mode add-on
   // gets it too.
-  router->BroadcastEvent(std::make_unique<Event>(
-      events::FOR_TEST, kOnUpdated,
-      base::MakeRefCounted<EventArgs>(std::move(args))));
+  auto event =
+      std::make_unique<Event>(events::FOR_TEST, kOnUpdated,
+                              base::MakeRefCounted<EventArgs>(std::move(args)));
+  event->will_dispatch_callback = std::move(theme_for_listener);
+  router->BroadcastEvent(std::move(event));
 }
 
 #if !BUILDFLAG(IS_ANDROID)
