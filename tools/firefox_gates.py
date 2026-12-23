@@ -84,6 +84,9 @@ ALLOWED_CHANGES = {
 
 
         'menus.overrideContext': 'menus.overrideContext() is Firefox add-ons\' alone',
+
+
+        'tabHide': 'only tabs.hide() and tabs.show() need it, which only Firefox add-ons have',
         'scripting': 'the scripting namespace in Manifest V2 is Firefox add-ons\' alone',
     },
     'extensions/common/api/_manifest_features.json': {

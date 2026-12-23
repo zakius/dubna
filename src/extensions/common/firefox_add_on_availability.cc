@@ -45,6 +45,8 @@ constexpr auto kFeatures = std::to_array<std::string_view>({
     "sessions.setWindowValue",
     "storage.session",
     "tabs.moveInSuccession",
+    "tabs.hide",
+    "tabs.show",
     "theme",
     "webRequest.filterResponseData",
     "theme.reset",
