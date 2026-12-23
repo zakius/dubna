@@ -1180,7 +1180,7 @@
  
 --- a/chrome/browser/extensions/api/browsing_data/BUILD.gn
 +++ b/chrome/browser/extensions/api/browsing_data/BUILD.gn
-@@ -11,6 +11,8 @@
+@@ -11,6 +11,8 @@ source_set("browsing_data") {
    sources = [
      "browsing_data_api.cc",
      "browsing_data_api.h",
@@ -1189,15 +1189,18 @@
    ]
  
    deps = [
-@@ -28,6 +30,11 @@
+@@ -28,6 +30,14 @@ source_set("browsing_data") {
      "//extensions/browser",
      "//extensions/common",
      "//net",
 +    "//services/network/public/mojom",
      "//skia",
 +
-+    # Firefox add-ons (dubna): the containers' storage.
++    # Firefox add-ons (dubna): the containers' storage, and form data.
 +    "//chrome/browser/containers:core",
++    "//chrome/browser/webdata_services",
++    "//components/autofill/core/browser",
++    "//components/keyed_service/core",
 +    "//components/prefs",
    ]
  }
@@ -1211,7 +1214,15 @@
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/signin/identity_manager_factory.h"
  #include "chrome/browser/sync/sync_ui_util.h"
-@@ -277,9 +278,24 @@
+@@ -207,6 +208,7 @@ ExtensionFunction::ResponseAction BrowsingDataSettingsFunction::Run() {
+              std::move(selected));
+   result.Set(extension_browsing_data_api_constants::kDataRemovalPermittedKey,
+              std::move(permitted));
++  extensions::KeepFirefoxSettings(extension(), result);
+   return RespondNow(WithArguments(std::move(result)));
+ }
+ 
+@@ -277,9 +279,24 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
      return RespondNow(
          Error(extension_browsing_data_api_constants::kDeprecatedDataTypeError));
    }
@@ -1236,14 +1247,14 @@
    const base::ListValue* exclude_origins = options.FindList(
        extension_browsing_data_api_constants::kExcludeOriginsKey);
  
-@@ -348,6 +364,19 @@
+@@ -348,6 +365,19 @@ void BrowsingDataRemoverFunction::StartRemoving() {
  
    CHECK_EQ(pending_tasks_, 0, base::NotFatalUntil::M161);
    pending_tasks_ = 1;
-+  extensions::RemoveFirefoxStores(*this, args(), remover, this, mode_, origins_,
-+                                  firefox_hostnames_, remove_since_,
-+                                  origin_type_mask_, removal_mask_,
-+                                  pending_tasks_);
++  extensions::RemoveFirefoxData(*this, args(), remover, this, mode_, origins_,
++                                firefox_hostnames_, remove_since_,
++                                origin_type_mask_, removal_mask_,
++                                pending_tasks_);
 +  if (removal_mask_ & content::BrowsingDataRemover::DATA_TYPE_COOKIES &&
 +      !firefox_hostnames_.empty()) {
 +    pending_tasks_ += 1;
@@ -6820,11 +6831,42 @@
 +            "type": "string",
 +            "optional": true,
 +            "firefox_only": true,
-+            "description": "Firefox's: only data in this cookie store is deleted. Only supported for localStorage."
++            "description": "Firefox's: only data in this cookie store is deleted. Only supported for cookies, indexedDB and localStorage."
 +          },
            "excludeOrigins": {
              "type": "array",
              "items": {"type": "string"},
+@@ -58,7 +73,21 @@
+         "id": "DataTypeSet",
+         "type": "object",
+         "description": "A set of data types. Missing data types are interpreted as <code>false</code>.",
++        // Firefox add-ons (dubna): Firefox's data types. It refuses others.
+         "properties": {
++          "cache": {"type": "boolean", "optional": true},
++          "cookies": {"type": "boolean", "optional": true},
++          "downloads": {"type": "boolean", "optional": true},
++          "formData": {"type": "boolean", "optional": true},
++          "history": {"type": "boolean", "optional": true},
++          "indexedDB": {"type": "boolean", "optional": true},
++          "localStorage": {"type": "boolean", "optional": true},
++          "serverBoundCertificates": {"type": "boolean", "optional": true},
++          "passwords": {"type": "boolean", "optional": true},
++          "pluginData": {"type": "boolean", "optional": true},
++          "serviceWorkers": {"type": "boolean", "optional": true}
++        },
++        "chromium": {"properties": {
+           "appcache": {
+             "type": "boolean",
+             "optional": true,
+@@ -139,7 +168,7 @@
+             "deprecated": "Support for WebSQL has been removed. This data type will be ignored.",
+             "description": "Websites' WebSQL data."
+           }
+-        }
++        }}
+       }
+     ],
+     "functions": [
 --- a/chrome/common/extensions/api/context_menus.json
 +++ b/chrome/common/extensions/api/context_menus.json
 @@ -6,6 +6,10 @@
