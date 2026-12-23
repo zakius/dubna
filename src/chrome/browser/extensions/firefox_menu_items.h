@@ -4,6 +4,7 @@
 #ifndef CHROME_BROWSER_EXTENSIONS_FIREFOX_MENU_ITEMS_H_
 #define CHROME_BROWSER_EXTENSIONS_FIREFOX_MENU_ITEMS_H_
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,13 @@ MenuItem::ContextList FirefoxDefaultMenuContexts(
 bool SetFirefoxTargetUrlPatterns(const std::vector<std::string>& patterns,
                                  MenuItem& item,
                                  std::string* error);
+
+// An item's documentUrlPatterns as Chromium matches them: a Firefox add-on
+// names its own pages "moz-extension://*/sidebar.html", whose scheme is
+// chrome-extension here. Another extension's are as they were.
+std::optional<std::vector<std::string>> MenuDocumentUrlPatterns(
+    const Extension* extension,
+    const std::optional<std::vector<std::string>>& patterns);
 
 // Whether `item` shows for `params`. Firefox matches targetUrlPatterns against
 // the link's or the medium's URL whatever the item's contexts, so an item

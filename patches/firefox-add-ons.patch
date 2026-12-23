@@ -2700,7 +2700,7 @@
  
    if (contexts.Contains(MenuItem::LAUNCHER)) {
      // Launcher item is not allowed for <webview>.
-@@ -203,9 +216,21 @@ bool CreateMenuItem(const PropertyWithEnumT& create_properties,
+@@ -203,9 +216,25 @@ bool CreateMenuItem(const PropertyWithEnumT& create_properties,
        new MenuItem(item_id, title, checked, visible, enabled, type, contexts));
  
    // URL Patterns.
@@ -2714,16 +2714,21 @@
 +    }
 +    target_url_patterns = nullptr;
 +  }
++  // Firefox add-ons (dubna): moz-extension: in them (firefox_menu_items.h).
++  const std::optional<std::vector<std::string>> document_url_patterns =
++      MenuDocumentUrlPatterns(extension,
++                              create_properties.document_url_patterns);
    if (!item->PopulateURLPatterns(
-           base::OptionalToPtr(create_properties.document_url_patterns),
+-          base::OptionalToPtr(create_properties.document_url_patterns),
 -          base::OptionalToPtr(create_properties.target_url_patterns), error)) {
++          base::OptionalToPtr(document_url_patterns),
 +          target_url_patterns, error)) {
 +    // Firefox add-ons (dubna): see firefox_menu_errors.h.
 +    SetFirefoxUrlPatternError(extension, error);
      return false;
    }
  
-@@ -326,14 +351,33 @@ bool UpdateMenuItem(const PropertyWithEnumT& update_properties,
+@@ -326,14 +355,37 @@ bool UpdateMenuItem(const PropertyWithEnumT& update_properties,
                    item_id.extension_key));
    if (parent_id.get()) {
      MenuItem* parent = GetParent(*parent_id, menu_manager, error);
@@ -2750,9 +2755,14 @@
 +    }
 +    target_url_patterns = nullptr;
 +  }
++  // Firefox add-ons (dubna): moz-extension: in them (firefox_menu_items.h).
++  const std::optional<std::vector<std::string>> document_url_patterns =
++      MenuDocumentUrlPatterns(extension,
++                              update_properties.document_url_patterns);
    if (!item->PopulateURLPatterns(
-           base::OptionalToPtr(update_properties.document_url_patterns),
+-          base::OptionalToPtr(update_properties.document_url_patterns),
 -          base::OptionalToPtr(update_properties.target_url_patterns), error)) {
++          base::OptionalToPtr(document_url_patterns),
 +          target_url_patterns, error)) {
 +    // Firefox add-ons (dubna): see firefox_menu_errors.h.
 +    SetFirefoxUrlPatternError(extension, error);
