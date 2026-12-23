@@ -268,16 +268,13 @@ std::vector<Row> ShownRows() {
   for (Row row : kAllRows) {
 #if BUILDFLAG(IS_ANDROID)
     // Android spellchecks with the system's dictionaries, and tennessine has
-    // no !bangs.
-    if (row == Row::kDictionaries || row == Row::kBangs) {
+    // no !bangs. Its settings don't name the Firefox add-ons row yet, which
+    // follows Extensions until they do (GetDownload()).
+    if (row == Row::kDictionaries || row == Row::kBangs ||
+        row == Row::kFirefoxExtensions) {
       continue;
     }
 #endif
-    // Nothing fetches for it yet, and the browsers' settings have no strings
-    // for it (zakius/dubna#28, zakius/oganesson#73).
-    if (row == Row::kFirefoxExtensions) {
-      continue;
-    }
     if (row == Row::kBrowserUpdates &&
         GetBrowserUpdates() != BrowserUpdates::kRow) {
       continue;

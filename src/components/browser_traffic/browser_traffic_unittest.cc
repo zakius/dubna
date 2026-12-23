@@ -162,6 +162,27 @@ TEST_F(BrowserTrafficTest, FirefoxExtensionsGoOnlyDirect) {
   EXPECT_EQ(GetDownload(prefs(), Row::kExtensions), Download::kAutomatic);
 }
 
+// On the desktop, the row takes over the user's setting for Extensions once,
+// at the first start that has it. On Android, which doesn't show it, it goes
+// on following Extensions.
+TEST_F(BrowserTrafficTest, FirefoxExtensionsStartAsExtensions) {
+  SetDownload(prefs(), Row::kExtensions, Download::kOnRequest);
+  SetLocalState(&prefs());
+  EXPECT_EQ(GetDownload(prefs(), Row::kFirefoxExtensions),
+            Download::kOnRequest);
+
+  SetDownload(prefs(), Row::kExtensions, Download::kAutomatic);
+  SetLocalState(&prefs());
+  SetLocalState(nullptr);
+#if BUILDFLAG(IS_ANDROID)
+  EXPECT_EQ(GetDownload(prefs(), Row::kFirefoxExtensions),
+            Download::kAutomatic);
+#else
+  EXPECT_EQ(GetDownload(prefs(), Row::kFirefoxExtensions),
+            Download::kOnRequest);
+#endif
+}
+
 TEST_F(BrowserTrafficTest, ServerMustBeHttpsOrLocalHttp) {
   EXPECT_EQ(ParseServer("https://services.example.org"),
             GURL("https://services.example.org/"));

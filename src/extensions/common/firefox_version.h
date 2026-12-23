@@ -5,6 +5,7 @@
 #define EXTENSIONS_COMMON_FIREFOX_VERSION_H_
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/version.h"
@@ -22,13 +23,16 @@ struct InstallWarning;
 // numbers without leading zeros. Chromium refuses a suffix ("3.4resigned1",
 // "0.5rc2", "1.3.4buildid20230720.091143"), a leading zero ("01", "099999"),
 // more than four numbers ("1.2.3.4.5") or an empty first number (".",
-// ".999999999"). For a Firefox add-on (firefox_add_on.h), returns the version
-// that the string's leading digits and dots make, an empty number as 0:
-// "3.4", "1", "1.2.3.4.5", "0.0", "0.999999999". When that version's string
-// isn't the manifest's, the manifest's becomes the add-on's version_name,
-// which Chromium shows to the user, unless the manifest has its own. Returns
-// an invalid version for any other extension, or if `version` doesn't start
-// with a digit or a dot.
+// ".999999999"). Returns the version that the string's leading digits and dots
+// make, an empty number as 0: "3.4", "1", "1.2.3.4.5", "0.0", "0.999999999".
+// Invalid if `version` doesn't start with a digit or a dot, or has a number
+// too large for Chromium.
+base::Version ParseFirefoxVersion(std::string_view version);
+
+// ParseFirefoxVersion() for a Firefox add-on (firefox_add_on.h). When that
+// version's string isn't the manifest's, the manifest's becomes the add-on's
+// version_name, which Chromium shows to the user, unless the manifest has its
+// own. Returns an invalid version for any other extension.
 base::Version LoadFirefoxVersion(const std::string& version,
                                  Extension* extension);
 

@@ -28,21 +28,22 @@ class PrefService;
 namespace browser_traffic {
 
 // tennessine's Java numbers the rows by these values: add new ones at the end,
-// in kAllRows too.
+// and to kAllRows, whose order is the settings page's.
 enum class Row {
-  kCertificates,     // CRLSet, the Chrome Root Store, the CT log list
-  kDrm,              // Widevine; on Android, MediaDrm provisioning
-  kExtensions,       // store installs, item info, updates
-  kContentBlocker,   // uBlock Origin's filter lists
-  kDictionaries,     // spellcheck dictionaries
-  kBangs,            // the !bang list: only through the server
-  kBrowserUpdates,   // the browser's own updates: only direct
+  kCertificates,       // CRLSet, the Chrome Root Store, the CT log list
+  kDrm,                // Widevine; on Android, MediaDrm provisioning
+  kExtensions,         // store installs, item info, updates
+  kContentBlocker,     // uBlock Origin's filter lists
+  kDictionaries,       // spellcheck dictionaries
+  kBangs,              // the !bang list: only through the server
+  kBrowserUpdates,     // the browser's own updates: only direct
   kFirefoxExtensions,  // Firefox add-ons' updates from AMO: only direct
 };
 inline constexpr Row kAllRows[] = {
-    Row::kCertificates,   Row::kDrm,          Row::kExtensions,
-    Row::kContentBlocker, Row::kDictionaries, Row::kBangs,
-    Row::kBrowserUpdates, Row::kFirefoxExtensions};
+    Row::kCertificates,   Row::kDrm,
+    Row::kExtensions,     Row::kFirefoxExtensions,
+    Row::kContentBlocker, Row::kDictionaries,
+    Row::kBangs,          Row::kBrowserUpdates};
 
 // The values are what the prefs store.
 enum class Download { kAutomatic = 0, kOnRequest = 1 };
@@ -85,6 +86,7 @@ void AddObserver(PrefChangeRegistrar& registrar,
 COMPONENT_EXPORT(BROWSER_TRAFFIC) void SetLocalState(PrefService* local_state);
 COMPONENT_EXPORT(BROWSER_TRAFFIC) PrefService* GetLocalState();
 
+// Firefox add-ons without a setting of their own follow Extensions.
 COMPONENT_EXPORT(BROWSER_TRAFFIC)
 Download GetDownload(const PrefService& local_state, Row row);
 // A route the row has, whatever the pref holds.

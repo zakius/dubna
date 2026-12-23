@@ -216,6 +216,16 @@ void SetLocalState(PrefService* local_state) {
   }
 #endif
   local_state->ClearPref(kChosenPref);
+#if !BUILDFLAG(IS_ANDROID)
+  // The Firefox add-ons row came after Extensions, which stood for them too:
+  // it starts with the user's setting there, and is its own from then on. Not
+  // on Android, which doesn't show it yet (ShownRows()): there it goes on
+  // following Extensions, as GetDownload() says.
+  if (!local_state->HasPrefPath(DownloadPref(Row::kFirefoxExtensions))) {
+    SetDownload(*local_state, Row::kFirefoxExtensions,
+                GetDownload(*local_state, Row::kExtensions));
+  }
+#endif
 }
 
 PrefService* GetLocalState() {
@@ -223,6 +233,10 @@ PrefService* GetLocalState() {
 }
 
 Download GetDownload(const PrefService& local_state, Row row) {
+  if (row == Row::kFirefoxExtensions &&
+      !local_state.HasPrefPath(DownloadPref(row))) {
+    row = Row::kExtensions;
+  }
   return local_state.GetInteger(DownloadPref(row)) ==
                  static_cast<int>(Download::kOnRequest)
              ? Download::kOnRequest

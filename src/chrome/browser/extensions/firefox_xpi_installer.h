@@ -7,13 +7,15 @@
 #include <string>
 #include <vector>
 
+#include "base/functional/callback_forward.h"
 #include "extensions/common/extension_id.h"
 
 class Profile;
 
 namespace base {
 class FilePath;
-}
+class Version;
+}  // namespace base
 
 namespace content {
 class BrowserContext;
@@ -47,6 +49,22 @@ class InstallPromptData;
 // among them, gets a load error, with Firefox's reason: loading it unpacked
 // would skip the prompt.
 bool InstallXpiDownload(Profile* profile, const download::DownloadItem& item);
+
+// Installs the .xpi at `xpi` as the update to `version` of the installed
+// add-on of `gecko_id` (firefox_amo_updater.h), without a prompt, once it
+// passes InstallXpiDownload()'s checks. It needs a valid AMO signature for
+// `gecko_id`, also over an add-on from an unsigned .xpi, and exactly
+// `version`. As with Chromium's own updates, one that asks for more
+// permissions leaves the add-on disabled until the user accepts them, and
+// without `install_immediately` it waits until the add-on is idle. Calls
+// `done` once it installed, waits or failed, unless `profile` goes away; the
+// caller then deletes `xpi`.
+void InstallXpiUpdate(Profile* profile,
+                      const base::FilePath& xpi,
+                      const std::string& gecko_id,
+                      const base::Version& version,
+                      bool install_immediately,
+                      base::OnceClosure done);
 
 // Adds the warning of an unsigned .xpi that InstallXpiDownload() installs to
 // its install prompt, before the permissions: Mozilla hasn't checked the

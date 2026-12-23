@@ -139,13 +139,9 @@ std::string FindVersion(const base::DictValue* settings, std::string_view key) {
 
 }  // namespace
 
-base::Version LoadFirefoxVersion(const std::string& version,
-                                 Extension* extension) {
-  if (!IsFirefoxAddOn(*extension)) {
-    return base::Version();
-  }
-  std::string_view numbers = std::string_view(version).substr(
-      0, version.find_first_not_of("0123456789."));
+base::Version ParseFirefoxVersion(std::string_view version) {
+  std::string_view numbers =
+      version.substr(0, version.find_first_not_of("0123456789."));
   if (numbers.empty()) {
     return base::Version();
   }
@@ -158,7 +154,18 @@ base::Version LoadFirefoxVersion(const std::string& version,
     }
     components.push_back(number);
   }
-  base::Version parsed(std::move(components));
+  return base::Version(std::move(components));
+}
+
+base::Version LoadFirefoxVersion(const std::string& version,
+                                 Extension* extension) {
+  if (!IsFirefoxAddOn(*extension)) {
+    return base::Version();
+  }
+  base::Version parsed = ParseFirefoxVersion(version);
+  if (!parsed.IsValid()) {
+    return parsed;
+  }
   // The version_name handler parses the manifest's own key later, and an
   // add-on has only one version name.
   if (parsed.GetString() != version &&

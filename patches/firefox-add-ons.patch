@@ -449,7 +449,7 @@
        DownloadItem::TARGET_DISPOSITION_PROMPT)
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -68,6 +68,15 @@
+@@ -68,6 +68,15 @@ source_set("extensions") {
      "api/bookmarks/bookmarks_api_watcher.h",
      "api/bookmarks_core/bookmarks_function.cc",
      "api/bookmarks_core/bookmarks_function.h",
@@ -465,7 +465,7 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -105,6 +114,23 @@
+@@ -105,6 +114,23 @@ source_set("extensions") {
      "api/downloads/download_extension_errors.h",
      "api/downloads/downloads_api.cc",
      "api/downloads/downloads_api.h",
@@ -489,7 +489,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +201,45 @@
+@@ -175,11 +201,45 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -535,7 +535,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -265,6 +325,47 @@
+@@ -265,6 +325,47 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -583,7 +583,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +430,31 @@
+@@ -329,6 +430,35 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -600,6 +600,10 @@
 +    "firefox_show_matches.cc",
 +    "firefox_show_matches.h",
 +
++    # Firefox add-ons (dubna): updates from addons.mozilla.org.
++    "firefox_amo_updater.cc",
++    "firefox_amo_updater.h",
++
 +    # Firefox add-ons (dubna): a downloaded .xpi installs.
 +    "firefox_xpi_installer.cc",
 +    "firefox_xpi_installer.h",
@@ -615,7 +619,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +515,26 @@
+@@ -389,6 +519,26 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -642,7 +646,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -658,6 +804,15 @@
+@@ -658,6 +808,15 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -658,7 +662,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +891,11 @@
+@@ -736,6 +895,11 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -3065,6 +3069,64 @@
  
  #if !BUILDFLAG(IS_ANDROID)
    // The Android bookmark manager is native UI, not web UI, so this event router
+--- a/chrome/browser/extensions/updater/extension_updater.cc
++++ b/chrome/browser/extensions/updater/extension_updater.cc
+@@ -26,6 +26,7 @@
+ #include "chrome/browser/extensions/corrupted_extension_reinstaller.h"
+ #include "chrome/browser/extensions/extension_management.h"
+ #include "chrome/browser/extensions/external_install_manager.h"
++#include "chrome/browser/extensions/firefox_amo_updater.h"
+ #include "chrome/browser/extensions/forced_extensions/install_stage_tracker_factory.h"
+ #include "chrome/browser/extensions/updater/extension_updater_factory.h"
+ #include "chrome/browser/lifetime/termination_notification.h"
+@@ -246,6 +247,8 @@ void ExtensionUpdater::Start() {
+   if (!g_skip_scheduled_checks_for_tests) {
+     if (ChecksAutomatically()) {
+       CheckSoon();
++    } else {
++      CheckFirefoxAddOnsSoon(profile_);
+     }
+     ScheduleNextCheck();
+   }
+@@ -258,6 +261,8 @@ void ExtensionUpdater::Start() {
+         [](ExtensionUpdater* updater) {
+           if (ChecksAutomatically()) {
+             updater->CheckSoon();
++          } else {
++            CheckFirefoxAddOnsSoon(updater->profile_);
+           }
+         },
+         base::Unretained(this))
+@@ -302,6 +307,8 @@ void ExtensionUpdater::NextCheck() {
+   }
+   if (ChecksAutomatically()) {
+     CheckNow(CheckParams());
++  } else {
++    CheckFirefoxAddOnsSoon(profile_);
+   }
+   ScheduleNextCheck();
+ }
+@@ -533,6 +540,20 @@ void ExtensionUpdater::CheckNow(CheckParams params) {
+   request.install_immediately = params.install_immediately;
+   request.profile_keep_alive = std::move(keep_alive);
+ 
++  // Firefox add-ons (dubna): only addons.mozilla.org updates them.
++  request.in_progress_ids = CheckFirefoxAddOns(
++      profile_, params, ids_to_update,
++      base::BindRepeating(
++          [](base::WeakPtr<ExtensionUpdater> updater, int request_id,
++             const ExtensionId& id) {
++            if (updater) {
++              updater->requests_in_progress_[request_id].in_progress_ids.erase(
++                  id);
++              updater->NotifyIfFinished(request_id);
++            }
++          },
++          weak_ptr_factory_.GetWeakPtr(), request_id));
++
+   // If any pending extensions are high priority, they all are, but only when
+   // updated via ExtensionDownloader. (Fetch priority affects
+   // ExtensionDownloader differently and is distinct from server priority.)
 --- a/chrome/browser/net/BUILD.gn
 +++ b/chrome/browser/net/BUILD.gn
 @@ -298,6 +298,9 @@ source_set("impl") {

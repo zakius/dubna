@@ -16,12 +16,14 @@
 #include "base/functional/callback_helpers.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/logging.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/types/expected.h"
 #include "base/values.h"
+#include "base/version.h"
 #include "build/build_config.h"
 #include "chrome/browser/download/download_crx_util.h"
 #include "chrome/browser/extensions/firefox_xpi_signature.h"
@@ -88,6 +90,12 @@ struct CheckedXpi {
   bool is_unsigned = false;
   bool has_gecko_android = false;
 };
+
+// Installs the add-on that CheckXpi() took, unzipped in the folder, or gets
+// the error. The folder is empty when the .xpi didn't unzip.
+using InstallCallback =
+    base::OnceCallback<void(const base::FilePath& unzip_dir,
+                            base::expected<CheckedXpi, std::u16string>)>;
 
 // The add-on unzipped in `unzip_dir` once its AMO signature checks out as in
 // Firefox (firefox_xpi_signature.h), or the error, in Firefox's words. Its ID
@@ -192,9 +200,9 @@ void OnInstalled(base::WeakPtr<Profile> profile,
     return;
   }
   ExtensionPrefs::Get(profile.get())
-      ->UpdateExtensionPref(extension_id, kUnsignedPref,
-                            is_unsigned ? std::optional(base::Value(true))
-                                        : std::nullopt);
+      ->UpdateExtensionPref(
+          extension_id, kUnsignedPref,
+          is_unsigned ? std::optional(base::Value(true)) : std::nullopt);
 }
 
 // Without a signature, any site could serve a .xpi of an installed add-on's
@@ -233,6 +241,19 @@ base::ScopedClosureRunner HoldGarbageCollection(Profile* profile) {
       profile->GetWeakPtr()));
 }
 
+void DeleteUnzipped(const base::FilePath& unzip_dir) {
+  GetExtensionFileTaskRunner()->PostTask(
+      FROM_HERE, base::GetDeletePathRecursivelyCallback(unzip_dir));
+}
+
+// A packed extension takes its ID from its public key, which a .xpi doesn't
+// have. The Gecko ID's bytes stand in for it, so the ID is the one
+// ExtensionIdFromGeckoId() gives, and a "key" in the manifest, which this
+// replaces, can't claim another extension's ID.
+std::string PublicKey(const std::string& gecko_id) {
+  return base::Base64Encode(gecko_id);
+}
+
 void InstallUnzipped(scoped_refptr<CrxInstaller> installer,
                      base::WeakPtr<Profile> profile,
                      base::ScopedClosureRunner hold_garbage_collection,
@@ -242,10 +263,6 @@ void InstallUnzipped(scoped_refptr<CrxInstaller> installer,
   if (!profile) {
     return;
   }
-  // A packed extension takes its ID from its public key, which a .xpi
-  // doesn't have. The Gecko ID's bytes stand in for it, so the ID is the
-  // one ExtensionIdFromGeckoId() gives, and a "key" in the manifest, which
-  // this replaces, can't claim another extension's ID.
   const ExtensionId extension_id =
       checked.has_value() ? ExtensionIdFromGeckoId(checked->gecko_id)
                           : ExtensionId();
@@ -266,16 +283,57 @@ void InstallUnzipped(scoped_refptr<CrxInstaller> installer,
     installer->AddInstallerCallback(base::BindOnce(
         &OnInstalled, profile, extension_id, checked->is_unsigned));
     // The installer deletes `unzip_dir` when it is done.
-    installer->InstallUnpackedCrx(extension_id,
-                                  base::Base64Encode(checked->gecko_id),
+    installer->InstallUnpackedCrx(extension_id, PublicKey(checked->gecko_id),
                                   unzip_dir);
     return;
   }
   // Not loaded unpacked, even in developer mode: that would install it
   // without a prompt.
-  GetExtensionFileTaskRunner()->PostTask(
-      FROM_HERE, base::GetDeletePathRecursivelyCallback(unzip_dir));
+  DeleteUnzipped(unzip_dir);
   ReportError(profile.get(), xpi, checked.error());
+}
+
+void UpdateUnzipped(base::WeakPtr<Profile> profile,
+                    base::ScopedClosureRunner hold_garbage_collection,
+                    const std::string& gecko_id,
+                    const base::Version& version,
+                    bool install_immediately,
+                    base::OnceClosure done,
+                    const base::FilePath& unzip_dir,
+                    base::expected<CheckedXpi, std::u16string> checked) {
+  if (!profile) {
+    return;
+  }
+  // The add-on may have gone while its update downloaded, or loaded unpacked.
+  const ExtensionId extension_id = ExtensionIdFromGeckoId(gecko_id);
+  const Extension* installed = ExtensionRegistry::Get(profile.get())
+                                   ->GetInstalledExtension(extension_id);
+  if (!checked.has_value() || checked->is_unsigned ||
+      checked->gecko_id != gecko_id || !installed ||
+      Manifest::IsUnpackedLocation(installed->location())) {
+    LOG(WARNING) << "The update of the Firefox add-on " << gecko_id
+                 << " was refused.";
+    DeleteUnzipped(unzip_dir);
+    std::move(done).Run();
+    return;
+  }
+  // Silent, so it grants the add-on no permissions: ExtensionRegistrar then
+  // disables one that asks for more than the user granted.
+  scoped_refptr<CrxInstaller> installer =
+      CrxInstaller::CreateSilent(profile.get());
+  installer->set_expected_version(version, /*fail_install_if_unexpected=*/true);
+  installer->set_install_immediately(install_immediately);
+  installer->AddInstallerCallback(base::BindOnce(
+      &OnInstalled, profile, extension_id, /*is_unsigned=*/false));
+  installer->AddInstallerCallback(base::BindOnce(
+      [](base::OnceClosure done, const std::optional<CrxInstallError>& error) {
+        std::move(done).Run();
+      },
+      std::move(done)));
+  // Not UpdateExtensionFromUnpackedCrx(): that takes an add-on whose manifest
+  // has the Chrome Web Store's update_url for one from there. The installer
+  // deletes `unzip_dir` when it is done.
+  installer->InstallUnpackedCrx(extension_id, PublicKey(gecko_id), unzip_dir);
 }
 
 #if BUILDFLAG(IS_ANDROID)
@@ -310,9 +368,8 @@ void AskPlatform(
 }
 #endif
 
-void OnUnzipped(scoped_refptr<CrxInstaller> installer,
-                base::WeakPtr<Profile> profile,
-                base::ScopedClosureRunner hold_garbage_collection,
+void OnUnzipped(base::WeakPtr<Profile> profile,
+                InstallCallback install,
                 const base::FilePath& xpi,
                 const base::FilePath& unzip_dir,
                 const std::string& error) {
@@ -320,17 +377,31 @@ void OnUnzipped(scoped_refptr<CrxInstaller> installer,
     return;
   }
   if (unzip_dir.empty()) {
-    ReportError(profile.get(), xpi, base::UTF8ToUTF16(error));
+    std::move(install).Run(unzip_dir,
+                           base::unexpected(base::UTF8ToUTF16(error)));
     return;
   }
-  auto install =
-      base::BindOnce(&InstallUnzipped, installer, profile,
-                     std::move(hold_garbage_collection), xpi, unzip_dir);
+  auto install_unzipped = base::BindOnce(std::move(install), unzip_dir);
 #if BUILDFLAG(IS_ANDROID)
-  install = base::BindOnce(&AskPlatform, profile, std::move(install));
+  install_unzipped =
+      base::BindOnce(&AskPlatform, profile, std::move(install_unzipped));
 #endif
   GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(
-      FROM_HERE, base::BindOnce(&CheckXpi, unzip_dir), std::move(install));
+      FROM_HERE, base::BindOnce(&CheckXpi, unzip_dir),
+      std::move(install_unzipped));
+}
+
+// Unzips and checks the .xpi at `xpi`, then runs `install`.
+void UnzipXpi(Profile* profile,
+              const base::FilePath& xpi,
+              InstallCallback install) {
+  // Unzipped next to the unpacked add-ons, as a dropped .zip is. A packed
+  // install moves it into the install directory.
+  ZipFileInstaller::Create(
+      GetExtensionFileTaskRunner(),
+      base::BindOnce(&OnUnzipped, profile->GetWeakPtr(), std::move(install)))
+      ->InstallZipFileToUnpackedExtensionsDir(
+          xpi, ExtensionRegistrar::Get(profile)->unpacked_install_directory());
 }
 
 // As for a .crx: not a file the user chose to save ("Save link as"). And only
@@ -386,16 +457,23 @@ bool InstallXpiDownload(Profile* profile, const download::DownloadItem& item) {
   // From any site, as in Firefox, after the install prompt.
   installer->set_off_store_install_allow_reason(
       CrxInstaller::OffStoreInstallAllowedBecausePref);
-  // Unzipped next to the unpacked add-ons, as a dropped .zip is. A packed
-  // install moves it into the install directory.
-  ZipFileInstaller::Create(
-      GetExtensionFileTaskRunner(),
-      base::BindOnce(&OnUnzipped, installer, profile->GetWeakPtr(),
-                     HoldGarbageCollection(profile)))
-      ->InstallZipFileToUnpackedExtensionsDir(
-          item.GetFullPath(),
-          ExtensionRegistrar::Get(profile)->unpacked_install_directory());
+  const base::FilePath& xpi = item.GetFullPath();
+  UnzipXpi(profile, xpi,
+           base::BindOnce(&InstallUnzipped, installer, profile->GetWeakPtr(),
+                          HoldGarbageCollection(profile), xpi));
   return true;
+}
+
+void InstallXpiUpdate(Profile* profile,
+                      const base::FilePath& xpi,
+                      const std::string& gecko_id,
+                      const base::Version& version,
+                      bool install_immediately,
+                      base::OnceClosure done) {
+  UnzipXpi(profile, xpi,
+           base::BindOnce(&UpdateUnzipped, profile->GetWeakPtr(),
+                          HoldGarbageCollection(profile), gecko_id, version,
+                          install_immediately, std::move(done)));
 }
 
 }  // namespace extensions
