@@ -468,7 +468,62 @@
  #include "chrome/browser/devtools/url_constants.h"
  #include "chrome/browser/infobars/browser_infobar_manager.h"
  #include "chrome/browser/infobars/infobar_features.h"
-@@ -3366,6 +3367,9 @@ void DevToolsUIBindings::ReadyToCommitNavigation(
+@@ -151,6 +152,7 @@
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_util.h"
+ #include "extensions/common/constants.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_handlers/devtools_page_handler.h"
+ #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
+@@ -2952,7 +2954,8 @@ void DevToolsUIBindings::OnPermissionDialogResult(
+   std::move(callback).Run(result == permissions::PermissionAction::GRANTED);
+ }
+ 
+-void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
++void DevToolsUIBindings::AddDevToolsExtensionsToClient(
++    const std::string& only_id) {
+   // Remote frontends are untrusted: do not expose the installed extension
+   // inventory/policies or grant extension origins to their process.
+   if (!is_local_frontend_) {
+@@ -2972,6 +2975,9 @@ void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
+ 
+   for (const scoped_refptr<const extensions::Extension>& extension :
+        registry->enabled_extensions()) {
++    if (!only_id.empty() && extension->id() != only_id) {
++      continue;
++    }
+     if (extensions::chrome_manifest_urls::GetDevToolsPage(extension.get())
+             .is_empty()) {
+       continue;
+@@ -3015,6 +3021,9 @@ void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
+         base::DictValue()
+             .Set("runtimeAllowedHosts", std::move(runtime_allowed_hosts))
+             .Set("runtimeBlockedHosts", std::move(runtime_blocked_hosts)));
++    if (extensions::IsFirefoxAddOn(*extension)) {
++      extension_info.Set("isFirefoxAddOn", true);
++    }
+     results.Append(std::move(extension_info));
+     devtools_extension_ids_.insert(extension->id());
+   }
+@@ -3068,6 +3077,16 @@ void DevToolsUIBindings::OnTemplateURLServiceShuttingDown() {
+ }
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++void DevToolsUIBindings::OnExtensionReady(
++    content::BrowserContext* browser_context,
++    const extensions::Extension* extension) {
++  // As in Firefox, an add-on that starts joins the DevTools that are open.
++  if (frontend_loaded_ && extensions::IsFirefoxAddOn(*extension) &&
++      !devtools_extension_ids_.contains(extension->id())) {
++    AddDevToolsExtensionsToClient(extension->id());
++  }
++}
++
+ void DevToolsUIBindings::OnExtensionUnloaded(
+     content::BrowserContext* browser_context,
+     const extensions::Extension* extension,
+@@ -3366,6 +3385,9 @@ void DevToolsUIBindings::ReadyToCommitNavigation(
    std::string script = base::StringPrintf(
        "%s(\"%s\")", it->second.c_str(),
        base::Uuid::GenerateRandomV4().AsLowercaseString().c_str());
@@ -478,6 +533,27 @@
    content::DevToolsFrontendHost::SetupExtensionsAPI(frame, script);
  }
  
+--- a/chrome/browser/devtools/devtools_ui_bindings.h
++++ b/chrome/browser/devtools/devtools_ui_bindings.h
+@@ -475,7 +475,8 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
+       std::unique_ptr<DevToolsHttpServiceHandler::Result> result);
+ 
+   // Extensions support.
+-  void AddDevToolsExtensionsToClient();
++  // Adds the extensions with a devtools page: all, or `only_id`.
++  void AddDevToolsExtensionsToClient(const std::string& only_id = "");
+   void UpdateOriginsForbiddenForExtensions();
+ 
+   // TemplateURLServiceObserver:
+@@ -484,6 +485,8 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   // extensions::ExtensionRegistryObserver:
++  void OnExtensionReady(content::BrowserContext* browser_context,
++                        const extensions::Extension* extension) override;
+   void OnExtensionUnloaded(content::BrowserContext* browser_context,
+                            const extensions::Extension* extension,
+                            extensions::UnloadedExtensionReason reason) override;
 --- a/chrome/browser/download/bubble/download_bubble_ui_controller.cc
 +++ b/chrome/browser/download/bubble/download_bubble_ui_controller.cc
 @@ -385,6 +385,11 @@ void DownloadBubbleUIController::RetryDownload(
@@ -16848,6 +16924,124 @@
    } else if (auto* svg_anchor = DynamicTo<SVGAElement>(result.URLElement())) {
      PopulateAnchorContextMenuData(svg_anchor, svg_names::kDownloadAttr,
                                    selected_frame, data);
+--- a/third_party/devtools-frontend/src/front_end/core/host/InspectorFrontendHostAPI.ts
++++ b/third_party/devtools-frontend/src/front_end/core/host/InspectorFrontendHostAPI.ts
+@@ -515,6 +515,7 @@ export interface ExtensionDescriptor {
+   exposeExperimentalAPIs: boolean;
+   hostsPolicy?: ExtensionHostsPolicy;
+   allowFileAccess?: boolean;
++  isFirefoxAddOn?: boolean;
+ }
+ export interface ExtensionHostsPolicy {
+   runtimeAllowedHosts: string[];
+--- a/third_party/devtools-frontend/src/front_end/core/sdk/RuntimeModel.ts
++++ b/third_party/devtools-frontend/src/front_end/core/sdk/RuntimeModel.ts
+@@ -253,6 +253,12 @@ export class RuntimeModel extends SDKModel<EventTypes> {
+     return result.getError() ? null : result;
+   }
+ 
++  /**
++   * How many devtools.inspectedWindow.eval() calls of Firefox add-ons are running. As in Firefox, their inspect()
++   * shows an object in the console, where Chromium's does nothing.
++   */
++  firefoxAddOnEvaluations = 0;
++
+   inspectRequested(payload: Protocol.Runtime.RemoteObject, hints: unknown, executionContextId?: number): void {
+     const object = this.createRemoteObject(payload);
+ 
+@@ -286,6 +292,13 @@ export class RuntimeModel extends SDKModel<EventTypes> {
+       }
+       void Common.Revealer.reveal(response.location);
+     }
++
++    if (this.firefoxAddOnEvaluations > 0 && payload.objectId) {
++      this.consoleAPICalled(
++          'log' as Protocol.Runtime.ConsoleAPICalledEventType, [payload], executionContextId ?? 0, Date.now());
++      Common.Console.Console.instance().show();
++      return;
++    }
+     object.release();
+   }
+ 
+--- a/third_party/devtools-frontend/src/front_end/panels/common/ExtensionServer.ts
++++ b/third_party/devtools-frontend/src/front_end/panels/common/ExtensionServer.ts
+@@ -91,7 +91,7 @@ export class HostsPolicy {
+ 
+ class RegisteredExtension {
+   constructor(readonly origin: string, readonly name: string, readonly hostsPolicy: HostsPolicy,
+-              readonly allowFileAccess: boolean) {
++              readonly allowFileAccess: boolean, readonly isFirefoxAddOn: boolean) {
+   }
+ 
+   isAllowedOnTarget(inspectedURL?: Platform.DevToolsPath.UrlString): boolean {
+@@ -156,7 +156,8 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+   private extensionsEnabled: boolean;
+   private inspectedTabId?: string;
+   private readonly extensionAPITestHook?: (server: unknown, api: unknown) => unknown;
+-  private themeChangeHandlers = new Map<string, MessagePort>();
++  // By the extension's origin, so one for all its pages, or for a page of a Firefox add-on by its port.
++  private themeChangeHandlers = new Map<string|MessagePort, MessagePort>();
+   private readonly recorderViewPortMap: Map<string, MessagePort>;
+   readonly #pendingExtensions: Host.InspectorFrontendHostAPI.ExtensionDescriptor[] = [];
+   // Origin of the extension that currently owns the extension-set user agent
+@@ -731,6 +732,13 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+     }
+     let persistentId = this.getExtensionOrigin(port) + message.title;
+     persistentId = persistentId.replace(/\s|:\d+/g, '');
++    if (this.registeredExtensions.get(this.getExtensionOrigin(port))?.isFirefoxAddOn) {
++      // The tab bar drops a panel whose ID it has. Firefox shows each panel, also when two have one title.
++      const firstId = persistentId;
++      for (let i = 2; UI.ViewManager.ViewManager.instance().hasView(persistentId); ++i) {
++        persistentId = `${firstId}-${i}`;
++      }
++    }
+     const panelView = new ExtensionServerPanelView(
+         persistentId, i18n.i18n.lockedString(message.title), new ExtensionPanel(this, persistentId, id, page));
+     this.clientObjects.set(id, panelView);
+@@ -956,10 +964,11 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+       throw new Error('Received a message from an unregistered extension');
+     }
+ 
++    const key = extension.isFirefoxAddOn ? port : extensionOrigin;
+     if (message.handlerPresent) {
+-      this.themeChangeHandlers.set(extensionOrigin, port);
++      this.themeChangeHandlers.set(key, port);
+     } else {
+-      this.themeChangeHandlers.delete(extensionOrigin);
++      this.themeChangeHandlers.delete(key);
+     }
+     return undefined;
+   }
+@@ -1657,7 +1666,8 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+       const extensionOrigin = startPageURL.origin;
+       const name = extensionInfo.name || `Extension ${extensionOrigin}`;
+       const extensionRegistration =
+-          new RegisteredExtension(extensionOrigin, name, hostsPolicy, Boolean(extensionInfo.allowFileAccess));
++          new RegisteredExtension(extensionOrigin, name, hostsPolicy, Boolean(extensionInfo.allowFileAccess),
++                                  Boolean(extensionInfo.isFirefoxAddOn));
+       if (!extensionRegistration.isAllowedOnTarget(inspectedURL)) {
+         this.#pendingExtensions.push(extensionInfo);
+         return;
+@@ -1878,6 +1888,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+       return this.status.E_FAILED('Permission denied');
+     }
+ 
++    if (extension.isFirefoxAddOn) {
++      ++context.runtimeModel.firefoxAddOnEvaluations;
++    }
+     void context
+         .evaluate({
+           expression,
+@@ -1891,6 +1904,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+         .then(onEvaluate);
+ 
+     function onEvaluate(result: SDK.RuntimeModel.EvaluationResult): void {
++      if (extension?.isFirefoxAddOn && runtimeModel) {
++        --runtimeModel.firefoxAddOnEvaluations;
++      }
+       if ('error' in result) {
+         callback(result.error, null, false);
+         return;
 --- a/ui/base/BUILD.gn
 +++ b/ui/base/BUILD.gn
 @@ -133,6 +133,8 @@ component("base") {

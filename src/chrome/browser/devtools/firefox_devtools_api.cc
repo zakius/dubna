@@ -113,7 +113,7 @@ constexpr char kScript[] = R"js(
       adaptResult(elements.createSidebarPane, adaptSidebar);
 
   // Chromium's name for the light theme is "default". It has a handler where
-  // Firefox has an event, and sets themeName only while there is one.
+  // Firefox has an event, and keeps themeName current only while there is one.
   const firefoxTheme = name => name === 'dark' ? 'dark' : 'light';
   let theme = panels.themeName;
   Object.defineProperty(panels, 'themeName', {
@@ -123,30 +123,23 @@ constexpr char kScript[] = R"js(
     },
     enumerable: true,
   });
-  const setThemeChangeHandler = panels.setThemeChangeHandler;
   const themeListeners = new Set();
   let themeHandler = null;
-  const updateThemeHandler = () => {
-    const listening = themeHandler || themeListeners.size;
-    setThemeChangeHandler(listening ? name => {
-      themeHandler?.(firefoxTheme(name));
-      for (const listener of themeListeners) {
-        listener(firefoxTheme(name));
-      }
-    } : null);
-  };
+  panels.setThemeChangeHandler(name => {
+    themeHandler?.(firefoxTheme(name));
+    for (const listener of themeListeners) {
+      listener(firefoxTheme(name));
+    }
+  });
   panels.setThemeChangeHandler = handler => {
     themeHandler = handler;
-    updateThemeHandler();
   };
   panels.onThemeChanged = {
     addListener: listener => {
       themeListeners.add(listener);
-      updateThemeHandler();
     },
     removeListener: listener => {
       themeListeners.delete(listener);
-      updateThemeHandler();
     },
     hasListener: listener => themeListeners.has(listener),
   };

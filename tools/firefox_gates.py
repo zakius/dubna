@@ -54,8 +54,9 @@ EVERYONE = ROOT / 'webextensions/everyone.json'
 
 # What decides that a Firefox add-on gets the change and other extensions don't.
 # HasFirefoxResponseFilters() lets the browser's own uBlock Origin have
-# webRequest.filterResponseData() too.
-GATE = re.compile(r'IsFirefoxAddOn|IsFirefoxContext|IsHiddenFromFirefoxAddOn|firefox_add_on\b|'
+# webRequest.filterResponseData() too. isFirefoxAddOn is the gate in the DevTools frontend,
+# whose firefoxAddOnEvaluations only it changes.
+GATE = re.compile(r'[iI]sFirefoxAddOn|firefoxAddOnEvaluations|IsFirefoxContext|IsHiddenFromFirefoxAddOn|firefox_add_on\b|'
                   r'firefox_add_on_\b|HideFirefoxOnlyMembers|ForContext\(|chromium_view_|'
                   r'HasFirefoxResponseFilters')
 # Files whose hunks change no behaviour of their own: build files, strings, tests, and
