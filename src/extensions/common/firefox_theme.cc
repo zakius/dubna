@@ -33,8 +33,8 @@ std::optional<base::DictValue> FirefoxThemeForChromium(
     return result;
   }
   // Chromium reads PNG files. An install saves the other formats again as PNG,
-  // except SVG, which it can't decode. An unpacked theme's files stay as they
-  // are.
+  // except SVG, which it can't decode and ThemeAPI gets drawn. An unpacked
+  // theme's files stay as they are.
   const base::FilePath path = extension.GetResource(*image).relative_path();
   const bool is_png = path.MatchesExtension(FILE_PATH_LITERAL(".png"));
   const bool is_svg = path.MatchesExtension(FILE_PATH_LITERAL(".svg"));

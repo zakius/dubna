@@ -46,6 +46,8 @@
 #include "content/public/common/color_parser.h"
 #include "extensions/browser/extension_registry_factory.h"
 #include "extensions/browser/extension_util.h"
+#include "extensions/browser/firefox_svg_images.h"
+#include "extensions/browser/image_loader.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_resource.h"
 #include "extensions/common/file_util.h"
@@ -246,6 +248,16 @@ std::vector<uint8_t> ReadImage(const GURL& url, const base::FilePath& root) {
   return path.empty()
              ? std::vector<uint8_t>()
              : base::ReadFileToBytes(path).value_or(std::vector<uint8_t>());
+}
+
+// Whether the image that ResolveImage() left is an SVG, which data_decoder
+// can't decode.
+bool IsSvg(const GURL& url) {
+  return url.SchemeIs(url::kDataScheme)
+             ? base::StartsWith(url.GetContent(), "image/svg+xml",
+                                base::CompareCase::INSENSITIVE_ASCII)
+             : base::EndsWith(url.path(), ".svg",
+                              base::CompareCase::INSENSITIVE_ASCII);
 }
 
 BrowserWindowInterface* FindWindow(int window_id) {
@@ -549,9 +561,27 @@ void ThemeAPI::MakeLook(FirefoxWindowTheme& theme,
   if (shown) {
     theme.supplier = shown;
   }
+  const GURL url(*frame_image);
+  auto on_image = base::BindOnce(
+      &ThemeAPI::OnFrameImage, weak_factory_.GetWeakPtr(),
+      theme.weak_factory.GetWeakPtr(),
+      base::MakeRefCounted<FirefoxThemeSupplier>(parsed), *frame_image);
+  if (IsSvg(url)) {
+    FirefoxSvgImages* svg_images =
+        ImageLoader::Get(profile_)->firefox_svg_images();
+    if (url.SchemeIs(url::kDataScheme)) {
+      svg_images->LoadDataUrl(theme.extension_id, url, gfx::Size(),
+                              std::move(on_image));
+    } else {
+      svg_images->LoadFile(
+          ExtensionResource(theme.extension_id, root,
+                            file_util::ExtensionURLToRelativeFilePath(url)),
+          gfx::Size(), std::move(on_image));
+    }
+    return;
+  }
   base::ThreadPool::PostTaskAndReplyWithResult(
-      FROM_HERE, {base::MayBlock()},
-      base::BindOnce(&ReadImage, GURL(*frame_image), root),
+      FROM_HERE, {base::MayBlock()}, base::BindOnce(&ReadImage, url, root),
       base::BindOnce(
           [](base::WeakPtr<ThemeAPI> api,
              base::OnceCallback<void(const SkBitmap&)> done,
@@ -565,11 +595,7 @@ void ThemeAPI::MakeLook(FirefoxWindowTheme& theme,
                                       data_decoder::kDefaultMaxSizeInBytes,
                                       gfx::Size(), std::move(done));
           },
-          weak_factory_.GetWeakPtr(),
-          base::BindOnce(&ThemeAPI::OnFrameImage, weak_factory_.GetWeakPtr(),
-                         theme.weak_factory.GetWeakPtr(),
-                         base::MakeRefCounted<FirefoxThemeSupplier>(parsed),
-                         *frame_image)));
+          weak_factory_.GetWeakPtr(), std::move(on_image)));
 }
 
 void ThemeAPI::Reset(const std::string& extension_id,

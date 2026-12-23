@@ -12,9 +12,9 @@ namespace extensions {
 
 void EraseFirefoxSvgImagePaths(const Extension& extension,
                                std::set<base::FilePath>& image_paths) {
-  // A theme's images the browser decodes itself (BrowserThemePack), so a
-  // theme's SVG files stay, and its install still fails on them.
-  if (!IsFirefoxAddOn(extension) || extension.is_theme()) {
+  // A theme's too: BrowserThemePack, which decodes a theme's images itself,
+  // gets no SVG file (firefox_theme.h).
+  if (!IsFirefoxAddOn(extension)) {
     return;
   }
   std::erase_if(image_paths, [](const base::FilePath& path) {

@@ -1288,7 +1288,7 @@
        management_policy->UserMayModifySettings(&extension, nullptr);
 --- a/chrome/browser/extensions/api/extension_action/BUILD.gn
 +++ b/chrome/browser/extensions/api/extension_action/BUILD.gn
-@@ -10,6 +10,16 @@ source_set("extension_action") {
+@@ -10,6 +10,14 @@ source_set("extension_action") {
    sources = [
      "extension_action_api.cc",
      "extension_action_api.h",
@@ -1300,8 +1300,6 @@
 +    "firefox_browser_action.h",
 +    "firefox_page_action_api.cc",
 +    "firefox_page_action_api.h",
-+    "firefox_svg_default_icon.cc",
-+    "firefox_svg_default_icon.h",
    ]
  
    public_deps = [
@@ -1315,17 +1313,16 @@
  #include <utility>
  
  #include "base/check.h"
-@@ -18,6 +19,9 @@
+@@ -18,6 +19,8 @@
  #include "base/metrics/histogram_functions.h"
  #include "base/strings/string_number_conversions.h"
  #include "base/strings/stringprintf.h"
 +#include "chrome/browser/extensions/api/extension_action/firefox_action_popup.h"
 +#include "chrome/browser/extensions/api/extension_action/firefox_action_window.h"
-+#include "chrome/browser/extensions/api/extension_action/firefox_svg_default_icon.h"
  #include "chrome/browser/extensions/browser_window_util.h"
  #include "chrome/browser/extensions/extension_action_dispatcher.h"
  #include "chrome/browser/extensions/extension_tab_util.h"
-@@ -38,6 +42,7 @@
+@@ -38,6 +41,7 @@
  #include "extensions/browser/extension_event_histogram_value.h"
  #include "extensions/browser/extension_host.h"
  #include "extensions/browser/extension_prefs.h"
@@ -1333,7 +1330,7 @@
  #include "extensions/browser/icon_util.h"
  #include "extensions/common/api/extension_action/action_info.h"
  #include "extensions/common/constants.h"
-@@ -184,6 +189,11 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -184,6 +188,11 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
    ExtensionActionManager* manager =
        ExtensionActionManager::Get(browser_context());
    extension_action_ = manager->GetExtensionAction(*extension());
@@ -1345,7 +1342,7 @@
    if (!extension_action_) {
      // TODO(kalman): Ideally the browserAction/pageAction APIs wouldn't even
      // exist for extensions that don't have one declared. This should come as
-@@ -194,6 +204,21 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -194,6 +203,13 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
    // Populates the tab_id_ and details_ members.
    EXTENSION_FUNCTION_VALIDATE(ExtractDataFromArguments());
  
@@ -1355,19 +1352,11 @@
 +    return window_error.empty() ? RunFirefoxAction()
 +                                : RespondNow(Error(window_error));
 +  }
-+  // Firefox add-ons (dubna): the default icon drawn from the manifest's SVG,
-+  // for a page action too (firefox_svg_default_icon.h).
-+  if (IsFirefoxSvgDefaultIcon(*this, details_)) {
-+    EXTENSION_FUNCTION_VALIDATE(
-+        SetFirefoxSvgDefaultIcon(*extension_action_, *details_));
-+    NotifyChange();
-+    return RespondNow(NoArguments());
-+  }
 +
    // Find the WebContents that contains this tab id if one is required.
    if (tab_id_ != ExtensionAction::kDefaultTabId) {
      content::WebContents* contents_out_param = nullptr;
-@@ -210,7 +235,8 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -210,7 +226,8 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
      EXTENSION_FUNCTION_VALIDATE(extension_action_->action_type() !=
                                  ActionInfo::Type::kPage);
    }
@@ -1377,7 +1366,7 @@
  }
  
  bool ExtensionActionFunction::ExtractDataFromArguments() {
-@@ -267,6 +293,12 @@ void ExtensionActionFunction::NotifyChange() {
+@@ -267,6 +284,12 @@ void ExtensionActionFunction::NotifyChange() {
  }
  
  void ExtensionActionFunction::SetVisible(bool visible) {
@@ -1390,7 +1379,7 @@
    if (extension_action_->GetIsVisible(tab_id_) == visible) {
      return;
    }
-@@ -362,7 +394,9 @@ ExtensionActionSetPopupFunction::RunExtensionAction() {
+@@ -362,7 +385,9 @@ ExtensionActionSetPopupFunction::RunExtensionAction() {
    // back to an empty string (URL) will cause no popup to be shown (even if
    // one is specified in the manifest).
    if (!popup_string->empty()) {
@@ -1401,7 +1390,7 @@
      if (!popup_url.is_valid() || !popup_url.SchemeIs(kExtensionScheme)) {
        return RespondNow(Error(manifest_errors::kInvalidExtensionPopupPath));
      }
-@@ -464,7 +498,9 @@ ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
+@@ -464,7 +489,9 @@ ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
  ExtensionFunction::ResponseAction
  ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
    base::ListValue list;
@@ -1412,7 +1401,7 @@
    list.Append(static_cast<int>(SkColorGetR(color)));
    list.Append(static_cast<int>(SkColorGetG(color)));
    list.Append(static_cast<int>(SkColorGetB(color)));
-@@ -475,7 +511,10 @@ ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
+@@ -475,7 +502,10 @@ ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
  ExtensionFunction::ResponseAction
  ActionGetBadgeTextColorFunction::RunExtensionAction() {
    base::ListValue list;
@@ -1424,7 +1413,7 @@
    list.Append(static_cast<int>(SkColorGetR(color)));
    list.Append(static_cast<int>(SkColorGetG(color)));
    list.Append(static_cast<int>(SkColorGetB(color)));
-@@ -496,7 +535,8 @@ ExtensionFunction::ResponseAction ActionGetUserSettingsFunction::Run() {
+@@ -496,7 +526,8 @@ ExtensionFunction::ResponseAction ActionGetUserSettingsFunction::Run() {
    // This API is only available to extensions with the "action" key in the
    // manifest, so they should always have an action.
    CHECK(action, base::NotFatalUntil::M161);
@@ -3379,7 +3368,42 @@
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/extensions/extension_install_ui.h"
  #include "chrome/common/buildflags.h"
-@@ -270,6 +271,9 @@ void ExtensionInstallPrompt::ShowConfirmation() {
+@@ -24,6 +25,7 @@
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_resource.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/icons/extension_icon_set.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_handlers/icons_handler.h"
+@@ -145,7 +147,11 @@ void ExtensionInstallPrompt::OnInstallSuccess(
+     scoped_refptr<const Extension> extension,
+     SkBitmap* icon) {
+   extension_ = extension;
+-  SetIcon(icon);
++  // Firefox add-ons (dubna): the installer has no icon of an add-on with an SVG
++  // one, which the prompt has loaded.
++  if (icon || icon_.empty() || !extensions::IsFirefoxAddOn(*extension)) {
++    SetIcon(icon);
++  }
+ 
+   install_ui_->OnInstallSuccess(extension, &icon_);
+ }
+@@ -245,6 +251,13 @@ void ExtensionInstallPrompt::LoadImageIfNeeded() {
+   extensions::ExtensionResource image = extensions::IconsInfo::GetIconResource(
+       extension_.get(), extension_misc::EXTENSION_ICON_LARGE,
+       ExtensionIconSet::Match::kBigger);
++  // Firefox add-ons (dubna): most have no icon this large, and Firefox shows
++  // their largest one.
++  if (image.empty() && extensions::IsFirefoxAddOn(*extension_)) {
++    image = extensions::IconsInfo::GetIconResource(
++        extension_.get(), extension_misc::EXTENSION_ICON_LARGE,
++        ExtensionIconSet::Match::kSmaller);
++  }
+ 
+   // Load the image asynchronously. The response will be sent to OnImageLoaded.
+   extensions::ImageLoader* loader = extensions::ImageLoader::Get(profile_);
+@@ -270,6 +283,9 @@ void ExtensionInstallPrompt::ShowConfirmation() {
    }
  
    prompt_->set_extension(extension_.get());
@@ -7650,7 +7674,7 @@
      // a bool to indicate whether the operation completed successfully.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -303,6 +303,33 @@ source_set("browser_sources") {
+@@ -303,6 +303,35 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -7671,6 +7695,8 @@
 +    "firefox_function_errors.cc",
 +    "firefox_function_errors.h",
 +    "firefox_page_action.cc",
++    "firefox_svg_images.cc",
++    "firefox_svg_images.h",
 +    "api/web_request/firefox_proxy_info.cc",
 +    "api/web_request/firefox_proxy_info.h",
 +    "api/web_request/firefox_proxy_request.cc",
@@ -7684,6 +7710,14 @@
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
+@@ -702,6 +731,7 @@ source_set("browser_sources") {
+     "//ui/color",
+     "//ui/display",
+     "//ui/menus",
++    "//ui/native_theme",
+     "//url",
+   ]
+ 
 --- a/extensions/browser/api/cookies/BUILD.gn
 +++ b/extensions/browser/api/cookies/BUILD.gn
 @@ -14,6 +14,14 @@
@@ -8806,14 +8840,10 @@
      } else if (const T* default_value = base::FindOrNull(map, kDefaultTabId)) {
        return *default_value;
      } else {
-@@ -316,6 +325,14 @@ class ExtensionAction {
+@@ -316,6 +325,10 @@ class ExtensionAction {
    // GetDefaultIconImage().)
    mutable gfx::Image placeholder_icon_image_;
  
-+  // Firefox add-ons (dubna): the default icon drawn from the manifest's SVG
-+  // (firefox_action_values.h).
-+  gfx::Image firefox_svg_default_icon_;
-+
 +  // Firefox add-ons (dubna): whether the page action's show_matches and
 +  // hide_matches match the tab's page (FirefoxActionValues::SetShowMatches()).
 +  std::map<TabID, bool> firefox_show_matches_;
@@ -8823,27 +8853,46 @@
    std::string id_;
 --- a/extensions/browser/extension_action_icon_factory.cc
 +++ b/extensions/browser/extension_action_icon_factory.cc
-@@ -5,6 +5,7 @@
- #include "extensions/browser/extension_action_icon_factory.h"
+@@ -6,6 +6,7 @@
  
  #include "extensions/browser/extension_action.h"
-+#include "extensions/browser/firefox_action_values.h"
  #include "extensions/common/extension.h"
++#include "extensions/common/firefox_add_on.h"
  #include "extensions/common/image_util.h"
  #include "extensions/common/manifest.h"
-@@ -61,6 +62,12 @@ gfx::Image ExtensionActionIconFactory::GetIcon(int tab_id) {
-     return icon;
+ #include "ui/gfx/image/image.h"
+@@ -30,7 +31,8 @@ ExtensionActionIconFactory::ExtensionActionIconFactory(
+     : action_(action),
+       observer_(observer),
+       should_check_icons_(extension->location() !=
+-                          mojom::ManifestLocation::kUnpacked) {
++                          mojom::ManifestLocation::kUnpacked),
++      firefox_add_on_(IsFirefoxAddOn(*extension)) {
+   if (action->default_icon_image()) {
+     icon_image_observation_.Observe(action->default_icon_image());
    }
+@@ -40,6 +42,11 @@ ExtensionActionIconFactory::~ExtensionActionIconFactory() {}
  
-+  // Firefox add-ons (dubna): the default icon drawn from the manifest's SVG.
-+  icon = FirefoxActionValues::SvgDefaultIcon(*action_);
-+  if (!icon.IsEmpty()) {
-+    return icon;
+ // IconImage::Observer overrides.
+ void ExtensionActionIconFactory::OnExtensionIconImageChanged(IconImage* image) {
++  // Firefox add-ons (dubna): GetIcon() keeps the placeholder when it runs
++  // before the icon has loaded, and an SVG that isn't drawn yet takes long.
++  if (firefox_add_on_) {
++    cached_default_icon_image_ = gfx::Image();
 +  }
-+
-   if (cached_default_icon_image_.IsEmpty()) {
-     icon = action_->GetDefaultIconImage();
-     // If the extension is packed, then check the icon for visibility. Icons
+   if (observer_) {
+     observer_->OnIconUpdated();
+   }
+--- a/extensions/browser/extension_action_icon_factory.h
++++ b/extensions/browser/extension_action_icon_factory.h
+@@ -59,6 +59,7 @@ class ExtensionActionIconFactory : public IconImage::Observer {
+   raw_ptr<const ExtensionAction, DanglingUntriaged> action_;
+   raw_ptr<Observer, DanglingUntriaged> observer_;
+   const bool should_check_icons_;
++  const bool firefox_add_on_;
+   gfx::Image cached_default_icon_image_;
+ 
+   base::ScopedObservation<IconImage,
 --- a/extensions/browser/extension_action_manager.cc
 +++ b/extensions/browser/extension_action_manager.cc
 @@ -83,6 +83,7 @@ void ExtensionActionManager::OnExtensionUnloaded(
@@ -9107,19 +9156,160 @@
    // Constructs a loader associated with the given `extension`. If the
 --- a/extensions/browser/image_loader.cc
 +++ b/extensions/browser/image_loader.cc
-@@ -84,6 +84,12 @@ SkBitmap LoadImageBlocking(const ImageLoader::ImageRepresentation& image_info) {
+@@ -19,6 +19,7 @@
+ #include "content/public/browser/browser_thread.h"
+ #include "extensions/browser/component_extension_resource_manager.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_svg_images.h"
+ #include "extensions/browser/image_loader_factory.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/manifest_handlers/icons_handler.h"
+@@ -84,6 +85,12 @@ SkBitmap LoadImageBlocking(const ImageLoader::ImageRepresentation& image_info) {
    if (path.empty()) {
      return SkBitmap();
    }
 +  // Firefox add-ons (dubna): an SVG file isn't decoded when a packed install
 +  // sanitizes its images (firefox_svg_icons.h), so it isn't decoded here
-+  // either, whatever it holds.
++  // either, whatever it holds. A renderer draws it (firefox_svg_images.h).
 +  if (path.MatchesExtension(FILE_PATH_LITERAL(".svg"))) {
 +    return SkBitmap();
 +  }
    std::optional<std::vector<uint8_t>> file_contents =
        base::ReadFileToBytes(path);
    if (!file_contents) {
+@@ -209,6 +216,18 @@ std::vector<ImageLoader::LoadResult> LoadImagesBlocking(
+   return load_result;
+ }
+ 
++// Firefox add-ons (dubna): loads the images that FirefoxSvgImages left, which
++// has drawn the SVG files.
++void LoadImagesAfterFirefoxSvgs(
++    const std::vector<ImageLoader::ImageRepresentation>& info_list,
++    base::OnceCallback<void(const std::vector<ImageLoader::LoadResult>&)> reply,
++    std::vector<SkBitmap> bitmaps) {
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
++      base::BindOnce(LoadImagesBlocking, info_list, std::move(bitmaps)),
++      std::move(reply));
++}
++
+ }  // namespace
+ 
+ ////////////////////////////////////////////////////////////////////////////////
+@@ -267,6 +286,18 @@ void ImageLoader::LoadImagesAsync(
+     const std::vector<ImageRepresentation>& info_list,
+     ImageLoaderImageCallback callback) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  // Firefox add-ons (dubna): SVG files (firefox_svg_images.h).
++  if (firefox_svg_images_ &&
++      FirefoxSvgImages::HasSvgFile(*extension, info_list)) {
++    firefox_svg_images_->LoadFiles(
++        info_list,
++        base::BindOnce(
++            &LoadImagesAfterFirefoxSvgs, info_list,
++            base::BindOnce(&ImageLoader::ReplyBack,
++                           weak_ptr_factory_.GetWeakPtr(),
++                           std::move(callback))));
++    return;
++  }
+   base::ThreadPool::PostTaskAndReplyWithResult(
+       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+       base::BindOnce(LoadImagesBlocking, info_list,
+@@ -280,6 +311,18 @@ void ImageLoader::LoadImageFamilyAsync(
+     const std::vector<ImageRepresentation>& info_list,
+     ImageLoaderImageFamilyCallback callback) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  // Firefox add-ons (dubna): SVG files (firefox_svg_images.h).
++  if (firefox_svg_images_ &&
++      FirefoxSvgImages::HasSvgFile(*extension, info_list)) {
++    firefox_svg_images_->LoadFiles(
++        info_list,
++        base::BindOnce(
++            &LoadImagesAfterFirefoxSvgs, info_list,
++            base::BindOnce(&ImageLoader::ReplyBackWithImageFamily,
++                           weak_ptr_factory_.GetWeakPtr(),
++                           std::move(callback))));
++    return;
++  }
+   base::ThreadPool::PostTaskAndReplyWithResult(
+       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+       base::BindOnce(LoadImagesBlocking, info_list,
+@@ -288,6 +331,11 @@ void ImageLoader::LoadImageFamilyAsync(
+                      weak_ptr_factory_.GetWeakPtr(), std::move(callback)));
+ }
+ 
++void ImageLoader::set_firefox_svg_images(
++    std::unique_ptr<FirefoxSvgImages> images) {
++  firefox_svg_images_ = std::move(images);
++}
++
+ void ImageLoader::ReplyBack(ImageLoaderImageCallback callback,
+                             const std::vector<LoadResult>& load_result) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
+--- a/extensions/browser/image_loader.h
++++ b/extensions/browser/image_loader.h
+@@ -5,7 +5,9 @@
+ #ifndef EXTENSIONS_BROWSER_IMAGE_LOADER_H_
+ #define EXTENSIONS_BROWSER_IMAGE_LOADER_H_
+ 
++#include <memory>
+ #include <set>
++#include <vector>
+ 
+ #include "base/functional/callback_forward.h"
+ #include "base/memory/weak_ptr.h"
+@@ -25,6 +27,7 @@ class ImageFamily;
+ namespace extensions {
+ 
+ class Extension;
++class FirefoxSvgImages;
+ 
+ using ImageLoaderImageCallback = base::OnceCallback<void(const gfx::Image&)>;
+ using ImageLoaderImageFamilyCallback =
+@@ -115,6 +118,11 @@ class ImageLoader : public KeyedService {
+                             const std::vector<ImageRepresentation>& info_list,
+                             ImageLoaderImageFamilyCallback callback);
+ 
++  // Firefox add-ons (dubna): draws their SVG files (firefox_svg_images.h).
++  // Null only in unit tests that make their own ImageLoader.
++  FirefoxSvgImages* firefox_svg_images() { return firefox_svg_images_.get(); }
++  void set_firefox_svg_images(std::unique_ptr<FirefoxSvgImages> images);
++
+  private:
+   void ReplyBack(ImageLoaderImageCallback callback,
+                  const std::vector<LoadResult>& load_result);
+@@ -122,6 +130,8 @@ class ImageLoader : public KeyedService {
+   void ReplyBackWithImageFamily(ImageLoaderImageFamilyCallback callback,
+                                 const std::vector<LoadResult>& load_result);
+ 
++  std::unique_ptr<FirefoxSvgImages> firefox_svg_images_;
++
+   base::WeakPtrFactory<ImageLoader> weak_ptr_factory_{this};
+ };
+ 
+--- a/extensions/browser/image_loader_factory.cc
++++ b/extensions/browser/image_loader_factory.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "components/keyed_service/content/browser_context_dependency_manager.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_svg_images.h"
+ #include "extensions/browser/image_loader.h"
+ 
+ namespace extensions {
+@@ -33,7 +34,11 @@ ImageLoaderFactory::~ImageLoaderFactory() = default;
+ std::unique_ptr<KeyedService>
+ ImageLoaderFactory::BuildServiceInstanceForBrowserContext(
+     content::BrowserContext* context) const {
+-  return std::make_unique<ImageLoader>();
++  auto image_loader = std::make_unique<ImageLoader>();
++  // Firefox add-ons (dubna): draws their SVG files.
++  image_loader->set_firefox_svg_images(
++      std::make_unique<FirefoxSvgImages>(context));
++  return image_loader;
+ }
+ 
+ content::BrowserContext* ImageLoaderFactory::GetBrowserContextToUse(
 --- a/extensions/browser/image_sanitizer.cc
 +++ b/extensions/browser/image_sanitizer.cc
 @@ -55,9 +55,10 @@ std::unique_ptr<ImageSanitizer> ImageSanitizer::CreateAndStart(
@@ -9450,16 +9640,20 @@
    }
 --- a/extensions/browser/zipfile_installer.cc
 +++ b/extensions/browser/zipfile_installer.cc
-@@ -192,7 +192,11 @@ void ZipFileInstaller::ManifestRead(
+@@ -192,7 +192,15 @@ void ZipFileInstaller::ManifestRead(
        [](bool is_theme, const base::FilePath& file_path) -> bool {
          // Note that we ignore the manifest as it has already been extracted and
          // would cause the unzipping to fail.
 -        return ZipFileInstaller::ShouldExtractFile(is_theme, file_path) &&
 +        // Firefox add-ons (dubna): a theme's META-INF/ too, which has the
-+        // AMO signature that firefox_xpi_signature.cc checks.
++        // AMO signature that firefox_xpi_signature.cc checks, and its SVG
++        // images (firefox_svg_images.h). The manifest can't tell a Firefox
++        // theme here: its Gecko ID may be in the signature alone.
 +        return (ZipFileInstaller::ShouldExtractFile(is_theme, file_path) ||
-+                (is_theme && file_path.GetComponents().front() ==
-+                                 FILE_PATH_LITERAL("META-INF"))) &&
++                (is_theme && (file_path.GetComponents().front() ==
++                                  FILE_PATH_LITERAL("META-INF") ||
++                              file_path.MatchesFinalExtension(
++                                  FILE_PATH_LITERAL(".svg"))))) &&
                 !ZipFileInstaller::IsManifestFile(file_path);
        },
        manifest_type == Manifest::Type::kTheme);
@@ -10956,7 +11150,7 @@
      "api/core_extensions_renderer_api_provider.cc",
      "api/core_extensions_renderer_api_provider.h",
      "api/declarative_content_hooks_delegate.cc",
-@@ -27,8 +35,41 @@ source_set("renderer") {
+@@ -27,8 +35,37 @@ source_set("renderer") {
      "api/feedback_private_hooks_delegate.h",
      "api/file_system_natives.cc",
      "api/file_system_natives.h",
@@ -10979,10 +11173,6 @@
 +    "api/messaging/firefox_port_error.cc",
 +    "api/messaging/firefox_port_error.h",
 +
-+    # Firefox add-ons (dubna): the background page draws SVG action icons.
-+    "firefox_manifest_svg_icons.cc",
-+    "firefox_manifest_svg_icons.h",
-+
 +    # Firefox add-ons (dubna): Firefox's storage in the bindings.
 +    "bindings/firefox_storage_clone.cc",
 +    "bindings/firefox_storage_clone.h",
@@ -10998,7 +11188,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +140,19 @@ source_set("renderer") {
+@@ -99,6 +136,19 @@ source_set("renderer") {
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -11018,7 +11208,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +298,55 @@ source_set("renderer") {
+@@ -244,6 +294,55 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -11074,7 +11264,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +392,30 @@ source_set("renderer") {
+@@ -289,6 +388,30 @@ source_set("renderer") {
      ]
    }
  
@@ -11949,30 +12139,18 @@
  }  // namespace extensions
 --- a/extensions/renderer/dispatcher.cc
 +++ b/extensions/renderer/dispatcher.cc
-@@ -79,6 +79,11 @@
+@@ -79,6 +79,10 @@
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/extensions_renderer_api_provider.h"
  #include "extensions/renderer/extensions_renderer_client.h"
 +#include "extensions/renderer/firefox_browser_style.h"
 +#include "extensions/renderer/firefox_event_gesture.h"
 +#include "extensions/renderer/firefox_event_page_idle.h"
-+#include "extensions/renderer/firefox_manifest_svg_icons.h"
 +#include "extensions/renderer/firefox_popup_width.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/isolated_world_manager.h"
  #include "extensions/renderer/module_system.h"
-@@ -442,6 +447,10 @@
-   RequireGuestViewModules(context);
- #endif
- 
-+  // Firefox add-ons (dubna): the background page draws the manifest's SVG
-+  // action icons (firefox_manifest_svg_icons.h).
-+  DrawFirefoxManifestSvgIcons(*context);
-+
-   const base::TimeDelta elapsed = base::TimeTicks::Now() - start_time;
-   switch (context->context_type()) {
-     case mojom::ContextType::kUnspecified:
-@@ -864,6 +873,12 @@
+@@ -864,6 +868,12 @@ void Dispatcher::DidCreateDocumentElement(blink::WebLocalFrame* frame) {
              IDR_EXTENSION_CSS);
      frame->GetDocument().InsertStyleSheet(WebString::FromUtf8(extension_css));
    }
@@ -11985,7 +12163,7 @@
  }
  
  void Dispatcher::RunScriptsAtDocumentStart(content::RenderFrame* render_frame) {
-@@ -1310,6 +1325,9 @@
+@@ -1310,6 +1320,9 @@ void Dispatcher::DispatchEvent(mojom::DispatchEventParamsPtr params,
    CHECK(event_args);
    DispatchEventHelper(*params->host_id, params->event_name, event_args->data,
                        std::move(params->filtering_info));
@@ -11995,7 +12173,7 @@
    std::move(callback).Run(event_has_listener_in_background_context);
  }
  
-@@ -1339,6 +1357,8 @@
+@@ -1339,6 +1352,8 @@ void Dispatcher::SetSessionInfo(version_info::Channel channel,
  }
  
  void Dispatcher::ShouldSuspend(ShouldSuspendCallback callback) {

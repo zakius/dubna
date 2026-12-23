@@ -419,7 +419,10 @@ bool HasDigest(const base::FilePath& unzip_dir,
                const std::string& digest) {
   const base::FilePath path = base::FilePath::FromUTF8Unsafe(name);
   if (!files.contains(name)) {
-    return !ZipFileInstaller::ShouldExtractFile(is_theme, path);
+    // The installer unzips a theme's .svg files too, which
+    // ShouldExtractFile() doesn't say.
+    return !ZipFileInstaller::ShouldExtractFile(is_theme, path) &&
+           !path.MatchesFinalExtension(FILE_PATH_LITERAL(".svg"));
   }
   return digest.size() == EVP_MD_size(md) &&
          FileDigest(md, unzip_dir.Append(path)) == digest;

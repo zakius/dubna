@@ -1,11 +1,10 @@
 // Copyright 2026 The oganesson Authors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 
-// Firefox add-ons (dubna's webextensions/README.md): SVG action icons. Firefox
-// draws an add-on's SVG icons at any size. The browser decodes only raster
-// images, so a Firefox add-on's pages draw them here, at the size each one is
-// for: the paths of setIcon() (set_icon.js), and, in the background page, the
-// manifest's default icons (firefox_manifest_svg_icons.h).
+// Firefox add-ons (dubna's webextensions/README.md): the SVG files that a
+// Firefox add-on's page gives setIcon() (set_icon.js). Firefox draws an SVG
+// icon at any size, so the page draws it here at the size it is for. The
+// browser gets the manifest's icons drawn itself (firefox_svg_images.h).
 
 const IsFirefoxAddOn = requireNative('setIcon').IsFirefoxAddOn;
 
@@ -56,79 +55,6 @@ function sizeSvgPath(details) {
   }
 }
 
-// The path of `icons`, a manifest's icon or icons, that Chromium picks for
-// `size`: the smallest one as large or larger, or else the largest.
-function pickIcon(icons, size) {
-  if (typeof icons == 'string') {
-    return icons;
-  }
-  let best;
-  let largest;
-  for (const key in icons) {
-    const keySize = +key;
-    if (keySize >= size && (best == null || keySize < best)) {
-      best = keySize;
-    }
-    if (largest == null || keySize > largest) {
-      largest = keySize;
-    }
-  }
-  const pick = best != null ? best : largest;
-  return pick != null ? icons[pick] : undefined;
-}
-
-// In the background page: draws each action's default icon that is an SVG,
-// at 1x and 2x, and sends it to the browser as the action's default icon,
-// under any icon the add-on sets (FirefoxActionValues::SvgDefaultIcon()).
-// Each start of the background page draws it again, so an update's new icon
-// shows.
-function drawManifestIcons() {
-  const setIcon = require('setIcon').setIcon;
-  const manifest = chrome.runtime.getManifest();
-  const actions = {
-    __proto__: null,
-    action: 'action',
-    browser_action: 'browserAction',
-    page_action: 'pageAction',
-  };
-  for (const key in actions) {
-    if (!manifest[key]) {
-      continue;
-    }
-    // An action without an icon of its own shows the add-on's icons.
-    const icons = manifest[key].default_icon || manifest.icons;
-    if (!icons) {
-      continue;
-    }
-    // The SVG that Chromium picks for 16 px, or else for 32 px, drawn at
-    // both: the drawing stands in for the manifest's whole icon, a PNG of
-    // the other size too.
-    let path = pickIcon(icons, ACTION_ICON_SIZE);
-    if (!drawsSvg(path)) {
-      path = pickIcon(icons, 2 * ACTION_ICON_SIZE);
-    }
-    if (!drawsSvg(path)) {
-      continue;
-    }
-    // Manifest paths start at the add-on's root, not at the page's folder.
-    if (path[0] != '/') {
-      path = '/' + path;
-    }
-    const details = {__proto__: null, path: {__proto__: null}};
-    details.path[ACTION_ICON_SIZE] = path;
-    details.path[2 * ACTION_ICON_SIZE] = path;
-    const method = actions[key] + '.setIcon';
-    setIcon(details, function(iconSpec) {
-      // The browser keeps it apart from the icon the add-on sets, for a page
-      // action too (firefox_svg_default_icon.h).
-      iconSpec.firefoxSvgDefaultIcon = true;
-      bindingUtil.sendRequest(
-          method, [iconSpec, function() {}], /*options=*/ undefined);
-    }, function() {});
-  }
-}
-
 exports.$set('drawsSvg', drawsSvg);
 exports.$set('load', load);
 exports.$set('sizeSvgPath', sizeSvgPath);
-exports.$set('drawManifestIcons', drawManifestIcons);
