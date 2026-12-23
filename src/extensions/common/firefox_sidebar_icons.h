@@ -13,9 +13,8 @@ class Extension;
 // Firefox add-ons (dubna's webextensions/README.md): the default_icon of a
 // Firefox add-on's sidebar_action, which its side panel shows. Empty without
 // one, for another extension, and on Android, where Firefox has no sidebar.
-// SVG files are left out, as the browser doesn't decode them
-// (firefox_svg_icons.h). A packed install decodes the others outside the
-// browser process and saves them again
+// A renderer draws an SVG file (firefox_svg_images.h). A packed install decodes
+// the others outside the browser process and saves them again
 // (ChromeExtensionsClient::GetBrowserImagePaths()).
 ExtensionIconSet GetFirefoxSidebarIcons(const Extension& extension);
 

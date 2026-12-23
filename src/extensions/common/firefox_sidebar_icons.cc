@@ -6,7 +6,6 @@
 #include <string>
 #include <vector>
 
-#include "base/files/file_path.h"
 #include "base/values.h"
 #include "build/build_config.h"
 #include "extensions/common/extension.h"
@@ -29,20 +28,13 @@ ExtensionIconSet GetFirefoxSidebarIcons(const Extension& extension) {
     return icons;
   }
   // One path is an icon for every size.
-  ExtensionIconSet all;
   std::u16string error;
   std::vector<std::string> warnings;
   manifest_handler_helpers::LoadIconsFromDictionary(
       extension,
       icon->is_dict() ? icon->GetDict().Clone()
                       : base::DictValue().Set("16", icon->Clone()),
-      &all, &error, &warnings);
-  for (const auto& [size, path] : all.map()) {
-    if (!base::FilePath::FromUTF8Unsafe(path).MatchesExtension(
-            FILE_PATH_LITERAL(".svg"))) {
-      icons.Add(size, path);
-    }
-  }
+      &icons, &error, &warnings);
 #endif
   return icons;
 }
