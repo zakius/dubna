@@ -19,8 +19,8 @@ namespace extensions {
 namespace {
 
 // Chromium's texts that aren't in a header this target may include:
-// extensions/browser/api/constants.h, ExtensionTabUtil's, permissions_api.cc's
-// and download_extension_errors.h's.
+// extensions/browser/api/constants.h, ExtensionTabUtil's, permissions_api.cc's,
+// download_extension_errors.h's and search_api.cc's.
 constexpr char kTabNotFoundError[] = "No tab with id: *.";
 constexpr char kWindowNotFoundError[] = "No window with id: *.";
 constexpr char kUserGestureRequiredError[] =
@@ -28,6 +28,8 @@ constexpr char kUserGestureRequiredError[] =
 constexpr char kDownloadUserGestureError[] = "User gesture required";
 constexpr char kDownloadInvalidFilenameError[] = "Invalid filename";
 constexpr char kDownloadUnsafeHeaderError[] = "Unsafe request header name";
+constexpr char kSearchTabAndDispositionError[] =
+    "Cannot set both 'disposition' and 'tabId'.";
 
 // Firefox's texts.
 constexpr char kFirefoxInvalidTabIdError[] = "Invalid tab ID: *";
@@ -39,6 +41,8 @@ constexpr char kFirefoxMissingHostPermissionOrFramesError[] =
 constexpr char kFirefoxInvalidBadgeColorError[] =
     "Invalid badge * color: \"*\"";
 constexpr char kFirefoxAccessDeniedError[] = "Access denied for URL *";
+constexpr char kFirefoxSearchTabAndDispositionError[] =
+    "Cannot set both 'disposition' and 'tabId'";
 constexpr char kFirefoxUserInputError[] =
     "* may only be called from a user input handler";
 
@@ -152,6 +156,11 @@ void SetFirefoxFunctionError(const Extension* extension,
   if (error == kUserGestureRequiredError ||
       error == kDownloadUserGestureError) {
     error = ErrorUtils::FormatErrorMessage(kFirefoxUserInputError, name);
+    return;
+  }
+
+  if (error == kSearchTabAndDispositionError) {
+    error = kFirefoxSearchTabAndDispositionError;
     return;
   }
 

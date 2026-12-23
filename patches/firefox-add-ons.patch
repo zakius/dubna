@@ -1386,6 +1386,92 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
+--- a/chrome/browser/extensions/api/search/BUILD.gn
++++ b/chrome/browser/extensions/api/search/BUILD.gn
+@@ -8,6 +8,8 @@ assert(enable_extensions_core)
+ 
+ source_set("search") {
+   sources = [
++    "firefox_search_api.cc",
++    "firefox_search_api.h",
+     "search_api.cc",
+     "search_api.h",
+   ]
+@@ -23,6 +25,12 @@ source_set("search") {
+     "//chrome/browser/ui/navigator",
+     "//chrome/common/extensions/api",
+     "//components/search_engines",
++
++    # Firefox add-ons (dubna): firefox_search_api.cc.
++    "//chrome/browser/favicon",
++    "//components/favicon/core",
++    "//components/favicon_base",
++    "//components/keyed_service/core",
+   ]
+   if (is_android) {
+     deps += [ "//chrome/browser/ui/android/tab_model" ]
+--- a/chrome/browser/extensions/api/search/search_api.cc
++++ b/chrome/browser/extensions/api/search/search_api.cc
+@@ -73,7 +73,9 @@ using extensions::api::search::Disposition;
+ 
+ ExtensionFunction::ResponseAction SearchQueryFunction::Run() {
+   std::optional<api::search::Query::Params> params =
+-      api::search::Query::Params::Create(args());
++      // Firefox add-ons (dubna): or search.search()'s, as query()'s.
++      api::search::Query::Params::Create(firefox_args_ ? *firefox_args_
++                                                       : args());
+   EXTENSION_FUNCTION_VALIDATE(params);
+ 
+   // Convenience for input params.
+@@ -158,6 +160,10 @@ ExtensionFunction::ResponseAction SearchQueryFunction::Run() {
+   CHECK(url_service, base::NotFatalUntil::M161);
+   GURL url =
+       GetDefaultSearchURLForSearchTerms(url_service, base::UTF8ToUTF16(text));
++  // Firefox add-ons (dubna): the engine of search.search().
++  if (firefox_search_url_.is_valid()) {
++    url = firefox_search_url_;
++  }
+   if (!url.is_valid()) {
+     return RespondNow(Error("Missing default search provider."));
+   }
+--- a/chrome/browser/extensions/api/search/search_api.h
++++ b/chrome/browser/extensions/api/search/search_api.h
+@@ -5,8 +5,12 @@
+ #ifndef CHROME_BROWSER_EXTENSIONS_API_SEARCH_SEARCH_API_H_
+ #define CHROME_BROWSER_EXTENSIONS_API_SEARCH_SEARCH_API_H_
+ 
++#include <optional>
++
++#include "base/values.h"
+ #include "extensions/browser/extension_function.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "url/gurl.h"
+ 
+ static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
+ 
+@@ -15,12 +19,19 @@ namespace extensions {
+ class SearchQueryFunction : public ExtensionFunction {
+  public:
+   DECLARE_EXTENSION_FUNCTION("search.query", SEARCH_QUERY)
+-  SearchQueryFunction() = default;
++  // Firefox add-ons (dubna): defined in firefox_search_api.cc.
++  SearchQueryFunction();
+ 
+- private:
+-  ~SearchQueryFunction() override = default;
++ protected:
++  ~SearchQueryFunction() override;
+   ResponseAction Run() override;
+ 
++  // Firefox add-ons (dubna): search.search() (firefox_search_api.h) sets
++  // query()'s arguments and its engine's URL, and then runs this.
++  std::optional<base::ListValue> firefox_args_;
++  GURL firefox_search_url_;
++
++ private:
+   // Called after navigate is initiated.
+   void OnNavigate();
+ };
 --- a/chrome/browser/extensions/api/tabs/tabs_api.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
 @@ -19,6 +19,8 @@
@@ -3654,6 +3740,20 @@
    "pageCapture": {
      "dependencies": ["permission:pageCapture"],
      "contexts": ["privileged_extension"]
+@@ -713,6 +772,13 @@
+     "dependencies": ["permission:search"],
+     "contexts": ["privileged_extension"]
+   },
++  // Firefox add-ons (dubna): Firefox's search.get() and search.search().
++  "search.get": {
++    "requires_delegated_availability_check": true
++  },
++  "search.search": {
++    "requires_delegated_availability_check": true
++  },
+   "sessions": {
+     "dependencies": ["permission:sessions"],
+     "contexts": ["privileged_extension"]
 --- a/chrome/common/extensions/api/_permission_features.json
 +++ b/chrome/common/extensions/api/_permission_features.json
 @@ -85,6 +85,23 @@
@@ -4501,6 +4601,57 @@
            }
          }
        },
+--- a/chrome/common/extensions/api/search.idl
++++ b/chrome/common/extensions/api/search.idl
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ // Use the <code>chrome.search</code> API to search via the default provider.
++// Firefox add-ons (dubna): with Firefox's functions, get() and search().
++[implemented_in="chrome/browser/extensions/api/search/firefox_search_api.h"]
+ namespace search {
+   enum Disposition {
+     // Specifies that the search results display in the calling tab or the tab
+@@ -29,6 +31,25 @@ namespace search {
+     long? tabId;
+   };
+ 
++  // Firefox add-ons (dubna): a search engine.
++  dictionary SearchEngine {
++    DOMString name;
++    boolean isDefault;
++    DOMString? alias;
++    DOMString? favIconUrl;
++  };
++
++  // Firefox add-ons (dubna): what search() searches for, and where.
++  dictionary SearchProperties {
++    DOMString query;
++    // The engine's name; the default engine without one.
++    DOMString? engine;
++    // <code>NEW_TAB</code> is the default.
++    Disposition? disposition;
++    long? tabId;
++  };
++
++  callback GetCallback = void(SearchEngine[] engines);
+   callback QueryCallback = void();
+ 
+   interface Functions {
+@@ -38,5 +59,13 @@ namespace search {
+     static void query(
+         QueryInfo queryInfo,
+         optional QueryCallback callback);
++
++    // Firefox add-ons (dubna): the search engines the user can pick.
++    static void get(optional GetCallback callback);
++
++    // Firefox add-ons (dubna): searches with one of them.
++    static void search(
++        SearchProperties searchProperties,
++        optional QueryCallback callback);
+   };
+ };
 --- a/chrome/common/extensions/api/tabs.json
 +++ b/chrome/common/extensions/api/tabs.json
 @@ -82,7 +82,9 @@

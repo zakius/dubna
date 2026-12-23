@@ -27,6 +27,8 @@ constexpr auto kFeatures = std::to_array<std::string_view>({
     "runtime.connectNative",
     "runtime.getDocumentId",
     "scripting",
+    "search.get",
+    "search.search",
     "storage.session",
     "theme",
 });

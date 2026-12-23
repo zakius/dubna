@@ -34,6 +34,8 @@ class Extension;
 //   not be empty", "... an absolute path", "... contain back-references (..)"
 //   or "... contain illegal characters"; with a header that an add-on may not
 //   set: "Forbidden request header name".
+// - search.query() and search.search() with both a tabId and a disposition:
+//   Chromium's text without its full stop.
 //
 // `function_name` is the function's ("tabs.executeScript"), null in tests,
 // `args` its arguments (null when it has none) and `extension` the caller,
