@@ -13,10 +13,11 @@
 #include "net/base/net_export.h"
 #include "net/base/proxy_chain.h"
 #include "net/base/proxy_server.h"
+#include "net/proxy_resolution/proxy_list.h"
 
 // Firefox add-ons (dubna's webextensions/README.md): what an add-on's
 // proxy.onRequest says of a proxy (proxy_internal_api.h) besides its type, host
-// and port, its login among it.
+// and port, its login among it, and the proxyDNS of proxy.settings.
 //
 // The proxy's ProxyChain carries a number for the options as its opaque data,
 // which the socket pools, HTTP/2 sessions and the list of failed proxies
@@ -47,9 +48,12 @@ struct NET_EXPORT FirefoxProxyOptions {
   std::string username;
   std::string password;
 
-  // Whether a SOCKS 4 proxy looks up the host itself (SOCKS 4a). A SOCKS 5 one
-  // always does.
+  // Whether a SOCKS 4 proxy looks up the host itself (SOCKS 4a).
   bool socks4_remote_dns = false;
+
+  // Whether the browser looks up the host for a SOCKS 5 proxy, which
+  // otherwise does it. Only proxy.settings asks for it.
+  bool socks5_local_dns = false;
 
   // Never sent: it only keeps connections apart.
   std::string isolation_key;
@@ -80,6 +84,12 @@ NET_EXPORT bool AreFirefoxProxyOptionsValid(const ProxyServer& proxy,
 NET_EXPORT ProxyChain
 ProxyChainWithFirefoxOptions(const ProxyServer& proxy,
                              const FirefoxProxyOptions& options);
+
+// `proxies`, where the SOCKS ones look up the host themselves if `proxy_dns`,
+// and leave it to the browser if not. It is made anew for each request, since
+// the table forgets what no request uses.
+NET_EXPORT ProxyList WithFirefoxProxyDns(const ProxyList& proxies,
+                                         bool proxy_dns);
 
 // The options of the proxy of `chain`, or empty ones.
 NET_EXPORT FirefoxProxyOptions GetFirefoxProxyOptions(const ProxyChain& chain);

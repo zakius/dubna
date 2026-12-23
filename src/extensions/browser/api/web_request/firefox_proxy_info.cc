@@ -89,17 +89,19 @@ void AddFirefoxProxyInfo(const net::ProxyChain& proxy,
   // that sees the request. Here only that add-on gets it. As in Firefox, no
   // add-on gets the password.
   const bool own = options.add_on == extension_id;
-  auto info =
-      base::DictValue()
-          .Set("host", server.host_port_pair().host())
-          .Set("port", static_cast<int>(server.GetPort()))
-          .Set("type", ProxyType(server))
-          // Empty for none, as in Firefox.
-          .Set("username", own ? options.username : "")
-          // Whether the proxy looks up the host, which Chromium leaves to
-          // every SOCKS 5 proxy. False for an HTTP proxy, as in Firefox.
-          .Set("proxyDNS", server.scheme() == net::ProxyServer::SCHEME_SOCKS5 ||
-                               options.socks4_remote_dns);
+  auto info = base::DictValue()
+                  .Set("host", server.host_port_pair().host())
+                  .Set("port", static_cast<int>(server.GetPort()))
+                  .Set("type", ProxyType(server))
+                  // Empty for none, as in Firefox.
+                  .Set("username", own ? options.username : "")
+                  // Whether the proxy looks up the host, which Chromium leaves
+                  // to a SOCKS 5 proxy unless proxy.settings says otherwise.
+                  // False for an HTTP proxy, as in Firefox.
+                  .Set("proxyDNS",
+                       (server.scheme() == net::ProxyServer::SCHEME_SOCKS5 &&
+                        !options.socks5_local_dns) ||
+                           options.socks4_remote_dns);
   if (own) {
     info.Set("proxyAuthorizationHeader", options.authorization);
     info.Set("connectionIsolationKey", options.isolation_key);

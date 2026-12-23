@@ -100,6 +100,10 @@ bool AreFirefoxProxyOptionsValid(const ProxyServer& proxy,
       !proxy.is_socks()) {
     return false;
   }
+  if (options.socks5_local_dns &&
+      proxy.scheme() != ProxyServer::SCHEME_SOCKS5) {
+    return false;
+  }
   return !options.socks4_remote_dns ||
          proxy.scheme() == ProxyServer::SCHEME_SOCKS4;
 }
@@ -119,6 +123,25 @@ ProxyChain ProxyChainWithFirefoxOptions(const ProxyServer& proxy,
     PostDropUnused();
   }
   return ProxyChain::WithOpaqueData({proxy}, it->number);
+}
+
+ProxyList WithFirefoxProxyDns(const ProxyList& proxies, bool proxy_dns) {
+  ProxyList result;
+  for (const ProxyChain& chain : proxies.AllChains()) {
+    FirefoxProxyOptions options;
+    if (chain.is_single_proxy()) {
+      const ProxyServer::Scheme scheme = chain.First().scheme();
+      options.socks4_remote_dns =
+          proxy_dns && scheme == ProxyServer::SCHEME_SOCKS4;
+      options.socks5_local_dns =
+          !proxy_dns && scheme == ProxyServer::SCHEME_SOCKS5;
+    }
+    result.AddProxyChain(
+        options == FirefoxProxyOptions()
+            ? chain
+            : ProxyChainWithFirefoxOptions(chain.First(), options));
+  }
+  return result;
 }
 
 FirefoxProxyOptions GetFirefoxProxyOptions(const ProxyChain& chain) {

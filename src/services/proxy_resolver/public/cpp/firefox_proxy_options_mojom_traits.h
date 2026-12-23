@@ -32,6 +32,9 @@ struct COMPONENT_EXPORT(PROXY_RESOLVER_CPP)
   static bool socks4_remote_dns(const net::FirefoxProxyOptions& options) {
     return options.socks4_remote_dns;
   }
+  static bool socks5_local_dns(const net::FirefoxProxyOptions& options) {
+    return options.socks5_local_dns;
+  }
   static const std::string& isolation_key(
       const net::FirefoxProxyOptions& options) {
     return options.isolation_key;

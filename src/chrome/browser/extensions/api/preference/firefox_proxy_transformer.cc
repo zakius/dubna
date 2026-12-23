@@ -17,6 +17,7 @@
 #include "chrome/browser/extensions/api/preference/firefox_setting_error.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_service.h"
+#include "components/proxy_config/firefox_proxy_settings.h"
 #include "components/proxy_config/proxy_config_dictionary.h"
 #include "components/proxy_config/proxy_config_pref_names.h"
 #include "components/proxy_config/proxy_prefs.h"
@@ -38,22 +39,19 @@ namespace extensions {
 
 namespace {
 
-// The keys of Firefox's value.
+using proxy_config::kFirefoxProxyAutoLogin;
+using proxy_config::kFirefoxProxyDns;
+using proxy_config::kFirefoxProxyValue;
+
+// The other keys of Firefox's value.
 constexpr char kProxyType[] = "proxyType";
 constexpr char kAutoConfigUrl[] = "autoConfigUrl";
-constexpr char kAutoLogin[] = "autoLogin";
-constexpr char kProxyDns[] = "proxyDNS";
 constexpr char kHttpProxyAll[] = "httpProxyAll";
 constexpr char kSocksVersion[] = "socksVersion";
 constexpr char kPassthrough[] = "passthrough";
 constexpr char kHttp[] = "http";
 constexpr char kSsl[] = "ssl";
 constexpr char kSocks[] = "socks";
-
-// Firefox's value, kept in the pref beside Chromium's keys: Chromium's have no
-// place for all of it (autoLogin, or the proxies while the type isn't
-// "manual"), and get() gives an add-on what it set. Chromium ignores the key.
-constexpr char kFirefoxValue[] = "firefox";
 
 // The PAC script behind a blob: autoConfigUrl, which proxy_custom_bindings.js
 // adds to the value.
@@ -148,8 +146,8 @@ base::DictValue DefaultValue(std::string_view type) {
   return base::DictValue()
       .Set(kProxyType, type)
       .Set(kAutoConfigUrl, "")
-      .Set(kAutoLogin, false)
-      .Set(kProxyDns, true)
+      .Set(kFirefoxProxyAutoLogin, false)
+      .Set(kFirefoxProxyDns, true)
       .Set(kHttpProxyAll, false)
       .Set(kSocksVersion, 5)
       .Set(kPassthrough, "")
@@ -176,7 +174,7 @@ void SetProxy(const char* key,
   if (proxy->is_socks()) {
     const bool socks4 = proxy->scheme() == net::ProxyServer::SCHEME_SOCKS4;
     value.Set(kSocksVersion, socks4 ? 4 : 5);
-    value.Set(kProxyDns, !socks4);
+    value.Set(kFirefoxProxyDns, !socks4);
   }
 }
 
@@ -295,9 +293,11 @@ std::optional<base::Value> FirefoxProxyTransformer::ExtensionToBrowserPref(
     return std::nullopt;
   }
 
-  value.Set(kAutoLogin, given.FindBool(kAutoLogin).value_or(false));
+  value.Set(kFirefoxProxyAutoLogin,
+            given.FindBool(kFirefoxProxyAutoLogin).value_or(false));
   // Firefox lets a SOCKS 5 proxy resolve the names by default.
-  value.Set(kProxyDns, given.FindBool(kProxyDns).value_or(!socks4));
+  value.Set(kFirefoxProxyDns,
+            given.FindBool(kFirefoxProxyDns).value_or(!socks4));
   std::string passthrough;
   if (const std::string* hosts = given.FindString(kPassthrough)) {
     passthrough = *hosts;
@@ -326,7 +326,7 @@ std::optional<base::Value> FirefoxProxyTransformer::ExtensionToBrowserPref(
     config = ProxyConfigDictionary::CreateFixedServers(rules,
                                                        BypassList(passthrough));
   }
-  config.Set(kFirefoxValue, std::move(value));
+  config.Set(kFirefoxProxyValue, std::move(value));
   return base::Value(std::move(config));
 }
 
@@ -334,7 +334,7 @@ std::optional<base::Value> FirefoxProxyTransformer::BrowserToExtensionPref(
     const base::Value& browser_pref,
     bool is_incognito_profile) {
   if (const base::DictValue* value =
-          browser_pref.GetDict().FindDict(kFirefoxValue)) {
+          browser_pref.GetDict().FindDict(kFirefoxProxyValue)) {
     return base::Value(value->Clone());
   }
   const ProxyConfigDictionary config(browser_pref.GetDict().Clone());

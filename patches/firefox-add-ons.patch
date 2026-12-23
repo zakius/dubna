@@ -411,6 +411,17 @@
    }
  
    // This logic should match
+@@ -7657,7 +7662,9 @@ ChromeContentBrowserClient::CreateLoginDelegate(
+       web_contents, browser_context, auth_info, request_id,
+       is_request_for_primary_main_frame_navigation, is_request_for_navigation,
+       url, response_headers, do_not_prompt_for_login, guest,
+-      std::move(auth_required_callback));
++      std::move(auth_required_callback),
++      // Firefox add-ons (dubna): the autoLogin of proxy.settings.
++      first_auth_attempt);
+ }
+ 
+ bool ChromeContentBrowserClient::HandleExternalProtocol(
 --- a/chrome/browser/download/chrome_download_manager_delegate.cc
 +++ b/chrome/browser/download/chrome_download_manager_delegate.cc
 @@ -145,6 +145,7 @@
@@ -4986,6 +4997,165 @@
 +      GetWebContentsForProfile(profile()->GetOriginalProfile()),
 +      error.message());
  }
+--- a/chrome/browser/ui/login/BUILD.gn
++++ b/chrome/browser/ui/login/BUILD.gn
+@@ -51,6 +51,19 @@ source_set("impl") {
+     "//ui/base",
+     "//ui/gfx",
+   ]
++
++  # Firefox add-ons (dubna): the autoLogin of proxy.settings.
++  sources += [
++    "firefox_proxy_auto_login.cc",
++    "firefox_proxy_auto_login.h",
++  ]
++  deps += [
++    "//components/password_manager/core/browser",
++    "//components/password_manager/core/browser:password_form",
++    "//components/password_manager/core/browser/password_store:password_store_interface",
++    "//components/prefs",
++    "//components/proxy_config",
++  ]
+   if (enable_extensions_core) {
+     deps += [
+       "//components/guest_view/browser",
+--- a/chrome/browser/ui/login/http_auth_coordinator.cc
++++ b/chrome/browser/ui/login/http_auth_coordinator.cc
+@@ -28,6 +28,11 @@
+ #include "components/web_modal/web_contents_modal_dialog_manager.h"
+ #endif
+ 
++// Firefox add-ons (dubna): the autoLogin of proxy.settings.
++#include <utility>
++
++#include "chrome/browser/ui/login/firefox_proxy_auto_login.h"
++
+ HttpAuthCoordinator::HttpAuthCoordinator() = default;
+ HttpAuthCoordinator::~HttpAuthCoordinator() = default;
+ 
+@@ -43,7 +48,8 @@ HttpAuthCoordinator::CreateLoginDelegate(
+     scoped_refptr<net::HttpResponseHeaders> response_headers,
+     bool do_not_prompt_for_login,
+     content::GuestPageHolder* guest,
+-    content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback) {
++    content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback,
++    bool first_auth_attempt) {
+   auto flow_owned = std::make_unique<Flow>(
+       this, web_contents, auth_info, request_id,
+       is_request_for_primary_main_frame_navigation, is_request_for_navigation,
+@@ -51,6 +57,10 @@ HttpAuthCoordinator::CreateLoginDelegate(
+       std::move(auth_required_callback));
+   Flow* flow = flow_owned.get();
+   flows_[flow] = std::move(flow_owned);
++  // Firefox add-ons (dubna)
++  if (first_auth_attempt) {
++    flow->AllowFirefoxAutoLogin();
++  }
+ 
+   // The enterprise proxy error service and extensions don't show login UI, so
+   // they may also answer requests with `do_not_prompt_for_login`. ShowDialog()
+@@ -227,6 +237,16 @@ void HttpAuthCoordinator::Flow::ShowDialog() {
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): the autoLogin of proxy.settings.
++  if (std::exchange(may_firefox_auto_login_, false)) {
++    firefox_auto_login_ = FirefoxProxyAutoLogin::Start(
++        web_contents_.get(), auth_info_,
++        base::BindOnce(&Flow::OnFirefoxAutoLogin, GetWeakPtr()));
++    if (firefox_auto_login_) {
++      return;
++    }
++  }
++
+   if (is_request_for_primary_main_frame_navigation_) {
+     // For main frame resources, create a login tab helper. The login tab helper
+     // will take care of flows (3b) and (5b), see class comment.
+@@ -298,6 +318,17 @@ void HttpAuthCoordinator::Flow::OnExtensionResponse(
+       FROM_HERE, base::BindOnce(&Flow::ShowDialog, GetWeakPtr()));
+ }
+ 
++// Firefox add-ons (dubna)
++void HttpAuthCoordinator::Flow::OnFirefoxAutoLogin(
++    const std::optional<net::AuthCredentials>& credentials) {
++  if (credentials) {
++    // Destroys `this`.
++    std::move(callback_).Run(credentials);
++    return;
++  }
++  ShowDialog();
++}
++
+ void HttpAuthCoordinator::Flow::OnCredentials(
+     const std::optional<net::AuthCredentials>& credentials) {
+   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+--- a/chrome/browser/ui/login/http_auth_coordinator.h
++++ b/chrome/browser/ui/login/http_auth_coordinator.h
+@@ -21,6 +21,9 @@ class GuestPageHolder;
+ class WebContents;
+ }  // namespace content
+ 
++// Firefox add-ons (dubna)
++class FirefoxProxyAutoLogin;
++
+ // HTTP authentication is a feature that gates network resources behind a
+ // plaintext username/password ACL. This is typically implemented by
+ // web-browsers by showing a dialog to users part-way through a navigation with
+@@ -73,7 +76,9 @@ class HttpAuthCoordinator {
+       scoped_refptr<net::HttpResponseHeaders> response_headers,
+       bool do_not_prompt_for_login,
+       content::GuestPageHolder* guest,
+-      content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback);
++      content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback,
++      // Firefox add-ons (dubna)
++      bool first_auth_attempt = false);
+ 
+   // Exposed for testing.
+   virtual void CreateLoginTabHelper(content::WebContents* web_contents);
+@@ -124,6 +129,10 @@ class HttpAuthCoordinator {
+     // Show a dialog to the user.
+     void ShowDialog();
+ 
++    // Firefox add-ons (dubna): lets ShowDialog() first try the saved login of a
++    // proxy, if proxy.settings has autoLogin.
++    void AllowFirefoxAutoLogin() { may_firefox_auto_login_ = true; }
++
+     // Returns a weak pointer to use with async callbacks.
+     base::WeakPtr<Flow> GetWeakPtr();
+ 
+@@ -136,6 +145,10 @@ class HttpAuthCoordinator {
+     // Called by LoginHandler when credentials are obtained or cancelled.
+     void OnCredentials(const std::optional<net::AuthCredentials>& credentials);
+ 
++    // Firefox add-ons (dubna): called with the proxy's saved login, if any.
++    void OnFirefoxAutoLogin(
++        const std::optional<net::AuthCredentials>& credentials);
++
+     // The previous implementation of HttpAuth that is being refactored.
+     std::unique_ptr<content::LoginDelegate> login_handler_;
+ 
+@@ -155,6 +168,10 @@ class HttpAuthCoordinator {
+     // Set to true if the extension cancels the request.
+     bool did_cancel_from_extension_ = false;
+ 
++    // Firefox add-ons (dubna)
++    bool may_firefox_auto_login_ = false;
++    std::unique_ptr<FirefoxProxyAutoLogin> firefox_auto_login_;
++
+     // Invoking this callback will destroy the wrapper. The one instance this
+     // callback should not be invoked is if the wrapper is already destroyed.
+     content::LoginDelegate::LoginAuthRequiredCallback callback_;
+--- a/chrome/browser/ui/login/login_handler.h
++++ b/chrome/browser/ui/login/login_handler.h
+@@ -123,6 +123,8 @@ class LoginHandler : public content::LoginDelegate {
+   }
+ 
+  private:
++  // Firefox add-ons (dubna): finds the login that the dialog saved.
++  friend class FirefoxProxyAutoLogin;
+   FRIEND_TEST_ALL_PREFIXES(LoginHandlerTest, DialogStringsAndRealm);
+   FRIEND_TEST_ALL_PREFIXES(LoginHandlerTest, MakeInputForPasswordManager);
+ 
 --- a/chrome/browser/ui/prefs/pref_watcher.cc
 +++ b/chrome/browser/ui/prefs/pref_watcher.cc
 @@ -40,6 +40,10 @@
@@ -7995,6 +8165,43 @@
      CHECK_EQ(page_node, new_page_node);
    } else {
      CHECK_EQ(new_page_node->GetType(), performance_manager::PageType::kUnknown);
+--- a/components/proxy_config/BUILD.gn
++++ b/components/proxy_config/BUILD.gn
+@@ -32,6 +32,12 @@ component("proxy_config") {
+     "//url",
+   ]
+ 
++  # Firefox add-ons (dubna): what proxy.settings keeps in the proxy pref.
++  sources += [
++    "firefox_proxy_settings.cc",
++    "firefox_proxy_settings.h",
++  ]
++
+   # TODO(crbug.com/40446749): Break a header include cycle on ChromeOS
+   # and disable include checking so GN doesn't complain about the missing
+   # dependency (it still links OK). This cycle should be fixed and header
+--- a/components/proxy_config/pref_proxy_config_tracker_impl.cc
++++ b/components/proxy_config/pref_proxy_config_tracker_impl.cc
+@@ -30,6 +30,9 @@
+ #include "url/gurl.h"
+ #include "url/url_constants.h"
+ 
++// Firefox add-ons (dubna)
++#include "components/proxy_config/firefox_proxy_settings.h"
++
+ namespace {
+ 
+ constexpr net::NetworkTrafficAnnotationTag
+@@ -846,6 +849,9 @@ bool PrefProxyConfigTrackerImpl::PrefConfigToNetConfig(
+       if (proxy_dict.GetBypassList(&proxy_bypass)) {
+         proxy_config.proxy_rules().bypass_rules.ParseFromString(proxy_bypass);
+       }
++      // Firefox add-ons (dubna): the proxyDNS of proxy.settings.
++      proxy_config.proxy_rules().firefox_proxy_dns =
++          proxy_config::GetFirefoxProxyDns(proxy_dict.GetDictionary());
+       *config = net::ProxyConfigWithAnnotation(
+           proxy_config, kSettingsProxyConfigTrafficAnnotation);
+       return true;
 --- a/components/renderer_context_menu/BUILD.gn
 +++ b/components/renderer_context_menu/BUILD.gn
 @@ -32,6 +32,8 @@ static_library("renderer_context_menu") {
@@ -13799,6 +14006,63 @@
    CompletionOnceCallback io_callback =
        base::BindOnce(&JobController::OnIOComplete, base::Unretained(this));
    return session_->proxy_resolution_service()->ResolveProxy(
+--- a/net/proxy_resolution/proxy_config.cc
++++ b/net/proxy_resolution/proxy_config.cc
+@@ -20,6 +20,9 @@
+ #include "net/net_buildflags.h"
+ #include "net/proxy_resolution/proxy_info.h"
+ 
++// Firefox add-ons (dubna)
++#include "net/base/firefox_proxy_options.h"
++
+ namespace net {
+ 
+ namespace {
+@@ -77,7 +80,10 @@ void ProxyConfig::ProxyRules::Apply(const GURL& url, ProxyInfo* result) const {
+     case ProxyRules::Type::PROXY_LIST_PER_SCHEME: {
+       const ProxyList* entry = MapUrlSchemeToProxyList(url.GetScheme());
+       if (entry) {
+-        result->UseProxyList(*entry);
++        // Firefox add-ons (dubna): the proxyDNS of proxy.settings.
++        result->UseProxyList(
++            firefox_proxy_dns ? WithFirefoxProxyDns(*entry, *firefox_proxy_dns)
++                              : *entry);
+       } else {
+         // We failed to find a matching proxy server for the current URL
+         // scheme. Default to direct.
+@@ -188,6 +194,8 @@ bool ProxyConfig::ProxyRules::Equals(const ProxyRules& other) const {
+          proxies_for_https.Equals(other.proxies_for_https) &&
+          proxies_for_ftp.Equals(other.proxies_for_ftp) &&
+          fallback_proxies.Equals(other.fallback_proxies) &&
++         // Firefox add-ons (dubna)
++         firefox_proxy_dns == other.firefox_proxy_dns &&
+          bypass_rules == other.bypass_rules &&
+          reverse_bypass == other.reverse_bypass;
+ }
+--- a/net/proxy_resolution/proxy_config.h
++++ b/net/proxy_resolution/proxy_config.h
+@@ -18,6 +18,9 @@
+ #include "url/gurl.h"
+ #include "url/scheme_host_port.h"
+ 
++// Firefox add-ons (dubna)
++#include <optional>
++
+ namespace net {
+ 
+ class ProxyInfo;
+@@ -148,6 +151,11 @@ class NET_EXPORT ProxyConfig {
+     // match any of the standard schemes.
+     ProxyList fallback_proxies;
+ 
++    // Firefox add-ons (dubna): the proxyDNS of proxy.settings: whether a SOCKS
++    // proxy of the lists per scheme looks up the host itself. Without it a
++    // SOCKS 5 proxy does and a SOCKS 4 one doesn't.
++    std::optional<bool> firefox_proxy_dns;
++
+    private:
+     // Returns one of {&proxies_for_http, &proxies_for_https, &proxies_for_ftp}
+     // or NULL if it is a scheme that we don't have a mapping for. Should only
 --- a/net/proxy_resolution/proxy_info.h
 +++ b/net/proxy_resolution/proxy_info.h
 @@ -158,6 +158,10 @@ class NET_EXPORT ProxyInfo {
@@ -14074,7 +14338,17 @@
  }  // namespace net
 --- a/net/socket/socks_connect_job.cc
 +++ b/net/socket/socks_connect_job.cc
-@@ -28,12 +28,14 @@ SOCKSSocketParams::SOCKSSocketParams(
+@@ -18,6 +18,9 @@
+ #include "net/socket/socks_client_socket.h"
+ #include "net/socket/transport_connect_job.h"
+ 
++// Firefox add-ons (dubna): the proxyDNS of proxy.settings.
++#include "net/base/firefox_proxy_options.h"
++
+ namespace net {
+ 
+ // SOCKSConnectJobs will time out if the SOCKS handshake takes longer than this.
+@@ -28,12 +31,14 @@ SOCKSSocketParams::SOCKSSocketParams(
      bool socks_v5,
      const HostPortPair& host_port_pair,
      const NetworkAnonymizationKey& network_anonymization_key,
@@ -14091,11 +14365,92 @@
  
  SOCKSSocketParams::~SOCKSSocketParams() = default;
  
-@@ -178,13 +180,13 @@ int SOCKSConnectJob::DoSOCKSConnect() {
+@@ -81,12 +86,20 @@ LoadState SOCKSConnectJob::GetLoadState() const {
+     case STATE_SOCKS_CONNECT:
+     case STATE_SOCKS_CONNECT_COMPLETE:
+       return LOAD_STATE_CONNECTING;
++    // Firefox add-ons (dubna)
++    case STATE_FIREFOX_RESOLVE_HOST:
++    case STATE_FIREFOX_RESOLVE_HOST_COMPLETE:
++      return LOAD_STATE_RESOLVING_HOST;
+     default:
+       NOTREACHED();
+   }
+ }
+ 
+ bool SOCKSConnectJob::HasEstablishedConnection() const {
++  // Firefox add-ons (dubna)
++  if (next_state_ == STATE_FIREFOX_RESOLVE_HOST_COMPLETE) {
++    return true;
++  }
+   return next_state_ == STATE_SOCKS_CONNECT ||
+          next_state_ == STATE_SOCKS_CONNECT_COMPLETE;
+ }
+@@ -142,6 +155,14 @@ int SOCKSConnectJob::DoLoop(int result) {
+       case STATE_SOCKS_CONNECT_COMPLETE:
+         rv = DoSOCKSConnectComplete(rv);
+         break;
++      // Firefox add-ons (dubna)
++      case STATE_FIREFOX_RESOLVE_HOST:
++        DCHECK_EQ(OK, rv);
++        rv = DoFirefoxResolveHost();
++        break;
++      case STATE_FIREFOX_RESOLVE_HOST_COMPLETE:
++        rv = DoFirefoxResolveHostComplete(rv);
++        break;
+       default:
+         NOTREACHED() << "bad state";
+     }
+@@ -168,6 +189,33 @@ int SOCKSConnectJob::DoTransportConnectComplete(int result) {
+   // Start the timer to time allowed for SOCKS handshake.
+   ResetTimer(kSOCKSConnectJobTimeout);
+   next_state_ = STATE_SOCKS_CONNECT;
++  // Firefox add-ons (dubna): the browser looks up the host first.
++  if (GetFirefoxProxyOptions(socks_params_->proxy_chain()).socks5_local_dns) {
++    next_state_ = STATE_FIREFOX_RESOLVE_HOST;
++  }
++  return result;
++}
++
++// Firefox add-ons (dubna): as SOCKSClientSocket does for a SOCKS 4 proxy, but
++// also for IPv6.
++int SOCKSConnectJob::DoFirefoxResolveHost() {
++  next_state_ = STATE_FIREFOX_RESOLVE_HOST_COMPLETE;
++  HostResolver::ResolveHostParameters parameters;
++  parameters.initial_priority = priority();
++  parameters.secure_dns_policy =
++      socks_params_->transport_params()->secure_dns_policy();
++  firefox_resolve_request_ = host_resolver()->CreateRequest(
++      socks_params_->destination(), socks_params_->network_anonymization_key(),
++      handles::kInvalidNetworkHandle, net_log(), parameters);
++  return firefox_resolve_request_->Start(
++      base::BindOnce(&SOCKSConnectJob::OnIOComplete, base::Unretained(this)));
++}
++
++int SOCKSConnectJob::DoFirefoxResolveHostComplete(int result) {
++  resolve_error_info_ = firefox_resolve_request_->GetResolveErrorInfo();
++  if (result == OK) {
++    next_state_ = STATE_SOCKS_CONNECT;
++  }
+   return result;
+ }
+ 
+@@ -176,15 +224,23 @@ int SOCKSConnectJob::DoSOCKSConnect() {
+ 
+   // Add a SOCKS connection on top of the tcp socket.
    if (socks_params_->is_socks_v5()) {
++    // Firefox add-ons (dubna): the address the browser found, if it had to.
++    // It goes as text, like the host of a URL with an address.
++    HostPortPair destination = socks_params_->destination();
++    if (firefox_resolve_request_) {
++      destination.set_host(firefox_resolve_request_->GetAddressResults()
++                               .front()
++                               .ToStringWithoutPort());
++    }
      socket_ = std::make_unique<SOCKS5ClientSocket>(
-         transport_connect_job_->PassSocket(), socks_params_->destination(),
+-        transport_connect_job_->PassSocket(), socks_params_->destination(),
 -        socks_params_->traffic_annotation());
++        transport_connect_job_->PassSocket(), destination,
 +        socks_params_->traffic_annotation(), socks_params_->proxy_chain());
    } else {
      auto socks_socket = std::make_unique<SOCKSClientSocket>(
@@ -14109,17 +14464,18 @@
    }
 --- a/net/socket/socks_connect_job.h
 +++ b/net/socket/socks_connect_job.h
-@@ -21,6 +21,9 @@
+@@ -21,6 +21,10 @@
  #include "net/socket/socks_client_socket.h"
  #include "net/traffic_annotation/network_traffic_annotation.h"
  
 +// Firefox add-ons (dubna): net/base/firefox_proxy_options.h.
 +#include "net/base/proxy_chain.h"
++#include "net/dns/host_resolver.h"
 +
  namespace net {
  
  class SocketTag;
-@@ -34,7 +37,8 @@ class NET_EXPORT_PRIVATE SOCKSSocketParams
+@@ -34,7 +38,8 @@ class NET_EXPORT_PRIVATE SOCKSSocketParams
                      bool socks_v5,
                      const HostPortPair& host_port_pair,
                      const NetworkAnonymizationKey& network_anonymization_key,
@@ -14129,7 +14485,7 @@
  
    SOCKSSocketParams(const SOCKSSocketParams&) = delete;
    SOCKSSocketParams& operator=(const SOCKSSocketParams&) = delete;
-@@ -52,6 +56,9 @@ class NET_EXPORT_PRIVATE SOCKSSocketParams
+@@ -52,6 +57,9 @@ class NET_EXPORT_PRIVATE SOCKSSocketParams
      return traffic_annotation_;
    }
  
@@ -14139,7 +14495,7 @@
   private:
    friend class base::RefCounted<SOCKSSocketParams>;
    ~SOCKSSocketParams();
-@@ -64,6 +71,7 @@ class NET_EXPORT_PRIVATE SOCKSSocketParams
+@@ -64,6 +72,7 @@ class NET_EXPORT_PRIVATE SOCKSSocketParams
    const NetworkAnonymizationKey network_anonymization_key_;
  
    NetworkTrafficAnnotationTag traffic_annotation_;
@@ -14147,6 +14503,37 @@
  };
  
  // SOCKSConnectJob handles establishing a connection to a SOCKS4 or SOCKS5 proxy
+@@ -111,6 +120,9 @@ class NET_EXPORT_PRIVATE SOCKSConnectJob : public ConnectJob,
+     STATE_TRANSPORT_CONNECT_COMPLETE,
+     STATE_SOCKS_CONNECT,
+     STATE_SOCKS_CONNECT_COMPLETE,
++    // Firefox add-ons (dubna): a SOCKS 5 proxy whose proxyDNS is false.
++    STATE_FIREFOX_RESOLVE_HOST,
++    STATE_FIREFOX_RESOLVE_HOST_COMPLETE,
+     STATE_NONE,
+   };
+ 
+@@ -130,6 +142,9 @@ class NET_EXPORT_PRIVATE SOCKSConnectJob : public ConnectJob,
+   int DoTransportConnectComplete(int result);
+   int DoSOCKSConnect();
+   int DoSOCKSConnectComplete(int result);
++  // Firefox add-ons (dubna)
++  int DoFirefoxResolveHost();
++  int DoFirefoxResolveHostComplete(int result);
+ 
+   // Begins the transport connection and the SOCKS handshake.  Returns OK on
+   // success and ERR_IO_PENDING if it cannot immediately service the request.
+@@ -146,6 +161,10 @@ class NET_EXPORT_PRIVATE SOCKSConnectJob : public ConnectJob,
+   raw_ptr<SOCKSClientSocket> socks_socket_ptr_;
+ 
+   ResolveErrorInfo resolve_error_info_;
++
++  // Firefox add-ons (dubna): the browser's lookup of the host for a SOCKS 5
++  // proxy.
++  std::unique_ptr<HostResolver::ResolveHostRequest> firefox_resolve_request_;
+ };
+ 
+ }  // namespace net
 --- a/net/url_request/url_request_http_job.cc
 +++ b/net/url_request/url_request_http_job.cc
 @@ -40,6 +40,7 @@
@@ -14199,6 +14586,52 @@
    receiver_.set_disconnect_handler(base::BindOnce(
        &ProxyResolverMojo::Job::OnMojoDisconnect, base::Unretained(this)));
  }
+--- a/services/network/public/cpp/proxy_config_mojom_traits.cc
++++ b/services/network/public/cpp/proxy_config_mojom_traits.cc
+@@ -117,6 +117,8 @@ bool StructTraits<network::mojom::ProxyRulesDataView,
+     Read(network::mojom::ProxyRulesDataView data,
+          net::ProxyConfig::ProxyRules* out_proxy_rules) {
+   out_proxy_rules->reverse_bypass = data.reverse_bypass();
++  // Firefox add-ons (dubna)
++  out_proxy_rules->firefox_proxy_dns = data.firefox_proxy_dns();
+   return data.ReadBypassRules(&out_proxy_rules->bypass_rules) &&
+          data.ReadType(&out_proxy_rules->type) &&
+          data.ReadSingleProxies(&out_proxy_rules->single_proxies) &&
+--- a/services/network/public/cpp/proxy_config_mojom_traits.h
++++ b/services/network/public/cpp/proxy_config_mojom_traits.h
+@@ -22,6 +22,9 @@
+ #include "services/network/public/mojom/proxy_config.mojom-shared.h"
+ #include "url/mojom/scheme_host_port_mojom_traits.h"
+ 
++// Firefox add-ons (dubna)
++#include <optional>
++
+ // This file handles the serialization of net::ProxyConfig.
+ 
+ namespace mojo {
+@@ -105,6 +108,11 @@ struct COMPONENT_EXPORT(NETWORK_CPP_PROXY_CONFIG)
+       const net::ProxyConfig::ProxyRules& r) {
+     return r.fallback_proxies;
+   }
++  // Firefox add-ons (dubna)
++  static std::optional<bool> firefox_proxy_dns(
++      const net::ProxyConfig::ProxyRules& r) {
++    return r.firefox_proxy_dns;
++  }
+ 
+   static bool Read(network::mojom::ProxyRulesDataView data,
+                    net::ProxyConfig::ProxyRules* out_proxy_rules);
+--- a/services/network/public/mojom/proxy_config.mojom
++++ b/services/network/public/mojom/proxy_config.mojom
+@@ -37,6 +37,8 @@ struct ProxyRules {
+   ProxyList proxies_for_https;
+   ProxyList proxies_for_ftp;
+   ProxyList fallback_proxies;
++  // Firefox add-ons (dubna)
++  bool? firefox_proxy_dns;
+ };
+ 
+ // This corresponds to `net::ProxyConfig::ProxyOverrideRule::Result`.
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
 @@ -46,6 +46,7 @@
@@ -15404,7 +15837,7 @@
  };
 --- a/services/proxy_resolver/public/mojom/proxy_resolver.mojom
 +++ b/services/proxy_resolver/public/mojom/proxy_resolver.mojom
-@@ -27,8 +27,22 @@ interface HostResolverRequestClient {
+@@ -27,8 +27,23 @@ interface HostResolverRequestClient {
    ReportResult(int32 error, array<network.mojom.IPAddress> result);
  };
  
@@ -15414,6 +15847,7 @@
 +  string username;
 +  string password;
 +  bool socks4_remote_dns;
++  bool socks5_local_dns;
 +  string isolation_key;
 +  uint32 failover_seconds;
 +};
@@ -15427,7 +15861,7 @@
  };
  
  interface ProxyResolver {
-@@ -37,9 +51,13 @@ interface ProxyResolver {
+@@ -37,9 +52,13 @@ interface ProxyResolver {
    //
    // The request's NetworkAnonymizationKey is intentionally not passed to the
    // proxy resolver. See ProxyResolverRequestClient::ResolveDns().

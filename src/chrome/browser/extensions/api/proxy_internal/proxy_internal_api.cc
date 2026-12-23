@@ -215,7 +215,8 @@ std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
 // The options in `dict`, which CheckOptions() took, for a proxy of `scheme`
 // that the add-on `add_on` chose.
 // As in Firefox, an HTTP or HTTPS proxy gets no username or password. A SOCKS 5
-// proxy looks up the host whatever proxyDNS says: Chromium's always does.
+// proxy looks up the host whatever proxyDNS says, where Firefox's own DNS does
+// it unless proxyDNS is true.
 net::FirefoxProxyOptions ReadOptions(const base::DictValue& dict,
                                      net::ProxyServer::Scheme scheme,
                                      const ExtensionId& add_on) {
