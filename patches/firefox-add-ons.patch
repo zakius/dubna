@@ -1291,6 +1291,74 @@
  
    void DispatchEvent(Profile* profile,
                       events::HistogramValue histogram_value,
+--- a/chrome/browser/extensions/api/notifications/BUILD.gn
++++ b/chrome/browser/extensions/api/notifications/BUILD.gn
+@@ -15,6 +15,8 @@ source_set("notifications") {
+     "extension_notification_display_helper_factory.h",
+     "extension_notification_handler.cc",
+     "extension_notification_handler.h",
++    "firefox_notifications.cc",
++    "firefox_notifications.h",
+     "notifications_api.cc",
+     "notifications_api.h",
+   ]
+--- a/chrome/browser/extensions/api/notifications/notifications_api.cc
++++ b/chrome/browser/extensions/api/notifications/notifications_api.cc
+@@ -22,6 +22,7 @@
+ #include "chrome/browser/extensions/api/notifications/extension_notification_display_helper.h"
+ #include "chrome/browser/extensions/api/notifications/extension_notification_display_helper_factory.h"
+ #include "chrome/browser/extensions/api/notifications/extension_notification_handler.h"
++#include "chrome/browser/extensions/api/notifications/firefox_notifications.h"
+ #include "chrome/browser/notifications/notification_common.h"
+ #include "chrome/browser/notifications/notification_handler.h"
+ #include "chrome/browser/notifications/notifier_state_tracker.h"
+@@ -220,6 +221,10 @@ bool NotificationsApiFunction::CreateNotification(
+   // These fields are defined as optional in IDL such that they can be used as
+   // optional for notification updates. But for notification creations, they
+   // should be present.
++  // Firefox add-ons (dubna): Firefox needs no icon and ignores what doesn't
++  // fit the type.
++  const bool is_firefox_add_on =
++      PrepareFirefoxNotification(*extension(), *options);
+   if (options->type == api::notifications::TemplateType::kNone ||
+       !options->icon_url || !options->title || !options->message) {
+     *error = kMissingRequiredPropertiesForCreateNotification;
+@@ -246,9 +251,10 @@ bool NotificationsApiFunction::CreateNotification(
+   const std::u16string message(base::UTF8ToUTF16(*options->message));
+   gfx::Image icon;
+ 
+-  if (!options->icon_bitmap ||
+-      !NotificationBitmapToGfxImage(image_scale, bitmap_sizes.icon_size,
+-                                    *options->icon_bitmap, &icon)) {
++  if ((!options->icon_bitmap ||
++       !NotificationBitmapToGfxImage(image_scale, bitmap_sizes.icon_size,
++                                     *options->icon_bitmap, &icon)) &&
++      !is_firefox_add_on) {
+     *error = kUnableToDecodeIconError;
+     return false;
+   }
+@@ -612,6 +618,10 @@ NotificationsCreateFunction::RunNotificationsApi() {
+         api::notifications::Create::Results::Create(notification_id), error));
+   }
+ 
++  // Firefox add-ons (dubna): notifications.onShown and getAll()'s options.
++  OnFirefoxNotificationShown(
++      *GetProfile(), *extension(), notification_id,
++      CreateScopedIdentifier(extension_->id(), notification_id), args());
+   return RespondNow(WithArguments(notification_id));
+ }
+ 
+@@ -681,7 +691,9 @@ NotificationsGetAllFunction::RunNotificationsApi() {
+   base::DictValue result;
+ 
+   for (const auto& entry : notification_ids) {
+-    result.Set(StripScopeFromIdentifier(extension_->id(), entry), true);
++    // Firefox add-ons (dubna): the options that create() got.
++    result.Set(StripScopeFromIdentifier(extension_->id(), entry),
++               GetAllValueOfNotification(*GetProfile(), *extension(), entry));
+   }
+ 
+   return RespondNow(WithArguments(std::move(result)));
 --- a/chrome/browser/extensions/api/preference/BUILD.gn
 +++ b/chrome/browser/extensions/api/preference/BUILD.gn
 @@ -10,12 +10,17 @@ assert(enable_extensions_core,
@@ -3808,7 +3876,7 @@
    },
    "crashReportPrivate": [{
      "dependencies": ["permission:crashReportPrivate"],
-@@ -625,6 +669,13 @@
+@@ -625,18 +669,37 @@
      "dependencies": ["permission:mdns"],
      "contexts": ["privileged_extension"]
    },
@@ -3822,7 +3890,12 @@
    "notifications": {
      "dependencies": ["permission:notifications"],
      "contexts": ["privileged_extension"]
-@@ -633,10 +684,18 @@
+   },
++  // Firefox add-ons (dubna): Firefox's notifications.onShown.
++  "notifications.onShown": {
++    "requires_delegated_availability_check": true
++  },
+   "omnibox": {
      "dependencies": ["manifest:omnibox"],
      "contexts": ["privileged_extension"]
    },
@@ -3844,7 +3917,7 @@
    "pageCapture": {
      "dependencies": ["permission:pageCapture"],
      "contexts": ["privileged_extension"]
-@@ -713,6 +772,13 @@
+@@ -713,6 +776,13 @@
      "dependencies": ["permission:search"],
      "contexts": ["privileged_extension"]
    },
@@ -4612,6 +4685,34 @@
        }
      ]
    }
+--- a/chrome/common/extensions/api/notifications.webidl
++++ b/chrome/common/extensions/api/notifications.webidl
+@@ -162,6 +162,15 @@ interface OnPermissionLevelChangedEvent : ExtensionEvent {
+   static boolean hasListener(OnPermissionLevelChangedListener listener);
+ };
+ 
++// Firefox add-ons (dubna): firefox_notifications.h.
++callback OnShownListener = undefined (DOMString notificationId);
++
++interface OnShownEvent : ExtensionEvent {
++  static undefined addListener(OnShownListener listener);
++  static undefined removeListener(OnShownListener listener);
++  static boolean hasListener(OnShownListener listener);
++};
++
+ callback OnShowSettingsListener = undefined ();
+ 
+ interface OnShowSettingsEvent : ExtensionEvent {
+@@ -224,6 +233,9 @@ interface Notifications {
+   // The notification closed, either by the system or by user action.
+   static attribute OnClosedEvent onClosed;
+ 
++  // Firefox add-ons (dubna): the notification is shown.
++  static attribute OnShownEvent onShown;
++
+   // The user clicked in a non-button area of the notification.
+   static attribute OnClickedEvent onClicked;
+ 
 --- a/chrome/common/extensions/api/page_action.json
 +++ b/chrome/common/extensions/api/page_action.json
 @@ -7,7 +7,7 @@
@@ -5007,6 +5108,34 @@
      "declarative_content_custom_bindings.js",
      "desktop_capture_custom_bindings.js",
      "developer_private_custom_bindings.js",
+--- a/chrome/renderer/resources/extensions/notifications_custom_bindings.js
++++ b/chrome/renderer/resources/extensions/notifications_custom_bindings.js
+@@ -7,6 +7,7 @@
+ const exceptionHandler = require('uncaught_exception_handler');
+ const imageUtil = require('imageUtil');
+ const notificationsPrivate = requireNative('notifications_private');
++const IsFirefoxAddOn = requireNative('setIcon').IsFirefoxAddOn;
+ 
+ function imageDataSetter(context, key) {
+   const f = function(val) {
+@@ -91,12 +92,16 @@ function replaceNotificationOptionURLs(notification_details, callback) {
+       errors++;
+     },
+     oncomplete: function(imageData) {
+-      if (errors > 0) {
++      // Firefox add-ons (dubna): as in Firefox, a notification shows without
++      // an image that didn't load (firefox_notifications.h).
++      if (errors > 0 && !IsFirefoxAddOn()) {
+         callback(false);
+         return;
+       }
+       for (let index = 0; index < url_specs.length; index++) {
+         const url_spec = url_specs[index];
++        if (!imageData[index].data)
++          continue;
+         url_spec.callback(imageData[index]);
+       }
+       callback(true);
 --- a/components/download/internal/common/BUILD.gn
 +++ b/components/download/internal/common/BUILD.gn
 @@ -48,6 +48,9 @@ source_set("internal") {
