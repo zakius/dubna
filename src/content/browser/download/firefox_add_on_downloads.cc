@@ -22,12 +22,24 @@
 #include "content/browser/devtools/devtools_instrumentation.h"
 #include "content/browser/download/download_manager_impl.h"
 #include "content/public/browser/download_manager_delegate.h"
+#include "content/public/browser/download_request_utils.h"
 
 namespace content {
 
 void DownloadManagerImpl::CreateFirefoxAddOnDownload(
     std::unique_ptr<download::DownloadUrlParameters> params,
     uint32_t id) {
+  // BeginDownloadInternal() refuses such a URL with a download of its own.
+  if (params->render_process_host_id() >= 0 &&
+      !DownloadRequestUtils::IsURLSafe(params->render_process_host_id(),
+                                       params->url())) {
+    BeginDownloadInternal(std::move(params),
+                          /*blob_url_loader_factory=*/nullptr,
+                          /*is_new_download=*/true,
+                          /*serialized_embedder_download_data=*/std::string());
+    return;
+  }
+
   // The response finds the download by its GUID.
   params->set_guid(base::Uuid::GenerateRandomV4().AsLowercaseString());
 
