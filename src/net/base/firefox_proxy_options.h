@@ -57,6 +57,11 @@ struct NET_EXPORT FirefoxProxyOptions {
   // How long the proxy is passed over once it failed, or 0 for Chromium's own
   // delay.
   uint32_t failover_seconds = 0;
+
+  // The ID of the add-on that chose the proxy, the only one that webRequest
+  // tells these options (firefox_proxy_info.h). It stays in the browser
+  // process: mojo doesn't send it.
+  std::string add_on;
 };
 
 // The longest username and password that SOCKS 5 can send (RFC 1929).

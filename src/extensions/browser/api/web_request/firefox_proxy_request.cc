@@ -242,6 +242,19 @@ const net::ProxyList* FirefoxProxyRequestEntry::proxies(
                                                                     : nullptr;
 }
 
+net::ProxyChain FirefoxProxyRequestEntry::WithOptions(
+    const net::ProxyChain& proxy) const {
+  if (!proxy.IsValid()) {
+    return proxy;
+  }
+  for (const net::ProxyChain& found : proxies_.AllChains()) {
+    if (found.proxy_servers() == proxy.proxy_servers()) {
+      return found;
+    }
+  }
+  return net::ProxyChain(proxy.proxy_servers());
+}
+
 FirefoxProxyRequest GetFirefoxProxyRequest(uint64_t key, const GURL& url) {
   FirefoxProxyRequest request;
   const WebRequestInfo* info = Find(key, url);

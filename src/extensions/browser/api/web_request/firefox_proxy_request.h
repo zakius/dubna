@@ -13,6 +13,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/values.h"
 #include "extensions/common/constants.h"
+#include "net/base/proxy_chain.h"
 #include "net/proxy_resolution/proxy_list.h"
 
 class GURL;
@@ -86,6 +87,12 @@ class FirefoxProxyRequestEntry {
   // The proxies found for a request in the cookie store `cookie_store_id`, or
   // null.
   const net::ProxyList* proxies(const std::string& cookie_store_id) const;
+
+  // `proxy`, which the network service names, with the options that its add-on
+  // gave it (net/base/firefox_proxy_options.h). Their number in `proxy` itself
+  // is the network service's, which means nothing here. Of two proxies that
+  // differ only in their options, it is the first.
+  net::ProxyChain WithOptions(const net::ProxyChain& proxy) const;
 
  private:
   void OnProxies(content::BrowserContext* context,

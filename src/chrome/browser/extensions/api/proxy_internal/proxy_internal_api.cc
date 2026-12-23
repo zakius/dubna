@@ -212,16 +212,19 @@ std::string CheckOptions(const base::DictValue& dict, std::string_view type) {
   return std::string();
 }
 
-// The options in `dict`, which CheckOptions() took, for a proxy of `scheme`.
+// The options in `dict`, which CheckOptions() took, for a proxy of `scheme`
+// that the add-on `add_on` chose.
 // As in Firefox, an HTTP or HTTPS proxy gets no username or password. A SOCKS 5
 // proxy looks up the host whatever proxyDNS says: Chromium's always does.
 net::FirefoxProxyOptions ReadOptions(const base::DictValue& dict,
-                                     net::ProxyServer::Scheme scheme) {
+                                     net::ProxyServer::Scheme scheme,
+                                     const ExtensionId& add_on) {
   auto text = [&dict](std::string_view name) {
     const std::string* value = dict.FindString(name);
     return value ? *value : std::string();
   };
   net::FirefoxProxyOptions options;
+  options.add_on = add_on;
   options.authorization = text("proxyAuthorizationHeader");
   options.isolation_key = text("connectionIsolationKey");
   if (scheme == net::ProxyServer::SCHEME_SOCKS4 ||
@@ -236,9 +239,10 @@ net::FirefoxProxyOptions ReadOptions(const base::DictValue& dict,
   return options;
 }
 
-// One of Firefox's ProxyInfo, as its ProxyInfoData checks it, with its
-// messages.
+// One of Firefox's ProxyInfo in an answer of `add_on`, as its ProxyInfoData
+// checks it, with its messages.
 std::optional<net::ProxyChain> ReadProxy(const base::Value& value,
+                                         const ExtensionId& add_on,
                                          std::string* error) {
   const base::DictValue* dict = value.GetIfDict();
   if (!dict) {
@@ -301,10 +305,11 @@ std::optional<net::ProxyChain> ReadProxy(const base::Value& value,
     *error = Invalid("proxy server host", host_value);
     return std::nullopt;
   }
-  return net::ProxyChainWithFirefoxOptions(server, ReadOptions(*dict, scheme));
+  return net::ProxyChainWithFirefoxOptions(server,
+                                           ReadOptions(*dict, scheme, add_on));
 }
 
-// Applies a listener's answer to `current`, the proxies decided so far, as
+// Applies the answer of `add_on` to `current`, the proxies decided so far, as
 // Firefox's createProxyInfoFromData() does: null is a direct connection; else
 // the answer's proxies in turn, one ProxyInfo or a list of them, up to a
 // null, which ends them. A direct one hands over to what was decided before,
@@ -314,6 +319,7 @@ std::optional<net::ProxyChain> ReadProxy(const base::Value& value,
 // with Firefox's message in `error`, for an answer it refuses, which changes
 // nothing.
 bool ApplyAnswer(const base::Value& answer,
+                 const ExtensionId& add_on,
                  net::ProxyList& current,
                  std::string* error) {
   net::ProxyList proxies;
@@ -338,7 +344,7 @@ bool ApplyAnswer(const base::Value& answer,
       hand_over = false;
       break;
     }
-    std::optional<net::ProxyChain> chain = ReadProxy(item, error);
+    std::optional<net::ProxyChain> chain = ReadProxy(item, add_on, error);
     if (!chain) {
       return false;
     }
@@ -699,7 +705,7 @@ void FirefoxProxyRequests::OnAnswer(const ExtensionId& extension_id,
   }
   for (const base::Value& answer : answers) {
     std::string message;
-    if (!ApplyAnswer(answer, request.proxies, &message)) {
+    if (!ApplyAnswer(answer, extension_id, request.proxies, &message)) {
       DispatchError(extension_id, message);
     }
   }
