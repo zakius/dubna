@@ -3,19 +3,17 @@
 
 #include "chrome/browser/extensions/api/bookmarks_core/firefox_bookmark_ids.h"
 
+#include <algorithm>
+
 #include "base/strings/string_number_conversions.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/browser/bookmark_node.h"
+#include "components/bookmarks/browser/firefox_bookmarks.h"
 #include "extensions/common/firefox_add_on.h"
 
 namespace extensions {
 
 namespace {
-
-// The IDs that the API gives, one per folder: "menu________" isn't there, as
-// Other bookmarks answers it but is "unfiled_____".
-constexpr std::string_view kFirefoxFolderIds[] = {
-    "root________", "toolbar_____", "unfiled_____", "mobile______"};
 
 const bookmarks::BookmarkNode* FirefoxFolder(
     const bookmarks::BookmarkModel& model,
@@ -27,7 +25,7 @@ const bookmarks::BookmarkNode* FirefoxFolder(
     return model.account_bookmark_bar_node() ? model.account_bookmark_bar_node()
                                              : model.bookmark_bar_node();
   }
-  if (id_string == "menu________" || id_string == "unfiled_____") {
+  if (id_string == "unfiled_____") {
     return model.account_other_node() ? model.account_other_node()
                                       : model.other_node();
   }
@@ -35,19 +33,10 @@ const bookmarks::BookmarkNode* FirefoxFolder(
     return model.account_mobile_node() ? model.account_mobile_node()
                                        : model.mobile_node();
   }
-  return nullptr;
-}
-
-// Firefox's ID of the folder whose number is `id`, or an empty one.
-std::string_view FirefoxFolderId(const bookmarks::BookmarkModel& model,
-                                 int64_t id) {
-  for (std::string_view firefox_id : kFirefoxFolderIds) {
-    const bookmarks::BookmarkNode* folder = FirefoxFolder(model, firefox_id);
-    if (folder && folder->id() == id) {
-      return firefox_id;
-    }
+  if (id_string == bookmarks::kFirefoxMenuGuid) {
+    return bookmarks::FindFirefoxMenuFolder(model);
   }
-  return {};
+  return nullptr;
 }
 
 }  // namespace
@@ -61,9 +50,9 @@ bool ParseBookmarkId(const Extension* extension,
     // ("000000000000" for the root) finds nothing, as in Firefox. The number
     // itself still finds the folder: the API gave it before it gave Firefox's
     // IDs, and an add-on may have saved it.
-    if (extension && IsFirefoxAddOn(*extension) &&
-        base::NumberToString(*id) != id_string &&
-        !FirefoxFolderId(model, *id).empty()) {
+    std::string number = base::NumberToString(*id);
+    if (extension && IsFirefoxAddOn(*extension) && number != id_string &&
+        FirefoxBookmarkFolders(model).ids.contains(number)) {
       // No node has the ID -1.
       *id = -1;
     }
@@ -79,14 +68,81 @@ bool ParseBookmarkId(const Extension* extension,
 
 void ToFirefoxBookmarkId(const bookmarks::BookmarkModel& model,
                          std::string* id_string) {
-  int64_t id;
-  if (!base::StringToInt64(*id_string, &id)) {
+  const FirefoxBookmarkFolders folders(model);
+  auto folder = folders.ids.find(*id_string);
+  if (folder != folders.ids.end()) {
+    *id_string = folder->second;
+  }
+}
+
+FirefoxBookmarkFolders::FirefoxBookmarkFolders(
+    const bookmarks::BookmarkModel& model)
+    : menu(bookmarks::FindFirefoxMenuFolder(model)) {
+  for (std::string_view id :
+       {"root________", "toolbar_____", "unfiled_____", "mobile______"}) {
+    if (const bookmarks::BookmarkNode* folder = FirefoxFolder(model, id)) {
+      ids[base::NumberToString(folder->id())] = id;
+    }
+  }
+  ids[base::NumberToString(menu ? menu->id() : kNoMenuFolderId)] =
+      bookmarks::kFirefoxMenuGuid;
+}
+
+FirefoxBookmarkFolders::~FirefoxBookmarkFolders() = default;
+
+bool IsFirefoxMenuFolder(const Extension* extension,
+                         const bookmarks::BookmarkModel& model,
+                         std::string id_string) {
+  if (!extension || !IsFirefoxAddOn(*extension)) {
+    return false;
+  }
+  ToFirefoxBookmarkId(model, &id_string);
+  return id_string == bookmarks::kFirefoxMenuGuid;
+}
+
+void EnsureFirefoxMenuFolder(const Extension* extension,
+                             bookmarks::BookmarkModel& model,
+                             const std::optional<std::string>& parent_id) {
+  if (extension && IsFirefoxAddOn(*extension) &&
+      parent_id == bookmarks::kFirefoxMenuGuid &&
+      !bookmarks::FindFirefoxMenuFolder(model)) {
+    bookmarks::AddFirefoxMenuFolder(model,
+                                    *FirefoxFolder(model, "unfiled_____"));
+  }
+}
+
+void KeepFirefoxMenuFolder(const Extension* extension,
+                           bookmarks::BookmarkModel& model,
+                           int64_t id) {
+  const bookmarks::BookmarkNode* menu = bookmarks::FindFirefoxMenuFolder(model);
+  if (!extension || !IsFirefoxAddOn(*extension) || !menu) {
     return;
   }
-  std::string_view firefox_id = FirefoxFolderId(model, id);
-  if (!firefox_id.empty()) {
-    *id_string = firefox_id;
+  // The API doesn't remove the permanent folders.
+  for (const bookmarks::BookmarkNode* folder = menu->parent();
+       !folder->is_permanent_node(); folder = folder->parent()) {
+    if (folder->id() == id) {
+      const bookmarks::BookmarkNode* other =
+          FirefoxFolder(model, "unfiled_____");
+      model.Move(menu, other, other->children().size());
+      return;
+    }
   }
+}
+
+size_t FromFirefoxBookmarkIndex(const Extension* extension,
+                                const bookmarks::BookmarkModel& model,
+                                const bookmarks::BookmarkNode& parent,
+                                size_t index) {
+  if (!extension || !IsFirefoxAddOn(*extension)) {
+    return index;
+  }
+  const bookmarks::BookmarkNode* menu = bookmarks::FindFirefoxMenuFolder(model);
+  if (!menu || menu->parent() != &parent ||
+      index < parent.GetIndexOf(menu).value()) {
+    return index;
+  }
+  return std::min(index + 1, parent.children().size());
 }
 
 }  // namespace extensions

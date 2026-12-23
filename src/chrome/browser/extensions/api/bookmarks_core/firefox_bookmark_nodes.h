@@ -6,6 +6,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "base/memory/scoped_refptr.h"
 #include "base/values.h"
@@ -15,7 +16,8 @@
 
 namespace bookmarks {
 class BookmarkModel;
-}
+class BookmarkNode;
+}  // namespace bookmarks
 
 namespace extensions {
 
@@ -26,13 +28,16 @@ class Extension;
 // doesn't have), in what the bookmarks API returns and in its events.
 // Chromium's nodes have none, and a node without a URL is a folder. Firefox's
 // fixed folders have Firefox's IDs there too, in `id`, `parentId` and the
-// events' parent IDs (firefox_bookmark_ids.h). They keep this browser's
-// titles, which the user sees in its bookmark bar and manager, as a Firefox
-// add-on shows Firefox's titles in Firefox's language. Returns `results`,
-// what a bookmarks function answers `extension`, with Firefox's nodes for a
-// Firefox add-on, and as they are for another extension.
+// events' parent IDs (firefox_bookmark_ids.h), and Firefox's titles when the
+// browser is in English; its UI keeps its own titles. The Bookmarks Menu is in
+// the root there, though its folder is in Other bookmarks, or not there yet.
+// Returns `results`, what the bookmarks function `function_name`
+// ("bookmarks.get"), called with `args`, answers `extension`, with Firefox's
+// nodes for a Firefox add-on, and as they are for another extension.
 base::ListValue FirefoxBookmarkResults(const Extension* extension,
                                        const bookmarks::BookmarkModel& model,
+                                       std::string_view function_name,
+                                       const base::ListValue& args,
                                        base::ListValue results);
 
 // The same for the bookmarks event `event_name` with `event_args`: the
@@ -41,6 +46,11 @@ base::ListValue FirefoxBookmarkResults(const Extension* extension,
 Event::WillDispatchCallback FirefoxBookmarkEventCallback(
     const std::string& event_name,
     scoped_refptr<const EventArgs> event_args);
+
+// An empty folder with the ID kNoMenuFolderId, which isn't in the model, for a
+// Firefox add-on that looks at its Bookmarks Menu before a bookmark in it has
+// put the folder there: Firefox always has it.
+const bookmarks::BookmarkNode* EmptyFirefoxMenuFolder();
 
 // Firefox's bookmarks.create() takes the type of the node: a "folder" has no
 // URL, even when it was given one, and a "bookmark" needs one, where Chromium

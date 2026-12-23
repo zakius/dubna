@@ -20,6 +20,7 @@
 #include "base/uuid.h"
 #include "components/bookmarks/browser/bookmark_model.h"
 #include "components/bookmarks/browser/bookmark_node.h"
+#include "components/bookmarks/browser/firefox_bookmarks.h"
 #include "components/bookmarks/common/bookmark_metrics.h"
 #include "url/gurl.h"
 
@@ -31,8 +32,8 @@ using bookmarks::BookmarkModel;
 using bookmarks::BookmarkNode;
 using bookmarks::metrics::BookmarkEditSource;
 
-constexpr char kGuidKey[] = "oganesson.firefox_sync.guid";
-constexpr char kMenu[] = "menu________";
+constexpr const char* kGuidKey = bookmarks::kFirefoxGuidKey;
+constexpr const char* kMenu = bookmarks::kFirefoxMenuGuid;
 
 using Nodes = std::map<std::string, const BookmarkNode*, std::less<>>;
 
@@ -220,10 +221,7 @@ void BookmarksAdapter::Apply(const base::ListValue& ops) {
     const std::string* parent_guid = op->FindString("parent");
     const BookmarkNode* parent = parent_guid ? find(*parent_guid) : nullptr;
     if (!parent && parent_guid && *parent_guid == kMenu) {
-      const BookmarkNode* other = model_->other_node();
-      parent = model_->AddFolder(other, other->children().size(),
-                                 u"Bookmarks Menu");
-      model_->SetNodeMetaInfo(parent, kGuidKey, kMenu);
+      parent = bookmarks::AddFirefoxMenuFolder(*model_, *model_->other_node());
       nodes[kMenu] = parent;
     }
     const std::string* url_spec = op->FindString("url");

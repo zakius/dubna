@@ -230,7 +230,10 @@
 # Bookmark nodes have Firefox's type, and bookmarks.create takes it
 # (firefox_bookmark_nodes.h).
 # The bookmarks API gives a Firefox add-on Firefox's folder IDs, such as
-# toolbar_____ and unfiled_____, in its nodes and events (firefox_bookmark_ids.h).
+# toolbar_____ and unfiled_____, in its nodes and events (firefox_bookmark_ids.h),
+# and Firefox's titles for these folders. Its Bookmarks Menu is an ordinary folder
+# in Other bookmarks, the one Firefox Sync has
+# (components/bookmarks/browser/firefox_bookmarks.h).
 # A bookmarks function refuses a Firefox add-on in Firefox's words, which
 # BookmarksFunction::Error() puts for Chromium's (firefox_bookmark_errors.h).
 # A Firefox add-on's call whose arguments fit no signature throws Firefox's
@@ -762,16 +765,38 @@
    }
  }
  
-@@ -530,7 +536,7 @@ ExtensionFunction::ResponseAction BookmarksRemoveFunctionBase::RunOnReady() {
+@@ -529,14 +535,21 @@ ExtensionFunction::ResponseAction BookmarksRemoveFunctionBase::RunOnReady() {
+     return RespondNow(BadMessage());
    }
  
++  if (IsFirefoxMenuFolder(extension(), *GetBookmarkModel(), params->id)) {
++    return RespondNow(Error(bookmarks_errors::kModifySpecialError));
++  }
++
    int64_t id;
 -  if (!base::StringToInt64(params->id, &id)) {
 +  if (!ParseBookmarkId(extension(), *GetBookmarkModel(), params->id, &id)) {
      return RespondNow(Error(bookmarks_errors::kInvalidIdError));
    }
  
-@@ -600,7 +606,8 @@ const BookmarkNode* BookmarksCreateFunction::CreateBookmarkNode(
+   std::string error;
+   BookmarkModel* model = GetBookmarkModel();
+   ManagedBookmarkService* managed = GetManagedBookmarkService();
++  if (is_recursive()) {
++    KeepFirefoxMenuFolder(extension(), *model, id);
++  }
+   if (!bookmarks_helpers::RemoveNode(model, managed, id, is_recursive(),
+                                      &error)) {
+     return RespondNow(Error(error));
+@@ -584,6 +597,7 @@ const BookmarkNode* BookmarksCreateFunction::CreateBookmarkNode(
+     BookmarkModel* model,
+     const CreateDetails& details,
+     std::string* error) {
++  EnsureFirefoxMenuFolder(extension(), *model, details.parent_id);
+   int64_t parent_id;
+ 
+   if (!details.parent_id) {
+@@ -600,7 +614,8 @@ const BookmarkNode* BookmarksCreateFunction::CreateBookmarkNode(
                        ? model->account_other_node()->id()
                        : model->other_node()->id();
      }
@@ -781,7 +806,17 @@
      *error = bookmarks_errors::kInvalidIdError;
      return nullptr;
    }
-@@ -645,6 +652,10 @@ const BookmarkNode* BookmarksCreateFunction::CreateBookmarkNode(
+@@ -633,7 +648,8 @@ const BookmarkNode* BookmarksCreateFunction::CreateBookmarkNode(
+       *error = bookmarks_errors::kInvalidIndexError;
+       return nullptr;
+     }
+-    index = static_cast<size_t>(*details.index);
++    index = FromFirefoxBookmarkIndex(extension(), *model, *parent,
++                                     static_cast<size_t>(*details.index));
+   }
+ 
+   std::u16string title;  // Optional.
+@@ -645,6 +661,10 @@ const BookmarkNode* BookmarksCreateFunction::CreateBookmarkNode(
    if (details.url) {
      url_string = *details.url;
    }
@@ -792,15 +827,48 @@
  
    GURL url(url_string);
    if (!url_string.empty() && !url.is_valid()) {
-@@ -704,7 +715,8 @@ ExtensionFunction::ResponseAction BookmarksMoveFunction::RunOnReady() {
+@@ -694,7 +714,8 @@ ExtensionFunction::ResponseAction BookmarksMoveFunction::RunOnReady() {
+ 
+   BookmarkModel* model =
+       BookmarkModelFactory::GetForBrowserContext(GetProfile());
+-  if (model->is_permanent_node(node)) {
++  if (model->is_permanent_node(node) ||
++      IsFirefoxMenuFolder(extension(), *model, params->id)) {
+     return RespondNow(Error(bookmarks_errors::kModifySpecialError));
+   }
+ 
+@@ -703,8 +724,10 @@ ExtensionFunction::ResponseAction BookmarksMoveFunction::RunOnReady() {
+     // Optional, defaults to current parent.
      parent = node->parent();
    } else {
++    EnsureFirefoxMenuFolder(extension(), *model, params->destination.parent_id);
      int64_t parent_id;
 -    if (!base::StringToInt64(*params->destination.parent_id, &parent_id)) {
-+    if (!ParseBookmarkId(extension(), *model,
-+                         *params->destination.parent_id, &parent_id)) {
++    if (!ParseBookmarkId(extension(), *model, *params->destination.parent_id,
++                         &parent_id)) {
        return RespondNow(Error(bookmarks_errors::kInvalidIdError));
      }
+ 
+@@ -741,7 +764,9 @@ ExtensionFunction::ResponseAction BookmarksMoveFunction::RunOnReady() {
+             parent->children().size()) {
+       return RespondNow(Error(bookmarks_errors::kInvalidIndexError));
+     }
+-    index = static_cast<size_t>(*params->destination.index);
++    index = FromFirefoxBookmarkIndex(
++        extension(), *model, *parent,
++        static_cast<size_t>(*params->destination.index));
+   } else {
+     index = parent->children().size();
+   }
+@@ -801,7 +826,8 @@ ExtensionFunction::ResponseAction BookmarksUpdateFunction::RunOnReady() {
+ 
+   BookmarkModel* model =
+       BookmarkModelFactory::GetForBrowserContext(GetProfile());
+-  if (model->is_permanent_node(node)) {
++  if (model->is_permanent_node(node) ||
++      IsFirefoxMenuFolder(extension(), *model, params->id)) {
+     return RespondNow(Error(bookmarks_errors::kModifySpecialError));
+   }
  
 --- a/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.cc
 +++ b/chrome/browser/extensions/api/bookmarks_core/bookmarks_function.cc
@@ -814,15 +882,14 @@
  #include "chrome/browser/extensions/bookmarks/bookmarks_error_constants.h"
  #include "chrome/browser/extensions/bookmarks/bookmarks_features.h"
  #include "chrome/browser/profiles/profile.h"
-@@ -46,6 +49,18 @@ ExtensionFunction::ResponseAction BookmarksFunction::Run() {
+@@ -46,6 +49,17 @@ ExtensionFunction::ResponseAction BookmarksFunction::Run() {
    return RunOnReady();
  }
  
 +ExtensionFunction::ResponseValue BookmarksFunction::ArgumentList(
 +    base::ListValue results) {
-+  return ExtensionFunction::ArgumentList(
-+      FirefoxBookmarkResults(extension(), *GetBookmarkModel(),
-+                             std::move(results)));
++  return ExtensionFunction::ArgumentList(FirefoxBookmarkResults(
++      extension(), *GetBookmarkModel(), name(), args(), std::move(results)));
 +}
 +
 +ExtensionFunction::ResponseValue BookmarksFunction::Error(std::string error) {
@@ -833,12 +900,16 @@
  BookmarkModel* BookmarksFunction::GetBookmarkModel() {
    return BookmarkModelFactory::GetForBrowserContext(GetProfile());
  }
-@@ -58,7 +73,7 @@ const BookmarkNode* BookmarksFunction::GetBookmarkNodeFromId(
+@@ -58,7 +72,11 @@ const BookmarkNode* BookmarksFunction::GetBookmarkNodeFromId(
      const std::string& id_string,
      std::string* error) {
    int64_t id;
 -  if (!base::StringToInt64(id_string, &id)) {
 +  if (!ParseBookmarkId(extension(), *GetBookmarkModel(), id_string, &id)) {
++    // Firefox add-ons (dubna): Firefox always has a Bookmarks Menu.
++    if (IsFirefoxMenuFolder(extension(), *GetBookmarkModel(), id_string)) {
++      return EmptyFirefoxMenuFolder();
++    }
      *error = bookmarks_errors::kInvalidIdError;
      return nullptr;
    }
@@ -5108,6 +5179,19 @@
      "declarative_content_custom_bindings.js",
      "desktop_capture_custom_bindings.js",
      "developer_private_custom_bindings.js",
+--- a/components/bookmarks/browser/BUILD.gn
++++ b/components/bookmarks/browser/BUILD.gn
+@@ -59,6 +59,10 @@ static_library("browser") {
+     "uuid_index.h",
+   ]
+ 
++  # Firefox add-ons (dubna): Firefox's Bookmarks Menu, with Firefox Sync.
++  public += [ "firefox_bookmarks.h" ]
++  sources += [ "firefox_bookmarks.cc" ]
++
+   public_deps = [
+     "//components/bookmarks/common",
+     "//third_party/abseil-cpp:absl",
 --- a/chrome/renderer/resources/extensions/notifications_custom_bindings.js
 +++ b/chrome/renderer/resources/extensions/notifications_custom_bindings.js
 @@ -7,6 +7,7 @@
