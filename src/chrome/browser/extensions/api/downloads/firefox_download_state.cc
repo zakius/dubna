@@ -4,6 +4,7 @@
 #include "chrome/browser/extensions/api/downloads/firefox_download_state.h"
 
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "components/download/public/common/download_interrupt_reasons.h"
@@ -12,6 +13,25 @@
 namespace extensions {
 
 using download::DownloadItem;
+
+namespace {
+
+// Firefox names only the side that failed.
+std::string_view FirefoxError(download::DownloadInterruptReason reason) {
+  std::string name = download::DownloadInterruptReasonToString(reason);
+  if (name.starts_with("NETWORK_") || name.starts_with("SERVER_")) {
+    return "NETWORK_FAILED";
+  }
+  if (name.starts_with("USER_")) {
+    return "USER_CANCELED";
+  }
+  if (reason == download::DOWNLOAD_INTERRUPT_REASON_CRASH) {
+    return "CRASH";
+  }
+  return "FILE_FAILED";
+}
+
+}  // namespace
 
 base::DictValue FirefoxDownloadState(const DownloadItem& item) {
   // Chromium's IsPaused() stays true when a paused download is cancelled.
@@ -32,12 +52,7 @@ base::DictValue FirefoxDownloadState(const DownloadItem& item) {
   if (paused || item.GetState() == DownloadItem::CANCELLED) {
     state.Set("error", "USER_CANCELED");
   } else if (item.GetState() == DownloadItem::INTERRUPTED) {
-    download::DownloadInterruptReason reason = item.GetLastReason();
-    // The one reason that the API has under another name.
-    if (reason == download::DOWNLOAD_INTERRUPT_REASON_LOCAL_DOWNLOAD_BLOCKED) {
-      reason = download::DOWNLOAD_INTERRUPT_REASON_FILE_BLOCKED;
-    }
-    state.Set("error", download::DownloadInterruptReasonToString(reason));
+    state.Set("error", FirefoxError(item.GetLastReason()));
   }
 
   state.Set("exists", complete && !item.GetFileExternallyRemoved());

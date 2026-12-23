@@ -4941,6 +4941,169 @@
      "declarative_content_custom_bindings.js",
      "desktop_capture_custom_bindings.js",
      "developer_private_custom_bindings.js",
+--- a/components/download/internal/common/BUILD.gn
++++ b/components/download/internal/common/BUILD.gn
+@@ -48,6 +48,9 @@ source_set("internal") {
+     "download_utils.cc",
+     "download_worker.cc",
+     "download_worker.h",
++
++    # Firefox add-ons (dubna): downloads that answer at once.
++    "firefox_add_on_download_item.cc",
+     "in_progress_download_manager.cc",
+     "parallel_download_job.cc",
+     "parallel_download_job.h",
+--- a/components/download/internal/common/download_item_impl.cc
++++ b/components/download/internal/common/download_item_impl.cc
+@@ -23,6 +23,7 @@
+ 
+ #include "components/download/public/common/download_item_impl.h"
+ 
++#include <algorithm>
+ #include <memory>
+ #include <optional>
+ #include <utility>
+@@ -1441,13 +1442,19 @@ ResumeMode DownloadItemImpl::GetResumeMode() const {
+   // we're getting the same file.
+   bool restart_required =
+       (GetFullPath().empty() ||
+-       (!HasStrongValidators() &&
++       (!HasStrongValidators() && !firefox_add_on_ &&
+         !base::FeatureList::IsEnabled(
+             features::kAllowDownloadResumptionWithoutStrongValidators)));
+   // We won't auto-restart if we've used up our attempts or the
+   // download has been paused by user action.
++  // Firefox add-ons (dubna): nor after a lost connection, which the add-on
++  // hears of and may resume.
+   bool user_action_required =
+-      (auto_resume_count_ >= kMaxAutoResumeAttempts || IsPaused());
++      (auto_resume_count_ >= kMaxAutoResumeAttempts || IsPaused() ||
++       (firefox_add_on_ &&
++        (last_reason_ == DOWNLOAD_INTERRUPT_REASON_NETWORK_TIMEOUT ||
++         last_reason_ ==
++             DOWNLOAD_INTERRUPT_REASON_SERVER_CONTENT_LENGTH_MISMATCH)));
+ 
+   return GetDownloadResumeMode(GetURL(), last_reason_, restart_required,
+                                user_action_required);
+@@ -1802,6 +1809,12 @@ void DownloadItemImpl::Start(
+ 
+   TransitionTo(TARGET_PENDING_INTERNAL);
+ 
++  // Firefox add-ons (dubna): paused before the server answered. Before Start(),
++  // which may read all of a small file at once.
++  if (firefox_add_on_ && paused_) {
++    job_->Pause();
++  }
++
+   job_->Start(download_file_.get(),
+               base::BindRepeating(&DownloadItemImpl::OnDownloadFileInitialized,
+                                   weak_ptr_factory_.GetWeakPtr()),
+@@ -2721,10 +2734,17 @@ void DownloadItemImpl::ResumeInterruptedDownload(
+   if (url_loader_factory_) {
+     download_params->set_url_loader_factory(url_loader_factory_->Clone());
+   }
++  // Firefox add-ons (dubna): Firefox asks for the rest without validators too.
++  // Here the bytes before it are compared with the file first.
++  download_params->set_firefox_add_on(firefox_add_on_);
+   if (!HasStrongValidators() &&
+-      base::FeatureList::IsEnabled(
+-          features::kAllowDownloadResumptionWithoutStrongValidators)) {
++      (firefox_add_on_ ||
++       base::FeatureList::IsEnabled(
++           features::kAllowDownloadResumptionWithoutStrongValidators))) {
+     int64_t validation_length = GetDownloadValidationLengthConfig();
++    if (firefox_add_on_ && offset > 1) {
++      validation_length = std::min(validation_length, offset - 1);
++    }
+     if (download_params->offset() > validation_length) {
+       // There is enough data for validation, set the file_offset so
+       // DownloadFileImpl will validate the data between offset to
+--- a/components/download/internal/common/download_utils.cc
++++ b/components/download/internal/common/download_utils.cc
+@@ -567,7 +567,7 @@ std::unique_ptr<net::HttpRequestHeaders> GetAdditionalRequestHeaders(
+   // |kAllowDownloadResumptionWithoutStrongValidators| is enabled.
+   // For arbitrary range request, always allow to send range headers.
+   bool allow_resumption =
+-      has_etag || has_last_modified ||
++      has_etag || has_last_modified || params->firefox_add_on() ||
+       base::FeatureList::IsEnabled(
+           features::kAllowDownloadResumptionWithoutStrongValidators);
+   if (!allow_resumption && !IsArbitraryRangeRequest(params)) {
+--- a/components/download/public/common/download_item.h
++++ b/components/download/public/common/download_item.h
+@@ -202,6 +202,10 @@ class COMPONENTS_DOWNLOAD_EXPORT DownloadItem : public base::SupportsUserData {
+   // true.
+   virtual void Resume(bool user_resume) = 0;
+ 
++  // Firefox add-ons (dubna): Firefox's downloads.resume(), which asks the
++  // server for the rest on a new request.
++  virtual void ResumeOnNewRequest() {}
++
+   // Cancel the download operation.
+   //
+   // Set |user_cancel| to true if the cancellation was triggered by an explicit
+--- a/components/download/public/common/download_item_impl.h
++++ b/components/download/public/common/download_item_impl.h
+@@ -275,6 +275,7 @@ class COMPONENTS_DOWNLOAD_EXPORT DownloadItemImpl
+   void CopyDownload(AcquireFileCallback callback) override;
+   void Pause() override;
+   void Resume(bool user_resume) override;
++  void ResumeOnNewRequest() override;
+   void Cancel(bool user_cancel) override;
+   void Remove() override;
+   void OpenDownload() override;
+@@ -450,6 +451,14 @@ class COMPONENTS_DOWNLOAD_EXPORT DownloadItemImpl
+ 
+   bool fetch_error_body() const { return fetch_error_body_; }
+ 
++  // Firefox add-ons (dubna): an add-on's download exists before the server
++  // answers (firefox_add_on_download_item.cc). AwaitFirstResponse() is for a
++  // new item, and TakeFirstResponse() makes it what an item created from the
++  // response, `info`, would be.
++  void AwaitFirstResponse();
++  bool awaits_first_response() const { return awaits_first_response_; }
++  void TakeFirstResponse(const DownloadCreateInfo& info);
++
+   bool fetched_via_service_worker() const {
+     return request_info_.fetched_via_service_worker;
+   }
+@@ -910,6 +919,12 @@ class COMPONENTS_DOWNLOAD_EXPORT DownloadItemImpl
+   // response.
+   bool fetch_error_body_ = false;
+ 
++  // Firefox add-ons (dubna): an add-on started or resumed this download.
++  bool firefox_add_on_ = false;
++
++  // Firefox add-ons (dubna): see AwaitFirstResponse().
++  bool awaits_first_response_ = false;
++
+   // Request header key/value pairs that will be added to the download HTTP
+   // request.
+   DownloadUrlParameters::RequestHeadersType request_headers_;
+--- a/components/download/public/common/download_url_parameters.h
++++ b/components/download/public/common/download_url_parameters.h
+@@ -323,6 +323,13 @@ class COMPONENTS_DOWNLOAD_EXPORT DownloadUrlParameters {
+     skip_service_worker_interception_ = skip;
+   }
+ 
++  // Firefox add-ons (dubna): this download follows Firefox's rules
++  // (firefox_add_on_download_item.cc).
++  void set_firefox_add_on(bool firefox_add_on) {
++    firefox_add_on_ = firefox_add_on;
++  }
++  bool firefox_add_on() const { return firefox_add_on_; }
++
+   OnStartedCallback& callback() { return callback_; }
+   bool content_initiated() const { return content_initiated_; }
+   const std::string& last_modified() const { return last_modified_; }
+@@ -452,6 +459,7 @@ class COMPONENTS_DOWNLOAD_EXPORT DownloadUrlParameters {
+   bool update_first_party_url_on_redirect_;
+   std::optional<network::PermissionsPolicy> permissions_policy_;
+   bool skip_service_worker_interception_;
++  bool firefox_add_on_ = false;
+ };
+ 
+ }  // namespace download
 --- a/components/renderer_context_menu/BUILD.gn
 +++ b/components/renderer_context_menu/BUILD.gn
 @@ -32,6 +32,8 @@ static_library("renderer_context_menu") {
@@ -5005,6 +5168,65 @@
    std::unique_ptr<views::MenuRunner> menu_runner_;
  
    // Weak. Owned by menu_runner_;
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -994,6 +994,9 @@ source_set("browser") {
+     "download/save_package_serialization_handler.h",
+     "download/save_types.cc",
+     "download/save_types.h",
++
++    # Firefox add-ons (dubna): downloads that answer at once.
++    "download/firefox_add_on_downloads.cc",
+     "embedder_isolation_info.cc",
+     "embedder_isolation_info.h",
+     "eye_dropper_chooser_impl.cc",
+--- a/content/browser/download/download_manager_impl.cc
++++ b/content/browser/download/download_manager_impl.cc
+@@ -880,6 +880,10 @@ void DownloadManagerImpl::StartDownloadItem(
+   if (!info->is_new_download) {
+     if (!download || download->GetState() == download::DownloadItem::CANCELLED)
+       download = nullptr;
++    // Firefox add-ons (dubna): see CreateFirefoxAddOnDownload().
++    if (download && download->awaits_first_response()) {
++      download = StartFirefoxAddOnDownload(*info, download);
++    }
+     std::move(callback).Run(std::move(info), download, base::FilePath(),
+                             should_persist_new_download_);
+     OnDownloadStarted(download, std::move(on_started));
+@@ -1303,6 +1307,12 @@ void DownloadManagerImpl::DownloadUrl(
+   download::RecordDownloadCountWithSource(
+       download::DownloadCountTypes::DOWNLOAD_TRIGGERED_COUNT,
+       params->download_source());
++  // Firefox add-ons (dubna): the download exists before the server answers.
++  if (params->firefox_add_on()) {
++    GetNextId(base::BindOnce(&DownloadManagerImpl::CreateFirefoxAddOnDownload,
++                             weak_factory_.GetWeakPtr(), std::move(params)));
++    return;
++  }
+   BeginDownloadInternal(std::move(params), std::move(blob_url_loader_factory),
+                         /*is_new_download=*/true,
+                         /*serialized_embedder_download_data=*/std::string());
+--- a/content/browser/download/download_manager_impl.h
++++ b/content/browser/download/download_manager_impl.h
+@@ -318,6 +318,18 @@ class CONTENT_EXPORT DownloadManagerImpl
+       const GURL& tab_referrer_url,
+       scoped_refptr<network::SharedURLLoaderFactory> sw_factory);
+ 
++  // Firefox add-ons (dubna): a Firefox add-on's download exists, and its
++  // downloads.download() answers, before the request is sent
++  // (firefox_add_on_downloads.cc).
++  void CreateFirefoxAddOnDownload(
++      std::unique_ptr<download::DownloadUrlParameters> params,
++      uint32_t id);
++  // Gives `download` the server's first answer. Returns null if the download is
++  // not to go on.
++  download::DownloadItemImpl* StartFirefoxAddOnDownload(
++      download::DownloadCreateInfo& info,
++      download::DownloadItemImpl* download);
++
+   // Whether |next_download_id_| is initialized.
+   bool IsNextIdInitialized() const;
+ 
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
 @@ -5025,6 +5025,16 @@ UrlInfo NavigationRequest::GetUrlInfo() {
@@ -10521,7 +10743,7 @@
  #include "extensions/common/mojom/context_type.mojom.h"
  #include "extensions/common/mojom/event_dispatcher.mojom-forward.h"
  #include "extensions/common/permissions/permissions_data.h"
-@@ -661,7 +668,10 @@
+@@ -661,7 +668,10 @@ FilterTypeMap& GetFilterTypeMap() {
    return *map;
  }
  
@@ -10532,7 +10754,7 @@
                        DownloadManager* manager,
                        DownloadManager* incognito_manager,
                        std::string* error,
-@@ -740,7 +750,15 @@
+@@ -740,7 +750,15 @@ void RunDownloadQuery(const downloads::DownloadQuery& query_in,
      }
    }
    query_out.AddFilter(base::BindRepeating(&ShouldExport));
@@ -10548,7 +10770,7 @@
  }
  
  download::DownloadPathReservationTracker::FilenameConflictAction
-@@ -1121,14 +1139,31 @@
+@@ -1121,14 +1139,31 @@ ExtensionFunction::ResponseAction DownloadsFunction::Run() {
      }
    }
  
@@ -10580,7 +10802,24 @@
  void DownloadsFunction::OnManagerGoingDown() {
    Respond(Error("Download manager is shutting down."));
  }
-@@ -1302,7 +1337,11 @@
+@@ -1236,11 +1271,15 @@ ExtensionFunction::ResponseAction DownloadsDownloadFunction::RunInternal() {
+   // Prevent login prompts for 401/407 responses.
+   download_params->set_do_not_prompt_for_login(true);
+   download_params->set_download_source(download::DownloadSource::EXTENSION_API);
++  // Firefox add-ons (dubna): Firefox answers before the server does. Other
++  // schemes have no server to wait for.
++  download_params->set_firefox_add_on(IsFirefoxAddOn(*extension()) &&
++                                      download_url.SchemeIsHTTPOrHTTPS());
+ 
+   DownloadManager* manager = browser_context()->GetDownloadManager();
+   manager->DownloadUrl(std::move(download_params));
+   RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionDownload);
+-  return RespondLater();
++  return did_respond() ? AlreadyResponded() : RespondLater();
+ }
+ 
+ void DownloadsDownloadFunction::OnStarted(
+@@ -1302,7 +1341,11 @@ ExtensionFunction::ResponseAction DownloadsSearchFunction::RunInternal() {
    }
    DownloadQuery::DownloadVector results;
    std::string error;
@@ -10593,7 +10832,7 @@
    if (!error.empty()) {
      return RespondNow(Error(std::move(error)));
    }
-@@ -1318,6 +1357,10 @@
+@@ -1318,6 +1361,10 @@ ExtensionFunction::ResponseAction DownloadsSearchFunction::RunInternal() {
          result, off_record
                      ? profile->GetPrimaryOTRProfile(/*create_if_needed=*/true)
                      : profile->GetOriginalProfile());
@@ -10604,7 +10843,21 @@
      json_results.Append(std::move(json_item));
    }
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionSearch);
-@@ -1386,6 +1429,12 @@
+@@ -1367,7 +1414,12 @@ ExtensionFunction::ResponseAction DownloadsResumeFunction::RunInternal() {
+   }
+   // Note that if the item isn't paused, this will be a no-op, and the extension
+   // call will seem successful.
+-  download_item->Resume(user_gesture());
++  // Firefox add-ons (dubna): Firefox's resume() asks the server again.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    download_item->ResumeOnNewRequest();
++  } else {
++    download_item->Resume(user_gesture());
++  }
+   RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionResume);
+   return RespondNow(NoArguments());
+ }
+@@ -1386,6 +1438,12 @@ ExtensionFunction::ResponseAction DownloadsCancelFunction::RunInternal() {
        (download_item->GetState() == DownloadItem::IN_PROGRESS)) {
      download_item->Cancel(true);
    }
@@ -10617,7 +10870,7 @@
    // |download_item| can be NULL if the download ID was invalid or if the
    // download is not currently active.  Either way, it's not a failure.
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionCancel);
-@@ -1406,7 +1455,11 @@
+@@ -1406,7 +1464,11 @@ ExtensionFunction::ResponseAction DownloadsEraseFunction::RunInternal() {
                &incognito_manager);
    DownloadQuery::DownloadVector results;
    std::string error;
@@ -10630,7 +10883,7 @@
    if (!error.empty()) {
      return RespondNow(Error(std::move(error)));
    }
-@@ -1429,6 +1482,21 @@
+@@ -1429,6 +1491,21 @@ ExtensionFunction::ResponseAction DownloadsRemoveFileFunction::RunInternal() {
    EXTENSION_FUNCTION_VALIDATE(params);
    DownloadItem* download_item = GetDownload(
        browser_context(), include_incognito_information(), params->download_id);
@@ -10652,7 +10905,7 @@
    std::string error;
    if (InvalidId(download_item, &error) ||
        Fault((download_item->GetState() != DownloadItem::COMPLETE),
-@@ -1437,8 +1505,10 @@
+@@ -1437,8 +1514,10 @@ ExtensionFunction::ResponseAction DownloadsRemoveFileFunction::RunInternal() {
              download_extension_errors::kFileAlreadyDeleted, &error))
      return RespondNow(Error(std::move(error)));
    RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionRemoveFile);
@@ -10665,7 +10918,7 @@
    return RespondLater();
  }
  
-@@ -1827,6 +1897,16 @@
+@@ -1827,6 +1906,16 @@ ExtensionFunction::ResponseAction DownloadsGetFileIconFunction::RunInternal() {
    const std::optional<downloads::GetFileIconOptions>& options = params->options;
    DownloadItem* download_item = GetDownload(
        browser_context(), include_incognito_information(), params->download_id);
@@ -10682,7 +10935,7 @@
    std::string error;
    if (InvalidId(download_item, &error) ||
        Fault(download_item->GetTargetFilePath().empty(),
-@@ -2118,6 +2198,8 @@
+@@ -2118,6 +2207,8 @@ void ExtensionDownloadsEventRouter::OnDownloadCreated(
      DownloadManager* manager,
      DownloadItem* download_item) {
    CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M161);
@@ -10691,7 +10944,7 @@
    if (!ShouldExport(*download_item)) {
      return;
    }
-@@ -2135,8 +2217,9 @@
+@@ -2135,8 +2226,9 @@ void ExtensionDownloadsEventRouter::OnDownloadCreated(
    // download_item->GetFileExternallyRemoved() should always return false for
    // unfinished download.
    base::DictValue json_item = DownloadItemToJSON(download_item, profile_);
@@ -10702,7 +10955,7 @@
                  base::Value(json_item.Clone()));
    if (!ExtensionDownloadsEventRouterData::Get(download_item) &&
        (router->HasEventListener(downloads::OnChanged::kEventName) ||
-@@ -2156,6 +2239,10 @@
+@@ -2156,6 +2248,10 @@ void ExtensionDownloadsEventRouter::OnDownloadUpdated(
    EventRouter* router = EventRouter::Get(profile_);
    ExtensionDownloadsEventRouterData* data =
        ExtensionDownloadsEventRouterData::Get(download_item);
@@ -10713,7 +10966,7 @@
    if (!ShouldExport(*download_item) ||
        !router->HasEventListener(downloads::OnChanged::kEventName)) {
      return;
-@@ -2227,10 +2314,17 @@
+@@ -2227,10 +2323,17 @@ void ExtensionDownloadsEventRouter::OnDownloadUpdated(
    // Update the OnChangedStat and dispatch the event if something significant
    // changed. Replace the stored json with the new json.
    data->OnItemUpdated();
