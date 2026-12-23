@@ -58,7 +58,9 @@ bool ParseBookmarkId(const Extension* extension,
     }
     return true;
   }
-  const bookmarks::BookmarkNode* folder = FirefoxFolder(model, id_string);
+  const bookmarks::BookmarkNode* folder =
+      extension && IsFirefoxAddOn(*extension) ? FirefoxFolder(model, id_string)
+                                              : nullptr;
   if (!folder) {
     return false;
   }
