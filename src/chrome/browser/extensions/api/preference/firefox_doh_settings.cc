@@ -162,22 +162,36 @@ base::DictValue SecureDnsFor(const base::DictValue& config) {
   return values;
 }
 
+// Whether an add-on of the profile sets dns.dohSettings.
+bool IsControlled(const Profile& profile) {
+  return profile.GetPrefs()
+      ->FindPreference(kFirefoxDohSettings)
+      ->IsExtensionControlled();
+}
+
 // Brings the profile's pref to Local State. `is_set`: for a set(), after which
 // the add-on's value wins over the user's and another profile's.
 void Update(Profile& profile, bool is_set) {
   const bool mine = HasSecureDns(profile);
   const bool as_written = IsAsWritten();
   const base::DictValue state = LocalState().GetDict(kFirefoxDohState).Clone();
-  const PrefService::Preference* pref =
-      profile.GetPrefs()->FindPreference(kFirefoxDohSettings);
   const bool others = AnotherProfileHasSecureDns(profile);
 
-  if (!pref->IsExtensionControlled()) {
+  if (!IsControlled(profile)) {
     if (!others && !state.empty()) {
+      LocalState().ClearPref(kFirefoxDohState);
       if (as_written) {
         WriteSecureDns(*state.FindDict(kUser));
+        // Another open profile's add-on may have set a value too, which this
+        // one covered. A closed profile brings its own once it opens.
+        for (Profile* open :
+             g_browser_process->profile_manager()->GetLoadedProfiles()) {
+          if (IsControlled(*open)) {
+            Update(*open, /*is_set=*/false);
+            break;
+          }
+        }
       }
-      LocalState().ClearPref(kFirefoxDohState);
     }
     return;
   }
@@ -185,7 +199,8 @@ void Update(Profile& profile, bool is_set) {
   if (!is_set && (others || (mine && !as_written))) {
     return;
   }
-  base::DictValue written = SecureDnsFor(pref->GetValue()->GetDict());
+  base::DictValue written =
+      SecureDnsFor(profile.GetPrefs()->GetDict(kFirefoxDohSettings));
   LocalState().SetDict(
       kFirefoxDohState,
       base::DictValue()
