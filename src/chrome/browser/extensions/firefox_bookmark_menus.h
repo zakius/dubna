@@ -69,8 +69,10 @@ class FirefoxBookmarkMenu : public ui::SimpleMenuModel::Delegate {
 bool IsFirefoxBookmarkItem(content::BrowserContext* context,
                            const MenuItem* item);
 
-// The bookmarkId of a click in a FirefoxBookmarkMenu, which `params` carry;
-// empty for a click in another menu.
+// The bookmarkId of a click in a bookmark's menu, which `params` carry; empty
+// for a click in another menu.
+void SetFirefoxBookmarkClickId(const std::string& bookmark_id,
+                               content::ContextMenuParams& params);
 std::string FirefoxBookmarkClickId(const content::ContextMenuParams& params);
 
 }  // namespace extensions

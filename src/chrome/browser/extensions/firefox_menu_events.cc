@@ -18,6 +18,7 @@
 #include "chrome/browser/extensions/context_menu_matcher.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
 #include "chrome/browser/extensions/firefox_menu_access_keys.h"
+#include "chrome/browser/extensions/firefox_menu_override.h"
 #include "chrome/browser/extensions/firefox_menu_view_types.h"
 #include "chrome/browser/extensions/firefox_tab_menus.h"
 #include "chrome/browser/extensions/menu_manager.h"
@@ -70,9 +71,9 @@ void Dispatch(content::BrowserContext* context,
     return;
   }
   router->DispatchEventToExtension(
-      extension_id,
-      std::make_unique<Event>(events::FOR_TEST, event_name,
-                              base::MakeRefCounted<EventArgs>(std::move(args))));
+      extension_id, std::make_unique<Event>(
+                        events::FOR_TEST, event_name,
+                        base::MakeRefCounted<EventArgs>(std::move(args))));
 }
 
 // Firefox's canAccessContext(): a menu in a private window is only for the
@@ -253,8 +254,8 @@ base::DictValue PageMenuInfo(const Extension& extension,
 // bookmark or in the Tools menu, whose only context is the menu's: the tab's
 // page URL with the add-on's access.
 base::DictValue BrowserMenuInfo(const Extension& extension,
-                               std::string_view context,
-                               content::WebContents* tab) {
+                                std::string_view context,
+                                content::WebContents* tab) {
   base::DictValue info;
   base::ListValue contexts;
   contexts.Append(context);
@@ -352,10 +353,9 @@ void AddAddOnsOfShownItems(FirefoxMenuState& state, const ItemMap& items) {
     return;
   }
   for (const auto& [command_id, id] : items) {
-    const Extension* extension =
-        ExtensionRegistry::Get(state.browser_context)
-            ->enabled_extensions()
-            .GetByID(id.extension_key.extension_id);
+    const Extension* extension = ExtensionRegistry::Get(state.browser_context)
+                                     ->enabled_extensions()
+                                     .GetByID(id.extension_key.extension_id);
     if (extension && CanAccess(*extension, state.browser_context) &&
         IsShown(*manager, id)) {
       state.shown_to.insert(extension->id());
@@ -459,8 +459,7 @@ void MoveEntry(ui::SimpleMenuModel& model, size_t from, size_t to) {
       model.InsertCheckItemAt(to, command_id, label);
       break;
     case ui::MenuModel::TYPE_RADIO:
-      model.InsertRadioItemAt(to, command_id, label,
-                              model.GetGroupIdAt(from));
+      model.InsertRadioItemAt(to, command_id, label, model.GetGroupIdAt(from));
       break;
     case ui::MenuModel::TYPE_SUBMENU:
       model.InsertSubMenuAt(to, command_id, label,
@@ -556,6 +555,9 @@ void ContextMenuMatcher::FirefoxItemsAppended(
     state.start = 0;
     state.end -= from;
   }
+  if (firefox_override_) {
+    PlaceFirefoxOverrideItems();
+  }
   AssignAccessKeys(*menu_model_, extension_menu_models_, extension_item_map_,
                    browser_context_);
 }
@@ -571,7 +573,14 @@ void ContextMenuMatcher::FirefoxPageMenuShown(
     return;
   }
   FirefoxMenuState& state = *firefox_menu_;
+  if (firefox_override_ && firefox_override_->is_tab_missing) {
+    return;
+  }
   state.Open(browser_context_);
+  if (firefox_override_ && firefox_override_->HasOwnContext()) {
+    SendFirefoxOverrideShown();
+    return;
+  }
   // The tab argument, which a page in an add-on's popup or side panel
   // doesn't have.
   content::WebContents* tab = IsTab(web_contents) ? web_contents : nullptr;
@@ -602,11 +611,11 @@ void ContextMenuMatcher::FirefoxActionMenuShown(
   if (!CanAccess(extension, browser_context_)) {
     return;
   }
-  SendOnShown(state, extension,
-              BrowserMenuInfo(extension,
-                             ActionContext(extension, browser_context_),
-                             active_tab),
-              extension_item_map_, active_tab);
+  SendOnShown(
+      state, extension,
+      BrowserMenuInfo(extension, ActionContext(extension, browser_context_),
+                      active_tab),
+      extension_item_map_, active_tab);
 }
 
 void ContextMenuMatcher::FirefoxTabMenuShown(content::WebContents* tab) {
@@ -658,6 +667,29 @@ void ContextMenuMatcher::FirefoxToolsMenuShown(
   AddAddOnsOfShownItems(state, extension_item_map_);
 }
 
+void ContextMenuMatcher::SendFirefoxOverrideShown() {
+  const FirefoxMenuOverride& menu_override = *firefox_override_;
+  content::WebContents* tab = menu_override.tab.get();
+  for (const Extension* extension : OnShownListeners(browser_context_)) {
+    // A private tab in the sidebar of a normal window.
+    if (tab && !CanAccess(*extension, tab->GetBrowserContext())) {
+      continue;
+    }
+    base::DictValue info =
+        BrowserMenuInfo(*extension, tab ? "tab" : "bookmark", tab);
+    if (!menu_override.bookmark_id.empty()) {
+      info.Set("bookmarkId", menu_override.bookmark_id);
+    }
+    if (!firefox_view_type_.empty()) {
+      info.Set("viewType", firefox_view_type_);
+    }
+    info.Set("frameUrl", menu_override.view_url.spec());
+    SendOnShown(*firefox_menu_, *extension, std::move(info),
+                extension_item_map_, tab);
+  }
+  AddAddOnsOfShownItems(*firefox_menu_, extension_item_map_);
+}
+
 content::ContextMenuParams ContextMenuMatcher::FirefoxClickParams(
     const MenuItem& item,
     content::WebContents* web_contents,
@@ -665,8 +697,8 @@ content::ContextMenuParams ContextMenuMatcher::FirefoxClickParams(
   content::ContextMenuParams result = params;
   // Firefox's action menu has the active tab's URL as its pageUrl
   // (actionContextMenu()); Chromium's has none.
-  if (firefox_menu_ && firefox_menu_->is_action_menu &&
-      item.firefox_add_on() && web_contents) {
+  if (firefox_menu_ && firefox_menu_->is_action_menu && item.firefox_add_on() &&
+      web_contents) {
     result.page_url = web_contents->GetLastCommittedURL();
   }
   return result;
@@ -681,6 +713,14 @@ void ContextMenuMatcher::FirefoxMenuHidden() {
 void ContextMenuMatcher::FirefoxRefresh(const ExtensionId& extension_id) {
   FirefoxMenuState& state = *firefox_menu_;
   if (state.is_action_menu && extension_id != state.action_extension_id) {
+    return;
+  }
+  if (firefox_override_ && firefox_override_->extension_id == extension_id) {
+    PlaceFirefoxOverrideItems();
+    if (firefox_override_->item_count) {
+      state.shown_to.insert(extension_id);
+    }
+    FirefoxItemsChanged();
     return;
   }
   // Items after the extension items may have gone since.
@@ -741,11 +781,90 @@ void ContextMenuMatcher::FirefoxRefresh(const ExtensionId& extension_id) {
   if (appended) {
     state.shown_to.insert(extension_id);
   }
+  if (firefox_override_) {
+    SeparateFirefoxOverrideItems();
+  }
+  FirefoxItemsChanged();
+}
+
+void ContextMenuMatcher::FirefoxItemsChanged() {
   AssignAccessKeys(*menu_model_, extension_menu_models_, extension_item_map_,
                    browser_context_);
-
   if (ui::MenuModelDelegate* delegate = menu_model_->menu_model_delegate()) {
     delegate->OnMenuStructureChanged();
+  }
+}
+
+void ContextMenuMatcher::PlaceFirefoxOverrideItems() {
+  FirefoxMenuState& state = *firefox_menu_;
+  FirefoxMenuOverride& menu_override = *firefox_override_;
+  // At a refresh(), the ones that the menu has go first, and the separator
+  // after them.
+  menu_override.shows_items = false;
+  SeparateFirefoxOverrideItems();
+  for (size_t i = 0; i < menu_override.item_count; ++i) {
+    menu_model_->RemoveItemAt(0);
+  }
+  state.start -= menu_override.item_count;
+  state.end -= menu_override.item_count;
+  menu_override.item_count = 0;
+  std::erase_if(extension_item_map_, [&menu_override](const auto& entry) {
+    return entry.second.extension_key.extension_id ==
+           menu_override.extension_id;
+  });
+  if (menu_override.is_tab_missing) {
+    return;
+  }
+
+  MenuItem::ExtensionKey key(menu_override.extension_id);
+  const Extension* extension = nullptr;
+  bool can_cross_incognito = false;
+  MenuItem::List items;
+  if (!GetRelevantExtensionTopLevelItems(key, extension, can_cross_incognito,
+                                         &items)) {
+    return;
+  }
+  // Appended to the model's end, from where they move, as in
+  // FirefoxRefresh().
+  int index = FreeExtensionIndex(
+      UsedExtensionIndexes(*menu_model_, extension_item_map_),
+      CountItems(*MenuManager::Get(browser_context_)->MenuItems(key)));
+  size_t appended_from = menu_model_->GetItemCount();
+  RecursivelyAppendExtensionItems(items, can_cross_incognito,
+                                  state.selection_text, menu_model_, &index,
+                                  /*is_action_menu_top_level=*/false);
+  menu_override.item_count = menu_model_->GetItemCount() - appended_from;
+  if (appended_from) {
+    for (size_t i = 0; i < menu_override.item_count; ++i) {
+      MoveEntry(*menu_model_, appended_from + i, i);
+    }
+  }
+  state.start += menu_override.item_count;
+  state.end += menu_override.item_count;
+  menu_override.shows_items = std::ranges::any_of(
+      items, [](const MenuItem* item) { return item->visible(); });
+  SeparateFirefoxOverrideItems();
+}
+
+void ContextMenuMatcher::SeparateFirefoxOverrideItems() {
+  FirefoxMenuState& state = *firefox_menu_;
+  FirefoxMenuOverride& menu_override = *firefox_override_;
+  size_t at = menu_override.item_count;
+  size_t next = at + (menu_override.has_separator ? 1 : 0);
+  bool needs_separator =
+      menu_override.shows_items && next < menu_model_->GetItemCount();
+  if (needs_separator == menu_override.has_separator) {
+    return;
+  }
+  menu_override.has_separator = needs_separator;
+  if (needs_separator) {
+    menu_model_->InsertSeparatorAt(at, ui::NORMAL_SEPARATOR);
+    ++state.start;
+    ++state.end;
+  } else {
+    menu_model_->RemoveItemAt(at);
+    --state.start;
+    --state.end;
   }
 }
 

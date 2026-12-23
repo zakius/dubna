@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string>
 #include <tuple>
 
+#include "base/strings/strcat.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_api.h"
 #include "extensions/common/firefox_add_on.h"
@@ -53,6 +55,34 @@ bool HasAllUrls(const PermissionsData& permissions) {
                              &URLPattern::match_all_urls);
 }
 
+// Deletes from `object`, the namespace `api_name`, the functions that the
+// context's add-on lost the permission for. A namespace that went as a whole
+// keeps them, as in Chromium, and they throw when called.
+void DeleteUnavailable(ScriptContext& script_context,
+                       v8::Local<v8::Context> context,
+                       const std::string& api_name,
+                       v8::Local<v8::Object> object) {
+  v8::Local<v8::Array> names;
+  if (!script_context.GetAvailability(api_name).is_available() ||
+      !object->GetOwnPropertyNames(context).ToLocal(&names)) {
+    return;
+  }
+  for (uint32_t i = 0; i < names->Length(); ++i) {
+    v8::Local<v8::Value> name;
+    v8::Local<v8::Value> member;
+    if (!names->Get(context, i).ToLocal(&name) || !name->IsString() ||
+        !object->Get(context, name).ToLocal(&member) || !member->IsFunction()) {
+      continue;
+    }
+    std::string feature = base::StrCat(
+        {api_name, ".", gin::V8ToString(script_context.isolate(), name)});
+    if (!script_context.GetAvailability(feature).is_available() ||
+        IsHiddenFromFirefoxAddOn(script_context, feature)) {
+      std::ignore = object->Delete(context, name);
+    }
+  }
+}
+
 }  // namespace
 
 bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
@@ -76,7 +106,7 @@ bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
          !permissions.HasAPIPermission(mojom::APIPermissionID::kDownloadsOpen);
 }
 
-void AddNewFirefoxMembers(
+void UpdateFirefoxMembers(
     ScriptContext& script_context,
     v8::Local<v8::Object> apis,
     base::FunctionRef<v8::Local<v8::Object>(const std::string&)> create_api) {
@@ -104,6 +134,8 @@ void AddNewFirefoxMembers(
     std::string api_name = gin::V8ToString(isolate, name);
     if (ExtensionAPI::GetSharedInstance()->GetSchema(api_name)) {
       AddMissing(context, create_api(api_name), api.As<v8::Object>());
+      DeleteUnavailable(script_context, context, api_name,
+                        api.As<v8::Object>());
     }
   }
 }

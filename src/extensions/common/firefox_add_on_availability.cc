@@ -21,9 +21,11 @@ namespace {
 constexpr auto kFeatures = std::to_array<std::string_view>({
     "browserSettings",
     "contentScripts",
+    "contextMenus.overrideContext",
     "contextualIdentities",
     "find",
     "menus",
+    "menus.overrideContext",
     "notifications.onShown",
     "pageAction",
     "runtime.connectNative",

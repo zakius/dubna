@@ -44,7 +44,9 @@ bool RunFirefoxMenuCommand(const Extension* extension,
 // `targetElementId`, for an add-on with Firefox's menus permission, is the
 // ID of the element that a page's menu opened on, which
 // menus.getTargetElement takes (firefox_menu_target.h). Its `bookmarkId`, in
-// a bookmark's menu, is the bookmark's (firefox_bookmark_menus.h).
+// a bookmark's menu, is the bookmark's (firefox_bookmark_menus.h). A menu for
+// a tab or a bookmark that menus.overrideContext() opened has the viewType of
+// its page (firefox_menu_override.h).
 void AddFirefoxClickData(const Extension* extension,
                          content::RenderFrameHost* frame,
                          const content::ContextMenuParams& params,

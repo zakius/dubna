@@ -102,9 +102,14 @@ void FirefoxBookmarkMenu::ExecuteCommand(int command_id, int event_flags) {
   // No tab, no frame and no page: onClicked gets the bookmarkId alone
   // (AddFirefoxClickData(), FirefoxClickWithoutTab()), and no activeTab.
   content::ContextMenuParams params;
-  params.properties[kBookmarkIdProperty] = bookmark_id_;
+  SetFirefoxBookmarkClickId(bookmark_id_, params);
   matcher_.ExecuteCommand(command_id, /*web_contents=*/nullptr,
                           /*render_frame_host=*/nullptr, params, event_flags);
+}
+
+void SetFirefoxBookmarkClickId(const std::string& bookmark_id,
+                               content::ContextMenuParams& params) {
+  params.properties[kBookmarkIdProperty] = bookmark_id;
 }
 
 std::string FirefoxBookmarkClickId(const content::ContextMenuParams& params) {

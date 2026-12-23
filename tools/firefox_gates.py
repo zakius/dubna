@@ -81,6 +81,9 @@ ALLOWED_CHANGES = {
         'webRequestFilterResponse': 'only webRequest.filterResponseData() reads it, which is '
                                     'Firefox add-ons\' alone',
         'webRequestFilterResponse.serviceWorkerScript': 'as webRequestFilterResponse',
+
+
+        'menus.overrideContext': 'menus.overrideContext() is Firefox add-ons\' alone',
         'scripting': 'the scripting namespace in Manifest V2 is Firefox add-ons\' alone',
     },
     'extensions/common/api/_manifest_features.json': {

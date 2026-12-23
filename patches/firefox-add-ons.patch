@@ -675,7 +675,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +542,26 @@ source_set("extensions") {
+@@ -389,6 +542,30 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -696,13 +696,17 @@
 +    "firefox_menu_events.cc",
 +    "firefox_menu_events.h",
 +
++    # Firefox add-ons (dubna): menus.overrideContext().
++    "firefox_menu_override.cc",
++    "firefox_menu_override.h",
++
 +    # Firefox add-ons (dubna): Firefox's access keys for menus items.
 +    "firefox_menu_access_keys.cc",
 +    "firefox_menu_access_keys.h",
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +809,9 @@ source_set("extensions") {
+@@ -636,6 +813,9 @@ source_set("extensions") {
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -712,7 +716,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +834,18 @@ source_set("extensions") {
+@@ -658,6 +838,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -731,7 +735,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +924,25 @@ source_set("extensions") {
+@@ -736,6 +928,25 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -2757,16 +2761,29 @@
  
 --- a/chrome/browser/extensions/context_menu_matcher.cc
 +++ b/chrome/browser/extensions/context_menu_matcher.cc
-@@ -10,6 +10,8 @@
+@@ -10,6 +10,9 @@
  #include "base/strings/utf_string_conversions.h"
  #include "build/chromeos_buildflags.h"
  #include "chrome/app/chrome_command_ids.h"
 +#include "chrome/browser/extensions/firefox_menu_events.h"
 +#include "chrome/browser/extensions/firefox_menu_icons.h"
++#include "chrome/browser/extensions/firefox_menu_override.h"
  #include "chrome/common/extensions/api/context_menus.h"
  #include "components/guest_view/common/guest_view_constants.h"
  #include "content/public/browser/browser_context.h"
-@@ -88,6 +90,13 @@ void ContextMenuMatcher::AppendExtensionItems(
+@@ -77,6 +80,11 @@ void ContextMenuMatcher::AppendExtensionItems(
+   if (*index >= max_index)
+     return;
+ 
++  // Firefox add-ons (dubna): see firefox_menu_override.h.
++  if (FirefoxOverrideLeavesOut(extension_key)) {
++    return;
++  }
++
+   const Extension* extension = nullptr;
+   MenuItem::List items;
+   bool can_cross_incognito = false;
+@@ -88,6 +96,13 @@ void ContextMenuMatcher::AppendExtensionItems(
    if (items.empty())
      return;
  
@@ -2780,7 +2797,7 @@
    bool prepend_separator = false;
  
  #if !BUILDFLAG(IS_CHROMEOS)
-@@ -146,8 +155,7 @@ void ContextMenuMatcher::AppendExtensionItems(
+@@ -146,8 +161,7 @@ void ContextMenuMatcher::AppendExtensionItems(
          menu_model_->AddSeparator(ui::NORMAL_SEPARATOR);
        MenuItem* item = items[0];
        extension_item_map_[menu_id] = item->id();
@@ -2790,7 +2807,7 @@
        submenu_items = GetRelevantExtensionItems(item->children(),
                                                  can_cross_incognito);
      }
-@@ -163,7 +171,9 @@ void ContextMenuMatcher::AppendExtensionItems(
+@@ -163,7 +177,9 @@ void ContextMenuMatcher::AppendExtensionItems(
                                        selection_text, submenu, index,
                                        false);  // is_action_menu_top_level
      }
@@ -2801,7 +2818,7 @@
        SetExtensionIcon(extension_key);
      }
    }
-@@ -208,8 +218,7 @@ std::u16string ContextMenuMatcher::GetTopLevelContextMenuTitle(
+@@ -208,8 +224,7 @@ std::u16string ContextMenuMatcher::GetTopLevelContextMenuTitle(
      title = base::UTF8ToUTF16(extension->name());
    } else {
      MenuItem* item = items[0];
@@ -2811,7 +2828,7 @@
    }
    return title;
  }
-@@ -259,14 +268,16 @@ void ContextMenuMatcher::ExecuteCommand(
+@@ -259,14 +274,21 @@ void ContextMenuMatcher::ExecuteCommand(
      int command_id,
      content::WebContents* web_contents,
      content::RenderFrameHost* render_frame_host,
@@ -2822,6 +2839,11 @@
    if (!item)
      return;
  
++  // Firefox add-ons (dubna): see firefox_menu_override.h.
++  if (ExecuteFirefoxOverrideCommand(*item, event_flags)) {
++    return;
++  }
++
    MenuManager* manager = MenuManager::Get(browser_context_);
    manager->ExecuteCommand(browser_context_, web_contents, render_frame_host,
 -                          params, item->id());
@@ -2830,7 +2852,7 @@
  }
  
  bool ContextMenuMatcher::GetRelevantExtensionTopLevelItems(
-@@ -316,6 +327,10 @@ MenuItem::List ContextMenuMatcher::GetRelevantExtensionItems(
+@@ -316,6 +338,10 @@ MenuItem::List ContextMenuMatcher::GetRelevantExtensionItems(
      if (!filter_.Run(item))
        continue;
  
@@ -2841,7 +2863,7 @@
      if (item->id().incognito == browser_context_->IsOffTheRecord() ||
          can_cross_incognito)
        result.push_back(item);
-@@ -365,8 +380,7 @@ void ContextMenuMatcher::RecursivelyAppendExtensionItems(
+@@ -365,8 +391,7 @@ void ContextMenuMatcher::RecursivelyAppendExtensionItems(
        ++num_visible_items;
  
      extension_item_map_[menu_id] = item->id();
@@ -2851,7 +2873,7 @@
      if (item->type() == MenuItem::NORMAL) {
        MenuItem::List children =
            GetRelevantExtensionItems(item->children(), can_cross_incognito);
-@@ -396,6 +410,8 @@ void ContextMenuMatcher::RecursivelyAppendExtensionItems(
+@@ -396,6 +421,8 @@ void ContextMenuMatcher::RecursivelyAppendExtensionItems(
      } else if (item->type() == MenuItem::SEPARATOR && enable_separators) {
        menu_model->AddSeparator(ui::NORMAL_SEPARATOR);
      }
@@ -2862,15 +2884,16 @@
  }
 --- a/chrome/browser/extensions/context_menu_matcher.h
 +++ b/chrome/browser/extensions/context_menu_matcher.h
-@@ -27,6 +27,7 @@ class RenderFrameHost;
+@@ -27,6 +27,8 @@ class RenderFrameHost;
  
  namespace extensions {
  class ExtensionContextMenuBrowserTest;
++struct FirefoxMenuOverride;
 +struct FirefoxMenuState;
  
  // This class contains code that is shared between the various places where
  // context menu items added by the extension or app should be shown.
-@@ -70,6 +71,25 @@ class ContextMenuMatcher {
+@@ -70,6 +72,25 @@ class ContextMenuMatcher {
  
    void Clear();
  
@@ -2896,7 +2919,7 @@
    // This function returns the top level context menu title of an extension
    // based on a printable selection text.
    std::u16string GetTopLevelContextMenuTitle(
-@@ -90,7 +110,24 @@ class ContextMenuMatcher {
+@@ -90,7 +111,33 @@ class ContextMenuMatcher {
    void ExecuteCommand(int command_id,
                        content::WebContents* web_contents,
                        content::RenderFrameHost* render_frame_host,
@@ -2919,10 +2942,19 @@
 +  // view a Firefox add-on's items with viewTypes must name
 +  // (firefox_menu_view_types.h). Other menus have no view.
 +  void SetFirefoxPageView(content::WebContents* web_contents);
++
++  // Firefox add-ons (dubna): menus.overrideContext() (firefox_menu_override.h)
++  // for a page's menu, which opened in `frame`. If the override leaves only
++  // extension items in the menu, FirefoxOverrideFillsMenu() is true, and
++  // AppendFirefoxOverrideMenu() makes the whole menu and returns true.
++  void SetFirefoxOverride(content::RenderFrameHost& frame,
++                          const content::ContextMenuParams& params);
++  bool FirefoxOverrideFillsMenu() const;
++  bool AppendFirefoxOverrideMenu();
  
   private:
    friend class ExtensionContextMenuBrowserTest;
-@@ -112,12 +149,37 @@ class ContextMenuMatcher {
+@@ -112,12 +159,54 @@ class ContextMenuMatcher {
                                         int* index,
                                         bool is_action_menu_top_level);
  
@@ -2957,15 +2989,35 @@
 +      content::WebContents* web_contents,
 +      const content::ContextMenuParams& params) const;
 +
++  // Firefox add-ons (dubna): the override (firefox_menu_override.cc). Whether
++  // AppendExtensionItems() leaves `key`'s items out; the click on `item` in a
++  // menu for a tab or a bookmark, false in another menu.
++  bool FirefoxOverrideLeavesOut(const MenuItem::ExtensionKey& key) const;
++  bool ExecuteFirefoxOverrideCommand(const MenuItem& item, int event_flags);
++
++  // Firefox add-ons (dubna): the override in the open menu
++  // (firefox_menu_events.cc): onShown in a menu for a tab or a bookmark, the
++  // add-on's own items at the menu's top, made or made again, and the
++  // separator after them.
++  void SendFirefoxOverrideShown();
++  void PlaceFirefoxOverrideItems();
++  void SeparateFirefoxOverrideItems();
++
++  // Firefox add-ons (dubna): refresh() changed the open menu's items.
++  void FirefoxItemsChanged();
++
    raw_ptr<content::BrowserContext, DanglingUntriaged> browser_context_;
    raw_ptr<ui::SimpleMenuModel, DanglingUntriaged> menu_model_;
    raw_ptr<ui::SimpleMenuModel::Delegate, DanglingUntriaged> delegate_;
-@@ -126,11 +188,20 @@ class ContextMenuMatcher {
+@@ -126,11 +215,23 @@ class ContextMenuMatcher {
  
    bool is_smart_text_selection_enabled_;
  
 +  // Firefox add-ons (dubna): see FirefoxItemsAppended().
 +  std::unique_ptr<FirefoxMenuState> firefox_menu_;
++
++  // Firefox add-ons (dubna): see SetFirefoxOverride().
++  std::unique_ptr<FirefoxMenuOverride> firefox_override_;
 +
    // Maps the id from a context menu item to the MenuItem's internal id.
    std::map<int, extensions::MenuItem::Id> extension_item_map_;
@@ -3297,17 +3349,18 @@
  
 --- a/chrome/browser/extensions/menu_manager.cc
 +++ b/chrome/browser/extensions/menu_manager.cc
-@@ -21,6 +21,9 @@
+@@ -21,6 +21,10 @@
  #include "base/values.h"
  #include "chrome/browser/extensions/extension_menu_icon_loader.h"
  #include "chrome/browser/extensions/extension_tab_util.h"
 +#include "chrome/browser/extensions/firefox_menu_clicks.h"
 +#include "chrome/browser/extensions/firefox_menu_icons.h"
++#include "chrome/browser/extensions/firefox_menu_override.h"
 +#include "chrome/browser/extensions/firefox_menu_store.h"
  #include "chrome/browser/extensions/menu_manager_factory.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/common/extensions/api/context_menus.h"
-@@ -39,6 +42,7 @@
+@@ -39,6 +43,7 @@
  #include "extensions/browser/state_store.h"
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension.h"
@@ -3315,7 +3368,7 @@
  #include "extensions/common/manifest_handlers/background_info.h"
  #include "extensions/common/mojom/context_type.mojom.h"
  #include "extensions/common/mojom/event_dispatcher.mojom.h"
-@@ -77,6 +81,14 @@ const char kTargetURLPatternsKey[] = "target_url_patterns";
+@@ -77,6 +82,14 @@ const char kTargetURLPatternsKey[] = "target_url_patterns";
  const char kTitleKey[] = "title";
  const char kMenuManagerTypeKey[] = "type";
  const char kVisibleKey[] = "visible";
@@ -3330,7 +3383,7 @@
  
  // The time by which to delay writing updated menu items to storage.
  constexpr int kWriteDelayInSeconds = 1;
-@@ -280,6 +292,29 @@ base::DictValue MenuItem::ToValue() const {
+@@ -280,6 +293,29 @@ base::DictValue MenuItem::ToValue() const {
    }
    value.Set(kDocumentURLPatternsKey, document_url_patterns_.ToValue());
    value.Set(kTargetURLPatternsKey, target_url_patterns_.ToValue());
@@ -3360,7 +3413,7 @@
    return value;
  }
  
-@@ -350,6 +385,33 @@ std::unique_ptr<MenuItem> MenuItem::Populate(const std::string& extension_id,
+@@ -350,6 +386,33 @@ std::unique_ptr<MenuItem> MenuItem::Populate(const std::string& extension_id,
      return nullptr;
    }
  
@@ -3394,7 +3447,7 @@
    // parent_id is filled in from the value, but it might not be valid. It's left
    // to be validated upon being added (via AddChildItem) to the menu manager.
    std::unique_ptr<Id> parent_id = std::make_unique<Id>(
-@@ -439,6 +501,8 @@ bool MenuManager::AddContextItem(const Extension* extension,
+@@ -439,6 +502,8 @@ bool MenuManager::AddContextItem(const Extension* extension,
  
    const std::string& extension_id = extension ? extension->id() : "";
    CHECK_EQ(extension_id, key.extension_id, base::NotFatalUntil::M161);
@@ -3403,7 +3456,7 @@
  
    bool first_item = !context_items_.contains(key);
    context_items_[key].push_back(std::move(item));
-@@ -468,6 +532,8 @@ bool MenuManager::AddChildItem(const MenuItem::Id& parent_id,
+@@ -468,6 +533,8 @@ bool MenuManager::AddChildItem(const MenuItem::Id& parent_id,
        items_by_id_.contains(child->id())) {
      return false;
    }
@@ -3412,7 +3465,7 @@
    MenuItem* child_ptr = child.get();
    parent->AddChild(std::move(child));
    items_by_id_[child_ptr->id()] = child_ptr;
-@@ -694,7 +760,8 @@ void MenuManager::ExecuteCommand(content::BrowserContext* context,
+@@ -694,7 +761,8 @@ void MenuManager::ExecuteCommand(content::BrowserContext* context,
                                   WebContents* web_contents,
                                   content::RenderFrameHost* render_frame_host,
                                   const content::ContextMenuParams& params,
@@ -3422,7 +3475,7 @@
    EventRouter* event_router = EventRouter::Get(context);
    if (!event_router)
      return;
-@@ -736,6 +803,10 @@ void MenuManager::ExecuteCommand(content::BrowserContext* context,
+@@ -736,6 +804,10 @@ void MenuManager::ExecuteCommand(content::BrowserContext* context,
    if (params.selection_text.length() > 0)
      properties.Set("selectionText", params.selection_text);
  
@@ -3433,7 +3486,20 @@
    properties.Set("editable", params.is_editable);
  
    // No tab info in a platform app.
-@@ -857,11 +928,18 @@ void MenuManager::DispatchClickEvents(
+@@ -765,8 +837,11 @@ void MenuManager::ExecuteCommand(content::BrowserContext* context,
+   }
+ 
+   // Note: web_contents are null in unit tests :(
++  // Firefox add-ons (dubna): no grant in a menu for the tab that the add-on
++  // named itself (firefox_menu_override.h).
+   ActiveTabPermissionGranter* granter =
+-      extension && web_contents
++      extension && web_contents &&
++              !IsOwnFirefoxMenuOverrideClick(extension, params)
+           ? ActiveTabPermissionGranter::FromWebContents(web_contents)
+           : nullptr;
+   if (!granter) {
+@@ -857,11 +932,18 @@ void MenuManager::DispatchClickEvents(
        args->data.Append(ExtensionTabUtil::CreateTabObject(
                              web_contents, scrub_tab_behavior, extension)
                              .ToValue());
@@ -3453,7 +3519,7 @@
    {
      // Dispatch to menu item's .onclick handler (this is the legacy API, from
      // before chrome.contextMenus.onClicked existed).
-@@ -937,9 +1015,11 @@ void MenuManager::SanitizeRadioListsInMenu(
+@@ -937,9 +1019,11 @@ void MenuManager::SanitizeRadioListsInMenu(
        }
      }
  
@@ -3466,7 +3532,7 @@
        (*i)->SetChecked(true);
  
      i = radio_run_iter;
-@@ -979,7 +1059,9 @@ void MenuManager::WriteToStorage(const Extension* extension,
+@@ -979,7 +1063,9 @@ void MenuManager::WriteToStorage(const Extension* extension,
    // |webview_instance_id| to be an invalid ID. It's possible for |extension| to
    // be null in the case that |webview_instance_id| is valid.
    CHECK(extension, base::NotFatalUntil::M161);
@@ -3477,7 +3543,7 @@
      return;
    }
  
-@@ -1007,6 +1089,11 @@ void MenuManager::WriteToStorageInternal(
+@@ -1007,6 +1093,11 @@ void MenuManager::WriteToStorageInternal(
    for (TestObserver& observer : observers_)
      observer.WillWriteToStorage(extension_key.extension_id);
  
@@ -3489,7 +3555,7 @@
    if (store_) {
      store_->SetExtensionValue(
          extension_key.extension_id, kContextMenusKey,
-@@ -1043,6 +1130,8 @@ void MenuManager::ReadFromStorage(const std::string& extension_id,
+@@ -1043,6 +1134,8 @@ void MenuManager::ReadFromStorage(const std::string& extension_id,
        AddContextItem(extension, std::move(item));
      }
    }
@@ -3498,7 +3564,7 @@
  
    for (TestObserver& observer : observers_)
      observer.DidReadFromStorage(extension_id);
-@@ -1050,6 +1139,12 @@ void MenuManager::ReadFromStorage(const std::string& extension_id,
+@@ -1050,6 +1143,12 @@ void MenuManager::ReadFromStorage(const std::string& extension_id,
  
  void MenuManager::OnExtensionLoaded(content::BrowserContext* browser_context,
                                      const Extension* extension) {
@@ -3511,7 +3577,7 @@
    if (store_ && BackgroundInfo::HasLazyContext(extension)) {
      store_->GetExtensionValue(
          extension->id(), kContextMenusKey,
-@@ -1062,6 +1157,12 @@ void MenuManager::OnExtensionUnloaded(content::BrowserContext* browser_context,
+@@ -1062,6 +1161,12 @@ void MenuManager::OnExtensionUnloaded(content::BrowserContext* browser_context,
                                        const Extension* extension,
                                        UnloadedExtensionReason reason) {
    MenuItem::ExtensionKey extension_key(extension->id());
@@ -4007,7 +4073,7 @@
    // The Platform Runtime header block is global rather than per-profile, so
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-@@ -1190,6 +1190,11 @@ RenderViewContextMenu::RenderViewContextMenu(
+@@ -1190,6 +1190,12 @@ RenderViewContextMenu::RenderViewContextMenu(
    }
    set_content_type(
        ContextMenuContentTypeFactory::Create(&render_frame_host, params));
@@ -4015,11 +4081,12 @@
 +  // Firefox add-ons (dubna): see ContextMenuMatcher.
 +  extension_items_.set_firefox_selection_text(params.firefox_selection_text);
 +  extension_items_.SetFirefoxPageView(source_web_contents_);
++  extension_items_.SetFirefoxOverride(render_frame_host, params_);
 +#endif  // BUILDFLAG(ENABLE_EXTENSIONS)
  
  #if BUILDFLAG(IS_CHROMEOS)
    web_app::AppBrowserController* app_controller =
-@@ -1218,6 +1223,10 @@ void RenderViewContextMenu::MenuClosed(ui::SimpleMenuModel* source) {
+@@ -1218,6 +1224,10 @@ void RenderViewContextMenu::MenuClosed(ui::SimpleMenuModel* source) {
      glic_item_executed_ = false;
      glic_share_image_item_shown_ = false;
      glic_share_image_item_executed_ = false;
@@ -4030,7 +4097,22 @@
    }
    RenderViewContextMenuBase::MenuClosed(source);
  }
-@@ -1588,8 +1597,15 @@ void RenderViewContextMenu::InitMenu() {
+@@ -1357,6 +1367,14 @@ bool RenderViewContextMenu::IsInProgressiveWebApp() const {
+ void RenderViewContextMenu::InitMenu() {
+   RenderViewContextMenuBase::InitMenu();
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  // Firefox add-ons (dubna): menus.overrideContext() may leave only extension
++  // items in the menu (firefox_menu_override.h).
++  if (extension_items_.AppendFirefoxOverrideMenu()) {
++    return;
++  }
++#endif  // BUILDFLAG(ENABLE_EXTENSIONS)
++
+   MaybeAppendGlicSmartSuggestionItem();
+ 
+   const bool use_simplified_menu_for_text_selection =
+@@ -1588,8 +1606,15 @@ void RenderViewContextMenu::InitMenu() {
      CHECK(!content_type_->SupportsGroup(
                ContextMenuContentType::ITEM_GROUP_CURRENT_EXTENSION),
            base::NotFatalUntil::M163);
@@ -4046,7 +4128,7 @@
    }
  
    if (content_type_->SupportsGroup(
-@@ -4053,7 +4069,7 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+@@ -4053,7 +4078,7 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
      RenderFrameHost* render_frame_host = GetRenderFrameHost();
      if (render_frame_host) {
        extension_items_.ExecuteCommand(id, source_web_contents_,
@@ -4055,7 +4137,7 @@
      }
      return;
    }
-@@ -4690,6 +4706,11 @@ void RenderViewContextMenu::OnProtocolHandlerRegistryChanged() {
+@@ -4690,6 +4715,11 @@ void RenderViewContextMenu::OnProtocolHandlerRegistryChanged() {
  }
  
  void RenderViewContextMenu::NotifyMenuShown() {
@@ -4737,6 +4819,22 @@
  }
  
  RenderViewContextMenuViews::~RenderViewContextMenuViews() = default;
+@@ -415,7 +423,14 @@ void RenderViewContextMenuViews::Show() {
+   }
+ 
+   // Don't show empty menus.
+-  if (menu_model().GetItemCount() == 0) {
++  // Firefox add-ons (dubna): but show one that menus.overrideContext() left
++  // empty, as Firefox does: the add-on may add its items in menus.onShown.
++#if BUILDFLAG(ENABLE_EXTENSIONS)
++  const bool firefox_override = extension_items_.FirefoxOverrideFillsMenu();
++#else
++  const bool firefox_override = false;
++#endif  // BUILDFLAG(ENABLE_EXTENSIONS)
++  if (menu_model().GetItemCount() == 0 && !firefox_override) {
+     return;
+   }
+ 
 --- a/chrome/browser/ui/views/tabs/tab/tab_context_menu_controller.cc
 +++ b/chrome/browser/ui/views/tabs/tab/tab_context_menu_controller.cc
 @@ -108,7 +108,7 @@ void TabContextMenuController::ExecuteCommand(int command_id, int event_flags) {
@@ -4916,7 +5014,7 @@
    "contentSettings": {
      "dependencies": ["permission:contentSettings"],
      "contexts": [
-@@ -279,9 +323,17 @@
+@@ -279,9 +323,25 @@
    "contentSettings.clipboard": {
      "feature_flag": "ApiContentSettingsClipboard"
    },
@@ -4932,10 +5030,18 @@
 +    "contexts": ["privileged_extension"],
 +    // Firefox add-ons (dubna): Firefox's name for it.
 +    "alias": "menus"
++  },
++  // Firefox add-ons (dubna): Firefox's menus.overrideContext().
++  "contextMenus.overrideContext": {
++    "requires_delegated_availability_check": true,
++    "dependencies": [
++      "permission:contextMenus",
++      "permission:menus.overrideContext"
++    ]
    },
    "crashReportPrivate": [{
      "dependencies": ["permission:crashReportPrivate"],
-@@ -516,6 +568,13 @@
+@@ -516,6 +576,13 @@
      "channel": "stable",
      "contexts": []
    },
@@ -4949,7 +5055,7 @@
    "fontSettings": {
      "dependencies": ["permission:fontSettings"],
      "contexts": ["privileged_extension"]
-@@ -625,18 +684,37 @@
+@@ -625,18 +692,46 @@
      "dependencies": ["permission:mdns"],
      "contexts": ["privileged_extension"]
    },
@@ -4959,6 +5065,15 @@
 +    "dependencies": ["permission:contextMenus"],
 +    "contexts": ["privileged_extension"],
 +    "source": "contextMenus"
++  },
++  // Firefox add-ons (dubna): for the alias, which contextMenus.overrideContext
++  // is available through where it isn't itself.
++  "menus.overrideContext": {
++    "requires_delegated_availability_check": true,
++    "dependencies": [
++      "permission:contextMenus",
++      "permission:menus.overrideContext"
++    ]
 +  },
    "notifications": {
      "dependencies": ["permission:notifications"],
@@ -4990,7 +5105,7 @@
    "pageCapture": {
      "dependencies": ["permission:pageCapture"],
      "contexts": ["privileged_extension"]
-@@ -713,10 +791,51 @@
+@@ -713,10 +808,51 @@
      "dependencies": ["permission:search"],
      "contexts": ["privileged_extension"]
    },
@@ -5042,7 +5157,7 @@
    "settingsPrivate": [{
      "dependencies": ["permission:settingsPrivate"],
      "contexts": ["privileged_extension"]
-@@ -793,6 +912,12 @@
+@@ -793,6 +929,12 @@
    "tabs.removeCSS": {
      "max_manifest_version": 2
    },
@@ -5057,7 +5172,7 @@
    },
 --- a/chrome/common/extensions/api/_permission_features.json
 +++ b/chrome/common/extensions/api/_permission_features.json
-@@ -85,6 +85,33 @@
+@@ -85,6 +85,39 @@
      "channel": "stable",
      "extension_types": ["extension", "legacy_packaged_app"]
    },
@@ -5069,6 +5184,12 @@
 +  // Firefox add-ons (dubna): Firefox's theme permission, which theme.update()
 +  // needs. Without a warning, as in Firefox.
 +  "theme": {
++    "channel": "stable",
++    "extension_types": ["extension"]
++  },
++  // Firefox add-ons (dubna): Firefox's permission for
++  // menus.overrideContext(). Without a warning, as in Firefox.
++  "menus.overrideContext": {
 +    "channel": "stable",
 +    "extension_types": ["extension"]
 +  },
@@ -5091,7 +5212,7 @@
    "chromePrivate": {
      "channel": "stable",
      "extension_types": ["extension", "legacy_packaged_app"],
-@@ -451,6 +478,12 @@
+@@ -451,6 +484,12 @@
      "channel": "stable",
      "extension_types": ["extension"]
    },
@@ -5104,7 +5225,7 @@
    "fontSettings": {
      "channel": "stable",
      "extension_types": ["extension", "legacy_packaged_app"]
-@@ -751,10 +784,10 @@
+@@ -751,10 +790,10 @@
        "08455FA7CB8734168378F731B00B354CEEE0088F"   // Chrome Reporting Ext. Beta
      ]
    },
@@ -5756,7 +5877,7 @@
                }
              }
            }
-@@ -357,6 +481,21 @@
+@@ -357,6 +481,59 @@
            "parameters": [],
            "description": "Resolves when removal is complete."
          }
@@ -5775,10 +5896,48 @@
 +          "optional": true,
 +          "parameters": []
 +        }
++      },
++      // Firefox add-ons (dubna): Firefox's overrideContext(), which a page
++      // calls in its contextmenu event for the menu that opens then. It is
++      // the renderer's alone (firefox_menu_override_context.h).
++      {
++        "name": "overrideContext",
++        "firefox_only": true,
++        "type": "function",
++        "nocompile": true,
++        "nodoc": true,
++        "description": "Shows the extension's items instead of the page's menu.",
++        "parameters": [
++          {
++            "name": "contextOptions",
++            "type": "object",
++            "properties": {
++              "showDefaults": {
++                "type": "boolean",
++                "optional": true
++              },
++              "context": {
++                "type": "string",
++                "enum": ["bookmark", "tab"],
++                "optional": true
++              },
++              "bookmarkId": {
++                "type": "string",
++                "minLength": 1,
++                "optional": true
++              },
++              "tabId": {
++                "type": "integer",
++                "minimum": 0,
++                "optional": true
++              }
++            }
++          }
++        ]
        }
      ],
      "events": [
-@@ -377,6 +516,36 @@
+@@ -377,6 +554,36 @@
              "optional": true
            }
          ]
@@ -6652,7 +6811,7 @@
    if (!LoadImages(*extension, *theme_dict, error, &image_warnings,
 --- a/chrome/common/extensions/permissions/chrome_api_permissions.cc
 +++ b/chrome/common/extensions/permissions/chrome_api_permissions.cc
-@@ -110,6 +110,14 @@ constexpr APIPermissionInfo::InitInfo permissions_to_register[] = {
+@@ -110,6 +110,15 @@ constexpr APIPermissionInfo::InitInfo permissions_to_register[] = {
      {APIPermissionID::kPlatformKeys, "platformKeys",
       APIPermissionInfo::kFlagDoesNotRequireManagedSessionFullLoginWarning},
      {APIPermissionID::kPrivacy, "privacy"},
@@ -6664,10 +6823,11 @@
 +    {APIPermissionID::kWebRequestFilterResponse, "webRequestFilterResponse"},
 +    {APIPermissionID::kWebRequestFilterResponseServiceWorkerScript,
 +     "webRequestFilterResponse.serviceWorkerScript"},
++    {APIPermissionID::kMenusOverrideContext, "menus.overrideContext"},
      {APIPermissionID::kProcesses, "processes",
       APIPermissionInfo::kFlagRequiresManagementUIWarning},
      {APIPermissionID::kReadingList, "readingList"},
-@@ -223,7 +231,9 @@ base::span<const APIPermissionInfo::InitInfo> GetPermissionInfos() {
+@@ -223,7 +232,9 @@ base::span<const APIPermissionInfo::InitInfo> GetPermissionInfos() {
  base::span<const Alias> GetPermissionAliases() {
    // In alias constructor, first value is the alias name; second value is the
    // real name. See also alias.h.
@@ -10399,7 +10559,7 @@
                         var_end_delimiter.size(),
 --- a/extensions/common/mojom/api_permission_id.mojom
 +++ b/extensions/common/mojom/api_permission_id.mojom
-@@ -300,6 +300,19 @@ enum APIPermissionID {
+@@ -300,6 +300,21 @@ enum APIPermissionID {
    kPublicSuffix = 273,
    kEnterpriseWebrtc = 274,
    kMimeTypesHandlerPdf = 275,
@@ -10416,6 +10576,8 @@
 +  // and of a service worker's scripts.
 +  kWebRequestFilterResponse = 996,
 +  kWebRequestFilterResponseServiceWorkerScript = 995,
++  // Firefox add-ons (dubna): Firefox's menus.overrideContext, as theme.
++  kMenusOverrideContext = 994,
  
    // Add new entries at the end of the enum and be sure to update the
    // "ExtensionPermission3" enum in
@@ -10512,7 +10674,7 @@
                                               ContentScriptType::kCss, error)) {
 --- a/extensions/renderer/BUILD.gn
 +++ b/extensions/renderer/BUILD.gn
-@@ -17,6 +17,10 @@ source_set("renderer") {
+@@ -17,6 +17,14 @@ source_set("renderer") {
      "activity_log_converter_strategy.h",
      "api/context_menus_custom_bindings.cc",
      "api/context_menus_custom_bindings.h",
@@ -10520,10 +10682,14 @@
 +    # Firefox add-ons (dubna): an item's onclick runs in one page.
 +    "api/firefox_menu_items_onclick.cc",
 +    "api/firefox_menu_items_onclick.h",
++
++    # Firefox add-ons (dubna): menus.overrideContext().
++    "api/firefox_menu_override_context.cc",
++    "api/firefox_menu_override_context.h",
      "api/core_extensions_renderer_api_provider.cc",
      "api/core_extensions_renderer_api_provider.h",
      "api/declarative_content_hooks_delegate.cc",
-@@ -27,8 +31,41 @@ source_set("renderer") {
+@@ -27,8 +35,41 @@ source_set("renderer") {
      "api/feedback_private_hooks_delegate.h",
      "api/file_system_natives.cc",
      "api/file_system_natives.h",
@@ -10565,7 +10731,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +136,19 @@ source_set("renderer") {
+@@ -99,6 +140,19 @@ source_set("renderer") {
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -10585,7 +10751,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +294,55 @@ source_set("renderer") {
+@@ -244,6 +298,55 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -10641,7 +10807,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +388,30 @@ source_set("renderer") {
+@@ -289,6 +392,30 @@ source_set("renderer") {
      ]
    }
  
@@ -10674,15 +10840,16 @@
        "//components/pdf/common:util",
 --- a/extensions/renderer/api/context_menus_custom_bindings.cc
 +++ b/extensions/renderer/api/context_menus_custom_bindings.cc
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,8 @@
  
  #include "base/functional/bind.h"
  #include "base/functional/callback.h"
 +#include "extensions/renderer/api/firefox_menu_items_onclick.h"
++#include "extensions/renderer/api/firefox_menu_override_context.h"
  #include "v8/include/v8.h"
  
  namespace {
-@@ -32,6 +33,14 @@ ContextMenusCustomBindings::ContextMenusCustomBindings(ScriptContext* context)
+@@ -32,6 +34,17 @@ ContextMenusCustomBindings::ContextMenusCustomBindings(ScriptContext* context)
  void ContextMenusCustomBindings::AddRoutes() {
    RouteHandlerFunction("GetNextContextMenuId",
                         base::BindRepeating(&GetNextContextMenuId));
@@ -10694,6 +10861,9 @@
 +                       base::BindRepeating(&IsFirefoxOnclickPage));
 +  RouteHandlerFunction("ClearFirefoxOnclickPages",
 +                       base::BindRepeating(&ClearFirefoxOnclickPages));
++  // Firefox add-ons (dubna): menus.overrideContext().
++  RouteHandlerFunction("OverrideFirefoxMenuContext",
++                       base::BindRepeating(&OverrideFirefoxMenuContext));
  }
  
  }  // namespace extensions
@@ -11586,7 +11756,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
-@@ -248,6 +254,10 @@
+@@ -248,6 +254,10 @@ const base::DictValue& GetAPISchema(const std::string& api_name) {
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
@@ -11597,7 +11767,7 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +270,9 @@
+@@ -260,6 +270,9 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
@@ -11607,7 +11777,7 @@
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +563,12 @@
+@@ -550,7 +563,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -11621,7 +11791,7 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +616,11 @@
+@@ -598,6 +616,11 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
@@ -11633,7 +11803,7 @@
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -800,6 +823,17 @@
+@@ -800,6 +823,17 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      }
    }
  
@@ -11641,7 +11811,7 @@
 +  if (BindingsSystemPerContextData* data =
 +          GetBindingsDataFromContext(v8_context);
 +      data && !data->api_object.IsEmpty()) {
-+    AddNewFirefoxMembers(*context, data->api_object.Get(isolate),
++    UpdateFirefoxMembers(*context, data->api_object.Get(isolate),
 +                         [&](const std::string& api_name) {
 +                           return api_system_.CreateAPIInstance(
 +                               api_name, v8_context, /*hooks_out=*/nullptr);
@@ -11651,7 +11821,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -1031,11 +1065,23 @@
+@@ -1031,11 +1065,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -11717,6 +11887,18 @@
    ]
  
    if (is_chromeos) {
+--- a/extensions/renderer/resources/context_menus_custom_bindings.js
++++ b/extensions/renderer/resources/context_menus_custom_bindings.js
+@@ -19,4 +19,9 @@ apiBridge.registerCustomHook(function(bindingsAPI) {
+ 
+   apiFunctions.setHandleRequest('removeAll',
+                                 handlers.requestHandlers.removeAll);
++
++  // Firefox add-ons (dubna): firefox_menu_override_context.h.
++  apiFunctions.setHandleRequest(
++      'overrideContext',
++      requireNative('context_menus').OverrideFirefoxMenuContext);
+ });
 --- a/extensions/renderer/resources/context_menus_handlers.js
 +++ b/extensions/renderer/resources/context_menus_handlers.js
 @@ -53,6 +53,21 @@ function createContextMenusHandlers(webViewNamespace) {
@@ -12795,16 +12977,18 @@
        ]
 --- a/third_party/blink/common/context_menu_data/context_menu_mojom_traits.cc
 +++ b/third_party/blink/common/context_menu_data/context_menu_mojom_traits.cc
-@@ -17,6 +17,8 @@ bool StructTraits<blink::mojom::UntrustworthyContextMenuParamsDataView,
+@@ -17,6 +17,10 @@ bool StructTraits<blink::mojom::UntrustworthyContextMenuParamsDataView,
      Read(blink::mojom::UntrustworthyContextMenuParamsDataView data,
           blink::UntrustworthyContextMenuParams* out) {
    if (!data.ReadMediaType(&out->media_type) ||
 +      !data.ReadInvalidLinkUrl(&out->invalid_link_url) ||
 +      !data.ReadFirefoxSelectionText(&out->firefox_selection_text) ||
++      !data.ReadFirefoxMenuOverride(&out->firefox_menu_override) ||
++      !data.ReadFirefoxMenuOverrideId(&out->firefox_menu_override_id) ||
        !data.ReadLinkUrl(&out->link_url) ||
        !data.ReadLinkText(&out->link_text) ||
        !data.ReadUnfilteredLinkUrl(&out->unfiltered_link_url) ||
-@@ -44,6 +46,8 @@ bool StructTraits<blink::mojom::UntrustworthyContextMenuParamsDataView,
+@@ -44,6 +48,8 @@ bool StructTraits<blink::mojom::UntrustworthyContextMenuParamsDataView,
  
    out->x = data.x();
    out->y = data.y();
@@ -12815,7 +12999,7 @@
    out->media_flags = data.media_flags();
 --- a/third_party/blink/common/context_menu_data/context_menu_params_builder.cc
 +++ b/third_party/blink/common/context_menu_data/context_menu_params_builder.cc
-@@ -54,12 +54,16 @@ UntrustworthyContextMenuParams ContextMenuParamsBuilder::Build(
+@@ -54,12 +54,18 @@ UntrustworthyContextMenuParams ContextMenuParamsBuilder::Build(
    params.y = data.mouse_position.y();
    params.link_url = data.link_url;
    params.unfiltered_link_url = data.link_url;
@@ -12829,18 +13013,22 @@
 +  params.firefox_selection_text =
 +      base::UTF8ToUTF16(data.firefox_selection_text);
 +  params.firefox_target_element_id = data.firefox_target_element_id;
++  params.firefox_menu_override = data.firefox_menu_override;
++  params.firefox_menu_override_id = data.firefox_menu_override_id;
    params.selection_start_offset = data.selection_start_offset;
    params.title_text = base::UTF8ToUTF16(data.title_text);
    params.alt_text = base::UTF8ToUTF16(data.alt_text);
 --- a/third_party/blink/common/context_menu_data/untrustworthy_context_menu_params.cc
 +++ b/third_party/blink/common/context_menu_data/untrustworthy_context_menu_params.cc
-@@ -46,6 +46,9 @@ UntrustworthyContextMenuParams& UntrustworthyContextMenuParams::operator=(
+@@ -46,6 +46,11 @@ UntrustworthyContextMenuParams& UntrustworthyContextMenuParams::operator=(
  void UntrustworthyContextMenuParams::Assign(
      const UntrustworthyContextMenuParams& other) {
    media_type = other.media_type;
 +  invalid_link_url = other.invalid_link_url;
 +  firefox_selection_text = other.firefox_selection_text;
 +  firefox_target_element_id = other.firefox_target_element_id;
++  firefox_menu_override = other.firefox_menu_override;
++  firefox_menu_override_id = other.firefox_menu_override_id;
    x = other.x;
    y = other.y;
    link_url = other.link_url;
@@ -12861,7 +13049,7 @@
  
 --- a/third_party/blink/public/common/context_menu_data/context_menu_data.h
 +++ b/third_party/blink/public/common/context_menu_data/context_menu_data.h
-@@ -110,9 +110,22 @@ struct ContextMenuData {
+@@ -110,9 +110,28 @@ struct ContextMenuData {
    // The text of the link that is in the context.
    std::string link_text;
  
@@ -12881,6 +13069,12 @@
 +  // (UntrustworthyContextMenuParams::firefox_target_element_id).
 +  int firefox_target_element_id = 0;
 +
++  // Firefox add-ons (dubna): menus.overrideContext()
++  // (UntrustworthyContextMenuParams::firefox_menu_override).
++  blink::mojom::FirefoxMenuOverrideKind firefox_menu_override =
++      blink::mojom::FirefoxMenuOverrideKind::kNone;
++  std::string firefox_menu_override_id;
++
    // Title attribute of the selection in context.
    std::string title_text;
  
@@ -12898,7 +13092,7 @@
    static const GURL& src_url(const blink::UntrustworthyContextMenuParams& r) {
      return r.src_url;
    }
-@@ -81,6 +86,16 @@ struct BLINK_COMMON_EXPORT
+@@ -81,6 +86,26 @@ struct BLINK_COMMON_EXPORT
      return r.selection_text;
    }
  
@@ -12910,6 +13104,16 @@
 +  static int32_t firefox_target_element_id(
 +      const blink::UntrustworthyContextMenuParams& r) {
 +    return r.firefox_target_element_id;
++  }
++
++  static blink::mojom::FirefoxMenuOverrideKind firefox_menu_override(
++      const blink::UntrustworthyContextMenuParams& r) {
++    return r.firefox_menu_override;
++  }
++
++  static const std::string& firefox_menu_override_id(
++      const blink::UntrustworthyContextMenuParams& r) {
++    return r.firefox_menu_override_id;
 +  }
 +
    static const std::u16string& title_text(
@@ -12929,7 +13133,7 @@
    // This is the source URL for the element that the context menu was
    // invoked on. Example of elements with source URLs are img, audio, and
    // video.
-@@ -87,6 +92,16 @@ struct BLINK_COMMON_EXPORT UntrustworthyContextMenuParams {
+@@ -87,6 +92,23 @@ struct BLINK_COMMON_EXPORT UntrustworthyContextMenuParams {
    // This is the text of the selection that the context menu was invoked on.
    std::u16string selection_text;
  
@@ -12943,12 +13147,45 @@
 +  // and Firefox's menus give add-ons as targetElementId. 0 for none.
 +  int firefox_target_element_id = 0;
 +
++  // Firefox add-ons (dubna): what a Firefox add-on's page made of its menu
++  // with menus.overrideContext() (web_firefox_menu_override.h), and the ID of
++  // the tab or bookmark it names.
++  // Zero is kNone.
++  blink::mojom::FirefoxMenuOverrideKind firefox_menu_override = {};
++  std::string firefox_menu_override_id;
++
    // This is the title text of the selection that the context menu was
    // invoked on.
    std::u16string title_text;
 --- a/third_party/blink/public/mojom/context_menu/context_menu.mojom
 +++ b/third_party/blink/public/mojom/context_menu/context_menu.mojom
-@@ -100,6 +100,10 @@ struct UntrustworthyContextMenuParams {
+@@ -39,6 +39,25 @@ enum ContextMenuDataMediaType {
+   kPlugin,
+ };
+ 
++// Firefox add-ons (dubna): what the menu shows after menus.overrideContext()
++// (chrome/browser/extensions/firefox_menu_override.h).
++enum FirefoxMenuOverrideKind {
++  // The usual menu: there was no call.
++  kNone,
++
++  // The add-on's items for the page, alone.
++  kItems,
++
++  // The add-on's items for the page, then the usual menu.
++  kItemsAndDefaults,
++
++  // The items for a tab, the add-on's first.
++  kTab,
++
++  // The items for a bookmark, the add-on's first.
++  kBookmark,
++};
++
+ enum CustomContextMenuItemType {
+   kOption,
+   kCheckableOption,
+@@ -100,6 +119,10 @@ struct UntrustworthyContextMenuParams {
    // this field in the frontend process.
    url.mojom.Url unfiltered_link_url;
  
@@ -12959,7 +13196,7 @@
    // This is the source URL for the element that the context menu was
    // invoked on. Example of elements with source URLs are img, audio, and
    // video.
-@@ -130,6 +134,14 @@ struct UntrustworthyContextMenuParams {
+@@ -130,6 +153,19 @@ struct UntrustworthyContextMenuParams {
    // This is the text of the selection that the context menu was invoked on.
    mojo_base.mojom.BigString16 selection_text;
  
@@ -12970,6 +13207,11 @@
 +  // Firefox add-ons (dubna): the ID of the element that the menu opens on,
 +  // for menus.getTargetElement. 0 for none.
 +  int32 firefox_target_element_id;
++
++  // Firefox add-ons (dubna): menus.overrideContext() of the menu, and the ID
++  // of its tab or bookmark.
++  FirefoxMenuOverrideKind firefox_menu_override;
++  string firefox_menu_override_id;
 +
    // This is the title text of the selection that the context menu was
    // invoked on.
@@ -13173,10 +13415,12 @@
    // document, the frame or anything from which we could retrieve the device
 --- a/third_party/blink/renderer/core/page/build.gni
 +++ b/third_party/blink/renderer/core/page/build.gni
-@@ -24,6 +24,10 @@ blink_core_sources_page = [
+@@ -24,6 +24,12 @@ blink_core_sources_page = [
    "drag_image.cc",
    "drag_image.h",
    "drag_state.h",
++  "firefox_menu_override.cc",
++  "firefox_menu_override.h",
 +  "firefox_menu_target.cc",
 +  "firefox_menu_target.h",
 +  "firefox_selected_text.cc",
@@ -13186,16 +13430,17 @@
    "focus_changed_observer.h",
 --- a/third_party/blink/renderer/core/page/context_menu_controller.cc
 +++ b/third_party/blink/renderer/core/page/context_menu_controller.cc
-@@ -93,6 +93,8 @@
+@@ -93,6 +93,9 @@
  #include "third_party/blink/renderer/core/loader/document_loader.h"
  #include "third_party/blink/renderer/core/mathml/mathml_anchor_element.h"
  #include "third_party/blink/renderer/core/page/context_menu_provider.h"
++#include "third_party/blink/renderer/core/page/firefox_menu_override.h"
 +#include "third_party/blink/renderer/core/page/firefox_menu_target.h"
 +#include "third_party/blink/renderer/core/page/firefox_selected_text.h"
  #include "third_party/blink/renderer/core/page/focus_controller.h"
  #include "third_party/blink/renderer/core/page/page.h"
  #include "third_party/blink/renderer/core/paint/paint_layer.h"
-@@ -810,6 +812,10 @@ bool ContextMenuController::ShowContextMenu(
+@@ -810,6 +813,12 @@ bool ContextMenuController::ShowContextMenu(
        annotation_container->OpenedContextMenuOverSelection();
      }
    }
@@ -13203,10 +13448,12 @@
 +  data.firefox_selection_text = FirefoxSelectedText(*selected_frame).Utf8();
 +  // Firefox add-ons (dubna): see ContextMenuData::firefox_target_element_id.
 +  data.firefox_target_element_id = SetFirefoxMenuTarget(result.InnerNode());
++  // Firefox add-ons (dubna): see ContextMenuData::firefox_menu_override.
++  TakeFirefoxMenuOverride(*selected_frame, data);
  
    // If there is a text fragment at the same location as the click indicate that
    // the context menu is being opened from an existing highlight.
-@@ -887,6 +893,11 @@ bool ContextMenuController::ShowContextMenu(
+@@ -887,6 +896,11 @@ bool ContextMenuController::ShowContextMenu(
    if (auto* anchor = DynamicTo<HTMLAnchorElement>(result.URLElement())) {
      PopulateAnchorContextMenuData(anchor, html_names::kDownloadAttr,
                                    selected_frame, data);
