@@ -4787,7 +4787,18 @@
    send_tab_to_self::SendTabToSelfActivationTracker::RestoreFromExtraData(
 --- a/chrome/browser/ui/extensions/BUILD.gn
 +++ b/chrome/browser/ui/extensions/BUILD.gn
-@@ -255,11 +255,15 @@ source_set("impl") {
+@@ -183,6 +183,10 @@ source_set("impl") {
+     "settings_overridden_dialog_controller.cc",
+     "settings_overridden_params_providers.cc",
+     "upload_extension_to_account_dialog.cc",
++
++    # Firefox add-ons (dubna): theme_icons.
++    "firefox_theme_icon_image.cc",
++    "firefox_theme_icon_image.h",
+   ]
+   deps = [
+     ":extension_post_install_dialog",
+@@ -255,11 +259,15 @@ source_set("impl") {
      sources += [
        "extension_dialog_utils_android.cc",
        "extension_install_ui_android.cc",
@@ -4805,7 +4816,15 @@
    }
 --- a/chrome/browser/ui/extensions/extension_action_view_model.cc
 +++ b/chrome/browser/ui/extensions/extension_action_view_model.cc
-@@ -41,6 +41,7 @@
+@@ -34,6 +34,7 @@
+ #include "chrome/browser/ui/extensions/icon_with_badge_image_source.h"
+ #include "chrome/browser/ui/toolbar/toolbar_actions_model.h"
+ #include "chrome/browser/ui/ui_features.h"
++#include "chrome/browser/ui/extensions/firefox_theme_icon_image.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/sessions/content/session_tab_helper.h"
+ #include "content/public/browser/web_contents.h"
+@@ -41,6 +42,7 @@
  #include "extensions/browser/extension_action_manager.h"
  #include "extensions/browser/extension_prefs.h"
  #include "extensions/browser/extension_registry.h"
@@ -4813,7 +4832,26 @@
  #include "extensions/browser/permissions/site_permissions_helper.h"
  #include "extensions/browser/pref_names.h"
  #include "extensions/buildflags/buildflags.h"
-@@ -807,9 +808,11 @@ ExtensionActionViewModel::GetIconImageSource(content::WebContents* web_contents,
+@@ -290,6 +292,18 @@ ui::ImageModel ExtensionActionViewModel::GetIcon(
+     return ui::ImageModel();
+   }
+ 
++  // Firefox add-ons (dubna): theme_icons.
++  const gfx::Image firefox_light_icon = icon_factory_.GetFirefoxLightIcon(
++      sessions::SessionTabHelper::IdForTab(web_contents).id());
++  if (!firefox_light_icon.IsEmpty()) {
++    std::unique_ptr<IconWithBadgeImageSource> light =
++        GetIconImageSource(web_contents, size);
++    light->SetIcon(firefox_light_icon);
++    return FirefoxThemeIconImage(
++        gfx::ImageSkia(GetIconImageSource(web_contents, size), size),
++        gfx::ImageSkia(std::move(light), size), web_contents);
++  }
++
+   return ui::ImageModel::FromImageSkia(
+       gfx::ImageSkia(GetIconImageSource(web_contents, size), size));
+ }
+@@ -807,9 +821,11 @@ ExtensionActionViewModel::GetIconImageSource(content::WebContents* web_contents,
    std::unique_ptr<IconWithBadgeImageSource::Badge> badge;
    std::string badge_text = extension_action_->GetDisplayBadgeText(tab_id);
    if (!badge_text.empty()) {
@@ -5118,15 +5156,26 @@
      return favicon::GetDefaultFaviconModel();
 --- a/chrome/browser/ui/views/extensions/extensions_menu_button.cc
 +++ b/chrome/browser/ui/views/extensions/extensions_menu_button.cc
-@@ -7,6 +7,7 @@
+@@ -7,7 +7,9 @@
  #include "base/functional/bind.h"
  #include "base/metrics/user_metrics.h"
  #include "base/metrics/user_metrics_action.h"
 +#include "chrome/browser/extensions/firefox_action_click.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/extensions/firefox_theme_icon_image.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "chrome/browser/ui/toolbar/toolbar_action_view_model.h"
-@@ -61,12 +62,19 @@ content::WebContents* ExtensionsMenuButton::GetCurrentWebContents() const {
+ #include "chrome/browser/ui/views/bubble_menu_item_factory.h"
+@@ -40,6 +42,8 @@ void ExtensionsMenuButton::UpdateState() {
+   ChromeLayoutProvider* const provider = ChromeLayoutProvider::Get();
+   const int icon_size =
+       provider->GetDistanceMetric(DISTANCE_EXTENSIONS_MENU_EXTENSION_ICON_SIZE);
++  // Firefox add-ons (dubna): theme_icons, for the menu's colours.
++  ScopedFirefoxMenuThemeIcons firefox_menu_icons;
+   SetImageModel(Button::STATE_NORMAL,
+                 model_->GetIcon(GetCurrentWebContents(),
+                                 gfx::Size(icon_size, icon_size)));
+@@ -61,12 +65,19 @@ content::WebContents* ExtensionsMenuButton::GetCurrentWebContents() const {
    return browser_->GetTabStripModel()->GetActiveWebContents();
  }
  
@@ -7386,23 +7435,30 @@
              "optional": true
 --- a/chrome/common/extensions/chrome_extensions_client.cc
 +++ b/chrome/common/extensions/chrome_extensions_client.cc
-@@ -29,6 +29,9 @@
+@@ -29,6 +29,10 @@
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_api.h"
  #include "extensions/common/extension_urls.h"
 +#include "extensions/common/firefox_page_action.h"
 +#include "extensions/common/firefox_sidebar_icons.h"
 +#include "extensions/common/firefox_svg_icons.h"
++#include "extensions/common/firefox_theme_icons.h"
  #include "extensions/common/icons/extension_icon_set.h"
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
-@@ -228,6 +231,14 @@ std::set<base::FilePath> ChromeExtensionsClient::GetBrowserImagePaths(
+@@ -228,6 +232,20 @@ std::set<base::FilePath> ChromeExtensionsClient::GetBrowserImagePaths(
    if (action && !action->default_icon.empty()) {
      action->default_icon.GetPaths(&image_paths);
    }
 +  // Firefox add-ons (dubna): the page action next to the extension's action.
 +  if (const ActionInfo* page_action = GetFirefoxPageActionInfo(*extension)) {
 +    page_action->default_icon.GetPaths(&image_paths);
++  }
++  // Firefox add-ons (dubna): theme_icons.
++  if (action) {
++    const FirefoxThemeIcons icons = GetFirefoxThemeIcons(*extension, *action);
++    icons.dark.GetPaths(&image_paths);
++    icons.light.GetPaths(&image_paths);
 +  }
 +  // Firefox add-ons (dubna): the sidebar's icon.
 +  GetFirefoxSidebarIcons(*extension).GetPaths(&image_paths);
@@ -9363,7 +9419,7 @@
      } else if (const T* default_value = base::FindOrNull(map, kDefaultTabId)) {
        return *default_value;
      } else {
-@@ -316,6 +325,10 @@ class ExtensionAction {
+@@ -316,6 +325,14 @@ class ExtensionAction {
    // GetDefaultIconImage().)
    mutable gfx::Image placeholder_icon_image_;
  
@@ -9371,20 +9427,26 @@
 +  // hide_matches match the tab's page (FirefoxActionValues::SetShowMatches()).
 +  std::map<TabID, bool> firefox_show_matches_;
 +
++  // Firefox add-ons (dubna): theme_icons' icon for light text, next to the
++  // default icon for dark text (FirefoxActionValues::SetThemeIcons()).
++  std::unique_ptr<IconImage> firefox_light_icon_image_;
++
    // The id for the ExtensionAction, for example: "RssPageAction". This is
    // needed for compat with an older version of the page actions API.
    std::string id_;
 --- a/extensions/browser/extension_action_icon_factory.cc
 +++ b/extensions/browser/extension_action_icon_factory.cc
-@@ -6,6 +6,7 @@
+@@ -5,7 +5,9 @@
+ #include "extensions/browser/extension_action_icon_factory.h"
  
  #include "extensions/browser/extension_action.h"
++#include "extensions/browser/firefox_action_values.h"
  #include "extensions/common/extension.h"
 +#include "extensions/common/firefox_add_on.h"
  #include "extensions/common/image_util.h"
  #include "extensions/common/manifest.h"
  #include "ui/gfx/image/image.h"
-@@ -30,7 +31,8 @@ ExtensionActionIconFactory::ExtensionActionIconFactory(
+@@ -30,16 +32,26 @@ ExtensionActionIconFactory::ExtensionActionIconFactory(
      : action_(action),
        observer_(observer),
        should_check_icons_(extension->location() !=
@@ -9394,7 +9456,13 @@
    if (action->default_icon_image()) {
      icon_image_observation_.Observe(action->default_icon_image());
    }
-@@ -40,6 +42,11 @@ ExtensionActionIconFactory::~ExtensionActionIconFactory() {}
++  // Firefox add-ons (dubna): theme_icons.
++  if (IconImage* light = FirefoxActionValues::LightIconImage(*action)) {
++    firefox_light_icon_observation_.Observe(light);
++  }
+ }
+ 
+ ExtensionActionIconFactory::~ExtensionActionIconFactory() {}
  
  // IconImage::Observer overrides.
  void ExtensionActionIconFactory::OnExtensionIconImageChanged(IconImage* image) {
@@ -9406,9 +9474,30 @@
    if (observer_) {
      observer_->OnIconUpdated();
    }
+@@ -47,6 +59,11 @@ void ExtensionActionIconFactory::OnExtensionIconImageChanged(IconImage* image) {
+ 
+ void ExtensionActionIconFactory::OnExtensionIconImageDestroyed(
+     IconImage* image) {
++  // Firefox add-ons (dubna): theme_icons.
++  if (firefox_light_icon_observation_.IsObservingSource(image)) {
++    firefox_light_icon_observation_.Reset();
++    return;
++  }
+   icon_image_observation_.Reset();
+ }
+ 
 --- a/extensions/browser/extension_action_icon_factory.h
 +++ b/extensions/browser/extension_action_icon_factory.h
-@@ -59,6 +59,7 @@ class ExtensionActionIconFactory : public IconImage::Observer {
+@@ -55,15 +55,24 @@ class ExtensionActionIconFactory : public IconImage::Observer {
+   // applied on the icon.
+   gfx::Image GetIcon(int tab_id);
+ 
++  // Firefox add-ons (dubna): the icon to show in GetIcon()'s place next to
++  // light text, where that is the default icon and the add-on has theme_icons.
++  // Empty otherwise.
++  gfx::Image GetFirefoxLightIcon(int tab_id);
++
+  private:
    raw_ptr<const ExtensionAction, DanglingUntriaged> action_;
    raw_ptr<Observer, DanglingUntriaged> observer_;
    const bool should_check_icons_;
@@ -9416,9 +9505,25 @@
    gfx::Image cached_default_icon_image_;
  
    base::ScopedObservation<IconImage,
+                           IconImage::Observer>
+       icon_image_observation_{this};
++  // Firefox add-ons (dubna): theme_icons' icon for light text.
++  base::ScopedObservation<IconImage, IconImage::Observer>
++      firefox_light_icon_observation_{this};
+ };
+ 
+ }  // namespace extensions
 --- a/extensions/browser/extension_action_manager.cc
 +++ b/extensions/browser/extension_action_manager.cc
-@@ -83,6 +83,7 @@ void ExtensionActionManager::OnExtensionUnloaded(
+@@ -12,6 +12,7 @@
+ #include "extensions/browser/extension_icon_image.h"
+ #include "extensions/browser/extension_system.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_action_values.h"
+ #include "extensions/common/constants.h"
+ #include "ui/gfx/image/image_skia.h"
+ 
+@@ -83,6 +84,7 @@ void ExtensionActionManager::OnExtensionUnloaded(
      const Extension* extension,
      UnloadedExtensionReason reason) {
    actions_.erase(extension->id());
@@ -9426,6 +9531,16 @@
  }
  
  ExtensionAction* ExtensionActionManager::GetExtensionAction(
+@@ -109,6 +111,9 @@ ExtensionAction* ExtensionActionManager::GetExtensionAction(
+ 
+   auto action = std::make_unique<ExtensionAction>(extension, *action_info);
+ 
++  // Firefox add-ons (dubna): theme_icons.
++  FirefoxActionValues::SetThemeIcons(*action, browser_context_, extension,
++                                     *action_info);
+   if (action->default_icon()) {
+     action->SetDefaultIconImage(std::make_unique<IconImage>(
+         browser_context_, &extension, *action->default_icon(),
 --- a/extensions/browser/extension_action_manager.h
 +++ b/extensions/browser/extension_action_manager.h
 @@ -46,6 +46,10 @@ class ExtensionActionManager : public KeyedService,
@@ -10209,7 +10324,7 @@
      "mojom/frame.mojom",
      "mojom/host_id.mojom",
      "mojom/injection_type.mojom",
-@@ -402,6 +405,44 @@ static_library("common") {
+@@ -402,6 +405,46 @@ static_library("common") {
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -10247,6 +10362,8 @@
 +    "firefox_svg_icons.h",
 +    "firefox_theme.cc",
 +    "firefox_theme.h",
++    "firefox_theme_icons.cc",
++    "firefox_theme_icons.h",
 +    "firefox_ui_locale.cc",
 +    "firefox_ui_locale.h",
 +    "firefox_version.cc",

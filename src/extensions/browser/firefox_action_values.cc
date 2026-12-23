@@ -5,14 +5,19 @@
 
 #include <cmath>
 #include <map>
+#include <memory>
 
 #include "base/containers/map_util.h"
-
 #include "extensions/browser/extension_action.h"
+#include "extensions/browser/extension_action_icon_factory.h"
+#include "extensions/browser/extension_icon_image.h"
 #include "extensions/browser/firefox_action_window.h"
 #include "extensions/common/api/extension_action/action_info.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/firefox_page_action.h"
+#include "extensions/common/firefox_theme_icons.h"
+#include "extensions/common/icons/extension_icon_set.h"
+#include "ui/gfx/image/image.h"
 
 namespace extensions {
 
@@ -126,6 +131,34 @@ bool FirefoxActionValues::ShowOrHide(ExtensionAction& action,
   }
   action.is_visible_[tab_id] = visible;
   return true;
+}
+
+void FirefoxActionValues::SetThemeIcons(ExtensionAction& action,
+                                        content::BrowserContext* context,
+                                        const Extension& extension,
+                                        const ActionInfo& info) {
+  const FirefoxThemeIcons icons = GetFirefoxThemeIcons(extension, info);
+  if (icons.dark.empty()) {
+    return;
+  }
+  action.default_icon_ = std::make_unique<ExtensionIconSet>(icons.dark);
+  action.firefox_light_icon_image_ = std::make_unique<IconImage>(
+      context, &extension, icons.light, ExtensionAction::ActionIconSize(),
+      ExtensionAction::FallbackIcon().AsImageSkia(), /*observer=*/nullptr);
+}
+
+IconImage* FirefoxActionValues::LightIconImage(ExtensionAction& action) {
+  return action.firefox_light_icon_image_.get();
+}
+
+gfx::Image ExtensionActionIconFactory::GetFirefoxLightIcon(int tab_id) {
+  // An icon that the add-on set for the tab is for any text.
+  if (!firefox_light_icon_observation_.IsObserving() ||
+      !action_->GetExplicitlySetIcon(tab_id).IsEmpty() ||
+      !action_->GetDeclarativeIcon(tab_id).IsEmpty()) {
+    return gfx::Image();
+  }
+  return firefox_light_icon_observation_.GetSource()->image();
 }
 
 }  // namespace extensions

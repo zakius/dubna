@@ -8,10 +8,16 @@
 
 #include "third_party/skia/include/core/SkColor.h"
 
+namespace content {
+class BrowserContext;
+}
+
 namespace extensions {
 
 class Extension;
 class ExtensionAction;
+class IconImage;
+struct ActionInfo;
 
 // Firefox add-ons (dubna's webextensions/README.md): an action's values as
 // Firefox gives them. ExtensionAction makes this class a friend, so that it
@@ -70,6 +76,18 @@ class FirefoxActionValues {
                          const Extension& extension,
                          int tab_id,
                          bool visible);
+
+  // Gives `action`, made from `info`, the icons of the manifest's theme_icons
+  // (extensions/common/firefox_theme_icons.h): the ones for dark text as its
+  // default icon, and the ones for light text as LightIconImage(). Before the
+  // default icon's image is made.
+  static void SetThemeIcons(ExtensionAction& action,
+                            content::BrowserContext* context,
+                            const Extension& extension,
+                            const ActionInfo& info);
+
+  // Null without theme_icons.
+  static IconImage* LightIconImage(ExtensionAction& action);
 };
 
 }  // namespace extensions
