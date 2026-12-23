@@ -7399,7 +7399,22 @@
      "properties": {
        "ACTION_MENU_TOP_LEVEL_LIMIT": {
          "value": 6,
-@@ -42,6 +46,26 @@
+@@ -13,6 +17,14 @@
+       }
+     },
+     "types": [
++      // Firefox add-ons (dubna): overrideContext()'s context.
++      {
++        "id": "OverrideContextKind",
++        "type": "string",
++        "enum": ["bookmark", "tab"],
++        "firefox_only": true,
++        "nodoc": true
++      },
+       {
+         "id": "ContextType",
+         "type": "string",
+@@ -42,6 +54,26 @@
            {
              "name": "tab",
              "description": "Applies to the context menu of a tab in the tab strip."
@@ -7426,7 +7441,7 @@
            }
          ],
          "description": "The different contexts a menu can appear in. Specifying 'all' is equivalent to the combination of all other contexts except for 'launcher' and 'tab'. The 'launcher' context is only supported by apps and is used to add menu items to the context menu that appears when clicking the app icon in the launcher/taskbar/dock/etc. Different platforms might put limitations on what is actually supported in a launcher context menu."
-@@ -52,6 +76,15 @@
+@@ -52,6 +84,15 @@
          "enum": ["normal", "checkbox", "radio", "separator"],
          "description": "The type of menu item."
        },
@@ -7442,7 +7457,7 @@
        {
          "id": "OnClickData",
          "type": "object",
-@@ -82,6 +115,41 @@
+@@ -82,6 +123,41 @@
              "optional": true,
              "description": "If the element is a link, the URL it points to."
            },
@@ -7484,7 +7499,7 @@
            "srcUrl": {
              "type": "string",
              "optional": true,
-@@ -133,6 +201,14 @@
+@@ -133,6 +209,14 @@
              "optional": true,
              "description": "The type of menu item. Defaults to <code>normal</code>."
            },
@@ -7499,7 +7514,7 @@
            "id": {
              "type": "string",
              "optional": true,
-@@ -157,6 +233,18 @@
+@@ -157,6 +241,18 @@
              "optional": true,
              "description": "List of contexts this menu item will appear in. Defaults to <code>['page']</code>."
            },
@@ -7518,7 +7533,7 @@
            "visible": {
              "type": "boolean",
              "optional": true,
-@@ -203,6 +291,15 @@
+@@ -203,6 +299,15 @@
              "type": "boolean",
              "optional": true,
              "description": "Whether this context menu item is enabled or disabled. Defaults to <code>true</code>."
@@ -7534,7 +7549,7 @@
            }
          }
        }
-@@ -257,6 +354,13 @@
+@@ -257,6 +362,13 @@
                  "$ref": "ItemType",
                  "optional": true
                },
@@ -7548,7 +7563,7 @@
                "title": {
                  "type": "string",
                  "optional": true
-@@ -273,6 +377,17 @@
+@@ -273,6 +385,17 @@
                  "minItems": 1,
                  "optional": true
                },
@@ -7566,7 +7581,7 @@
                "visible": {
                  "type": "boolean",
                  "optional": true,
-@@ -314,6 +429,15 @@
+@@ -314,6 +437,15 @@
                "enabled": {
                  "type": "boolean",
                  "optional": true
@@ -7582,7 +7597,7 @@
                }
              }
            }
-@@ -357,6 +481,59 @@
+@@ -357,6 +489,58 @@
            "parameters": [],
            "description": "Resolves when removal is complete."
          }
@@ -7622,8 +7637,7 @@
 +                "optional": true
 +              },
 +              "context": {
-+                "type": "string",
-+                "enum": ["bookmark", "tab"],
++                "$ref": "OverrideContextKind",
 +                "optional": true
 +              },
 +              "bookmarkId": {
@@ -7642,7 +7656,7 @@
        }
      ],
      "events": [
-@@ -377,6 +554,36 @@
+@@ -377,6 +561,36 @@
              "optional": true
            }
          ]
