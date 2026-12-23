@@ -34,7 +34,8 @@ std::optional<std::string> FirefoxDiscardedTabError(
     const api::tabs::Create::Params::CreateProperties& properties,
     const GURL& url);
 
-// The contents of a new tab at `url` with `title` that hasn't loaded: a
+// The contents of a new tab at `url` with `title`, or without one with its
+// URL as the title, that hasn't loaded: a
 // restored tab with that one history entry, which loads its page when it is
 // shown. In container `container_id` unless that is empty
 // (firefox_container_tab.h).
@@ -44,10 +45,10 @@ std::unique_ptr<content::WebContents> CreateFirefoxDiscardedTab(
     const std::optional<std::string>& title,
     const std::string& container_id);
 
-// Whether Firefox calls `contents` discarded although Chromium doesn't: a tab
-// whose page waits to load until the tab is shown, such as the tabs above and
-// a session restore's. Chromium calls only the tabs that it unloaded
-// discarded.
+// Whether Firefox calls `contents` discarded: a tab whose page waits to load
+// until the tab is shown. Those are the tabs that were unloaded, which
+// Chromium calls discarded too, and the ones that haven't loaded yet, such as
+// the tabs above and a session restore's.
 bool IsFirefoxDiscardedTab(content::WebContents& contents);
 
 }  // namespace extensions

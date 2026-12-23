@@ -36,6 +36,20 @@ class FirefoxTabStatus {
   // a listener in a WebUI page.
   static bool Reaches(Audience audience, const Extension* extension);
 
+  // The router starts to track a tab. One that waits to load until it is
+  // shown is discarded for Firefox (firefox_discarded_tab.h), from its
+  // tabs.onCreated on.
+  void Tracked(content::WebContents& contents);
+
+  // Whether a discard of the tab sends Firefox add-ons {discarded: true}.
+  // Firefox add-ons get `discarded` alone, and the other extensions
+  // Chromium's update with its status.
+  bool Discarded(content::WebContents& contents);
+
+  // Whether a navigation that Started() sends Firefox add-ons {discarded:
+  // false} before "loading": the first one of a discarded tab.
+  bool Undiscarded();
+
   // Whether `navigation` sends Firefox add-ons "loading" before its URL: a
   // navigation of the tab's top frame to a new document.
   bool Started(content::NavigationHandle& navigation);
@@ -60,6 +74,9 @@ class FirefoxTabStatus {
  private:
   // Whether Firefox add-ons had "loading" and wait for "complete".
   bool waiting_ = false;
+
+  // Whether the tab is discarded for Firefox add-ons.
+  bool discarded_ = false;
 };
 
 }  // namespace extensions

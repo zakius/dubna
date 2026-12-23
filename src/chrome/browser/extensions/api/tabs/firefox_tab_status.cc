@@ -3,6 +3,9 @@
 
 #include "chrome/browser/extensions/api/tabs/firefox_tab_status.h"
 
+#include <utility>
+
+#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/common/extension.h"
@@ -20,6 +23,25 @@ bool FirefoxTabStatus::Reaches(Audience audience, const Extension* extension) {
     return !firefox_add_on;
   }
   return true;
+}
+
+void FirefoxTabStatus::Tracked(content::WebContents& contents) {
+  discarded_ = IsFirefoxDiscardedTab(contents);
+}
+
+bool FirefoxTabStatus::Discarded(content::WebContents& contents) {
+  // Chromium announces a discard that it then didn't do, too.
+  if (discarded_ || !IsFirefoxDiscardedTab(contents)) {
+    return false;
+  }
+  discarded_ = true;
+  // The page won't load further, and Firefox sends no "complete" for it.
+  waiting_ = false;
+  return true;
+}
+
+bool FirefoxTabStatus::Undiscarded() {
+  return std::exchange(discarded_, false);
 }
 
 bool FirefoxTabStatus::Started(content::NavigationHandle& navigation) {

@@ -82,9 +82,8 @@ std::unique_ptr<content::WebContents> CreateFirefoxDiscardedTab(
           /*initiator_base_url=*/std::nullopt, ui::PAGE_TRANSITION_LINK,
           /*is_renderer_initiated=*/false, /*extra_headers=*/std::string(),
           &browser_context, /*blob_url_loader_factory=*/nullptr);
-  if (title) {
-    entry->SetTitle(base::UTF8ToUTF16(*title));
-  }
+  // Firefox gives a tab without a title its whole URL as the title.
+  entry->SetTitle(base::UTF8ToUTF16(title.value_or(url.spec())));
   std::vector<std::unique_ptr<content::NavigationEntry>> entries;
   entries.push_back(std::move(entry));
   contents->GetController().Restore(/*selected_navigation=*/0,
@@ -93,6 +92,12 @@ std::unique_ptr<content::WebContents> CreateFirefoxDiscardedTab(
 }
 
 bool IsFirefoxDiscardedTab(content::WebContents& contents) {
+  // Chromium's own mark of a discarded page goes when the tab starts to load
+  // again. A page discarded while it loads still counts as loading for a
+  // moment, so the mark comes first.
+  if (contents.WasDiscarded()) {
+    return true;
+  }
   // A tab whose subframe crashed while hidden reloads when it's shown too,
   // but its page is there, so the tab isn't unloaded.
   return contents.GetController().NeedsReload() &&

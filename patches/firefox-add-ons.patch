@@ -515,7 +515,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +201,62 @@ source_set("extensions") {
+@@ -175,11 +201,64 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -547,9 +547,11 @@
 +    "api/tabs/firefox_active_tab_url.cc",
 +    "api/tabs/firefox_active_tab_url.h",
 +
-+    # Firefox add-ons (dubna): Firefox's discarded tabs.
++    # Firefox add-ons (dubna): Firefox's discarded tabs, and tabs.discard().
 +    "api/tabs/firefox_discarded_tab.cc",
 +    "api/tabs/firefox_discarded_tab.h",
++    "api/tabs/firefox_tab_discard.cc",
++    "api/tabs/firefox_tab_discard.h",
 +
 +    # Firefox add-ons (dubna): windows.create() takes a moved tab's private
 +    # mode.
@@ -578,7 +580,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -190,6 +267,9 @@ source_set("extensions") {
+@@ -190,6 +269,9 @@ source_set("extensions") {
      "api/tabs/windows_event_router.h",
      "api/tabs/windows_util.cc",
      "api/tabs/windows_util.h",
@@ -588,7 +590,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +345,47 @@ source_set("extensions") {
+@@ -265,6 +347,47 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -636,7 +638,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +450,38 @@ source_set("extensions") {
+@@ -329,6 +452,38 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -675,7 +677,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +542,30 @@ source_set("extensions") {
+@@ -389,6 +544,30 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -706,7 +708,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +813,9 @@ source_set("extensions") {
+@@ -636,6 +815,9 @@ source_set("extensions") {
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -716,7 +718,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +838,18 @@ source_set("extensions") {
+@@ -658,6 +840,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -735,7 +737,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +928,25 @@ source_set("extensions") {
+@@ -736,6 +930,25 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1951,17 +1953,18 @@
  static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
 --- a/chrome/browser/extensions/api/tabs/tabs_api.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
-@@ -19,6 +19,9 @@
+@@ -19,6 +19,10 @@
  #include "base/types/optional_util.h"
  #include "base/unguessable_token.h"
  #include "chrome/browser/devtools/devtools_window.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_tab_capture.h"
++#include "chrome/browser/extensions/api/tabs/firefox_tab_discard.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/api/tabs/tabs_util.h"
  #include "chrome/browser/extensions/browser_extension_window_controller.h"
-@@ -67,6 +70,7 @@
+@@ -67,6 +71,7 @@
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
@@ -1969,7 +1972,32 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/incognito_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -820,6 +824,13 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -791,6 +796,14 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+     return false;
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's discarded tabs
++  // (firefox_discarded_tab.h).
++  const bool firefox_add_on = extension() && IsFirefoxAddOn(*extension());
++  if (firefox_add_on && !MatchesBool(query_info_.discarded,
++                                     IsFirefoxDiscardedTab(*web_contents))) {
++    return false;
++  }
++
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   auto* tab_lifecycle_unit_external =
+       resource_coordinator::TabLifecycleUnitExternal::FromWebContents(
+@@ -804,7 +817,8 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+     return false;
+   }
+ 
+-  if (!MatchesBool(query_info_.discarded,
++  if (!firefox_add_on &&
++      !MatchesBool(query_info_.discarded,
+                    tab_lifecycle_unit_external->GetTabState() ==
+                        ::mojom::LifecycleUnitState::DISCARDED)) {
+     return false;
+@@ -820,6 +834,13 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
      return false;
    }
  
@@ -1983,7 +2011,7 @@
    // "title" and "url" properties are considered privileged data and can
    // only be checked if the extension has access to the tab's data.
    // Otherwise, this tab is considered not matched.
-@@ -911,6 +922,19 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+@@ -911,6 +932,19 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
    }
  #endif
  
@@ -2003,7 +2031,7 @@
    opener_tab_id_ = create_properties.opener_tab_id;
  
    // TODO(jstritar): Add a constant, chrome.tabs.TAB_ID_ACTIVE, that
-@@ -1148,8 +1172,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+@@ -1148,8 +1182,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
                                            content::WebContents* opener_tab) {
    OpenTabHelper::Params options;
  
@@ -2028,7 +2056,7 @@
    options.index = index_;
    options.split_with_tab_id = split_with_tab_id_;
  
-@@ -1526,6 +1566,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1526,6 +1576,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
      }
    }
  
@@ -2045,7 +2073,7 @@
    // TODO(rafaelw): handle setting remaining tab properties:
    // -title
    // -favIconUrl
-@@ -1544,6 +1594,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1544,6 +1604,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
                                    ? contents->GetVisibleURL().spec()
                                    : std::string();
  
@@ -2054,7 +2082,7 @@
      if (!UpdateURL(original_contents, updated_url, tab_id, &error)) {
        return RespondNow(Error(std::move(error)));
      }
-@@ -1756,6 +1808,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
+@@ -1756,6 +1818,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
    // will stay in the omnibox - see https://crbug.com/40693812.
    load_params.transition_type = ui::PAGE_TRANSITION_FROM_API;
  
@@ -2064,7 +2092,7 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1828,7 +1883,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
+@@ -1828,7 +1893,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
    if (num_tabs == 0) {
      return RespondNow(Error("No tabs given."));
    }
@@ -2074,7 +2102,7 @@
      CHECK_EQ(1u, tab_values.size());
      return RespondNow(WithArguments(std::move(tab_values[0])));
    }
-@@ -2676,6 +2732,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
+@@ -2676,6 +2742,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
    }
    content::WebContents* contents = tab->GetContents();
  
@@ -2090,7 +2118,7 @@
    if (!extension()->permissions_data()->CanCaptureVisiblePage(
            contents->GetLastCommittedURL(),
            sessions::SessionTabHelper::IdForTab(contents).id(), error,
-@@ -2717,6 +2782,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
+@@ -2717,6 +2792,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
        /*new_url=*/std::string(), js_callstack());
  #endif
  
@@ -2114,7 +2142,7 @@
    // NOTE: CaptureAsync() may invoke its callback from a background thread,
    // hence the BindPostTask().
    const CaptureResult capture_result = CaptureAsync(
-@@ -2743,7 +2825,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
+@@ -2743,7 +2835,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
  }
  
  bool TabsCaptureVisibleTabFunction::ShouldSkipQuotaLimiting() const {
@@ -2125,6 +2153,60 @@
  }
  
  void TabsCaptureVisibleTabFunction::OnCaptureSuccess(const SkBitmap& bitmap) {
+@@ -3120,13 +3214,31 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+   std::optional<tabs::Discard::Params> params =
+       tabs::Discard::Params::Create(args());
+   EXTENSION_FUNCTION_VALIDATE(params);
++
++  // Firefox add-ons (dubna): Firefox's tabs.discard() (firefox_tab_discard.h).
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    if (!params->tab_id) {
++      return RespondNow(Error("Incorrect argument types for tabs.discard."));
++    }
++    std::optional<std::string> error = DiscardFirefoxTabs(
++        *browser_context(),
++        params->tab_id->as_integers.value_or(
++            std::vector<int>{params->tab_id->as_integer.value_or(-1)}),
++        include_incognito_information(),
++        base::BindOnce(&TabsDiscardFunction::OnFirefoxTabsDiscarded, this));
++    if (error) {
++      return RespondNow(Error(std::move(*error)));
++    }
++    return did_respond() ? AlreadyResponded() : RespondLater();
++  }
++
+   WindowController* window = nullptr;
+   content::WebContents* contents = nullptr;
+ 
+   // If `tab_id` is given, find the web_contents respective to it.
+   // Otherwise, discard the least important tab.
+   if (params->tab_id) {
+-    int tab_id = *params->tab_id;
++    int tab_id = *params->tab_id->as_integer;
+     std::string error;
+ 
+     int tab_index = -1;
+@@ -3177,7 +3289,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+     return RespondNow(Error(params->tab_id
+                                 ? ErrorUtils::FormatErrorMessage(
+                                       tabs_constants::kCannotDiscardTab,
+-                                      base::NumberToString(*params->tab_id))
++                                      base::NumberToString(
++                                          *params->tab_id->as_integer))
+                                 : kCannotFindTabToDiscard));
+   }
+ 
+@@ -3186,6 +3299,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+           contents, extension(), source_context_type(), nullptr, -1))));
+ }
+ 
++void TabsDiscardFunction::OnFirefoxTabsDiscarded() {
++  Respond(NoArguments());
++}
++
+ TabsDiscardFunction::TabsDiscardFunction() = default;
+ TabsDiscardFunction::~TabsDiscardFunction() = default;
+ 
 --- a/chrome/browser/extensions/api/tabs/tabs_api.h
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.h
 @@ -14,6 +14,7 @@
@@ -2170,6 +2252,16 @@
    DECLARE_EXTENSION_FUNCTION("tabs.update", TABS_UPDATE)
  };
  class TabsMoveFunction : public ExtensionFunction {
+@@ -430,6 +445,9 @@ class TabsDiscardFunction : public ExtensionFunction {
+ 
+   // ExtensionFunction:
+   ExtensionFunction::ResponseAction Run() override;
++
++  // Firefox add-ons (dubna): firefox_tab_discard.h.
++  void OnFirefoxTabsDiscarded();
+ };
+ 
+ class TabsGoForwardFunction : public ExtensionFunction {
 --- a/chrome/browser/extensions/api/tabs/tabs_event_router.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_event_router.cc
 @@ -10,7 +10,9 @@
@@ -2192,7 +2284,15 @@
  #include "content/public/browser/web_contents.h"
  #include "extensions/browser/event_router.h"
  #include "extensions/common/event_args.h"
-@@ -54,6 +58,7 @@ constexpr char kToIndexKey[] = "toIndex";
+@@ -35,6 +39,7 @@ namespace {
+ 
+ constexpr char kAudibleKey[] = "audible";
+ constexpr char kAutoDiscardableKey[] = "autoDiscardable";
++constexpr char kDiscardedKey[] = "discarded";
+ constexpr char kFromIndexKey[] = "fromIndex";
+ constexpr char kGroupIdKey[] = "groupId";
+ constexpr char kMutedInfoKey[] = "mutedInfo";
+@@ -54,6 +59,7 @@ constexpr char kToIndexKey[] = "toIndex";
  bool WillDispatchTabUpdatedEvent(
      content::WebContents* contents,
      const std::set<std::string>& changed_property_names,
@@ -2200,7 +2300,7 @@
      content::BrowserContext* browser_context,
      mojom::ContextType target_context,
      const Extension* extension,
-@@ -61,6 +66,11 @@ bool WillDispatchTabUpdatedEvent(
+@@ -61,6 +67,11 @@ bool WillDispatchTabUpdatedEvent(
      std::optional<base::ListValue>& event_args_out,
      mojom::EventFilteringInfoPtr& event_filtering_info_out,
      bool* dispatch_separate_event_out) {
@@ -2212,7 +2312,7 @@
    auto scrub_tab_behavior = ExtensionTabUtil::GetScrubTabBehavior(
        extension, target_context, contents);
    api::tabs::Tab tab_object = ExtensionTabUtil::CreateTabObject(
-@@ -79,6 +89,10 @@ bool WillDispatchTabUpdatedEvent(
+@@ -79,6 +90,10 @@ bool WillDispatchTabUpdatedEvent(
    event_args_out->Append(ExtensionTabUtil::GetTabId(contents));
    event_args_out->Append(std::move(changed_properties));
    event_args_out->Append(std::move(tab_value));
@@ -2223,15 +2323,16 @@
    return true;
  }
  
-@@ -123,6 +137,7 @@ TabsEventRouter::TabEntry::TabEntry(TabsEventRouter& router,
+@@ -123,6 +138,8 @@ TabsEventRouter::TabEntry::TabEntry(TabsEventRouter& router,
    pinned_state_subscription_ =
        tab->RegisterPinnedStateChanged(base::BindRepeating(
            &TabEntry::OnPinnedStateChanged, weak_factory_.GetWeakPtr()));
 +  firefox_closing_.Observe(*tab);
++  firefox_status_.Tracked(contents);
  
    group_changed_subscription_ = tab->RegisterGroupChanged(base::BindRepeating(
        &TabEntry::OnGroupChanged, weak_factory_.GetWeakPtr()));
-@@ -132,10 +147,30 @@ TabsEventRouter::TabEntry::TabEntry(TabsEventRouter& router,
+@@ -132,10 +149,34 @@ TabsEventRouter::TabEntry::TabEntry(TabsEventRouter& router,
        audible_helper->RegisterRecentlyAudibleChangedCallback(
            base::BindRepeating(&TabEntry::OnRecentlyAudibleStateChanged,
                                weak_factory_.GetWeakPtr()));
@@ -2254,6 +2355,10 @@
 +void TabsEventRouter::TabEntry::DidStartNavigation(
 +    content::NavigationHandle* navigation_handle) {
 +  if (firefox_status_.Started(*navigation_handle)) {
++    if (firefox_status_.Undiscarded()) {
++      router_->TabUpdated(this, {kDiscardedKey},
++                          FirefoxTabStatus::Audience::kFirefoxAddOns);
++    }
 +    router_->TabUpdated(this, {tabs_constants::kStatusKey},
 +                        FirefoxTabStatus::Audience::kFirefoxAddOns);
 +  }
@@ -2262,7 +2367,7 @@
  void TabsEventRouter::TabEntry::NavigationEntryCommitted(
      const content::LoadCommittedDetails& load_details) {
    // Send 'status' of tab change. Expecting 'loading' is fired.
-@@ -147,14 +182,17 @@ void TabsEventRouter::TabEntry::NavigationEntryCommitted(
+@@ -147,14 +188,17 @@ void TabsEventRouter::TabEntry::NavigationEntryCommitted(
      changed_property_names.insert(tabs_constants::kUrlKey);
    }
  
@@ -2282,7 +2387,7 @@
      return;
    }
  
-@@ -171,7 +209,7 @@ void TabsEventRouter::TabEntry::DidStopLoading() {
+@@ -171,7 +215,7 @@ void TabsEventRouter::TabEntry::DidStopLoading() {
      changed_property_names.insert(tabs_constants::kUrlKey);
    }
  
@@ -2291,7 +2396,21 @@
  }
  
  void TabsEventRouter::TabEntry::TitleWasSet(content::NavigationEntry* entry) {
-@@ -206,7 +244,7 @@ void TabsEventRouter::TabEntry::OnRecentlyAudibleStateChanged(
+@@ -184,6 +228,13 @@ void TabsEventRouter::TabEntry::DidUpdateAudioMutingState(bool muted) {
+   router_->TabUpdated(this, {kMutedInfoKey});
+ }
+ 
++void TabsEventRouter::TabEntry::WasDiscarded() {
++  if (firefox_status_.Discarded(*web_contents())) {
++    router_->TabUpdated(this, {kDiscardedKey},
++                        FirefoxTabStatus::Audience::kFirefoxAddOns);
++  }
++}
++
+ void TabsEventRouter::TabEntry::WebContentsDestroyed() {
+   int tab_id = ExtensionTabUtil::GetTabId(web_contents());
+   if (!SessionID::IsValidValue(tab_id)) {
+@@ -206,7 +257,7 @@ void TabsEventRouter::TabEntry::OnRecentlyAudibleStateChanged(
  
  void TabsEventRouter::TabEntry::OnPinnedStateChanged(tabs::TabInterface* tab,
                                                       bool new_pinned_state) {
@@ -2300,7 +2419,7 @@
  }
  
  void TabsEventRouter::TabEntry::OnGroupChanged(
-@@ -302,15 +340,17 @@ TabsEventRouter::TabEntry* TabsEventRouter::GetTabEntry(
+@@ -302,15 +353,17 @@ TabsEventRouter::TabEntry* TabsEventRouter::GetTabEntry(
  }
  
  void TabsEventRouter::TabUpdated(TabEntry* entry,
@@ -2321,7 +2440,7 @@
    CHECK(!changed_property_names.empty(), base::NotFatalUntil::M161);
    CHECK(contents, base::NotFatalUntil::M161);
  
-@@ -324,7 +364,7 @@ void TabsEventRouter::DispatchTabUpdatedEvent(
+@@ -324,7 +377,7 @@ void TabsEventRouter::DispatchTabUpdatedEvent(
    event->user_gesture = EventRouter::UserGestureState::kNotEnabled;
    event->will_dispatch_callback =
        base::BindRepeating(&WillDispatchTabUpdatedEvent, contents,
@@ -2341,7 +2460,7 @@
  #include "chrome/browser/tab_list/tab_list_interface.h"
  #include "chrome/browser/tab_list/tab_list_interface_observer.h"
  #include "components/favicon/core/favicon_driver.h"
-@@ -94,6 +96,8 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -94,11 +96,15 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      bool SetAudible(bool new_val);
  
      // content::WebContentsObserver:
@@ -2350,7 +2469,14 @@
      void NavigationEntryCommitted(
          const content::LoadCommittedDetails& load_details) override;
      void DidStopLoading() override;
-@@ -107,6 +111,10 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+     void TitleWasSet(content::NavigationEntry* entry) override;
+     void DidUpdateAudioMutingState(bool muted) override;
++    // Firefox add-ons (dubna): {discarded: true} (firefox_tab_status.h).
++    void WasDiscarded() override;
+     void WebContentsDestroyed() override;
+ 
+     int last_known_index() const { return last_known_index_; }
+@@ -107,6 +113,10 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      }
  
     private:
@@ -2361,7 +2487,7 @@
      // Called when the recently-audible state for the tab changed.
      void OnRecentlyAudibleStateChanged(bool was_recently_audible);
  
-@@ -124,6 +132,12 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -124,6 +134,12 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      // changes.
      bool complete_waiting_on_load_ = false;
  
@@ -2374,7 +2500,7 @@
      GURL url_;
  
      // Callback subscription to be notified as the "pinned" state changes.
-@@ -168,13 +182,17 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -168,13 +184,17 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
  
    // Internal processing of tab updated events. Intended to be called when
    // there's any changed property.
@@ -2396,6 +2522,24 @@
  
    // Dispatches the `tabs.onCreated` API event for the given `contents`.
    // `active` indicates if the tab is active in its tab strip.
+--- a/chrome/browser/extensions/api/tabs/tabs_event_router_platform_delegate_non_android.cc
++++ b/chrome/browser/extensions/api/tabs/tabs_event_router_platform_delegate_non_android.cc
+@@ -147,9 +147,14 @@ void TabsEventRouterPlatformDelegate::OnLifecycleUnitStateChanged(
+   }
+ 
+   if (!changed_property_names.empty()) {
++    // Firefox add-ons (dubna) get `discarded` from the router itself, which
++    // also knows Firefox's other discarded tabs (firefox_tab_status.h).
++    const auto audience = changed_property_names.contains(kDiscardedKey)
++                              ? FirefoxTabStatus::Audience::kOtherExtensions
++                              : FirefoxTabStatus::Audience::kAll;
+     router_->DispatchTabUpdatedEvent(
+         lifecycle_unit->AsTabLifecycleUnitExternal()->GetWebContents(),
+-        std::move(changed_property_names));
++        std::move(changed_property_names), audience);
+   }
+ }
+ 
 --- a/chrome/browser/extensions/api/tabs/windows_api.cc
 +++ b/chrome/browser/extensions/api/tabs/windows_api.cc
 @@ -19,6 +19,9 @@
@@ -4159,6 +4303,60 @@
    auto* cb = GetMenuShownCallback();
    if (!cb->is_null()) {
      std::move(*cb).Run(this);
+--- a/chrome/browser/resource_coordinator/BUILD.gn
++++ b/chrome/browser/resource_coordinator/BUILD.gn
+@@ -30,6 +30,9 @@ source_set("resource_coordinator") {
+   if (!is_android) {
+     sources += [
+       "discard_metrics_lifecycle_unit_observer.h",
++
++      # Firefox add-ons (dubna): tabs.discard() keeps the tab.
++      "firefox_kept_tab.h",
+       "lifecycle_unit.h",
+       "lifecycle_unit_base.h",
+       "lifecycle_unit_observer.h",
+@@ -111,6 +114,9 @@ source_set("impl") {
+   if (!is_android) {
+     sources += [
+       "discard_metrics_lifecycle_unit_observer.cc",
++
++      # Firefox add-ons (dubna): tabs.discard() keeps the tab.
++      "firefox_kept_tab.cc",
+       "lifecycle_unit.cc",
+       "lifecycle_unit_base.cc",
+       "lifecycle_unit_observer.cc",
+--- a/chrome/browser/resource_coordinator/tab_lifecycle_unit.cc
++++ b/chrome/browser/resource_coordinator/tab_lifecycle_unit.cc
+@@ -23,6 +23,7 @@
+ #include "chrome/browser/performance_manager/public/user_tuning/user_performance_tuning_manager.h"
+ #include "chrome/browser/permissions/permission_manager_factory.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/resource_coordinator/firefox_kept_tab.h"
+ #include "chrome/browser/resource_coordinator/lifecycle_unit.h"
+ #include "chrome/browser/resource_coordinator/lifecycle_unit_state.mojom.h"
+ #include "chrome/browser/resource_coordinator/tab_helper.h"
+@@ -190,7 +191,10 @@ bool TabLifecycleUnitSource::TabLifecycleUnit::MaybeLoad() {
+     // With `content::NavigationControllerImpl::needs_reload_` having been
+     // set from `content::FrameTree::Discard`. So it is undesired to trigger
+     // it explicitly from here.
++    // The same goes for a tab that a Firefox add-on (dubna) discarded
++    // (firefox_kept_tab.h).
+     if (web_contents()->WasDiscarded() &&
++        !KeepsTabWhenDiscarded(*web_contents()) &&
+         !base::FeatureList::IsEnabled(features::kWebContentsDiscard)) {
+       CHECK(Load());
+       return true;
+@@ -406,7 +410,9 @@ bool TabLifecycleUnitSource::TabLifecycleUnit::Discard(
+ 
+   discard_reason_ = reason;
+ 
+-  if (base::FeatureList::IsEnabled(features::kWebContentsDiscard)) {
++  // Firefox add-ons (dubna): tabs.discard() keeps the tab (firefox_kept_tab.h).
++  if (base::FeatureList::IsEnabled(features::kWebContentsDiscard) ||
++      KeepsTabWhenDiscarded(*web_contents())) {
+     FinishDiscardAndPreserveWebContents(reason, tab_memory_footprint_estimate,
+                                         discard_start_time);
+   } else {
 --- a/chrome/browser/resources/extensions/keyboard_shortcuts.html.ts
 +++ b/chrome/browser/resources/extensions/keyboard_shortcuts.html.ts
 @@ -24,6 +24,7 @@ export function getHtml(this: KeyboardShortcutsElement) {
@@ -6705,6 +6903,23 @@
        {
          "name": "executeScript",
          "deprecated": "Replaced by $(ref:scripting.executeScript) in Manifest V3.",
+@@ -1109,10 +1352,14 @@
+         "description": "Discards a tab from memory. Discarded tabs are still visible on the tab strip and are reloaded when activated.",
+         "parameters": [
+           {
+-            "type": "integer",
++            // Firefox add-ons (dubna): a tab ID or Firefox's array of them.
++            "chromium": {"type": "integer", "minimum": 0, "choices": null},
++            "choices": [
++              {"type": "integer", "minimum": 0},
++              {"type": "array", "items": {"type": "integer", "minimum": 0}}
++            ],
+             "name": "tabId",
+             "optional": true,
+-            "minimum": 0,
+             "description": "The ID of the tab to be discarded. If specified, the tab is discarded unless it is active or already discarded. If omitted, the browser discards the least important tab. This can fail if no discardable tabs exist."
+           }
+         ],
 --- a/chrome/common/extensions/api/top_sites.json
 +++ b/chrome/common/extensions/api/top_sites.json
 @@ -13,7 +13,10 @@
@@ -7214,6 +7429,19 @@
  };
  
  }  // namespace download
+--- a/components/performance_manager/decorators/tab_page_decorator.cc
++++ b/components/performance_manager/decorators/tab_page_decorator.cc
+@@ -131,7 +131,9 @@ void TabPageDecorator::OnAboutToBeDiscarded(const PageNode* page_node,
+ 
+   // When kWebContentsDiscard is disabled new_page_node will be different from
+   // page node and needs handling to transfer data from the old node.
+-  if (base::FeatureList::IsEnabled(features::kWebContentsDiscard)) {
++  // dubna: a tab that a Firefox add-on discarded keeps its page node too.
++  if (base::FeatureList::IsEnabled(features::kWebContentsDiscard) ||
++      page_node == new_page_node) {
+     CHECK_EQ(page_node, new_page_node);
+   } else {
+     CHECK_EQ(new_page_node->GetType(), performance_manager::PageType::kUnknown);
 --- a/components/renderer_context_menu/BUILD.gn
 +++ b/components/renderer_context_menu/BUILD.gn
 @@ -32,6 +32,8 @@ static_library("renderer_context_menu") {
@@ -7391,6 +7619,35 @@
    // Propagate the tentative origin to commit value (for data: URLs that will be
    // rendered) to the UrlInfo, to make sure the nonce remains the same
    // throughout the navigation.
+--- a/content/browser/renderer_host/render_frame_host_impl.cc
++++ b/content/browser/renderer_host/render_frame_host_impl.cc
+@@ -2840,8 +2840,11 @@ RenderFrameHostImpl::~RenderFrameHostImpl() {
+ 
+   MaybeResetBoostRenderProcessForLoading();
+ 
++  // dubna: a Firefox add-on's tabs.discard() discards a frame also without the
++  // feature.
+   if (is_main_frame() &&
+-      base::FeatureList::IsEnabled(features::kWebContentsDiscard)) {
++      (base::FeatureList::IsEnabled(features::kWebContentsDiscard) ||
++       document_associated_data_->is_discarded())) {
+     // The main frame RenderWidgetHost sets is_discarding of RenderWidgetHost to
+     // true at DiscardFrame(). However, the is_discarding state is not reset if
+     // the renderer process terminates before sending a response to
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -2849,9 +2849,8 @@ const std::string& WebContentsImpl::GetEncoding() {
+ }
+ 
+ void WebContentsImpl::Discard(base::OnceClosure on_discarded_cb) {
+-  if (!base::FeatureList::IsEnabled(features::kWebContentsDiscard)) {
+-    NOTREACHED();
+-  }
++  // dubna: a Firefox add-on's tabs.discard() comes here also without the
++  // feature WebContentsDiscard (firefox_kept_tab.h).
+   if (WasDiscarded()) {
+     // TODO(crbug.com/441841249): Consider updating `on_discarded_cb` to return
+     // a bool to indicate whether the operation completed successfully.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
 @@ -303,6 +303,33 @@ source_set("browser_sources") {
