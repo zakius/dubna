@@ -447,6 +447,37 @@
      extensions::ExtensionsBrowserClient::Get()
          ->GetUserScriptListener()
          ->CreateAndAddNavigationThrottle(registry);
+--- a/chrome/browser/devtools/BUILD.gn
++++ b/chrome/browser/devtools/BUILD.gn
+@@ -227,6 +227,8 @@ static_library("devtools") {
+       "devtools_window.h",
+       "features.cc",
+       "features.h",
++      "firefox_devtools_api.cc",
++      "firefox_devtools_api.h",
+       "gca_service_handler.cc",
+       "gca_service_handler.h",
+       "gdp_service_handler.cc",
+--- a/chrome/browser/devtools/devtools_ui_bindings.cc
++++ b/chrome/browser/devtools/devtools_ui_bindings.cc
+@@ -45,6 +45,7 @@
+ #include "chrome/browser/devtools/devtools_http_service_registry.h"
+ #include "chrome/browser/devtools/devtools_select_file_dialog.h"
+ #include "chrome/browser/devtools/features.h"
++#include "chrome/browser/devtools/firefox_devtools_api.h"
+ #include "chrome/browser/devtools/url_constants.h"
+ #include "chrome/browser/infobars/browser_infobar_manager.h"
+ #include "chrome/browser/infobars/infobar_features.h"
+@@ -3366,6 +3367,9 @@ void DevToolsUIBindings::ReadyToCommitNavigation(
+   std::string script = base::StringPrintf(
+       "%s(\"%s\")", it->second.c_str(),
+       base::Uuid::GenerateRandomV4().AsLowercaseString().c_str());
++  // Firefox's forms of the API, for a Firefox add-on's page.
++  script += extensions::FirefoxDevToolsApiScript(profile_,
++                                                 navigation_handle->GetURL());
+   content::DevToolsFrontendHost::SetupExtensionsAPI(frame, script);
+ }
+ 
 --- a/chrome/browser/download/bubble/download_bubble_ui_controller.cc
 +++ b/chrome/browser/download/bubble/download_bubble_ui_controller.cc
 @@ -385,6 +385,11 @@ void DownloadBubbleUIController::RetryDownload(
