@@ -9142,6 +9142,72 @@
  
    if (canonical_cookie.PartitionKey()) {
      base::expected<net::CookiePartitionKey::SerializedCookiePartitionKey,
+--- a/extensions/browser/api/dns/BUILD.gn
++++ b/extensions/browser/api/dns/BUILD.gn
+@@ -11,6 +11,9 @@ source_set("dns") {
+   sources = [
+     "dns_api.cc",
+     "dns_api.h",
++    # Firefox add-ons (dubna): Firefox's dns.resolve().
++    "firefox_dns_lookup.cc",
++    "firefox_dns_lookup.h",
+   ]
+ 
+   public_deps = [
+@@ -23,6 +26,10 @@ source_set("dns") {
+ 
+   deps = [
+     "//base",
++    # Firefox add-ons (dubna): firefox_dns_lookup.cc.
++    "//components/prefs",
++    "//components/proxy_config",
++    "//components/user_prefs",
+     "//content/public/browser",
+     "//extensions/common",
+     "//extensions/common/api",
+--- a/extensions/browser/api/dns/dns_api.cc
++++ b/extensions/browser/api/dns/dns_api.cc
+@@ -20,10 +20,12 @@
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/browser/web_contents.h"
++#include "extensions/browser/api/dns/firefox_dns_lookup.h"
+ #include "extensions/browser/api/web_request/extension_web_request_event_router.h"
+ #include "extensions/browser/api/web_request/web_request_info.h"
+ #include "extensions/common/api/dns.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/mojom/manifest.mojom-shared.h"
+ #include "mojo/public/cpp/bindings/self_owned_receiver.h"
+@@ -164,6 +166,27 @@ ExtensionFunction::ResponseAction DnsResolveFunction::Run() {
+   std::optional<Resolve::Params> params = Resolve::Params::Create(args());
+   EXTENSION_FUNCTION_VALIDATE(params);
+ 
++  // Firefox add-ons (dubna): firefox_dns_lookup.h.
++  if (IsFirefoxAddOn(*extension())) {
++    ResolveForFirefoxAddOn(
++        *extension(), *browser_context(), params->hostname,
++        params->flags.value_or(std::vector<api::dns::ResolveFlag>()),
++        base::BindOnce(
++            [](scoped_refptr<DnsResolveFunction> function,
++               base::expected<DNSRecord, std::string> record) {
++              // The add-on's profile may be gone.
++              if (function->browser_context()) {
++                function->Respond(
++                    record.has_value()
++                        ? function->ArgumentList(
++                              Resolve::Results::Create(*record))
++                        : function->Error(std::move(record.error())));
++              }
++            },
++            base::WrapRefCounted(this)));
++    return did_respond() ? AlreadyResponded() : RespondLater();
++  }
++
+   hostname_ = params->hostname;
+   include_canonical_name_ =
+       params->flags &&
 --- a/extensions/browser/api/i18n/BUILD.gn
 +++ b/extensions/browser/api/i18n/BUILD.gn
 @@ -9,6 +9,8 @@ assert(enable_extensions_core,
@@ -11276,6 +11342,18 @@
        {
          "name": "getPackageDirectoryEntry",
          "type": "function",
+--- a/extensions/common/api/schema.gni
++++ b/extensions/common/api/schema.gni
+@@ -12,7 +12,8 @@ extensions_api_schema_files_ = [
+   "alarms.webidl",
+   "cookies.json",
+   "declarative_net_request.webidl",
+-  "dns.webidl",
++  # Firefox add-ons (dubna): with Firefox's dns, in place of dns.webidl.
++  "dns.json",
+   "events.json",
+   "i18n.json",
+   "idle.json",
 --- a/extensions/common/api/web_request.json
 +++ b/extensions/common/api/web_request.json
 @@ -263,6 +263,27 @@
@@ -14066,6 +14144,44 @@
  }
  
  // static
+--- a/net/dns/host_cache.h
++++ b/net/dns/host_cache.h
+@@ -120,6 +120,10 @@ class NET_EXPORT HostCache {
+     // Number of hits to the cache entry while stale (expired or past-network).
+     int stale_hits;
+ 
++    // Firefox add-ons (dubna): whether the result came through DNS over HTTPS,
++    // for net::ResolveErrorInfo.
++    bool from_secure_dns = false;
++
+     bool is_stale() const {
+       return network_changes > 0 || expired_by >= base::TimeDelta();
+     }
+--- a/net/dns/host_resolver_manager.cc
++++ b/net/dns/host_resolver_manager.cc
+@@ -1103,6 +1103,8 @@ std::optional<HostCache::Entry> HostResolverManager::MaybeServeFromCache(
+   }
+   if (cache_result) {
+     *out_stale_info = std::move(staleness);
++    // Firefox add-ons (dubna): host_cache.h.
++    (*out_stale_info)->from_secure_dns = cache_result->first.secure;
+     source_net_log.AddEvent(
+         NetLogEventType::HOST_RESOLVER_MANAGER_CACHE_HIT,
+         [&] { return NetLogResults(cache_result->second); });
+--- a/net/dns/public/resolve_error_info.h
++++ b/net/dns/public/resolve_error_info.h
+@@ -31,6 +31,11 @@ struct NET_EXPORT ResolveErrorInfo {
+   // identify secure DNS *network* failures. This field will also always be
+   // false if |error| is net::OK.
+   bool is_secure_network_error = false;
++
++  // Firefox add-ons (dubna): whether the addresses of a successful lookup came
++  // through DNS over HTTPS, now or when they were cached: isTRR of Firefox's
++  // dns.resolve(). Only the network service's ResolveHostRequest sets it.
++  bool from_secure_dns = false;
+ };
+ 
+ }  // namespace net
 --- a/net/http/http_request_info.h
 +++ b/net/http/http_request_info.h
 @@ -140,6 +140,9 @@ struct NET_EXPORT HttpRequestInfo {
@@ -14704,6 +14820,32 @@
    receiver_.set_disconnect_handler(base::BindOnce(
        &ProxyResolverMojo::Job::OnMojoDisconnect, base::Unretained(this)));
  }
+--- a/services/network/public/cpp/network_param_mojom_traits.cc
++++ b/services/network/public/cpp/network_param_mojom_traits.cc
+@@ -44,6 +44,8 @@ bool StructTraits<
+     return false;
+   }
+   *out = net::ResolveErrorInfo(data.error(), data.is_secure_network_error());
++  // Firefox add-ons (dubna): see net::ResolveErrorInfo.
++  out->from_secure_dns = data.from_secure_dns();
+   return true;
+ }
+ 
+--- a/services/network/public/cpp/network_param_mojom_traits.h
++++ b/services/network/public/cpp/network_param_mojom_traits.h
+@@ -57,6 +57,12 @@ class COMPONENT_EXPORT(NETWORK_CPP_NETWORK_PARAM)
+     return resolve_error_info.is_secure_network_error;
+   }
+ 
++  // Firefox add-ons (dubna): see net::ResolveErrorInfo.
++  static bool from_secure_dns(
++      const net::ResolveErrorInfo& resolve_error_info) {
++    return resolve_error_info.from_secure_dns;
++  }
++
+   static bool Read(network::mojom::ResolveErrorInfoDataView data,
+                    net::ResolveErrorInfo* out);
+ };
 --- a/services/network/public/cpp/proxy_config_mojom_traits.cc
 +++ b/services/network/public/cpp/proxy_config_mojom_traits.cc
 @@ -117,6 +117,8 @@ bool StructTraits<network::mojom::ProxyRulesDataView,
@@ -14739,6 +14881,18 @@
  
    static bool Read(network::mojom::ProxyRulesDataView data,
                     net::ProxyConfig::ProxyRules* out_proxy_rules);
+--- a/services/network/public/mojom/network_param.mojom
++++ b/services/network/public/mojom/network_param.mojom
+@@ -53,6 +53,9 @@ struct ResolveErrorInfo {
+   // the answer was obtained from the cache or if |error| is net::OK since this
+   // field is intended to identify secure DNS *network* failures.
+   bool is_secure_network_error = false;
++
++  // Firefox add-ons (dubna): see net::ResolveErrorInfo.
++  bool from_secure_dns = false;
+ };
+ 
+ // Mirror of net::SSLCertRequestInfo.
 --- a/services/network/public/mojom/proxy_config.mojom
 +++ b/services/network/public/mojom/proxy_config.mojom
 @@ -37,6 +37,8 @@ struct ProxyRules {
@@ -14750,6 +14904,37 @@
  };
  
  // This corresponds to `net::ProxyConfig::ProxyOverrideRule::Result`.
+--- a/services/network/resolve_host_request.cc
++++ b/services/network/resolve_host_request.cc
+@@ -17,6 +17,8 @@
+ #include "net/base/net_errors.h"
+ #include "net/base/network_handle.h"
+ #include "net/base/url_util.h"
++#include "net/dns/host_cache.h"
++#include "net/dns/public/resolution_details.h"
+ #include "net/log/net_log.h"
+ #include "net/log/net_log_with_source.h"
+ #include "url/url_canon.h"
+@@ -146,7 +148,18 @@ net::ResolveErrorInfo ResolveHostRequest::GetResolveErrorInfo() const {
+   }
+ 
+   DCHECK(internal_request_);
+-  return internal_request_->GetResolveErrorInfo();
++  net::ResolveErrorInfo info = internal_request_->GetResolveErrorInfo();
++  // Firefox add-ons (dubna): for isTRR of Firefox's dns.resolve().
++  if (info.error == net::OK) {
++    const std::optional<net::HostCache::EntryStaleness>& cached =
++        internal_request_->GetStaleInfo();
++    const std::optional<net::ResolutionDetails> details =
++        internal_request_->GetResolutionDetails();
++    info.from_secure_dns =
++        cached ? cached->from_secure_dns
++               : details && details->source == net::ResolutionSource::kSecure;
++  }
++  return info;
+ }
+ 
+ net::AddressList ResolveHostRequest::GetAddressResults() const {
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
 @@ -46,6 +46,7 @@

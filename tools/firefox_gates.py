@@ -15,7 +15,9 @@ file the patch changes, as the series before the patch leaves it.
    schema. Its Chromium view (src/extensions/renderer/bindings/firefox_schema_view.h: without
    the nodes marked "firefox_only", with each "chromium" override applied) must be Chromium's
    schema, apart from what the bindings never read (descriptions and the like). Every other
-   extension's bindings read that view.
+   extension's bindings read that view. The same goes for a schema in src/ that the browsers
+   build in place of Chromium's .webidl of the same name (dns.json): .webidl files can't have
+   the marks, and upstream/ holds that file as Chromium's compiler reads it.
 2. API features. A feature the patch adds or changes must take Chromium's delegated
    availability check ("requires_delegated_availability_check": true) in each entry it adds or
    changes, and be in src/extensions/common/firefox_add_on_availability.cc's list, which must
@@ -39,6 +41,7 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -245,6 +248,13 @@ def check_api_features(path, before, after, problems, internal):
     return flagged
 
 
+def check_view(path, before, after, problems):
+    difference = first_difference(unread_removed(chromium_view(after)), unread_removed(before))
+    if difference:
+        problems.append(f'{path}: the Chromium view differs from Chromium\'s schema at '
+                        f'{difference}; mark it "firefox_only" or give it "chromium"')
+
+
 def check(patch_text=None):
     """The problems found, as messages."""
     patch_text = PATCH.read_text() if patch_text is None else patch_text
@@ -272,17 +282,18 @@ def check(patch_text=None):
                     problems.append(f'{path}: "{key}" changes for every extension; gate it in '
                                     'C++ and add it to ALLOWED_CHANGES with how')
         else:
-            difference = first_difference(unread_removed(chromium_view(after)),
-                                          unread_removed(before))
-            if difference:
-                problems.append(f'{path}: the Chromium view differs from Chromium\'s schema at '
-                                f'{difference}; mark it "firefox_only" or give it "chromium"')
+            check_view(path, before, after, problems)
     for schema in sorted(SRC.rglob('*/api/*.json')):
         if schema.name.startswith('_'):
             continue
+        path = str(schema.relative_to(SRC))
+        if (UPSTREAM / path).exists():
+            check_view(path, parse_json((UPSTREAM / path).read_text()),
+                       parse_json(schema.read_text()), problems)
+            continue
         for namespace in parse_json(schema.read_text()):
             if namespace['namespace'] not in flagged | internal:
-                problems.append(f'src/{schema.relative_to(SRC)}: the namespace '
+                problems.append(f'src/{path}: the namespace '
                                 f'"{namespace["namespace"]}" is every extension\'s; flag its '
                                 'feature with "requires_delegated_availability_check": true')
     check_code(patch_text, problems)
@@ -366,6 +377,19 @@ def refresh(tree):
             (UPSTREAM / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(tree / path, UPSTREAM / path)
             print('copied', path)
+    for schema in sorted(SRC.rglob('*/api/*.json')):
+        path = schema.relative_to(SRC)
+        webidl = tree / path.with_suffix('.webidl')
+        if not webidl.exists():
+            continue
+        read = subprocess.run(
+            [sys.executable, '-B', tree / 'tools/json_schema_compiler/web_idl_schema.py', webidl],
+            check=True, capture_output=True, text=True).stdout
+        namespaces = [{key: value for key, value in namespace.items() if value is not None}
+                      for namespace in json.loads(read)]
+        (UPSTREAM / path).parent.mkdir(parents=True, exist_ok=True)
+        (UPSTREAM / path).write_text(json.dumps(namespaces, indent=2) + '\n')
+        print('read', path.with_suffix('.webidl'))
 
 
 def main():
