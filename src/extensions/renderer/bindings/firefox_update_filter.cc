@@ -484,11 +484,11 @@ FirefoxUpdateFilters::Arguments(const v8::LocalVector<v8::Function>& listeners,
                                 const v8::LocalVector<v8::Value>& args,
                                 std::optional<int> current_window_id,
                                 std::optional<int> request_window_id) const {
+  if (entries_.empty()) {
+    return {};
+  }
   std::vector<std::optional<v8::LocalVector<v8::Value>>> listener_args(
       listeners.size(), args);
-  if (entries_.empty()) {
-    return listener_args;
-  }
   std::optional<Update> update = ReadUpdate(context, args, request_window_id);
   if (!update) {
     return listener_args;

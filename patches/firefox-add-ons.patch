@@ -13368,7 +13368,7 @@
    // Note that |listeners_| can be modified during handling.
    v8::LocalVector<v8::Function> listeners =
        listeners_->GetListeners(std::move(filter), context);
-@@ -265,13 +319,25 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
+@@ -265,13 +319,29 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
    uint32_t results_index = 0;
  
    v8::TryCatch try_catch(isolate);
@@ -13380,10 +13380,14 @@
 +                                        firefox_request_window);
 +  size_t index = 0;
    for (const auto& listener : listeners) {
-+    std::optional<v8::LocalVector<v8::Value>>& listener_args =
-+        firefox_args[index++];
-+    if (!listener_args) {
-+      continue;
++    v8::LocalVector<v8::Value>* listener_args = args;
++    if (!firefox_args.empty()) {
++      std::optional<v8::LocalVector<v8::Value>>& own_args =
++          firefox_args[index++];
++      if (!own_args) {
++        continue;
++      }
++      listener_args = &*own_args;
 +    }
      // NOTE(devlin): Technically, any listener here could suspend JS execution
      // (through e.g. calling alert() or print()). That should suspend this
@@ -13395,7 +13399,7 @@
  
      // Any of the listeners could invalidate the context. If that happens,
      // bail out.
-@@ -281,6 +347,8 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
+@@ -281,6 +351,8 @@ v8::Local<v8::Value> EventEmitter::DispatchSync(
  
      v8::Local<v8::Value> listener_result;
      if (maybe_result.ToLocal(&listener_result)) {
