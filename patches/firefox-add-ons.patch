@@ -598,7 +598,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +203,68 @@ source_set("extensions") {
+@@ -175,11 +203,73 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -645,6 +645,11 @@
 +    "api/tabs/firefox_moved_tab_window.cc",
 +    "api/tabs/firefox_moved_tab_window.h",
 +
++    # Firefox add-ons (dubna): Firefox's options of windows.create() and
++    # windows.update(), and a Window's title.
++    "api/tabs/firefox_window_options.cc",
++    "api/tabs/firefox_window_options.h",
++
 +    # Firefox add-ons (dubna): Firefox's tabs.captureTab,
 +    # captureVisibleTab and warmup.
 +    "api/tabs/firefox_tab_capture.cc",
@@ -667,7 +672,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -190,6 +275,9 @@ source_set("extensions") {
+@@ -190,6 +280,9 @@ source_set("extensions") {
      "api/tabs/windows_event_router.h",
      "api/tabs/windows_util.cc",
      "api/tabs/windows_util.h",
@@ -677,7 +682,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +353,51 @@ source_set("extensions") {
+@@ -265,6 +358,51 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -729,7 +734,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +462,38 @@ source_set("extensions") {
+@@ -329,6 +467,38 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -768,7 +773,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +554,30 @@ source_set("extensions") {
+@@ -389,6 +559,30 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -799,7 +804,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +825,9 @@ source_set("extensions") {
+@@ -636,6 +830,9 @@ source_set("extensions") {
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -809,7 +814,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +850,18 @@ source_set("extensions") {
+@@ -658,6 +855,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -828,7 +833,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +940,40 @@ source_set("extensions") {
+@@ -736,6 +945,40 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -869,7 +874,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +981,7 @@ source_set("extensions") {
+@@ -743,6 +986,7 @@ source_set("extensions") {
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -877,7 +882,17 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -1082,6 +1321,7 @@ source_set("extensions") {
+@@ -982,6 +1226,9 @@ source_set("extensions") {
+       "//chrome/browser/ui/waap:window_creation",
+       "//chrome/browser/ui/waap:window_metrics_manager",
+       "//chrome/browser/ui/web_applications",
++
++      # Firefox add-ons (dubna): titlePreface and a Window's title.
++      "//chrome/browser/ui/window_metadata",
+       "//chrome/browser/ui/window_sizer",
+       "//chrome/browser/ui/zoom",
+       "//chrome/browser/webauthn",
+@@ -1082,6 +1329,7 @@ source_set("extensions") {
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -2964,17 +2979,18 @@
  
 --- a/chrome/browser/extensions/api/tabs/windows_api.cc
 +++ b/chrome/browser/extensions/api/tabs/windows_api.cc
-@@ -19,6 +19,9 @@
+@@ -19,6 +19,10 @@
  #include "base/types/expected.h"
  #include "base/types/optional_util.h"
  #include "chrome/browser/devtools/devtools_window.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_moved_tab_window.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_window_activation.h"
++#include "chrome/browser/extensions/api/tabs/firefox_window_options.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/api/tabs/tabs_util.h"
  #include "chrome/browser/extensions/api/tabs/windows_util.h"
-@@ -546,6 +549,13 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -546,6 +550,13 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
    }
  #endif
  
@@ -2988,7 +3004,21 @@
    // Decide whether we are opening a normal window or an incognito window.
    Profile* calling_profile = Profile::FromBrowserContext(browser_context());
    windows_util::IncognitoResult incognito_result =
-@@ -584,12 +594,33 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -564,6 +575,13 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+           ? calling_profile->GetPrimaryOTRProfile(/*create_if_needed=*/true)
+           : calling_profile;
+ 
++  // Firefox add-ons (dubna): a popup without a URL, and a window off the
++  // screen (firefox_window_options.h).
++  if (std::optional<std::string> firefox_error =
++          PrepareFirefoxWindow(*this, create_data_, urls_)) {
++    return RespondNow(Error(std::move(*firefox_error)));
++  }
++
+   if (!IsValidStateForWindowsCreateFunction(
+           base::OptionalToPtr(create_data_))) {
+     return RespondNow(Error(tabs_constants::kInvalidWindowStateError));
+@@ -584,12 +602,33 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
        return RespondNow(Error(std::move(error)));
      }
  
@@ -3022,7 +3052,7 @@
    }
  
    if (is_locked_fullscreen) {
-@@ -702,11 +733,19 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -702,11 +741,19 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
    }
  
  #if !BUILDFLAG(IS_ANDROID)
@@ -3042,7 +3072,7 @@
    return RespondNow(std::move(response));
  #else
  
-@@ -827,7 +866,9 @@ ExtensionFunction::ResponseValue WindowsCreateFunction::OnBrowserWindowCreated(
+@@ -827,10 +874,16 @@ ExtensionFunction::ResponseValue WindowsCreateFunction::OnBrowserWindowCreated(
      for (const GURL& url : urls_) {
        NavigateParams navigate_params = create_nav_params(url, is_first_nav);
        is_first_nav = false;
@@ -3053,6 +3083,38 @@
      }
    }
  
++  // Firefox add-ons (dubna): allowScriptsToClose and titlePreface
++  // (firefox_window_options.h).
++  SetUpFirefoxWindow(extension(), create_data_, urls_, *new_window);
++
+   TabListInterface* tab_list = TabListInterface::From(new_window);
+   CHECK(tab_list);
+ 
+@@ -1075,6 +1128,13 @@ ExtensionFunction::ResponseAction WindowsUpdateFunction::Run() {
+   const bool set_window_bounds =
+       UpdateWindowBoundsFromParams(*params, window_bounds);
+ 
++  // Firefox add-ons (dubna): bounds off the screen move onto it
++  // (firefox_window_options.h).
++  if (set_window_bounds) {
++    MoveFirefoxWindowOntoScreen(extension(), params->update_info,
++                                window_bounds);
++  }
++
+   if (set_window_bounds && !WindowBoundsIntersectDisplays(window_bounds)) {
+     return RespondNow(Error(tabs_constants::kInvalidWindowBoundsError));
+   }
+@@ -1153,6 +1213,10 @@ ExtensionFunction::ResponseAction WindowsUpdateFunction::Run() {
+     return RespondNow(Error(ExtensionTabUtil::kNoCurrentWindowError));
+   }
+ 
++  // Firefox add-ons (dubna): titlePreface (firefox_window_options.h).
++  SetFirefoxTitlePreface(extension(), params->update_info.title_preface,
++                         *browser);
++
+   return RespondNow(
+       WithArguments(window_controller->CreateWindowValueForExtension(
+           extension(), WindowController::kDontPopulateTabs,
 --- a/chrome/browser/extensions/api/tabs/windows_api.h
 +++ b/chrome/browser/extensions/api/tabs/windows_api.h
 @@ -92,6 +92,9 @@ class WindowsCreateFunction : public ExtensionFunction {
@@ -3121,22 +3183,317 @@
  };
  
  }  // namespace extensions
+--- a/chrome/browser/extensions/api/web_navigation/BUILD.gn
++++ b/chrome/browser/extensions/api/web_navigation/BUILD.gn
+@@ -9,6 +9,9 @@ assert(enable_extensions_core)
+ 
+ source_set("web_navigation") {
+   sources = [
++    # Firefox add-ons (dubna): an add-on's own pages, and bookmarks.
++    "firefox_web_navigation.cc",
++    "firefox_web_navigation.h",
+     "frame_navigation_state.cc",
+     "frame_navigation_state.h",
+     "web_navigation_api.cc",
+@@ -35,11 +38,13 @@ source_set("web_navigation") {
+ 
+   deps = [
+     "//chrome/browser/extensions",
++    "//chrome/browser/renderer_host",
+     "//chrome/browser/ui/browser_window",
+     "//chrome/common",
+     "//chrome/common/extensions/api",
+     "//content/public/browser",
+     "//content/public/common",
++    "//extensions/common",
+     "//extensions/common:common_constants",
+     "//extensions/common:mojom",
+     "//net",
+--- a/chrome/browser/extensions/api/web_navigation/frame_navigation_state.cc
++++ b/chrome/browser/extensions/api/web_navigation/frame_navigation_state.cc
+@@ -7,6 +7,7 @@
+ #include "base/check.h"
+ #include "base/containers/fixed_flat_set.h"
+ #include "base/notreached.h"
++#include "chrome/browser/extensions/api/web_navigation/firefox_web_navigation.h"
+ #include "chrome/common/url_constants.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "extensions/buildflags/buildflags.h"
+@@ -53,7 +54,10 @@ bool FrameNavigationState::IsValidUrl(const GURL& url) {
+ }
+ 
+ bool FrameNavigationState::CanSendEvents() const {
+-  return !error_occurred_ && IsValidUrl(url_);
++  // Firefox add-ons (dubna): an add-on's own pages (firefox_web_navigation.h).
++  return !error_occurred_ &&
++         (IsValidUrl(url_) ||
++          IsFirefoxAddOnPage(url_, render_frame_host().GetBrowserContext()));
+ }
+ 
+ void FrameNavigationState::StartTrackingDocumentLoad(
+--- a/chrome/browser/extensions/api/web_navigation/web_navigation_api.cc
++++ b/chrome/browser/extensions/api/web_navigation/web_navigation_api.cc
+@@ -9,6 +9,9 @@
+ #include <memory>
+ 
+ #include "base/lazy_instance.h"
++#include "base/strings/string_number_conversions.h"
++#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
++#include "chrome/browser/extensions/api/web_navigation/firefox_web_navigation.h"
+ #include "chrome/browser/extensions/api/web_navigation/frame_navigation_state.h"
+ #include "chrome/browser/extensions/api/web_navigation/web_navigation_api_constants.h"
+ #include "chrome/browser/extensions/api/web_navigation/web_navigation_event_router.h"
+@@ -19,10 +22,12 @@
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/web_contents.h"
++#include "extensions/browser/api/constants.h"
+ #include "extensions/browser/event_router.h"
+ #include "extensions/browser/extension_api_frame_id_map.h"
+ #include "extensions/browser/extension_util.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "pdf/buildflags.h"
+ 
+ #if BUILDFLAG(ENABLE_PDF)
+@@ -102,11 +107,28 @@ ExtensionFunction::ResponseAction WebNavigationGetFrameFunction::Run() {
+                                       include_incognito_information(),
+                                       &web_contents) ||
+         !web_contents) {
++      // Firefox add-ons (dubna): Firefox's error (firefox_function_errors.h).
++      if (extension() && IsFirefoxAddOn(*extension())) {
++        return RespondNow(
++            Error(kTabNotFoundError, base::NumberToString(tab_id)));
++      }
+       return RespondNow(WithArguments(base::Value()));
+     }
+ 
+     render_frame_host = ExtensionApiFrameIdMap::Get()->GetRenderFrameHostById(
+         web_contents, frame_id);
++
++    // Firefox add-ons (dubna): null for a discarded tab, and Firefox's error
++    // for a frame that isn't there.
++    if (extension() && IsFirefoxAddOn(*extension())) {
++      if (IsFirefoxDiscardedTab(*web_contents)) {
++        return RespondNow(WithArguments(base::Value()));
++      }
++      if (!render_frame_host) {
++        return RespondNow(Error("No frame found with frameId: *",
++                                base::NumberToString(frame_id)));
++      }
++    }
+   }
+ 
+   auto* frame_navigation_state =
+@@ -118,7 +140,9 @@ ExtensionFunction::ResponseAction WebNavigationGetFrameFunction::Run() {
+   }
+ 
+   GURL frame_url = frame_navigation_state->GetUrl();
+-  if (!FrameNavigationState::IsValidUrl(frame_url)) {
++  // Firefox add-ons (dubna): an add-on's own pages (firefox_web_navigation.h).
++  if (!FrameNavigationState::IsValidUrl(frame_url) &&
++      !IsFirefoxAddOnsOwnPage(extension(), frame_url)) {
+     return RespondNow(WithArguments(base::Value()));
+   }
+ 
+@@ -141,6 +165,14 @@ ExtensionFunction::ResponseAction WebNavigationGetFrameFunction::Run() {
+   frame_details.document_lifecycle =
+       ExtensionApiFrameIdMap::GetDocumentLifecycle(render_frame_host);
+ 
++  // Firefox add-ons (dubna): the IDs that getAllFrames() gives too.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    frame_details.tab_id = tab_id;
++    frame_details.frame_id = frame_id;
++    frame_details.process_id =
++        render_frame_host->GetProcess()->GetDeprecatedID();
++  }
++
+   return RespondNow(ArgumentList(GetFrame::Results::Create(frame_details)));
+ }
+ 
+@@ -155,6 +187,16 @@ ExtensionFunction::ResponseAction WebNavigationGetAllFramesFunction::Run() {
+                                     include_incognito_information(),
+                                     &web_contents) ||
+       !web_contents) {
++    // Firefox add-ons (dubna): Firefox's error (firefox_function_errors.h).
++    if (extension() && IsFirefoxAddOn(*extension())) {
++      return RespondNow(Error(kTabNotFoundError, base::NumberToString(tab_id)));
++    }
++    return RespondNow(WithArguments(base::Value()));
++  }
++
++  // Firefox add-ons (dubna): null for a discarded tab.
++  const bool is_firefox_add_on = extension() && IsFirefoxAddOn(*extension());
++  if (is_firefox_add_on && IsFirefoxDiscardedTab(*web_contents)) {
+     return RespondNow(WithArguments(base::Value()));
+   }
+ 
+@@ -164,7 +206,8 @@ ExtensionFunction::ResponseAction WebNavigationGetAllFramesFunction::Run() {
+   // API, but we do explicitly include prerendered frames.
+   web_contents
+       ->ForEachRenderFrameHostWithAction(
+-          [web_contents,
++          // Firefox add-ons (dubna): `this`, `tab_id` and `is_firefox_add_on`.
++          [this, tab_id, is_firefox_add_on, web_contents,
+            &result_list](content::RenderFrameHost* render_frame_host) {
+             // Don't expose inner WebContents for the getFrames API.
+             if (content::WebContents::FromRenderFrameHost(render_frame_host) !=
+@@ -189,8 +232,13 @@ ExtensionFunction::ResponseAction WebNavigationGetAllFramesFunction::Run() {
+             auto* navigation_state =
+                 FrameNavigationState::GetForCurrentDocument(render_frame_host);
+ 
++            // Firefox add-ons (dubna): an add-on's own pages
++            // (firefox_web_navigation.h).
+             if (!navigation_state ||
+-                !FrameNavigationState::IsValidUrl(navigation_state->GetUrl())) {
++                (!FrameNavigationState::IsValidUrl(
++                     navigation_state->GetUrl()) &&
++                 !IsFirefoxAddOnsOwnPage(extension(),
++                                         navigation_state->GetUrl()))) {
+               return content::RenderFrameHost::FrameIterationAction::kContinue;
+             }
+ 
+@@ -225,6 +273,10 @@ ExtensionFunction::ResponseAction WebNavigationGetAllFramesFunction::Run() {
+             frame.process_id =
+                 render_frame_host->GetProcess()->GetDeprecatedID();
+             frame.error_occurred = navigation_state->GetErrorOccurredInFrame();
++            // Firefox add-ons (dubna): Firefox's tabId.
++            if (is_firefox_add_on) {
++              frame.tab_id = tab_id;
++            }
+             result_list.push_back(std::move(frame));
+             return content::RenderFrameHost::FrameIterationAction::kContinue;
+           });
+--- a/chrome/browser/extensions/api/web_navigation/web_navigation_api_helpers.cc
++++ b/chrome/browser/extensions/api/web_navigation/web_navigation_api_helpers.cc
+@@ -13,6 +13,7 @@
+ #include "base/strings/string_number_conversions.h"
+ #include "base/time/time.h"
+ #include "base/values.h"
++#include "chrome/browser/extensions/api/web_navigation/firefox_web_navigation.h"
+ #include "chrome/browser/extensions/api/web_navigation/web_navigation_api.h"
+ #include "chrome/browser/extensions/api/web_navigation/web_navigation_api_constants.h"
+ #include "chrome/browser/extensions/api/web_navigation/web_navigation_tab_observer.h"
+@@ -94,6 +95,8 @@ std::unique_ptr<Event> CreateOnBeforeNavigateEvent(
+   mojom::EventFilteringInfoPtr info = mojom::EventFilteringInfo::New();
+   info->url = navigation_handle->GetURL();
+   event->filter_info = std::move(info);
++  // Firefox add-ons (dubna): an add-on's own pages (firefox_web_navigation.h).
++  LimitToFirefoxAddOn(url, *event);
+ 
+   return event;
+ }
+@@ -171,6 +174,8 @@ void DispatchOnCommitted(events::HistogramValue histogram_value,
+       navigation_handle->GetWebContents()->GetBrowserContext();
+   auto event = std::make_unique<Event>(histogram_value, event_name,
+                                        std::move(args), browser_context);
++  // Firefox add-ons (dubna): bookmarks (firefox_web_navigation.h).
++  SetFirefoxBookmarkTransition(*navigation_handle, *event);
+   DispatchEvent(browser_context, std::move(event), url);
+ }
+ 
+@@ -205,6 +210,8 @@ void DispatchOnDOMContentLoaded(content::WebContents* web_contents,
+       std::make_unique<Event>(events::WEB_NAVIGATION_ON_DOM_CONTENT_LOADED,
+                               web_navigation::OnDOMContentLoaded::kEventName,
+                               std::move(event_args), browser_context);
++  // Firefox add-ons (dubna): an add-on's own pages (firefox_web_navigation.h).
++  LimitToFirefoxAddOn(url, *event);
+   DispatchEvent(browser_context, std::move(event), url);
+ }
+ 
+@@ -238,6 +245,8 @@ void DispatchOnCompleted(content::WebContents* web_contents,
+   auto event = std::make_unique<Event>(events::WEB_NAVIGATION_ON_COMPLETED,
+                                        web_navigation::OnCompleted::kEventName,
+                                        std::move(event_args), browser_context);
++  // Firefox add-ons (dubna): an add-on's own pages (firefox_web_navigation.h).
++  LimitToFirefoxAddOn(url, *event);
+   DispatchEvent(browser_context, std::move(event), url);
+ }
+ 
+@@ -314,6 +323,8 @@ void DispatchOnErrorOccurred(content::WebContents* web_contents,
+       events::WEB_NAVIGATION_ON_ERROR_OCCURRED,
+       web_navigation::OnErrorOccurred::kEventName, std::move(event_args),
+       web_contents->GetBrowserContext());
++  // Firefox add-ons (dubna): an add-on's own pages (firefox_web_navigation.h).
++  LimitToFirefoxAddOn(url, *event);
+   DispatchEvent(browser_context, std::move(event), url);
+ }
+ 
+--- a/chrome/browser/extensions/api/web_navigation/web_navigation_tab_observer.cc
++++ b/chrome/browser/extensions/api/web_navigation/web_navigation_tab_observer.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <string>
+ 
++#include "chrome/browser/extensions/api/web_navigation/firefox_web_navigation.h"
+ #include "chrome/browser/extensions/api/web_navigation/frame_navigation_state.h"
+ #include "chrome/browser/extensions/api/web_navigation/web_navigation_api.h"
+ #include "chrome/browser/extensions/api/web_navigation/web_navigation_api_helpers.h"
+@@ -63,8 +64,11 @@ void WebNavigationTabObserver::RenderFrameHostChanged(
+ 
+ void WebNavigationTabObserver::DidStartNavigation(
+     content::NavigationHandle* navigation_handle) {
++  // Firefox add-ons (dubna): an add-on's own pages (firefox_web_navigation.h).
+   if (navigation_handle->IsSameDocument() ||
+-      !FrameNavigationState::IsValidUrl(navigation_handle->GetURL())) {
++      (!FrameNavigationState::IsValidUrl(navigation_handle->GetURL()) &&
++       !IsFirefoxAddOnPage(navigation_handle->GetURL(),
++                           web_contents()->GetBrowserContext()))) {
+     return;
+   }
+ 
+@@ -194,6 +198,12 @@ void WebNavigationTabObserver::DidOpenRequestedURL(
+   if (!navigation_state || !navigation_state->CanSendEvents()) {
+     return;
+   }
++  // Firefox add-ons (dubna): what an add-on's page opens stays hidden, since
++  // every extension would get the event.
++  if (IsFirefoxAddOnPage(navigation_state->GetUrl(),
++                         web_contents()->GetBrowserContext())) {
++    return;
++  }
+ 
+   // We only send the onCreatedNavigationTarget if we end up creating a new
+   // window.
+--- a/chrome/browser/extensions/browser_extension_window_controller.cc
++++ b/chrome/browser/extensions/browser_extension_window_controller.cc
+@@ -11,6 +11,7 @@
+ #include "base/feature_list.h"
+ #include "base/notimplemented.h"
+ #include "base/strings/stringprintf.h"
++#include "chrome/browser/extensions/api/tabs/firefox_window_options.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
+ #include "chrome/browser/extensions/window_controller_list.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -245,6 +246,9 @@ base::DictValue BrowserExtensionWindowController::CreateWindowValueForExtension(
+     dict.Set(ExtensionTabUtil::kTabsKey, CreateTabList(extension, context));
+   }
+ 
++  // Firefox add-ons (dubna): the title (firefox_window_options.h).
++  AddFirefoxWindowTitle(extension, context, browser_.get(), dict);
++
+   return dict;
+ }
+ 
 --- a/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc
 +++ b/chrome/browser/extensions/chrome_content_browser_client_extensions_part.cc
-@@ -19,6 +19,7 @@
+@@ -19,6 +19,8 @@
  #include "base/functional/bind.h"
  #include "build/chromeos_buildflags.h"
  #include "chrome/browser/browser_process.h"
 +#include "chrome/browser/extensions/api/preference/firefox_context_menu_show_event.h"
++#include "chrome/browser/extensions/api/tabs/firefox_window_options.h"
  #include "chrome/browser/extensions/component_loader.h"
  #include "chrome/browser/extensions/extension_url_overrides.h"
  #include "chrome/browser/profiles/profile.h"
-@@ -860,6 +861,8 @@ void ChromeContentBrowserClientExtensionsPart::OverrideWebPreferences(
+@@ -860,6 +862,10 @@ void ChromeContentBrowserClientExtensionsPart::OverrideWebPreferences(
      WebContents* web_contents,
      content::SiteInstance& main_frame_site,
      WebPreferences* web_prefs) {
 +  // Firefox add-ons (dubna): browserSettings.contextMenuShowEvent.
 +  SetFirefoxContextMenuShowEvent(*web_contents, *web_prefs);
++  // Firefox add-ons (dubna): windows.create()'s allowScriptsToClose.
++  SetFirefoxScriptsMayClose(*web_contents, *web_prefs);
    OverrideWebPreferencesAfterNavigation(web_contents, main_frame_site,
                                          web_prefs);
  }
@@ -5993,6 +6350,80 @@
  
    web_contents->GetBrowserContext()->GetDownloadManager()->DownloadUrl(
        std::move(dl_params));
+--- a/chrome/browser/ui/window_metadata/BUILD.gn
++++ b/chrome/browser/ui/window_metadata/BUILD.gn
+@@ -11,6 +11,12 @@ source_set("window_metadata") {
+   public = [ "window_metadata_controller.h" ]
+   sources = [ "window_metadata_controller.cc" ]
+ 
++  # Firefox add-ons (dubna): titlePreface, and a popup's add-on in its title.
++  sources += [
++    "firefox_window_title.cc",
++    "firefox_window_title.h",
++  ]
++
+   public_deps = [
+     "//base",
+     "//chrome/browser/ui/browser_window",
+@@ -32,6 +38,8 @@ source_set("window_metadata") {
+     "//components/favicon/content",
+     "//components/favicon/core",
+     "//content/public/browser",
++    "//extensions/browser",
++    "//extensions/common",
+     "//ui/base",
+   ]
+ 
+--- a/chrome/browser/ui/window_metadata/window_metadata_controller.cc
++++ b/chrome/browser/ui/window_metadata/window_metadata_controller.cc
+@@ -8,6 +8,7 @@
+ 
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/picture_in_picture/picture_in_picture_window_manager.h"
++#include "chrome/browser/ui/window_metadata/firefox_window_title.h"
+ #include "chrome/browser/sessions/session_service.h"
+ #include "chrome/browser/sessions/session_service_factory.h"
+ #include "chrome/browser/sessions/session_service_lookup.h"
+@@ -89,8 +90,13 @@ std::u16string WindowMetadataController::GetWindowTitleForCurrentTab(
+           ? PictureInPictureWindowManager::GetInstance()->GetWebContents()
+           : browser_->tab_strip_model()->GetActiveWebContents();
+ 
+-  return GetWindowTitleFromWebContents(include_app_name,
+-                                       web_contents_for_title);
++  std::u16string title =
++      GetWindowTitleFromWebContents(include_app_name, web_contents_for_title);
++  // Firefox add-ons (dubna): titlePreface, and the add-on of a popup window.
++  return include_app_name
++             ? FirefoxWindowTitle(*browser_, web_contents_for_title,
++                                  firefox_title_preface_, title)
++             : title;
+ }
+ 
+ std::u16string WindowMetadataController::GetWindowTitleForTab(
+--- a/chrome/browser/ui/window_metadata/window_metadata_controller.h
++++ b/chrome/browser/ui/window_metadata/window_metadata_controller.h
+@@ -75,12 +75,21 @@ class WindowMetadataController {
+   // Returns the user-defined window title.
+   const std::string& user_title() const { return user_title_; }
+ 
++  // Firefox add-ons (dubna): titlePreface (firefox_window_title.h). The caller
++  // updates the title bar.
++  void set_firefox_title_preface(const std::u16string& preface) {
++    firefox_title_preface_ = preface;
++  }
++
+  private:
+   raw_ptr<BrowserWindowInterface> browser_;
+ 
+   // User-defined window title. Empty if not set.
+   std::string user_title_;
+ 
++  // Firefox add-ons (dubna): titlePreface.
++  std::u16string firefox_title_preface_;
++
+   ui::ScopedUnownedUserData<WindowMetadataController> scoped_unowned_user_data_;
+ };
+ 
 --- a/chrome/common/BUILD.gn
 +++ b/chrome/common/BUILD.gn
 @@ -558,6 +558,8 @@ static_library("constants") {
@@ -8062,9 +8493,67 @@
          "returns_async": {
            "name": "callback",
            "parameters": [
+--- a/chrome/common/extensions/api/web_navigation.json
++++ b/chrome/common/extensions/api/web_navigation.json
+@@ -51,6 +51,25 @@
+               "optional": true,
+               "description": "Information about the requested frame, null if the specified frame ID and/or tab ID are invalid.",
+               "properties": {
++                // Firefox add-ons (dubna): the IDs that Firefox gives.
++                "tabId": {
++                  "firefox_only": true,
++                  "type": "integer",
++                  "optional": true,
++                  "description": "Firefox's: the ID of the tab."
++                },
++                "frameId": {
++                  "firefox_only": true,
++                  "type": "integer",
++                  "optional": true,
++                  "description": "Firefox's: the ID of the frame."
++                },
++                "processId": {
++                  "firefox_only": true,
++                  "type": "integer",
++                  "optional": true,
++                  "description": "The ID of the process that runs the renderer for this frame, as in getAllFrames()."
++                },
+                 "errorOccurred": {
+                   "type": "boolean",
+                   "description": "True if the last navigation in this frame was interrupted by an error, i.e. the onErrorOccurred event fired."
+@@ -110,6 +129,13 @@
+               "items": {
+                 "type": "object",
+                 "properties": {
++                  // Firefox add-ons (dubna): Firefox's tabId.
++                  "tabId": {
++                    "firefox_only": true,
++                    "type": "integer",
++                    "optional": true,
++                    "description": "Firefox's: the ID of the tab."
++                  },
+                   "errorOccurred": {
+                     "type": "boolean",
+                     "description": "True if the last navigation in this frame was interrupted by an error, i.e. the onErrorOccurred event fired."
 --- a/chrome/common/extensions/api/windows.json
 +++ b/chrome/common/extensions/api/windows.json
-@@ -246,6 +246,15 @@
+@@ -85,6 +85,15 @@
+             "description": "The state of this browser window."
+           },
+           "alwaysOnTop": {"type": "boolean", "description": "Whether the window is set to be always on top."},
++          // Firefox add-ons (dubna): Firefox's title
++          // (firefox_window_options.h).
++          "title": {
++            "firefox_only": true,
++            "type": "string",
++            "optional": true,
++            "nodoc": true,
++            "description": "Firefox's: the window's title, for an add-on that may see the title of its active tab."
++          },
+           "sessionId": {"type": "string", "optional": true, "description": "The session ID used to uniquely identify a window, obtained from the $(ref:sessions) API."}
+         }
+       },
+@@ -246,6 +255,30 @@
                  "type": "boolean",
                  "optional": true,
                  "description": "If <code>true</code>, the newly-created window's 'window.opener' is set to the caller and is in the same <a href=\"https://www.w3.org/TR/html51/browsers.html#unit-of-related-browsing-contexts\">unit of related browsing contexts</a> as the caller."
@@ -8077,9 +8566,49 @@
 +                "optional": true,
 +                "nodoc": true,
 +                "description": "Firefox's: the cookie store of the window's tabs, firefox-default, firefox-private or a container's."
++              },
++              // Firefox add-ons (dubna): firefox_window_options.h.
++              "allowScriptsToClose": {
++                "firefox_only": true,
++                "type": "boolean",
++                "optional": true,
++                "nodoc": true,
++                "description": "Firefox's: whether the scripts of the window's pages may close it. By default they may if the window opens with one page of an add-on."
++              },
++              "titlePreface": {
++                "firefox_only": true,
++                "type": "string",
++                "optional": true,
++                "nodoc": true,
++                "description": "Firefox's: a text before the window's title."
                }
              },
              "optional": true
+@@ -282,6 +315,14 @@
+                 "$ref": "WindowState",
+                 "optional": true,
+                 "description": "The new state of the window. The 'minimized', 'maximized', and 'fullscreen' states cannot be combined with 'left', 'top', 'width', or 'height'."
++              },
++              // Firefox add-ons (dubna): firefox_window_options.h.
++              "titlePreface": {
++                "firefox_only": true,
++                "type": "string",
++                "optional": true,
++                "nodoc": true,
++                "description": "Firefox's: a text before the window's title. An empty one removes it."
+               }
+             }
+           }
+@@ -301,7 +342,8 @@
+         "type": "function",
+         "description": "Removes (closes) a window and all the tabs inside it.",
+         "parameters": [
+-          {"type": "integer", "name": "windowId", "minimum": 0}
++          // Firefox add-ons (dubna): WINDOW_ID_CURRENT, as in Firefox.
++          {"type": "integer", "name": "windowId", "minimum": -2, "chromium": {"minimum": 0}}
+         ],
+         "returns_async": {"name": "callback", "optional": true, "parameters": []}
+       }
 --- a/chrome/common/extensions/chrome_extensions_client.cc
 +++ b/chrome/common/extensions/chrome_extensions_client.cc
 @@ -29,6 +29,10 @@

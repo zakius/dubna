@@ -36,6 +36,9 @@ class Extension;
 //   set: "Forbidden request header name".
 // - search.query() and search.search() with both a tabId and a disposition:
 //   Chromium's text without its full stop.
+// - windows.create() and windows.update() with a state that can't go with a
+//   position or a size: '"state": "<state>" may not be combined with "left",
+//   "top", "width", or "height"'.
 //
 // `function_name` is the function's ("tabs.executeScript"), null in tests,
 // `args` its arguments (null when it has none) and `extension` the caller,

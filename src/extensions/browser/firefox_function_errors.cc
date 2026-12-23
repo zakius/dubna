@@ -20,7 +20,7 @@ namespace {
 
 // Chromium's texts that aren't in a header this target may include:
 // extensions/browser/api/constants.h, ExtensionTabUtil's, permissions_api.cc's,
-// download_extension_errors.h's and search_api.cc's.
+// download_extension_errors.h's, search_api.cc's and tabs_constants.h.
 constexpr char kTabNotFoundError[] = "No tab with id: *.";
 constexpr char kWindowNotFoundError[] = "No window with id: *.";
 constexpr char kUserGestureRequiredError[] =
@@ -30,6 +30,7 @@ constexpr char kDownloadInvalidFilenameError[] = "Invalid filename";
 constexpr char kDownloadUnsafeHeaderError[] = "Unsafe request header name";
 constexpr char kSearchTabAndDispositionError[] =
     "Cannot set both 'disposition' and 'tabId'.";
+constexpr char kInvalidWindowStateError[] = "Invalid value for state";
 
 // Firefox's texts.
 constexpr char kFirefoxInvalidTabIdError[] = "Invalid tab ID: *";
@@ -43,6 +44,9 @@ constexpr char kFirefoxInvalidBadgeColorError[] =
 constexpr char kFirefoxAccessDeniedError[] = "Access denied for URL *";
 constexpr char kFirefoxSearchTabAndDispositionError[] =
     "Cannot set both 'disposition' and 'tabId'";
+constexpr char kFirefoxWindowStateAndBoundsError[] =
+    "\"state\": \"*\" may not be combined with \"left\", \"top\", \"width\", "
+    "or \"height\"";
 constexpr char kFirefoxUserInputError[] =
     "* may only be called from a user input handler";
 
@@ -167,6 +171,17 @@ void SetFirefoxFunctionError(const Extension* extension,
   const base::DictValue* details = FindDetails(args);
   if (IsTabsInjection(name) && IsHostPermissionError(*extension, error)) {
     error = MissingHostPermissionError(details);
+    return;
+  }
+
+  if (name == "windows.create" || name == "windows.update") {
+    const std::string* state = details ? details->FindString("state") : nullptr;
+    if (error == kInvalidWindowStateError && state &&
+        (details->Find("left") || details->Find("top") ||
+         details->Find("width") || details->Find("height"))) {
+      error = ErrorUtils::FormatErrorMessage(kFirefoxWindowStateAndBoundsError,
+                                             *state);
+    }
     return;
   }
 
