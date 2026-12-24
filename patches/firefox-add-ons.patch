@@ -863,7 +863,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +399,54 @@ source_set("extensions") {
+@@ -265,6 +399,57 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -895,6 +895,9 @@
 +    # Firefox add-ons (dubna): the window of a popup or sidebar.
 +    "firefox_page_window.cc",
 +
++    # Firefox add-ons (dubna): runtime.onPerformanceWarning.
++    "firefox_performance_warning.cc",
++
 +    # Firefox add-ons (dubna): Firefox's menus kept across restarts.
 +    "firefox_menu_store.cc",
 +    "firefox_menu_store.h",
@@ -918,7 +921,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +511,38 @@ source_set("extensions") {
+@@ -329,6 +514,38 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -957,7 +960,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +603,30 @@ source_set("extensions") {
+@@ -389,6 +606,30 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -988,7 +991,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +874,9 @@ source_set("extensions") {
+@@ -636,6 +877,9 @@ source_set("extensions") {
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -998,7 +1001,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +899,18 @@ source_set("extensions") {
+@@ -658,6 +902,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -1017,7 +1020,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +989,53 @@ source_set("extensions") {
+@@ -736,6 +992,53 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1071,7 +1074,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +1043,7 @@ source_set("extensions") {
+@@ -743,6 +1046,7 @@ source_set("extensions") {
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -1079,7 +1082,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1283,9 @@ source_set("extensions") {
+@@ -982,6 +1286,9 @@ source_set("extensions") {
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -1089,7 +1092,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1386,7 @@ source_set("extensions") {
+@@ -1082,6 +1389,7 @@ source_set("extensions") {
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -4929,7 +4932,20 @@
  #if !BUILDFLAG(IS_ANDROID)
 --- a/chrome/browser/extensions/chrome_extension_web_contents_observer.h
 +++ b/chrome/browser/extensions/chrome_extension_web_contents_observer.h
-@@ -41,6 +41,9 @@ class ChromeExtensionWebContentsObserver
+@@ -11,9 +11,12 @@
+ #include <string>
+ 
+ #include "content/public/browser/web_contents_user_data.h"
++#include "content/public/common/child_process_id.h"
+ #include "extensions/browser/extension_web_contents_observer.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "extensions/common/mojom/firefox_running_script.mojom.h"
+ #include "extensions/common/stack_frame.h"
++#include "mojo/public/cpp/bindings/remote.h"
+ 
+ static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
+ 
+@@ -41,6 +44,9 @@ class ChromeExtensionWebContentsObserver
    // `web_contents`, if it doesn't already exist.
    static void CreateForWebContents(content::WebContents* web_contents);
  
@@ -4939,7 +4955,7 @@
   private:
    friend class content::WebContentsUserData<ChromeExtensionWebContentsObserver>;
    friend class ChromeExtensionWebContentsObserverUnitTest;
-@@ -68,6 +71,11 @@ class ChromeExtensionWebContentsObserver
+@@ -68,9 +74,24 @@ class ChromeExtensionWebContentsObserver
    // content::WebContentsObserver overrides.
    void RenderFrameCreated(content::RenderFrameHost* render_frame_host) override;
  
@@ -4948,8 +4964,21 @@
 +  // extension.getViews() (firefox_page_window.cc).
 +  void SetFirefoxOptionsTab(content::RenderFrameHost& render_frame_host);
 +
++  // Firefox add-ons (dubna): runtime.onPerformanceWarning
++  // (firefox_performance_warning.cc).
++  void OnRendererUnresponsive(content::RenderProcessHost* process) override;
++  void SendFirefoxPerformanceWarning(content::ChildProcessId process_id,
++                                     mojom::FirefoxContentScriptPtr script);
++
    // Reloads an extension if it is on the terminated list.
    void ReloadIfTerminated(content::RenderFrameHost* render_frame_host);
+ 
++  // Firefox add-ons (dubna): bound while a hung page's process is asked which
++  // content script it runs.
++  mojo::Remote<mojom::FirefoxRunningScript> firefox_running_script_;
++
+   WEB_CONTENTS_USER_DATA_KEY_DECL();
+ };
  
 --- a/chrome/browser/extensions/chrome_extensions_browser_api_provider.cc
 +++ b/chrome/browser/extensions/chrome_extensions_browser_api_provider.cc
@@ -10957,6 +10986,38 @@
      "custom_menu_commands.h",
      "google_accounts_private_api_extension.cc",
      "google_accounts_private_api_extension.h",
+--- a/chrome/renderer/browser_exposed_renderer_interfaces.cc
++++ b/chrome/renderer/browser_exposed_renderer_interfaces.cc
+@@ -15,12 +15,17 @@
+ #include "components/spellcheck/spellcheck_buildflags.h"
+ #include "components/visitedlink/renderer/visitedlink_reader.h"
+ #include "components/web_cache/renderer/web_cache_impl.h"
++#include "extensions/buildflags/buildflags.h"
+ #include "mojo/public/cpp/bindings/binder_map.h"
+ 
+ #if BUILDFLAG(ENABLE_SPELLCHECK)
+ #include "components/spellcheck/renderer/spellcheck.h"
+ #endif
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++#include "extensions/renderer/firefox_running_script.h"
++#endif
++
+ #if BUILDFLAG(IS_CHROMEOS)
+ #include "base/allocator/buildflags.h"
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+@@ -64,6 +69,11 @@ void ExposeChromeRendererInterfacesToBrowser(
+       base::BindRepeating(&BindWebRTCLoggingAgent, client),
+       base::SequencedTaskRunner::GetCurrentDefault());
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++  // Firefox add-ons (dubna): runtime.onPerformanceWarning.
++  extensions::ExposeFirefoxRunningScript(*binders);
++#endif
++
+ #if BUILDFLAG(ENABLE_SPELLCHECK)
+   binders->Add<spellcheck::mojom::SpellChecker>(
+       base::BindRepeating(&BindSpellChecker, client),
 --- a/chrome/renderer/chrome_content_settings_agent_delegate.cc
 +++ b/chrome/renderer/chrome_content_settings_agent_delegate.cc
 @@ -21,6 +21,7 @@
@@ -17204,17 +17265,20 @@
  
 --- a/extensions/common/BUILD.gn
 +++ b/extensions/common/BUILD.gn
-@@ -95,6 +95,9 @@ mojom("mojom") {
+@@ -95,6 +95,12 @@ mojom("mojom") {
      "mojom/extension_id.mojom",
      "mojom/extra_response_data.mojom",
      "mojom/feature_session_type.mojom",
 +
 +    # Firefox add-ons (dubna): webRequest.filterResponseData().
 +    "mojom/firefox_response_filter.mojom",
++
++    # Firefox add-ons (dubna): runtime.onPerformanceWarning.
++    "mojom/firefox_running_script.mojom",
      "mojom/frame.mojom",
      "mojom/host_id.mojom",
      "mojom/injection_type.mojom",
-@@ -402,6 +405,56 @@ static_library("common") {
+@@ -402,6 +408,56 @@ static_library("common") {
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -17271,7 +17335,7 @@
      "frame_context_data.h",
      "hashed_extension_id.cc",
      "hashed_extension_id.h",
-@@ -557,6 +610,10 @@ static_library("common") {
+@@ -557,6 +613,10 @@ static_library("common") {
      "url_pattern_set.h",
      "user_script.cc",
      "user_script.h",
@@ -17871,7 +17935,28 @@
    }
 --- a/extensions/common/api/runtime.json
 +++ b/extensions/common/api/runtime.json
-@@ -428,6 +428,9 @@
+@@ -205,6 +205,20 @@
+           }
+         }
+       },
++      {
++        "id": "OnPerformanceWarningCategory",
++        "firefox_only": true,
++        "type": "string",
++        "description": "The performance warning event category, e.g. 'content_script'.",
++        "enum": ["content_script"]
++      },
++      {
++        "id": "OnPerformanceWarningSeverity",
++        "firefox_only": true,
++        "type": "string",
++        "description": "The performance warning event severity. Will be 'high' for serious and user-visible issues.",
++        "enum": ["low", "medium", "high"]
++      },
+       {
+         "id": "OnRestartRequiredReason",
+         "type": "string",
+@@ -428,6 +442,9 @@
            {
              "name": "target",
              "type": "any",
@@ -17881,7 +17966,7 @@
              "description": "A WindowProxy or frame element (iframe, frame, embed, or object) for the target frame."
            }
          ],
-@@ -436,6 +439,27 @@
+@@ -436,6 +453,27 @@
            "description": "The document ID of the target."
          }
        },
@@ -17909,7 +17994,7 @@
        {
          "name": "markListenerRegistrationComplete",
          "type": "function",
-@@ -457,6 +481,8 @@
+@@ -457,6 +495,8 @@
            {
              "type": "string",
              "name": "url",
@@ -17918,7 +18003,7 @@
              "maxLength": 1023,
              "description": "URL to be opened after the extension is uninstalled. This URL must have an http: or https: scheme. Set an empty string to not open a new tab upon uninstallation."
            }
-@@ -626,7 +652,8 @@
+@@ -626,7 +666,8 @@
            {
              "name": "message",
              "description": "The message that will be passed to the native messaging host.",
@@ -17928,7 +18013,7 @@
              "additionalProperties": {
                "type": "any"
              }
-@@ -663,6 +690,28 @@
+@@ -663,6 +704,28 @@
            ]
          }
        },
@@ -17956,6 +18041,32 @@
 +      },
        {
          "name": "getPackageDirectoryEntry",
+         "type": "function",
+@@ -706,6 +769,25 @@
+       }
+     ],
+     "events": [
++      // Firefox add-ons (dubna): firefox_performance_warning.cc.
++      {
++        "name": "onPerformanceWarning",
++        "firefox_only": true,
++        "type": "function",
++        "description": "Fired when a runtime performance issue is detected with the extension.",
++        "parameters": [
++          {
++            "type": "object",
++            "name": "details",
++            "properties": {
++              "category": {"$ref": "OnPerformanceWarningCategory", "description": "The performance warning event category, e.g. 'content_script'."},
++              "severity": {"$ref": "OnPerformanceWarningSeverity", "description": "The performance warning event severity, e.g. 'high'."},
++              "tabId": {"type": "integer", "optional": true, "description": "The tab that the performance warning relates to, if any."},
++              "description": {"type": "string", "description": "An explanation of what the warning means, and hopefully how to address it."}
++            }
++          }
++        ]
++      },
+       {
+         "name": "onStartup",
          "type": "function",
 --- a/extensions/common/api/schema.gni
 +++ b/extensions/common/api/schema.gni
@@ -19536,7 +19647,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +324,73 @@ source_set("renderer") {
+@@ -244,6 +324,77 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -19605,12 +19716,16 @@
 +    # Firefox add-ons (dubna): Element.openOrClosedShadowRoot.
 +    "firefox_shadow_root.cc",
 +    "firefox_shadow_root.h",
++
++    # Firefox add-ons (dubna): runtime.onPerformanceWarning.
++    "firefox_running_script.cc",
++    "firefox_running_script.h",
 +    "firefox_worker.cc",
 +    "firefox_worker.h",
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +436,32 @@ source_set("renderer") {
+@@ -289,6 +440,32 @@ source_set("renderer") {
      ]
    }
  
