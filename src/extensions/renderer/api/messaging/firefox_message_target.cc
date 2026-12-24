@@ -52,4 +52,11 @@ std::string FirefoxSenderId(const ScriptContext& receiver,
                                                    : sender;
 }
 
+std::optional<int> FirefoxSenderWindowId(const ScriptContext& receiver,
+                                         const base::DictValue& tab) {
+  const Extension* extension = receiver.extension();
+  return extension && IsFirefoxAddOn(*extension) ? tab.FindInt("windowId")
+                                                 : std::nullopt;
+}
+
 }  // namespace extensions
