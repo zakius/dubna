@@ -6,10 +6,16 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
+#include "base/values.h"
 #include "extensions/common/api/user_scripts.h"
 
 class ExtensionFunction;
+
+namespace extensions {
+class ExtensionUserScriptLoader;
+}  // namespace extensions
 
 // Firefox add-ons (dubna's webextensions/README.md): what Firefox's userScripts
 // API of Manifest V3 does and Chromium's doesn't, for the add-ons that
@@ -25,6 +31,23 @@ std::optional<std::string> CheckTarget(
 
 // Whether CheckTarget() found that `target` names no frame at all.
 bool HasNoFrames(const api::user_scripts::InjectionTarget& target);
+
+// Changes `script`, an argument of register() or what update() makes of a
+// script, to what Chromium takes: an empty `worldId` is the default world, also
+// for a script of the page's world, and a script with `includeGlobs` needs no
+// `matches`.
+void PrepareScript(api::user_scripts::RegisteredUserScript& script);
+
+// getScripts()'s results for `scripts`, with the values that Firefox gives
+// where a script has none: null, and an empty `worldId`. An add-on may compare
+// them with what it would register.
+base::ListValue ScriptResults(
+    const std::vector<api::user_scripts::RegisteredUserScript>& scripts);
+
+// Removes those of `ids`, the IDs of a call of unregister(), that no script in
+// `loader` has.
+void RemoveUnknownIds(const ExtensionUserScriptLoader& loader,
+                      std::vector<std::string>& ids);
 
 }  // namespace extensions::firefox_user_scripts_api
 

@@ -13721,7 +13721,65 @@
  #include "extensions/common/mojom/code_injection.mojom-forward.h"
  #include "extensions/common/mojom/execution_world.mojom-shared.h"
  #include "extensions/common/user_script.h"
-@@ -689,6 +694,18 @@ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
+@@ -162,6 +167,11 @@ std::unique_ptr<UserScript> ParseUserScript(
+     api::user_scripts::RegisteredUserScript user_script,
+     bool allowed_in_incognito,
+     std::u16string* error) {
++  // Firefox add-ons (dubna): what only Firefox takes.
++  if (IsFirefoxAddOn(extension)) {
++    firefox_user_scripts_api::PrepareScript(user_script);
++  }
++
+   // Custom validation unique to user scripts.
+   // `matches` must be specified for newly-registered scripts, despite being
+   // an optional argument.
+@@ -419,6 +429,12 @@ ExtensionFunction::ResponseAction UserScriptsGetScriptsFunction::Run() {
+     registered_user_scripts.push_back(std::move(user_script));
+   }
+ 
++  // Firefox add-ons (dubna): the values that Firefox gives too.
++  if (IsFirefoxAddOn(*extension())) {
++    return RespondNow(ArgumentList(
++        firefox_user_scripts_api::ScriptResults(registered_user_scripts)));
++  }
++
+   return RespondNow(ArgumentList(
+       api::user_scripts::GetScripts::Results::Create(registered_user_scripts)));
+ }
+@@ -435,6 +451,15 @@ ExtensionFunction::ResponseAction UserScriptsUnregisterFunction::Run() {
+     ids = filter->ids;
+   }
+ 
++  // Firefox add-ons (dubna): Firefox ignores an ID that no script has.
++  if (ids && IsFirefoxAddOn(*extension())) {
++    firefox_user_scripts_api::RemoveUnknownIds(
++        *ExtensionSystem::Get(browser_context())
++             ->user_script_manager()
++             ->GetUserScriptLoaderForExtension(extension()->id()),
++        *ids);
++  }
++
+   std::string error;
+   bool removal_triggered = scripting::RemoveScripts(
+       ids, UserScript::Source::kDynamicUserScript, browser_context(),
+@@ -534,6 +559,16 @@ std::unique_ptr<UserScript> UserScriptsUpdateFunction::ApplyUpdate(
+     original_script.exclude_matches = std::move(new_script.exclude_matches);
+   }
+ 
++  // Firefox add-ons (dubna): Chromium keeps the globs as they were.
++  if (IsFirefoxAddOn(*extension())) {
++    if (new_script.include_globs) {
++      original_script.include_globs = std::move(new_script.include_globs);
++    }
++    if (new_script.exclude_globs) {
++      original_script.exclude_globs = std::move(new_script.exclude_globs);
++    }
++  }
++
+   if (new_script.js) {
+     original_script.js = std::move(new_script.js);
+   }
+@@ -689,6 +724,18 @@ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -13740,7 +13798,7 @@
    // Retrieve injection sources in order. Since file sources need to be loaded,
    // we use a nullopt for placeholder in the source list. After files are
    // successfully loaded, they should be converted to js source too.
-@@ -797,6 +814,20 @@ bool UserScriptsExecuteFunction::Execute(
+@@ -797,6 +844,20 @@ bool UserScriptsExecuteFunction::Execute(
  
  void UserScriptsExecuteFunction::OnScriptExecuted(
      std::vector<ScriptExecutor::FrameResult> frame_results) {
@@ -14778,6 +14836,20 @@
    // TODO(crbug.com/415850597): Could we immediately call
    // OnExtensionSystemReady() if the ExtensionSystem is ready now to be more
    // efficient?
+@@ -844,6 +859,13 @@ void ExtensionUserScriptLoader::DynamicScriptsStorageHelper::SetDynamicScripts(
+ 
+     scripts_value.Append(std::move(value));
+     persistent_patterns.AddPatterns(script->url_patterns());
++    // Firefox add-ons (dubna): only their scripts can have globs alone, which
++    // may match any page. The first pages wait for the script as they do for
++    // one with patterns.
++    if (script->url_patterns().is_empty()) {
++      persistent_patterns.AddPattern(
++          URLPattern(URLPattern::SCHEME_ALL, URLPattern::kAllUrlsPattern));
++    }
+   }
+ 
+   scripting::SetPersistentScriptURLPatterns(browser_context_, extension_id_,
 --- a/extensions/browser/extension_user_script_loader.h
 +++ b/extensions/browser/extension_user_script_loader.h
 @@ -43,6 +43,9 @@ class ExtensionUserScriptLoader : public UserScriptLoader {
@@ -15355,6 +15427,21 @@
    GURL effective_url =
        GetEffectiveDocumentURL(&frame, url, script.match_origin_as_fallback());
    auto* web_contents = content::WebContents::FromRenderFrameHost(&frame);
+@@ -341,6 +354,14 @@ bool DoesScriptMatch(const Extension& extension,
+     return false;
+   }
+ 
++  // Firefox add-ons (dubna): an includeGlobs of userScripts matches pages that
++  // the patterns don't. A glob has no origin to compare, and a page that this
++  // misses ends the renderer.
++  if (script_source == UserScript::Source::kDynamicUserScript &&
++      !script.globs().empty() && IsFirefoxAddOn(extension)) {
++    return true;
++  }
++
+   return script.url_patterns().MatchesSecurityOrigin(effective_url);
+ }
+ 
 --- a/extensions/browser/unpacked_installer.cc
 +++ b/extensions/browser/unpacked_installer.cc
 @@ -48,6 +48,7 @@
@@ -16246,7 +16333,45 @@
    return serialized_script;
  }
  
-@@ -221,6 +237,12 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
+@@ -194,6 +210,21 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
+           parse_options.index_for_error, user_script.get(), error_out)) {
+     return nullptr;
+   }
++  // Firefox add-ons (dubna): a userScripts script may have `includeGlobs`
++  // alone. ParseMatchPatterns() refuses a script without matches unless it has
++  // its globs by then.
++  const bool has_only_globs =
++      IsFirefoxAddOn(extension) &&
++      serialized_script.source ==
++          api::scripts_internal::Source::kDynamicUserScript &&
++      serialized_script.matches.empty() && serialized_script.include_globs &&
++      !serialized_script.include_globs->empty();
++  if (has_only_globs) {
++    script_parsing::ParseGlobs(
++        base::OptionalToPtr(serialized_script.include_globs),
++        base::OptionalToPtr(serialized_script.exclude_globs),
++        user_script.get());
++  }
+   // `excludeMatches`/`matches`.
+   if (!script_parsing::ParseMatchPatterns(
+           serialized_script.matches,
+@@ -206,9 +237,12 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
+     return nullptr;
+   }
+   // `excludeGlobs`/`includeGlobs`.
+-  script_parsing::ParseGlobs(
+-      base::OptionalToPtr(serialized_script.include_globs),
+-      base::OptionalToPtr(serialized_script.exclude_globs), user_script.get());
++  if (!has_only_globs) {
++    script_parsing::ParseGlobs(
++        base::OptionalToPtr(serialized_script.include_globs),
++        base::OptionalToPtr(serialized_script.exclude_globs),
++        user_script.get());
++  }
+   // Note: `id` was handled above.
+   // `matchOriginsAsFallback`.
+   if (serialized_script.match_origin_as_fallback.has_value()) {
+@@ -221,6 +255,12 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
    user_script->set_run_location(ConvertRunLocation(serialized_script.run_at));
    // Note: `source` is implicitly handled through setting the ID.
  
@@ -16259,7 +16384,7 @@
    // `world`.
    user_script->set_execution_world(
        ConvertExecutionWorld(serialized_script.world));
-@@ -228,8 +250,20 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
+@@ -228,8 +268,20 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
    // `worldId`.
    user_script->set_world_id(serialized_script.world_id);
  
@@ -17430,7 +17555,18 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/permissions_parser.h"
  #include "extensions/common/mojom/match_origin_as_fallback.mojom-shared.h"
-@@ -377,6 +378,12 @@ bool ParseFileSources(
+@@ -265,7 +266,9 @@ bool ParseMatchPatterns(const std::vector<std::string>& matches,
+                         UserScript* result,
+                         std::u16string* error,
+                         bool* wants_file_access) {
+-  if (matches.empty()) {
++  // Firefox add-ons (dubna): only their user scripts have globs by now
++  // (script_serialization.cc).
++  if (matches.empty() && result->globs().empty()) {
+     *error = GetEmptyMatchesError(result->id(), definition_index);
+     return false;
+   }
+@@ -377,6 +380,12 @@ bool ParseFileSources(
      }
    }
  
@@ -17443,7 +17579,7 @@
    // The manifest needs to have at least one js or css user script definition.
    if (result->js_scripts().empty() && result->css_scripts().empty()) {
      *error = GetEmptyFilesError(result->id(), definition_index);
-@@ -463,6 +470,11 @@ bool ValidateFileSources(const UserScriptList& scripts,
+@@ -463,6 +472,11 @@ bool ValidateFileSources(const UserScriptList& scripts,
  
      for (const std::unique_ptr<UserScript::Content>& css_script :
           script->css_scripts()) {

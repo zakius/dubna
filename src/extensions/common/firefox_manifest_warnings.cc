@@ -84,8 +84,8 @@ constexpr std::string_view kContentScript[] = {
 // The manifest's keys that Firefox's schemas give only to Manifest V2
 // ("max_manifest_version": 2) and only to Manifest V3 and later
 // ("min_manifest_version": 3).
-constexpr std::string_view kManifestV2Keys[] = {"applications",
-                                                "browser_action"};
+constexpr std::string_view kManifestV2Keys[] = {
+    "applications", "browser_action", "user_scripts"};
 constexpr std::string_view kManifestV3Keys[] = {"action", "host_permissions",
                                                 "optional_host_permissions"};
 
