@@ -5,6 +5,9 @@
 // Firefox add-on's page gives setIcon() (set_icon.js). Firefox draws an SVG
 // icon at any size, so the page draws it here at the size it is for. The
 // browser gets the manifest's icons drawn itself (firefox_svg_images.h).
+//
+// Also Firefox's choice among the sizes that an add-on names: Firefox goes by
+// the size that the add-on gives an image, Chromium by the image's own.
 
 const IsFirefoxAddOn = requireNative('setIcon').IsFirefoxAddOn;
 
@@ -18,9 +21,25 @@ function drawsSvg(path) {
       IsFirefoxAddOn();
 }
 
-// Draws the SVG at `path` in a `size` px square, keeping its aspect ratio,
-// and calls `callback` with the ImageData, or `failureCallback` with an
-// error message, as set_icon.js loads other images.
+// The ImageData of `source`, `naturalWidth` by `naturalHeight` px, drawn in a
+// `size` px square, keeping its aspect ratio.
+function draw(source, naturalWidth, naturalHeight, size) {
+  const scale = size / Math.max(naturalWidth, naturalHeight, 1);
+  const width = naturalWidth * scale;
+  const height = naturalHeight * scale;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(
+      source, (size - width) / 2, (size - height) / 2, width, height);
+  return context.getImageData(0, 0, size, size);
+}
+
+// Draws the image at `path` in a `size` px square and calls `callback` with
+// the ImageData, or `failureCallback` with an error message, as set_icon.js
+// loads other images.
 function load(path, size, callback, failureCallback) {
   const img = new Image();
   img.onerror = function() {
@@ -30,18 +49,73 @@ function load(path, size, callback, failureCallback) {
   };
   img.onload = function() {
     // An SVG with only a viewBox has its aspect ratio as natural size.
-    const scale = size / Math.max(img.naturalWidth, img.naturalHeight, 1);
-    const width = img.naturalWidth * scale;
-    const height = img.naturalHeight * scale;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const context = canvas.getContext('2d');
-    context.drawImage(
-        img, (size - width) / 2, (size - height) / 2, width, height);
-    callback(context.getImageData(0, 0, size, size));
+    callback(draw(img, img.naturalWidth, img.naturalHeight, size));
   };
   img.src = path;
+}
+
+// Which of `icons`, {size: icon}, Firefox shows at `size` px
+// (IconDetails.getPreferredIcon()): that size, twice it, the next larger one,
+// or the largest. An object's numeric keys come in ascending order.
+function preferredIcon(icons, size) {
+  if (size in icons) {
+    return icons[size];
+  }
+  if (2 * size in icons) {
+    return icons[2 * size];
+  }
+  let last;
+  for (const key in icons) {
+    last = icons[key];
+    if (+key > size) {
+      break;
+    }
+  }
+  return last;
+}
+
+// Firefox's choice among `icons` at 1x, 2x and 3x, as {size: icon}.
+function preferredIcons(icons) {
+  const chosen = {__proto__: null};
+  for (let scale = 1; scale <= 3; ++scale) {
+    const size = scale * ACTION_ICON_SIZE;
+    chosen[size] = preferredIcon(icons, size);
+  }
+  return chosen;
+}
+
+// Whether a Firefox add-on gives setIcon() several sizes to choose from.
+function hasSizes(icons) {
+  return IsFirefoxAddOn() && typeof icons == 'object' &&
+      Object.keys(icons).length > 1;
+}
+
+// Firefox's choice among the sizes of setIcon()'s imageData, each drawn at the
+// size it is for.
+function sizeImageData(details) {
+  if (!hasSizes(details.imageData)) {
+    return;
+  }
+  details.imageData = preferredIcons(details.imageData);
+  for (const size in details.imageData) {
+    const imageData = details.imageData[size];
+    const canvas = document.createElement('canvas');
+    canvas.width = imageData.width;
+    canvas.height = imageData.height;
+    canvas.getContext('2d').putImageData(imageData, 0, 0);
+    details.imageData[size] =
+        draw(canvas, imageData.width, imageData.height, +size);
+  }
+}
+
+// Firefox's choice among the sizes of setIcon()'s path. Returns whether there
+// were several, and load() draws each at the size it is for.
+function sizePaths(details) {
+  if (!hasSizes(details.path)) {
+    return false;
+  }
+  details.path = preferredIcons(details.path);
+  return true;
 }
 
 // Turns setIcon()'s path, when it is one SVG, into the 1x and 2x sizes, which
@@ -57,4 +131,6 @@ function sizeSvgPath(details) {
 
 exports.$set('drawsSvg', drawsSvg);
 exports.$set('load', load);
+exports.$set('sizeImageData', sizeImageData);
+exports.$set('sizePaths', sizePaths);
 exports.$set('sizeSvgPath', sizeSvgPath);

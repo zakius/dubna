@@ -21,13 +21,14 @@ class ExtensionHost;
 // - A link without a target that leads to another host opens a tab, and so
 //   does one in a frame of the sidebar. A link to the same host, a form and a
 //   location change stay in the sidebar (Firefox's
-//   nsDocShell::ShouldOpenInBlankTarget()).
+//   nsDocShell::ShouldOpenInBlankTarget()). An add-on's popup has this rule
+//   too, and nothing else of this class.
 // - In a private window, a website loads in the private profile, also when the
 //   add-on's own page is in the normal one.
 class FirefoxSidebarNavigationThrottle : public content::NavigationThrottle {
  public:
-  // Adds the throttle for a navigation in a Firefox add-on's sidebar. Call it
-  // after ExtensionNavigationThrottle's, which blocks an add-on's page that a
+  // Adds the throttle for a navigation in a Firefox add-on's sidebar or popup.
+  // Call it after ExtensionNavigationThrottle's, which blocks an add-on's page that a
   // website may not open.
   static void MaybeCreateAndAdd(content::NavigationThrottleRegistry& registry);
 

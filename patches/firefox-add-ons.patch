@@ -12205,7 +12205,7 @@
      LOG(ERROR) << "Bad extension message " << name_;
 --- a/extensions/browser/extension_host.cc
 +++ b/extensions/browser/extension_host.cc
-@@ -33,6 +33,8 @@
+@@ -33,13 +33,17 @@
  #include "extensions/browser/extension_registry.h"
  #include "extensions/browser/extension_web_contents_observer.h"
  #include "extensions/browser/extensions_browser_client.h"
@@ -12214,15 +12214,16 @@
  #include "extensions/browser/process_manager.h"
  #include "extensions/browser/safe_browsing_delegate.h"
  #include "extensions/browser/view_type_utils.h"
-@@ -40,6 +42,7 @@
+ #include "extensions/common/extension.h"
  #include "extensions/common/extension_urls.h"
  #include "extensions/common/feature_switch.h"
++#include "extensions/common/firefox_add_on.h"
  #include "extensions/common/manifest_handlers/background_info.h"
 +#include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
  #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
  #include "ui/base/l10n/l10n_util.h"
  #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
-@@ -373,6 +376,11 @@ void ExtensionHost::PrimaryMainFrameRenderProcessGone(
+@@ -373,6 +377,11 @@ void ExtensionHost::PrimaryMainFrameRenderProcessGone(
      return;
    }
  
@@ -12234,7 +12235,20 @@
    // TODO(aa): This is suspicious. There can be multiple views in an extension,
    // and they aren't all going to use ExtensionHost. This should be in someplace
    // more central, like EPM maybe.
-@@ -540,8 +548,18 @@ content::WebContents* ExtensionHost::AddNewContents(
+@@ -529,6 +538,12 @@ void ExtensionHost::OnEventAck(int event_id,
+ 
+ content::JavaScriptDialogManager* ExtensionHost::GetJavaScriptDialogManager(
+     WebContents* source) {
++  // Firefox add-ons (dubna): as in Firefox, a background page's alert(),
++  // confirm() and prompt() show nothing and answer as if dismissed.
++  if (extension() && IsFirefoxAddOn(*extension()) &&
++      extension_host_type_ == mojom::ViewType::kExtensionBackgroundPage) {
++    return nullptr;
++  }
+   return javascript_dialogs::AppModalDialogManager::GetInstance();
+ }
+ 
+@@ -540,8 +555,18 @@ content::WebContents* ExtensionHost::AddNewContents(
      const blink::mojom::WindowFeatures& window_features,
      bool user_gesture,
      bool* was_blocked) {
@@ -12255,7 +12269,7 @@
  
    return nullptr;
  }
-@@ -593,6 +611,14 @@ void ExtensionHost::RequestMediaAccessPermission(
+@@ -593,6 +618,14 @@ void ExtensionHost::RequestMediaAccessPermission(
      content::WebContents* web_contents,
      const content::MediaStreamRequest& request,
      content::MediaResponseCallback callback) {
@@ -12270,7 +12284,7 @@
    delegate_->ProcessMediaAccessRequest(web_contents, request,
                                         std::move(callback), extension());
  }
-@@ -601,8 +627,10 @@ bool ExtensionHost::CheckMediaAccessPermission(
+@@ -601,8 +634,10 @@ bool ExtensionHost::CheckMediaAccessPermission(
      content::RenderFrameHost* render_frame_host,
      const url::Origin& security_origin,
      blink::mojom::MediaStreamType type) {
@@ -12283,7 +12297,7 @@
  }
  
  content::PictureInPictureResult ExtensionHost::EnterPictureInPicture(
-@@ -616,7 +644,9 @@ void ExtensionHost::ExitPictureInPicture() {
+@@ -616,7 +651,9 @@ void ExtensionHost::ExitPictureInPicture() {
  
  std::string ExtensionHost::GetTitleForMediaControls(
      content::WebContents* web_contents) {
@@ -12294,6 +12308,30 @@
  }
  
  void ExtensionHost::RecordStopLoadingUMA() {
+--- a/extensions/browser/extension_navigation_throttle.cc
++++ b/extensions/browser/extension_navigation_throttle.cc
+@@ -30,6 +30,7 @@
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/extension_set.h"
+ #include "extensions/common/extension_urls.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_handlers/icons_handler.h"
+ #include "extensions/common/manifest_handlers/mime_types_handler.h"
+ #include "extensions/common/manifest_handlers/web_accessible_resources_info.h"
+@@ -164,7 +165,12 @@ ExtensionNavigationThrottle::WillStartOrRedirectRequest() {
+     DCHECK(!navigation_handle()->IsSameDocument());
+ 
+     if (host && host->initial_url() != navigation_handle()->GetURL() &&
+-        !host->ShouldAllowNavigations()) {
++        !host->ShouldAllowNavigations() &&
++        // Firefox add-ons (dubna): a background page that has set its
++        // location.hash may reload.
++        !(host->extension() && IsFirefoxAddOn(*host->extension()) &&
++          host->initial_url().EqualsIgnoringRef(
++              navigation_handle()->GetURL()))) {
+       return content::NavigationThrottle::CANCEL;
+     }
+   }
 --- a/extensions/browser/extension_protocols.cc
 +++ b/extensions/browser/extension_protocols.cc
 @@ -77,6 +77,7 @@
@@ -15439,7 +15477,19 @@
    bool invalid_invocation = false;
    v8::Local<v8::Function> custom_callback;
    binding::ResultModifierFunction result_modifier;
-@@ -697,8 +732,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -663,8 +698,9 @@ void APIBinding::HandleCall(const std::string& name,
+   }
+ 
+   if (invalid_invocation) {
+-    arguments->ThrowTypeError(api_errors::InvocationError(
+-        name, signature->GetExpectedSignature(), error));
++    // Firefox add-ons (dubna): firefox_invocation_errors.h.
++    arguments->ThrowTypeError(FirefoxInvocationError(
++        context, name, signature->GetExpectedSignature(), error));
+     return;
+   }
+ 
+@@ -697,8 +733,9 @@ void APIBinding::HandleCall(const std::string& name,
      }
    }
    if (!parse_result.succeeded()) {
@@ -15943,6 +15993,27 @@
    std::move(callback).Run();
  }
  
+--- a/extensions/renderer/extension_frame_helper.cc
++++ b/extensions/renderer/extension_frame_helper.cc
+@@ -20,6 +20,7 @@
+ #include "extensions/common/extension_id.h"
+ #include "extensions/common/manifest_handlers/background_info.h"
+ #include "extensions/renderer/api/messaging/native_renderer_messaging_service.h"
++#include "extensions/renderer/bindings/firefox_schema_view.h"
+ #include "extensions/renderer/console.h"
+ #include "extensions/renderer/dispatcher.h"
+ #include "extensions/renderer/ipc_message_sender.h"
+@@ -237,6 +238,10 @@ v8::Local<v8::Value> ExtensionFrameHelper::GetV8BackgroundPageMainFrame(
+   if (web_frame && blink::WebFrame::ScriptCanAccess(isolate, web_frame)) {
+     return web_frame->MainWorldScriptContext()->Global();
+   } else {
++    // Firefox add-ons (dubna): Firefox's getBackgroundPage() gives null.
++    if (firefox_schema_view::IsFirefoxContext(isolate->GetCurrentContext())) {
++      return v8::Null(isolate);
++    }
+     return v8::Undefined(isolate);
+   }
+ }
 --- a/extensions/renderer/native_extension_bindings_system.cc
 +++ b/extensions/renderer/native_extension_bindings_system.cc
 @@ -45,10 +45,19 @@
@@ -16266,44 +16337,57 @@
  const SetIconCommon = requireNative('setIcon').SetIconCommon;
 +const IsFirefoxAddOn = requireNative('setIcon').IsFirefoxAddOn;
  const inServiceWorker = requireNative('utils').isInServiceWorker();
-+// Firefox add-ons (dubna): SVG icons (firefox_svg_icons.js).
++// Firefox add-ons (dubna): SVG icons and icon sizes (firefox_svg_icons.js).
 +const firefoxSvgIcons = require('firefoxSvgIcons');
  
  function loadImagePathForServiceWorker(path, callback, failureCallback) {
    let fetchPromise = fetch(path);
-@@ -69,7 +72,12 @@ function loadImagePathForNonServiceWorker(path, callback, failureCallback) {
+@@ -69,7 +72,14 @@ function loadImagePathForNonServiceWorker(path, callback, failureCallback) {
    img.src = path;
  }
  
 -function loadImagePath(path, callback, failureCallback) {
-+function loadImagePath(path, callback, failureCallback, size) {
-+  // Firefox add-ons (dubna): an SVG is drawn at the size it is for.
-+  if (!inServiceWorker && size && firefoxSvgIcons.drawsSvg(path)) {
++function loadImagePath(path, callback, failureCallback, size, drawAtSize) {
++  // Firefox add-ons (dubna): an SVG is drawn at the size it is for, and so is
++  // Firefox's choice among several sizes.
++  if (!inServiceWorker && size &&
++      (drawAtSize || firefoxSvgIcons.drawsSvg(path))) {
 +    firefoxSvgIcons.load(path, size, callback, failureCallback);
 +    return;
 +  }
    if (inServiceWorker) {
      loadImagePathForServiceWorker(path, callback, failureCallback);
    } else {
-@@ -121,6 +129,8 @@ function setIcon(details, callback, failureCallback) {
+@@ -116,11 +126,19 @@ function setIcon(details, callback, failureCallback) {
+     } else {
+       imageUtil.verifyImageData(false);
+     }
++    // Firefox add-ons (dubna): Firefox's choice among several sizes.
++    if (!inServiceWorker) {
++      firefoxSvgIcons.sizeImageData(details);
++    }
+ 
+     callback(SetIconCommon(details));
      return;
    }
  
-+  // Firefox add-ons (dubna): an SVG path, at 1x and 2x.
++  // Firefox add-ons (dubna): Firefox's choice among several sizes, and an SVG
++  // path at 1x and 2x.
++  const drawAtSize = !inServiceWorker && firefoxSvgIcons.sizePaths(details);
 +  firefoxSvgIcons.sizeSvgPath(details);
    if ('path' in details) {
      if (typeof details.path == 'object') {
        details.imageData = {__proto__: null};
-@@ -141,7 +151,7 @@ function setIcon(details, callback, failureCallback) {
+@@ -141,7 +159,7 @@ function setIcon(details, callback, failureCallback) {
                  // Only report the first error.
                  failureCallback = null;
                }
 -            });
-+            }, +iconSize);
++            }, +iconSize, drawAtSize);
        }
        if (detailKeyCount == 0) {
          throw new Error('The path property must not be empty.');
-@@ -159,15 +169,87 @@ function setIcon(details, callback, failureCallback) {
+@@ -159,15 +177,107 @@ function setIcon(details, callback, failureCallback) {
    throw new Error('Either the path or imageData property must be specified.');
  }
  
@@ -16333,6 +16417,19 @@
 +  };
 +  check('imageData', 'be an instance of ImageData');
 +  check('path', 'be a string value');
++}
++
++// Firefox add-ons (dubna): Firefox's error for a path of setIcon() that an
++// add-on's page may not load ("chrome:", "javascript:"), or undefined.
++function illegalFirefoxIconUrl(paths) {
++  const allowed =
++      ['blob:', 'chrome-extension:', 'data:', 'http:', 'https:'];
++  for (const path of paths) {
++    const url = URL.parse(path, self.location.href);
++    if (!url || !allowed.includes(url.protocol)) {
++      return `Illegal URL ${path}`;
++    }
++  }
 +}
 +
  // Returns a common handler function used by several extension APIs when setting
@@ -16386,6 +16483,13 @@
 +          if (details.path[size] === '') {
 +            delete details.path[size];
 +          }
++        }
++      }
++      if (IsFirefoxAddOn()) {
++        var illegal = illegalFirefoxIconUrl(paths);
++        if (illegal) {
++          failureCallback(illegal);
++          return;
 +        }
 +      }
 +    }

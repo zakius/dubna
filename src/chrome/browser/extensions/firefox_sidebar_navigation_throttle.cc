@@ -37,8 +37,13 @@ namespace extensions {
 
 namespace {
 
-// The host of the Firefox add-on's sidebar that `handle` navigates, or null.
-ExtensionHost* GetSidebar(content::NavigationHandle& handle) {
+bool IsSidebar(const ExtensionHost& host) {
+  return host.extension_host_type() == mojom::ViewType::kExtensionSidePanel;
+}
+
+// The host of the Firefox add-on's sidebar or popup that `handle` navigates, or
+// null.
+ExtensionHost* GetSidebarOrPopup(content::NavigationHandle& handle) {
   content::WebContents* const contents = handle.GetWebContents();
   ExtensionHost* const host =
       ExtensionHostRegistry::Get(contents->GetBrowserContext())
@@ -46,8 +51,8 @@ ExtensionHost* GetSidebar(content::NavigationHandle& handle) {
               contents->GetPrimaryMainFrame());
   // The add-on is null once it has unloaded.
   return host && host->extension() && IsFirefoxAddOn(*host->extension()) &&
-                 host->extension_host_type() ==
-                     mojom::ViewType::kExtensionSidePanel
+                 (IsSidebar(*host) || host->extension_host_type() ==
+                                          mojom::ViewType::kExtensionPopup)
              ? host
              : nullptr;
 }
@@ -84,7 +89,7 @@ void OpenUrl(base::WeakPtr<content::WebContents> contents,
 // static
 void FirefoxSidebarNavigationThrottle::MaybeCreateAndAdd(
     content::NavigationThrottleRegistry& registry) {
-  if (GetSidebar(registry.GetNavigationHandle())) {
+  if (GetSidebarOrPopup(registry.GetNavigationHandle())) {
     registry.AddThrottle(
         std::make_unique<FirefoxSidebarNavigationThrottle>(registry));
   }
@@ -98,7 +103,7 @@ FirefoxSidebarNavigationThrottle::~FirefoxSidebarNavigationThrottle() = default;
 
 content::NavigationThrottle::ThrottleCheckResult
 FirefoxSidebarNavigationThrottle::WillStartRequest() {
-  ExtensionHost* const host = GetSidebar(*navigation_handle());
+  ExtensionHost* const host = GetSidebarOrPopup(*navigation_handle());
   if (!host) {
     return PROCEED;
   }
@@ -106,13 +111,13 @@ FirefoxSidebarNavigationThrottle::WillStartRequest() {
     OpenTab(*host);
     return CANCEL_AND_IGNORE;
   }
-  return CheckProfile(*host);
+  return IsSidebar(*host) ? CheckProfile(*host) : PROCEED;
 }
 
 content::NavigationThrottle::ThrottleCheckResult
 FirefoxSidebarNavigationThrottle::WillRedirectRequest() {
-  ExtensionHost* const host = GetSidebar(*navigation_handle());
-  return host ? CheckProfile(*host) : PROCEED;
+  ExtensionHost* const host = GetSidebarOrPopup(*navigation_handle());
+  return host && IsSidebar(*host) ? CheckProfile(*host) : PROCEED;
 }
 
 const char* FirefoxSidebarNavigationThrottle::GetNameForLogging() {
@@ -121,7 +126,7 @@ const char* FirefoxSidebarNavigationThrottle::GetNameForLogging() {
 
 void FirefoxSidebarNavigationThrottle::OpenTab(const ExtensionHost& host) {
   content::NavigationHandle& handle = *navigation_handle();
-  // The sidebar has no popup blocker, so a website's script, in a frame of the
+  // Neither view has a popup blocker, so a website's script, in a frame of the
   // add-on's page too, may not click a link without the user.
   if (!handle.HasUserGesture() &&
       handle.GetInitiatorOrigin() != host.extension()->origin()) {
@@ -133,8 +138,8 @@ void FirefoxSidebarNavigationThrottle::OpenTab(const ExtensionHost& host) {
   params.disposition = WindowOpenDisposition::kNewForegroundTab;
   // In a private window the page can be in the normal profile, the tab isn't.
   params.source_site_instance = nullptr;
-  // Not now: a new active tab can give the sidebar another page, which would
-  // delete this navigation.
+  // Not now: a new active tab can give the sidebar another page, and closes the
+  // popup, which would delete this navigation.
   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(&OpenUrl, handle.GetWebContents()->GetWeakPtr(),
                                 std::move(params)));
