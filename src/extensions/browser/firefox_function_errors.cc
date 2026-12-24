@@ -28,6 +28,7 @@ namespace {
 // permissions_api_helpers.cc's and management_api_constants.h's.
 constexpr char kTabNotFoundError[] = "No tab with id: *.";
 constexpr char kWindowNotFoundError[] = "No window with id: *.";
+constexpr char kGroupNotFoundError[] = "No group with id: *.";
 constexpr char kUserGestureRequiredError[] =
     "This function must be called during a user gesture";
 constexpr char kDownloadUserGestureError[] = "User gesture required";
@@ -286,6 +287,11 @@ void SetFirefoxFunctionError(const Extension* extension,
   if (std::optional<std::string_view> id =
           FormatArgument(kWindowNotFoundError, error)) {
     error = ErrorUtils::FormatErrorMessage(kFirefoxInvalidWindowIdError, *id);
+    return;
+  }
+  if (FormatArgument(kGroupNotFoundError, error)) {
+    // The same text without its full stop.
+    error.pop_back();
     return;
   }
   if (error == kUserGestureRequiredError ||
