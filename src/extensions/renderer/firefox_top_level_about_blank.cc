@@ -83,4 +83,14 @@ bool MayRunFirefoxContentScriptInTopLevelAboutBlank(
                                : permissions.explicit_hosts());
 }
 
+mojom::RunLocation FirefoxRunLocation(const UserScript& script,
+                                      blink::WebLocalFrame* frame) {
+  if (!MayRunFirefoxContentScriptInTopLevelAboutBlank(script, frame)) {
+    return script.run_location();
+  }
+  return script.run_location() == mojom::RunLocation::kDocumentStart
+             ? mojom::RunLocation::kDocumentEnd
+             : mojom::RunLocation::kDocumentIdle;
+}
+
 }  // namespace extensions

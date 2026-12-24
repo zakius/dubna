@@ -6,6 +6,7 @@
 
 #include "extensions/common/extension_id.h"
 #include "extensions/common/mojom/match_origin_as_fallback.mojom-shared.h"
+#include "extensions/common/mojom/run_location.mojom-shared.h"
 
 namespace blink {
 class WebLocalFrame;
@@ -42,6 +43,13 @@ bool MayScriptFirefoxTopLevelAboutBlank(
 bool MayRunFirefoxContentScriptInTopLevelAboutBlank(
     const UserScript& script,
     blink::WebLocalFrame* frame);
+
+// When `script` runs in `frame`: at its own run_at, but in such a top-level
+// about:blank a step later. Firefox gives the script a document that is done,
+// with a head and a body, whatever its run_at is. At Chromium's document_start
+// the head isn't there yet, and DOMContentLoaded is still to come.
+mojom::RunLocation FirefoxRunLocation(const UserScript& script,
+                                      blink::WebLocalFrame* frame);
 
 }  // namespace extensions
 

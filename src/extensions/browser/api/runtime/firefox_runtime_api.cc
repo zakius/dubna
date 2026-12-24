@@ -29,8 +29,12 @@ namespace extensions {
 namespace {
 
 // The Gecko IDs of the add-ons that work only when told they run in Firefox,
-// as corpus runs find them (dubna's webextensions/README.md). None yet.
-constexpr std::array<std::string_view, 0> kNamedFirefox = {};
+// as corpus runs find them (dubna's webextensions/README.md).
+constexpr auto kNamedFirefox = std::to_array<std::string_view>({
+    // Temporary Containers: it makes the default container's ID,
+    // "firefox-default", from the name.
+    "{c607c8df-14a7-4f28-894f-29e8722976af}",
+});
 
 // Whether `extension` is told it runs in Firefox.
 bool NamedFirefox(const Extension& extension, const PrefService& prefs) {
