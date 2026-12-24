@@ -2422,7 +2422,26 @@
  #include "extensions/common/mojom/context_type.mojom.h"
  #include "ui/base/mojom/window_open_disposition.mojom.h"
  #include "ui/base/mojom/window_show_state.mojom.h"
-@@ -324,6 +325,13 @@ api::sessions::Session SessionsGetRecentlyClosedFunction::CreateSessionModel(
+@@ -181,9 +182,17 @@ api::windows::Window CreateWindowModelHelper(
+   return window_struct;
+ }
+ 
++// Firefox add-ons (dubna): Firefox's `lastModified` is in milliseconds.
++double GetLastModified(const Extension* extension, base::Time time) {
++  if (extension && IsFirefoxAddOn(*extension)) {
++    return time.InMillisecondsSinceUnixEpoch();
++  }
++  return time.ToTimeT();
++}
++
+ // `last_modified` is in seconds from epoch.
+ api::sessions::Session CreateSessionModelHelper(
+-    int last_modified,
++    double last_modified,
+     std::optional<api::tabs::Tab> tab,
+     std::optional<api::windows::Window> window,
+     std::optional<api::tab_groups::TabGroup> group) {
+@@ -324,6 +333,13 @@ api::sessions::Session SessionsGetRecentlyClosedFunction::CreateSessionModel(
      case sessions::tab_restore::Type::TAB:
        tab = CreateTabModel(
            static_cast<const sessions::tab_restore::Tab&>(entry), false);
@@ -2436,6 +2455,72 @@
        break;
      case sessions::tab_restore::Type::WINDOW:
        window = CreateWindowModel(
+@@ -337,8 +353,9 @@ api::sessions::Session SessionsGetRecentlyClosedFunction::CreateSessionModel(
+       // TODO(crbug.com/508688799): Support split tabs restore for sessions API.
+       break;
+   }
+-  return CreateSessionModelHelper(entry.timestamp.ToTimeT(), std::move(tab),
+-                                  std::move(window), std::move(group));
++  return CreateSessionModelHelper(GetLastModified(extension(), entry.timestamp),
++                                  std::move(tab), std::move(window),
++                                  std::move(group));
+ }
+ 
+ ExtensionFunction::ResponseAction SessionsGetRecentlyClosedFunction::Run() {
+@@ -698,7 +715,8 @@ ExtensionFunction::ResponseValue SessionsRestoreFunction::GetRestoredTabResult(
+   api::tabs::Tab tab = ExtensionTabUtil::CreateTabObject(
+       contents, scrub_tab_behavior, extension());
+   api::sessions::Session restored_session = CreateSessionModelHelper(
+-      base::Time::Now().ToTimeT(), std::move(tab), std::nullopt, std::nullopt);
++      GetLastModified(extension(), base::Time::Now()), std::move(tab),
++      std::nullopt, std::nullopt);
+   return ArgumentList(Restore::Results::Create(restored_session));
+ }
+ 
+@@ -717,8 +735,9 @@ SessionsRestoreFunction::GetRestoredWindowResult(int window_id) {
+       api::windows::Window::FromValue(window_value);
+   CHECK(window, base::NotFatalUntil::M161);
+   return ArgumentList(Restore::Results::Create(
+-      CreateSessionModelHelper(base::Time::Now().ToTimeT(), std::nullopt,
+-                               std::move(*window), std::nullopt)));
++      CreateSessionModelHelper(GetLastModified(extension(), base::Time::Now()),
++                               std::nullopt, std::move(*window),
++                               std::nullopt)));
+ }
+ 
+ ExtensionFunction::ResponseAction
+@@ -911,6 +930,10 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::RestoreLocalSession(
+ #else
+     // Other platforms store everything in TabRestoreService, so if there are no
+     // entries there is nothing matching that session id.
++    if (extension() && IsFirefoxAddOn(*extension())) {
++      return RespondNow(Error("Could not restore object using sessionId *.",
++                              session_id.ToString()));
++    }
+     return RespondNow(Error(kInvalidSessionIdError, session_id.ToString()));
+ #endif
+   }
+@@ -935,6 +958,10 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::RestoreLocalSession(
+           context, SessionID::FromSerializedValue(session_id.id()),
+           ui::mojom::WindowOpenDisposition::kUnknown);
+   if (!restored_tabs.has_value()) {
++    if (extension() && IsFirefoxAddOn(*extension())) {
++      return RespondNow(Error("Could not restore object using sessionId *.",
++                              session_id.ToString()));
++    }
+     return RespondNow(Error(kInvalidSessionIdError, session_id.ToString()));
+   }
+   if (restored_tabs->empty()) {
+@@ -1049,6 +1076,9 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::Run() {
+ 
+   std::unique_ptr<SessionId> session_id(SessionId::Parse(*params->session_id));
+   if (!session_id) {
++    if (extension() && IsFirefoxAddOn(*extension())) {
++      return RespondNow(Error("Invalid sessionId: *.", *params->session_id));
++    }
+     return RespondNow(Error(kInvalidSessionIdError, *params->session_id));
+   }
+ 
 --- a/chrome/browser/extensions/api/sessions/sessions_api.h
 +++ b/chrome/browser/extensions/api/sessions/sessions_api.h
 @@ -22,6 +22,10 @@
@@ -8916,6 +9001,15 @@
  };
 --- a/chrome/common/extensions/api/sessions.json
 +++ b/chrome/common/extensions/api/sessions.json
+@@ -24,7 +24,7 @@
+         "id": "Session",
+         "type": "object",
+         "properties": {
+-          "lastModified": {"type": "integer", "description": "The time when the window or tab was closed or modified, represented in seconds since the epoch."},
++          "lastModified": {"type": "number", "chromium": {"type": "integer"}, "description": "The time when the window or tab was closed or modified, represented in seconds since the epoch."},
+           "tab": {"$ref": "tabs.Tab", "optional": true, "description": "The $(ref:tabs.Tab), if this entry describes a tab. Either this or $(ref:sessions.Session.window) will be set."},
+           "window": {"$ref": "windows.Window", "optional": true, "description": "The $(ref:windows.Window), if this entry describes a window. Either this or $(ref:sessions.Session.tab) will be set."}
+         }
 @@ -103,6 +103,140 @@
              }
            ]
