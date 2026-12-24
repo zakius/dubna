@@ -17181,8 +17181,8 @@
 +      return;
 +    }
 +    // Firefox add-ons (dubna): firefox_invocation_errors.h.
-+    arguments->ThrowTypeError(FirefoxInvocationError(
-+        context, name, signature->GetExpectedSignature(), error));
++    ThrowInvocationError(context, name, signature->GetExpectedSignature(),
++                         error, *arguments);
      return;
    }
  
@@ -17193,8 +17193,8 @@
 -    arguments->ThrowTypeError(api_errors::InvocationError(
 -        name, signature->GetExpectedSignature(), *parse_result.error));
 +    // Firefox add-ons (dubna): firefox_invocation_errors.h.
-+    arguments->ThrowTypeError(FirefoxInvocationError(
-+        context, name, signature->GetExpectedSignature(), *parse_result.error));
++    ThrowInvocationError(context, name, signature->GetExpectedSignature(),
++                         *parse_result.error, *arguments);
      return;
    }
  
