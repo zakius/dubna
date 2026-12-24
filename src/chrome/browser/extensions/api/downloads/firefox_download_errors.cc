@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <optional>
 
+#include "base/files/file_path.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
@@ -14,6 +15,9 @@
 #include "chrome/browser/extensions/api/downloads/firefox_download_state.h"
 #include "components/download/public/common/download_item.h"
 #include "extensions/common/firefox_add_on.h"
+#include "net/base/filename_util.h"
+#include "net/http/http_util.h"
+#include "url/gurl.h"
 
 namespace extensions {
 
@@ -59,6 +63,46 @@ std::string IconSizeError(const base::ListValue& args) {
       {"Type error for parameter options (Error processing size: Integer ",
        base::NumberToString(*size), " is too ", bound,
        ") for downloads.getFileIcon."});
+}
+
+// The error of download()'s options, in Firefox's order. What Chromium refuses
+// and Firefox takes, such as a Referer header, keeps Chromium's error.
+std::string DownloadOptionsError(const base::DictValue& options) {
+  const std::string* url = options.FindString("url");
+  if (url && !GURL(*url).is_valid()) {
+    return base::StrCat(
+        {"Type error for parameter options (Error processing url: ", *url,
+         " is not a valid URL.) for downloads.download."});
+  }
+  if (const std::string* filename = options.FindString("filename")) {
+    // Chromium puts "_" for "%" itself.
+    std::string name;
+    base::ReplaceChars(*filename, "%", "_", &name);
+    const base::FilePath path = base::FilePath::FromUTF8Unsafe(name);
+    if (path.empty()) {
+      return "filename must not be empty";
+    }
+    if (path.IsAbsolute()) {
+      return "filename must not be an absolute path";
+    }
+    if (path.ReferencesParent()) {
+      return "filename must not contain back-references (..)";
+    }
+    if (!net::IsSafePortableRelativePath(path)) {
+      return "filename must not contain illegal characters";
+    }
+  }
+  if (const base::ListValue* headers = options.FindList("headers")) {
+    for (const base::Value& header : *headers) {
+      const std::string* name = header.GetDict().FindString("name");
+      if (name && !base::EqualsCaseInsensitiveASCII(*name, "referer") &&
+          !base::EqualsCaseInsensitiveASCII(*name, "user-agent") &&
+          !net::HttpUtil::IsSafeHeader(*name, /*value=*/"")) {
+        return "Forbidden request header name";
+      }
+    }
+  }
+  return std::string();
 }
 
 // The error of search()'s and erase()'s query.
@@ -109,6 +153,10 @@ std::string FirefoxDownloadError(
     return args[0].is_dict() ? QueryError(args[0].GetDict()) : std::string();
   }
 
+  if (function_name == "downloads.download") {
+    return args[0].is_dict() ? DownloadOptionsError(args[0].GetDict())
+                             : std::string();
+  }
   if (function_name == "downloads.getFileIcon") {
     std::string error = IconSizeError(args);
     if (!error.empty()) {
