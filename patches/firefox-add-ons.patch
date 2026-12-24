@@ -2915,6 +2915,32 @@
  TabsDiscardFunction::TabsDiscardFunction() = default;
  TabsDiscardFunction::~TabsDiscardFunction() = default;
  
+@@ -3203,6 +3419,12 @@ ExtensionFunction::ResponseAction TabsGoForwardFunction::Run() {
+   }
+ 
+   content::NavigationController& controller = web_contents->GetController();
++  // Firefox add-ons (dubna): Firefox also goes to a page that the user didn't
++  // touch, which Chromium skips, and takes a call without a page to go to.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    controller.GoToOffset(1);
++    return RespondNow(NoArguments());
++  }
+   if (!controller.CanGoForward()) {
+     return RespondNow(Error(tabs_constants::kNotFoundNextPageError));
+   }
+@@ -3232,6 +3454,12 @@ ExtensionFunction::ResponseAction TabsGoBackFunction::Run() {
+   }
+ 
+   content::NavigationController& controller = web_contents->GetController();
++  // Firefox add-ons (dubna): Firefox also goes to a page that the user didn't
++  // touch, which Chromium skips, and takes a call without a page to go to.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    controller.GoToOffset(-1);
++    return RespondNow(NoArguments());
++  }
+   if (!controller.CanGoBack()) {
+     return RespondNow(Error(tabs_constants::kNotFoundNextPageError));
+   }
 --- a/chrome/browser/extensions/api/tabs/tabs_api.h
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.h
 @@ -14,6 +14,7 @@
