@@ -8125,7 +8125,27 @@
    "systemPrivate": {
      "dependencies": ["permission:systemPrivate"],
      "contexts": ["privileged_extension"]
-@@ -787,12 +948,29 @@
+@@ -744,10 +905,16 @@
+   "tabCapture.capture": {
+     "disallow_for_service_workers": true
+   },
+-  "tabGroups": {
++  "tabGroups": [{
+     "dependencies": ["permission:tabGroups"],
+-    "contexts": ["privileged_extension"]
+-  },
++    "contexts": ["privileged_extension"],
++    "min_manifest_version": 3
++  }, {
++    "requires_delegated_availability_check": true,
++    "dependencies": ["permission:tabGroups"],
++    "contexts": ["privileged_extension"],
++    "max_manifest_version": 2
++  }],
+   "tabs": [{
+     "channel": "stable",
+     "extension_types": ["extension", "legacy_packaged_app"],
+@@ -787,12 +954,29 @@
    "tabs.getSelected": {
      "max_manifest_version": 2
    },
@@ -8235,6 +8255,16 @@
    },
    "search": {
      "channel": "stable",
+@@ -816,8 +867,7 @@
+   },
+   "tabGroups": {
+     "channel": "stable",
+-    "extension_types": ["extension"],
+-    "min_manifest_version": 3
++    "extension_types": ["extension"]
+   },
+   "tabs": [
+     {
 --- a/chrome/common/extensions/api/action.json
 +++ b/chrome/common/extensions/api/action.json
 @@ -14,6 +14,7 @@
