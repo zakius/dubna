@@ -13,8 +13,11 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "extensions/browser/script_executor.h"
+#include "extensions/browser/scripting_utils.h"
 #include "extensions/common/api/extension_types.h"
 #include "extensions/common/api/scripting.h"
+#include "extensions/common/extension_resource.h"
+#include "extensions/common/user_script.h"
 
 class ExtensionFunction;
 
@@ -57,7 +60,8 @@ bool HasNoFrames(const api::scripting::InjectionTarget& target);
 // form it came in, {clone: "<base64>"} or a DOMException's {name, message},
 // which the add-on's bindings turn into the value
 // (firefox_scripting_results.h). As in Firefox, the call fails when no frame
-// ran the scripts, and when an error can't be cloned.
+// ran the scripts, and when an error can't be cloned. The results are in the
+// order of the call's `documentIds`, or else the top frame's is the first.
 //
 // `args` are the function's arguments and `function` the call.
 base::expected<std::vector<api::scripting::InjectionResult>, std::string>
@@ -65,10 +69,37 @@ InjectionResults(const ExtensionFunction& function,
                  const base::ListValue& args,
                  std::vector<ScriptExecutor::FrameResult> frame_results);
 
+// An add-on's place in the line of its calls that read or change its registered
+// scripts. Firefox runs those one after the other, so an add-on may register a
+// script and list or update it without waiting. Chromium reads the script's
+// files first, and meanwhile starts the next call.
+class Turn {
+ public:
+  Turn();
+  Turn(const Turn&) = delete;
+  Turn& operator=(const Turn&) = delete;
+  // Lets the next call run.
+  ~Turn();
+
+  // Whether `function`, which owns this and calls this first in its Run(), may
+  // go on. If not, Run() runs again when the calls before it have ended.
+  bool HasCome(ExtensionFunction& function);
+
+ private:
+  // The add-on's line, or empty before HasCome().
+  std::string line_;
+};
+
+// Checks the files of `scripts` as ValidateParsedScriptsOnFileThread() does,
+// but takes a script with a file that the add-on doesn't have. Firefox looks
+// for the files only when the script runs.
+scripting::ValidateScriptsResult ValidateScriptsOnFileThread(
+    ExtensionResource::SymlinkPolicy symlink_policy,
+    UserScriptList scripts);
+
 // Firefox's checks of registerContentScripts() and, if `is_update`,
 // updateContentScripts(). Returns the error, or nullopt if Firefox takes
-// `scripts`. Unlike Firefox, Chromium then still refuses a file that the add-on
-// doesn't have.
+// `scripts`.
 std::optional<std::string> CheckContentScripts(
     const std::vector<api::scripting::RegisteredContentScript>& scripts,
     const ExtensionUserScriptLoader& loader,

@@ -13,6 +13,8 @@ class WebLocalFrame;
 
 namespace extensions {
 
+class UserScript;
+
 // Firefox add-ons (dubna's webextensions/README.md): Firefox runs
 // tabs.executeScript() with matchAboutBlank, and scripting.executeScript(),
 // in a tab's top-level about:blank with an opaque origin when the add-on's
@@ -31,6 +33,15 @@ bool MayScriptFirefoxTopLevelAboutBlank(
     const ExtensionId& extension_id,
     blink::WebLocalFrame* frame,
     mojom::MatchOriginAsFallbackBehavior match_origin_as_fallback);
+
+// The same for `script`, a content script that the manifest or an API
+// registered. As in Firefox, it runs there when its `matches` match every http
+// and https URL, whatever it excludes. Unlike Firefox, the add-on also needs
+// host permissions for all of them, as Chromium wants for a script that an API
+// registered.
+bool MayRunFirefoxContentScriptInTopLevelAboutBlank(
+    const UserScript& script,
+    blink::WebLocalFrame* frame);
 
 }  // namespace extensions
 

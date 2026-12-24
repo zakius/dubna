@@ -31,11 +31,31 @@ bool IsFirefoxAddOnsOwnPage(const Extension* extension, const GURL& url);
 // add-on gets the event.
 void LimitToFirefoxAddOn(const GURL& url, Event& event);
 
-// Gives Firefox add-ons the transition "auto_bookmark" in `event`, the
-// onCommitted of `navigation`, when a bookmark started it. Chromium has that
-// transition for the bookmark bar, but "link" for the bookmark manager.
-void SetFirefoxBookmarkTransition(content::NavigationHandle& navigation,
-                                  Event& event);
+// Gives Firefox add-ons Firefox's transition in `event`, the onCommitted, or a
+// same-document event, of `navigation`:
+//
+// - "auto_bookmark" when a bookmark started it. Chromium has that transition
+//   for the bookmark bar, but "link" for the bookmark manager and "typed" for
+//   the address bar.
+// - "reload" without "client_redirect" for a page that reloads itself.
+// - "link" with "forward_back" for a page from the tab's history. Chromium
+//   repeats the transition that first led there.
+// - "client_redirect" also for a child frame's redirect.
+void SetFirefoxTransition(content::NavigationHandle& navigation, Event& event);
+
+// Remembers what SetFirefoxTransition() can't tell from a `navigation` that has
+// committed: that it is a redirect by a child frame's page. For its start.
+void RememberFirefoxClientRedirect(content::NavigationHandle& navigation);
+
+// Remembers that the user picked a bookmark in the address bar for
+// `navigation`. Unlike ChromeNavigationUIData's bookmark, this changes nothing
+// but the transition that Firefox add-ons get.
+void RememberFirefoxBookmark(content::NavigationHandle& navigation);
+
+// Gives Firefox add-ons Firefox's text for `net_error` in `event`, the
+// onErrorOccurred of the page at `url`: "Error code " and Gecko's number. Also
+// does what LimitToFirefoxAddOn() does.
+void SetFirefoxNavigationError(int net_error, const GURL& url, Event& event);
 
 }  // namespace extensions
 

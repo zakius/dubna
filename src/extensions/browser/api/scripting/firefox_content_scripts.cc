@@ -374,10 +374,6 @@ ExtensionFunction::ResponseAction ContentScriptsRegisterFunction::Run() {
     script->set_match_origin_as_fallback(
         mojom::MatchOriginAsFallbackBehavior::kMatchForAboutSchemeAndClimbTree);
   }
-  if (!script_parsing::ValidateMatchOriginAsFallback(
-          script->match_origin_as_fallback(), script->url_patterns(), &error)) {
-    return RespondNow(Error(base::UTF16ToUTF8(error)));
-  }
   script->set_run_location(RunLocation(options.FindString("runAt")));
   const std::string* world = options.FindString("world");
   script->set_execution_world(world && *world == "MAIN"

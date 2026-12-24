@@ -4,20 +4,30 @@
 #include "extensions/browser/api/scripting/firefox_scripting.h"
 
 #include <algorithm>
+#include <deque>
+#include <iterator>
+#include <map>
 #include <memory>
 #include <utility>
 
+#include "base/files/file_util.h"
+#include "base/functional/bind.h"
+#include "base/location.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/no_destructor.h"
 #include "base/strings/escape.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "base/task/sequenced_task_runner.h"
+#include "content/public/browser/browser_context.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/extension_api_frame_id_map.h"
 #include "extensions/browser/extension_function.h"
+#include "extensions/browser/extension_registry.h"
 #include "extensions/browser/extension_user_script_loader.h"
 #include "extensions/browser/extensions_browser_client.h"
-#include "extensions/browser/scripting_utils.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "extensions/common/url_pattern.h"
@@ -128,6 +138,25 @@ std::set<std::string> RegisteredIds(const ExtensionUserScriptLoader& loader) {
 std::string PrefixedId(const std::string& id) {
   return scripting::AddPrefixToDynamicScriptId(
       id, UserScript::Source::kDynamicContentScript);
+}
+
+// The calls of one add-on that wait for their turn, in order. The first is the
+// one that runs, and null: it must be able to end.
+using Line = std::deque<scoped_refptr<ExtensionFunction>>;
+
+std::map<std::string, Line>& Lines() {
+  static base::NoDestructor<std::map<std::string, Line>> lines;
+  return *lines;
+}
+
+// Runs a call whose turn has come, unless its add-on or profile went away.
+void RunAgain(scoped_refptr<ExtensionFunction> function) {
+  if (function->browser_context() &&
+      ExtensionRegistry::Get(function->browser_context())
+          ->enabled_extensions()
+          .Contains(function->extension_id())) {
+    function->Run().Execute();
+  }
 }
 
 }  // namespace
@@ -250,17 +279,85 @@ InjectionResults(const ExtensionFunction& function,
         result.result = outcome->Extract("result");
       }
     }
-    // The top frame first, as Chromium puts it.
-    if (result.frame_id == ExtensionApiFrameIdMap::kTopFrameId) {
-      results.insert(results.begin(), std::move(result));
-    } else {
-      results.push_back(std::move(result));
-    }
+    results.push_back(std::move(result));
   }
   if (results.empty() && !first_error.empty()) {
     return base::unexpected(std::move(first_error));
   }
+
+  const base::ListValue* document_ids =
+      args[0].GetDict().FindListByDottedPath("target.documentIds");
+  // A smaller place is earlier. Without `documentIds`, the top frame is first,
+  // as Chromium puts it.
+  auto place = [document_ids](const api::scripting::InjectionResult& result) {
+    if (!document_ids) {
+      return result.frame_id == ExtensionApiFrameIdMap::kTopFrameId ? 0 : 1;
+    }
+    auto it =
+        std::ranges::find_if(*document_ids, [&result](const base::Value& id) {
+          return result.document_id == id.GetString();
+        });
+    return static_cast<int>(it - document_ids->begin());
+  };
+  std::ranges::stable_sort(results, {}, place);
   return results;
+}
+
+Turn::Turn() = default;
+
+Turn::~Turn() {
+  if (line_.empty()) {
+    return;
+  }
+  auto it = Lines().find(line_);
+  it->second.pop_front();
+  if (it->second.empty()) {
+    Lines().erase(it);
+    return;
+  }
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&RunAgain, std::move(it->second.front())));
+}
+
+bool Turn::HasCome(ExtensionFunction& function) {
+  if (!line_.empty()) {
+    return true;
+  }
+  line_ = base::StrCat({function.browser_context()->UniqueId(), " ",
+                        function.extension()->id()});
+  Line& line = Lines()[line_];
+  if (line.empty()) {
+    line.push_back(nullptr);
+    return true;
+  }
+  line.push_back(&function);
+  return false;
+}
+
+scripting::ValidateScriptsResult ValidateScriptsOnFileThread(
+    ExtensionResource::SymlinkPolicy symlink_policy,
+    UserScriptList scripts) {
+  auto lacks_file = [symlink_policy](const UserScript::ContentList& contents) {
+    return std::ranges::any_of(contents, [symlink_policy](const auto& content) {
+      return content->source() == UserScript::Content::Source::kFile &&
+             !base::PathExists(ExtensionResource::GetFilePath(
+                 content->extension_root(), content->relative_path(),
+                 symlink_policy));
+    });
+  };
+  UserScriptList complete;
+  UserScriptList incomplete;
+  for (std::unique_ptr<UserScript>& script : scripts) {
+    bool lacks =
+        lacks_file(script->js_scripts()) || lacks_file(script->css_scripts());
+    (lacks ? incomplete : complete).push_back(std::move(script));
+  }
+  scripting::ValidateScriptsResult result =
+      scripting::ValidateParsedScriptsOnFileThread(symlink_policy,
+                                                   std::move(complete));
+  // Also after an error, when the caller forgets the IDs of them all.
+  std::ranges::move(incomplete, std::back_inserter(result.first));
+  return result;
 }
 
 std::optional<std::string> CheckContentScripts(

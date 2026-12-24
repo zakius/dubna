@@ -14,6 +14,7 @@
 namespace extensions {
 
 class Extension;
+class URLPatternSet;
 
 // Firefox add-ons (dubna's webextensions/README.md): Firefox takes the host
 // patterns in an add-on's optional_permissions as optional host permissions
@@ -47,6 +48,10 @@ std::optional<std::string> FirefoxHostPermissionWarning(
     std::string_view key,
     size_t index,
     std::string_view pattern);
+
+// Whether `patterns` match every http and https URL, as Firefox's
+// MatchPatternSetCore::MatchesAllWebUrls().
+bool MatchesAllWebUrls(const URLPatternSet& patterns);
 
 }  // namespace extensions
 

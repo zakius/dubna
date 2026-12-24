@@ -5,13 +5,15 @@
 
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/firefox_host_permissions.h"
+#include "extensions/common/mojom/host_id.mojom.h"
 #include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/permissions/permissions_data.h"
-#include "extensions/common/url_pattern.h"
-#include "extensions/common/url_pattern_set.h"
+#include "extensions/common/user_script.h"
 #include "extensions/renderer/renderer_extension_registry.h"
 #include "third_party/blink/public/platform/web_security_origin.h"
 #include "third_party/blink/public/web/web_document.h"
+#include "third_party/blink/public/web/web_document_loader.h"
 #include "third_party/blink/public/web/web_local_frame.h"
 #include "url/gurl.h"
 #include "url/origin.h"
@@ -21,22 +23,17 @@ namespace extensions {
 
 namespace {
 
-bool HasPatternContaining(const URLPatternSet& hosts,
-                          const URLPattern& wanted) {
-  for (const URLPattern& pattern : hosts) {
-    if (pattern.Contains(wanted)) {
-      return true;
-    }
+// Whether `frame` holds a top-level about:blank that no other document made.
+// For one that a page opened, Chromium's check reaches the maker's origin (a
+// sandboxed page's popup) and decides by it.
+bool IsTopLevelAboutBlankWithoutMaker(blink::WebLocalFrame* frame) {
+  if (!frame->IsOutermostMainFrame() ||
+      GURL(frame->GetDocument().Url()) != GURL(url::kAboutBlankURL)) {
+    return false;
   }
-  return false;
-}
-
-// As Firefox's MatchPatternSetCore::MatchesAllWebUrls().
-bool MatchesAllWebUrls(const URLPatternSet& hosts) {
-  return HasPatternContaining(
-             hosts, URLPattern(URLPattern::SCHEME_HTTP, "http://*/*")) &&
-         HasPatternContaining(
-             hosts, URLPattern(URLPattern::SCHEME_HTTPS, "https://*/*"));
+  url::Origin origin = frame->GetSecurityOrigin();
+  return origin.opaque() &&
+         !origin.GetTupleOrPrecursorTupleIfOpaque().IsValid();
 }
 
 }  // namespace
@@ -47,15 +44,7 @@ bool MayScriptFirefoxTopLevelAboutBlank(
     mojom::MatchOriginAsFallbackBehavior match_origin_as_fallback) {
   if (match_origin_as_fallback ==
           mojom::MatchOriginAsFallbackBehavior::kNever ||
-      !frame->IsOutermostMainFrame() ||
-      GURL(frame->GetDocument().Url()) != GURL(url::kAboutBlankURL)) {
-    return false;
-  }
-  // Only a document that no other one made: Chromium's check reaches the
-  // maker's origin (a sandboxed page's popup) and decides by it.
-  url::Origin origin = frame->GetSecurityOrigin();
-  if (!origin.opaque() ||
-      origin.GetTupleOrPrecursorTupleIfOpaque().IsValid()) {
+      !IsTopLevelAboutBlankWithoutMaker(frame)) {
     return false;
   }
   const Extension* extension =
@@ -64,6 +53,32 @@ bool MayScriptFirefoxTopLevelAboutBlank(
          MatchesAllWebUrls(extension->permissions_data()
                                ->active_permissions()
                                .explicit_hosts());
+}
+
+bool MayRunFirefoxContentScriptInTopLevelAboutBlank(
+    const UserScript& script,
+    blink::WebLocalFrame* frame) {
+  // The browser doesn't track scripts in a tab's initial empty document
+  // (ScriptInjectionTracker), so none may run there.
+  if (script.host_id().type != mojom::HostID::HostType::kExtensions ||
+      script.match_origin_as_fallback() ==
+          mojom::MatchOriginAsFallbackBehavior::kNever ||
+      !IsTopLevelAboutBlankWithoutMaker(frame) ||
+      !frame->GetDocumentLoader()->HasLoadedNonInitialEmptyDocument()) {
+    return false;
+  }
+  const Extension* extension =
+      RendererExtensionRegistry::Get()->GetByID(script.extension_id());
+  if (!extension || !IsFirefoxAddOn(*extension) ||
+      !MatchesAllWebUrls(script.url_patterns())) {
+    return false;
+  }
+  const PermissionSet& permissions =
+      extension->permissions_data()->active_permissions();
+  return MatchesAllWebUrls(script.GetSource() ==
+                                   UserScript::Source::kStaticContentScript
+                               ? permissions.scriptable_hosts()
+                               : permissions.explicit_hosts());
 }
 
 }  // namespace extensions

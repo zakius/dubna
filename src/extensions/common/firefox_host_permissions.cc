@@ -12,6 +12,8 @@
 #include "base/strings/string_util.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/manifest_constants.h"
+#include "extensions/common/url_pattern.h"
+#include "extensions/common/url_pattern_set.h"
 
 namespace extensions {
 
@@ -32,6 +34,16 @@ bool IsPermissionName(std::string_view value) {
     }
   }
   return true;
+}
+
+bool HasPatternContaining(const URLPatternSet& patterns,
+                          const URLPattern& wanted) {
+  for (const URLPattern& pattern : patterns) {
+    if (pattern.Contains(wanted)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace
@@ -82,6 +94,13 @@ std::optional<std::string> FirefoxHostPermissionWarning(
        R"(/^(https?|wss?|file|ftp|\*):\/\/(\*|\*\.[^*/]+|[^*/]+)\/.*$/, or )"
        R"(match the pattern /^file:\/\/\/.*$/], or match the pattern )"
        R"(/^resource:\/\/(\*|\*\.[^*/]+|[^*/]+)\/.*$|^about:/)"});
+}
+
+bool MatchesAllWebUrls(const URLPatternSet& patterns) {
+  return HasPatternContaining(
+             patterns, URLPattern(URLPattern::SCHEME_HTTP, "http://*/*")) &&
+         HasPatternContaining(
+             patterns, URLPattern(URLPattern::SCHEME_HTTPS, "https://*/*"));
 }
 
 }  // namespace extensions
