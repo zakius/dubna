@@ -526,6 +526,11 @@ void FirefoxMenuState::Close() {
   }
   std::set<ExtensionId> to = std::move(shown_to);
   shown_to.clear();
+  // A menu destroyed after its profile has no one to tell.
+  ExtensionsBrowserClient* client = ExtensionsBrowserClient::Get();
+  if (!client || !client->IsValidContext(browser_context)) {
+    return;
+  }
   for (const ExtensionId& extension_id : to) {
     base::OnceClosure send = base::BindOnce(
         &SendOnHidden, browser_context->GetWeakPtr(), extension_id);

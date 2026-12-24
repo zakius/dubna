@@ -420,7 +420,12 @@ void GetOwnPropertyDescriptorTrap(const CallInfo& info) {
     return;
   }
   const bool fixed = IsFixed(info, info[1]);
-  if (!source->IsObject()) {
+  // The target's is a value, so an accessor can't stand for it either.
+  if (!source->IsObject() ||
+      (fixed && !source.As<v8::Object>()
+                     ->HasOwnProperty(view.worlds.user,
+                                      gin::StringToSymbol(isolate, "value"))
+                     .FromMaybe(false))) {
     v8::Local<v8::Value> own;
     if (fixed &&
         info[0]

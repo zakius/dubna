@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -22,6 +23,7 @@
 #include "extensions/common/permissions/permissions_info.h"
 #include "extensions/common/url_pattern.h"
 #include "extensions/renderer/firefox_browser_object.h"
+#include "extensions/renderer/firefox_user_scripts.h"
 #include "extensions/renderer/script_context.h"
 #include "gin/converter.h"
 #include "v8/include/v8-container.h"
@@ -160,7 +162,10 @@ void DeleteLostFirefoxApis(ScriptContext& script_context,
                            const std::vector<std::string>& available,
                            v8::Local<v8::Object> object) {
   const Extension* extension = script_context.extension();
-  if (!extension || !IsFirefoxAddOn(*extension)) {
+  // Content scripts have namespaces that this code adds itself, not by a
+  // feature (AddFirefoxContentScriptApi()).
+  if (!extension || !IsFirefoxAddOn(*extension) ||
+      script_context.context_type() == mojom::ContextType::kContentScript) {
     return;
   }
   v8::Isolate* isolate = script_context.isolate();
@@ -181,9 +186,9 @@ void DeleteLostFirefoxApis(ScriptContext& script_context,
         !PermissionsInfo::GetInstance()->GetByName(api_name)) {
       continue;
     }
-    const std::string prefix = base::StrCat({api_name, "."});
-    if (std::ranges::none_of(available, [&](const std::string& feature) {
-          return feature == api_name || feature.starts_with(prefix);
+    if (std::ranges::none_of(available, [&](std::string_view feature) {
+          return FirefoxApiProperty(feature.substr(0, feature.find('.'))) ==
+                 api_name;
         })) {
       std::ignore = object->Delete(context, name);
     }

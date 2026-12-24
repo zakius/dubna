@@ -22127,7 +22127,19 @@
    // TODO(crbug.com/40264286): This overlaps with OnOTRBrowserContextDestroyed.
    // We should decide whether this can be cleaned up.
    OnBrowserContextShutdown(browser_context_);
-@@ -1004,6 +1011,11 @@ int WebRequestEventRouter::OnBeforeRequest(
+@@ -710,7 +717,10 @@ helpers::EventResponseDelta CalculateDelta(
+           response->cancel, response->new_url);
+     case WebRequestEventRouter::EventTypes::kOnBeforeSendHeaders: {
+       net::HttpRequestHeaders* old_headers = blocked_request->request_headers;
+-      net::HttpRequestHeaders* new_headers = response->request_headers.get();
++      // Firefox add-ons (dubna): after an add-on's login the headers have gone
++      // already (OnBeforeSendHeadersWithLogin()), so there are none to change.
++      net::HttpRequestHeaders* new_headers =
++          old_headers ? response->request_headers.get() : nullptr;
+       return helpers::CalculateOnBeforeSendHeadersDelta(
+           blocked_request->browser_context, response->extension_id,
+           response->extension_install_time, response->cancel, old_headers,
+@@ -1004,6 +1014,11 @@ int WebRequestEventRouter::OnBeforeRequest(
    RawListeners listeners = GetMatchingListeners(
        browser_context, web_request::OnBeforeRequest::kEventName, request,
        &extra_info_spec);
@@ -22139,7 +22151,7 @@
    if (!listeners.empty() && !GetAndSetSignaled(browser_context, request->id,
                                                 EventTypes::kOnBeforeRequest)) {
      std::unique_ptr<WebRequestEventDetails> event_details(
-@@ -1073,6 +1085,14 @@ int WebRequestEventRouter::OnBeforeRequest(
+@@ -1073,6 +1088,14 @@ int WebRequestEventRouter::OnBeforeRequest(
            ClearPendingCallbacks(*request);
            DCHECK_EQ(1u, actions.size());
            DCHECK(action.redirect_url);
@@ -22154,7 +22166,7 @@
            OnDNRActionMatched(browser_context, *request, action);
            *new_url = GetNewUrl(action.extension_id, action.redirect_url.value(),
                                 browser_context);
-@@ -1202,6 +1222,73 @@ void WebRequestEventRouter::OnSendHeaders(
+@@ -1202,6 +1225,73 @@ void WebRequestEventRouter::OnSendHeaders(
    DispatchEvent(browser_context, request, listeners, std::move(event_details));
  }
  
@@ -22228,7 +22240,7 @@
  int WebRequestEventRouter::OnHeadersReceived(
      content::BrowserContext* browser_context,
      WebRequestInfo* request,
-@@ -1237,6 +1324,8 @@ int WebRequestEventRouter::OnHeadersReceived(
+@@ -1237,6 +1327,8 @@ int WebRequestEventRouter::OnHeadersReceived(
          CreateEventDetails(*request, extra_info_spec));
      event_details->SetResponseHeaders(*request, original_response_headers);
      event_details->SetSecurityInfo(*request);
@@ -22237,7 +22249,7 @@
  
      initialize_blocked_requests |= DispatchEvent(
          browser_context, request, listeners, std::move(event_details));
-@@ -2367,6 +2456,9 @@ bool WebRequestEventRouter::AddEventListener(
+@@ -2367,6 +2459,9 @@ bool WebRequestEventRouter::AddEventListener(
    listener->histogram_value = GetEventHistogramValue(event_name);
    listener->filter = std::move(filter);
    listener->extra_info_spec = extra_info_spec;
@@ -22247,7 +22259,7 @@
  
    if (is_lazy) {
      // Replace any inactive listener that already exists for this sub-event
-@@ -2773,6 +2865,12 @@ bool WebRequestEventRouter::HasExtraHeadersListenerForRequest(
+@@ -2773,6 +2868,12 @@ bool WebRequestEventRouter::HasExtraHeadersListenerForRequest(
      }
    }
  
@@ -22260,7 +22272,7 @@
    // Check declarative net request API rulesets.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
        ->ruleset_manager()
-@@ -2790,10 +2888,15 @@ bool WebRequestEventRouter::HasSecurityInfoListenerForRequest(
+@@ -2790,10 +2891,15 @@ bool WebRequestEventRouter::HasSecurityInfoListenerForRequest(
  
    int extra_info_spec = 0;
    for (const char* name : kWebRequestEvents) {
@@ -22277,7 +22289,7 @@
    }
  
    // SecurityInfo is not supported in declarative requests.
-@@ -2814,6 +2917,12 @@ bool WebRequestEventRouter::HasAnyExtraHeadersListener(
+@@ -2814,6 +2920,12 @@ bool WebRequestEventRouter::HasAnyExtraHeadersListener(
      return true;
    }
  
@@ -22290,7 +22302,7 @@
    // The RulesMonitorService instance is shared between the regular and
    // the OTR BrowserContext, so it doesn't matter which one we use.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
-@@ -2834,6 +2943,11 @@ bool WebRequestEventRouter::HasAnySecurityInfoListener(
+@@ -2834,6 +2946,11 @@ bool WebRequestEventRouter::HasAnySecurityInfoListener(
      return true;
    }
  
@@ -22302,7 +22314,7 @@
    // SecurityInfo is not supported in declarative requests.
    return false;
  }
-@@ -3028,6 +3142,28 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
+@@ -3028,6 +3145,28 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
    return blocked_request;
  }
  
@@ -22331,7 +22343,7 @@
  bool WebRequestEventRouter::IsPageLoad(const WebRequestInfo& request) const {
    return request.web_request_type == WebRequestResourceType::MAIN_FRAME;
  }
-@@ -3303,13 +3439,23 @@ int WebRequestEventRouter::ExecuteDeltas(
+@@ -3303,13 +3442,23 @@ int WebRequestEventRouter::ExecuteDeltas(
      helpers::MergeOnBeforeRequestResponses(
          *request, blocked_request.response_deltas, blocked_request.new_url,
          &extension_id, &ignored_actions);
@@ -22360,7 +22372,7 @@
    } else if (blocked_request.event == EventTypes::kOnHeadersReceived) {
      CHECK(!blocked_request.callback.is_null());
      helpers::MergeOnHeadersReceivedResponses(
-@@ -3545,6 +3691,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
+@@ -3545,6 +3694,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
                        0 /* extra_info_spec */);
  }
  

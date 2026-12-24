@@ -347,7 +347,9 @@ scripting::ValidateScriptsResult ValidateScriptsOnFileThread(
   };
   UserScriptList complete;
   UserScriptList incomplete;
+  std::map<std::string, size_t> order;
   for (std::unique_ptr<UserScript>& script : scripts) {
+    order.emplace(script->id(), order.size());
     bool lacks =
         lacks_file(script->js_scripts()) || lacks_file(script->css_scripts());
     (lacks ? incomplete : complete).push_back(std::move(script));
@@ -357,6 +359,9 @@ scripting::ValidateScriptsResult ValidateScriptsOnFileThread(
                                                    std::move(complete));
   // Also after an error, when the caller forgets the IDs of them all.
   std::ranges::move(incomplete, std::back_inserter(result.first));
+  std::ranges::sort(result.first, {}, [&order](const auto& script) {
+    return order[script->id()];
+  });
   return result;
 }
 
