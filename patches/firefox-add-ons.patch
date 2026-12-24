@@ -12888,16 +12888,17 @@
  #include "base/time/time.h"
  #include "content/public/browser/browser_task_traits.h"
  #include "content/public/browser/browser_thread.h"
-@@ -23,6 +24,8 @@
+@@ -23,6 +24,9 @@
  #include "extensions/browser/api/declarative_net_request/composite_matcher.h"
  #include "extensions/browser/api/declarative_net_request/constants.h"
  #include "extensions/browser/api/declarative_net_request/file_backed_ruleset_source.h"
 +#include "extensions/browser/api/declarative_net_request/firefox_match_outcome.h"
++#include "extensions/browser/api/declarative_net_request/firefox_request_methods.h"
 +#include "extensions/browser/api/declarative_net_request/firefox_rules.h"
  #include "extensions/browser/api/declarative_net_request/prefs_helper.h"
  #include "extensions/browser/api/declarative_net_request/request_action.h"
  #include "extensions/browser/api/declarative_net_request/request_params.h"
-@@ -44,6 +47,7 @@
+@@ -44,6 +48,7 @@
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension_features.h"
  #include "extensions/common/extension_id.h"
@@ -12905,7 +12906,7 @@
  
  namespace extensions {
  
-@@ -150,6 +154,15 @@ DeclarativeNetRequestUpdateDynamicRulesFunction::Run() {
+@@ -150,6 +155,18 @@ DeclarativeNetRequestUpdateDynamicRulesFunction::Run() {
    DCHECK(rules_monitor_service);
    DCHECK(extension());
  
@@ -12916,12 +12917,15 @@
 +                rules_to_add, /*session_rules=*/false)) {
 +      return RespondNow(Error(std::move(*error)));
 +    }
++  } else {
++    EXTENSION_FUNCTION_VALIDATE(
++        declarative_net_request::HasOnlyChromiumMethods(rules_to_add));
 +  }
 +
    auto callback = base::BindOnce(
        &DeclarativeNetRequestUpdateDynamicRulesFunction::OnDynamicRulesUpdated,
        this);
-@@ -256,6 +269,16 @@ DeclarativeNetRequestUpdateSessionRulesFunction::Run() {
+@@ -256,6 +273,19 @@ DeclarativeNetRequestUpdateSessionRulesFunction::Run() {
    auto* rules_monitor_service =
        declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
@@ -12933,12 +12937,15 @@
 +                rules_to_add, /*session_rules=*/true)) {
 +      return RespondNow(Error(std::move(*error)));
 +    }
++  } else {
++    EXTENSION_FUNCTION_VALIDATE(
++        declarative_net_request::HasOnlyChromiumMethods(rules_to_add));
 +  }
 +
    rules_monitor_service->UpdateSessionRules(
        *extension(), std::move(rule_ids_to_remove), std::move(rules_to_add),
        base::BindOnce(&DeclarativeNetRequestUpdateSessionRulesFunction::
-@@ -393,6 +416,11 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
+@@ -393,6 +423,11 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
        declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
  
@@ -12950,7 +12957,7 @@
    std::vector<std::string> public_ids;
    declarative_net_request::CompositeMatcher* matcher =
        rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
-@@ -407,6 +435,14 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
+@@ -407,6 +442,14 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
        DCHECK(!id.empty());
        return id[0] == declarative_net_request::kReservedRulesetIDPrefix;
      });
@@ -12965,7 +12972,7 @@
    }
  
    return RespondNow(
-@@ -437,6 +473,12 @@ DeclarativeNetRequestUpdateStaticRulesFunction::Run() {
+@@ -437,6 +480,12 @@ DeclarativeNetRequestUpdateStaticRulesFunction::Run() {
          params->options.ruleset_id)));
    }
  
@@ -12978,7 +12985,7 @@
    RuleIdsToUpdate rule_ids_to_update(params->options.disable_rule_ids,
                                       params->options.enable_rule_ids);
  
-@@ -677,8 +719,12 @@ DeclarativeNetRequestIsRegexSupportedFunction::Run() {
+@@ -677,8 +726,12 @@ DeclarativeNetRequestIsRegexSupportedFunction::Run() {
                   declarative_net_request::CreateRE2Options(is_case_sensitive,
                                                             require_capturing));
  
@@ -12992,7 +12999,7 @@
      result.is_supported = true;
    } else {
      result.is_supported = false;
-@@ -702,6 +748,11 @@ DeclarativeNetRequestGetAvailableStaticRuleCountFunction::Run() {
+@@ -702,6 +755,11 @@ DeclarativeNetRequestGetAvailableStaticRuleCountFunction::Run() {
        declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
  
@@ -13004,7 +13011,7 @@
    declarative_net_request::CompositeMatcher* composite_matcher =
        rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
            extension_id());
-@@ -789,9 +840,12 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -789,9 +847,12 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
          url::Origin::Create(std::move(top_level_frame_url));
    }
  
@@ -13020,7 +13027,7 @@
  
    // If enabled, parse response headers from function args into
    // `response_headers`.
-@@ -812,7 +866,7 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -812,7 +873,7 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
  
    declarative_net_request::RequestParams request_params(
        url, initiator, top_level_frame_origin, params->request.type, method,
@@ -13029,7 +13036,7 @@
  
    // Set up the rule matcher.
  
-@@ -821,6 +875,27 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -821,6 +882,27 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
    DCHECK(rules_monitor_service);
    DCHECK(extension());
  

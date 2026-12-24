@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "extensions/browser/api/declarative_net_request/flat/extension_ruleset_generated.h"
 #include "extensions/common/api/declarative_net_request.h"
@@ -23,6 +24,12 @@ namespace extensions::declarative_net_request {
 // refuses others, which would never match.
 bool HasLowercaseMethods(
     const api::declarative_net_request::RuleCondition& condition);
+
+// Whether `rules`, which a Chrome extension's call adds, name only methods of
+// Chromium's list. Its bindings refuse others, but the call comes from a
+// process that the browser doesn't trust.
+bool HasOnlyChromiumMethods(
+    const std::vector<api::declarative_net_request::Rule>& rules);
 
 // Why a static rule with `condition` is invalid for the methods it names, if it
 // is: those of a Chrome extension have to be in Chromium's list.

@@ -396,21 +396,38 @@ class AmoUpdater : public base::SupportsUserData::Data {
     }
   }
 
-  // Checks for the update again, so that it installs as any other. The notice
-  // goes away once it has: without a connection, the user can try again.
   void OnAccepted(const ExtensionId& id) {
     const Extension* installed =
         ExtensionRegistry::Get(profile_)->GetInstalledExtension(id);
-    const FirefoxUpdateNotice* notice =
-        installed ? GetNotice(*installed) : nullptr;
-    if (!notice) {
+    if (const FirefoxUpdateNotice* notice =
+            installed ? GetNotice(*installed) : nullptr) {
+      InstallAccepted(id, notice->update());
+    }
+  }
+
+  // Checks for the update again, so that it installs as any other. The notice
+  // goes away once it has: without a connection, the user can try again.
+  void InstallAccepted(const ExtensionId& id,
+                       scoped_refptr<const Extension> accepted) {
+    if (const auto it = updates_.find(id); it != updates_.end()) {
+      // The check in progress may have given its update to the installer
+      // already, without `accepted`.
+      it->second.callers.push_back(
+          {UpdateFoundCallback(),
+           base::BindOnce(&AmoUpdater::InstallAccepted,
+                          weak_factory_.GetWeakPtr(), id, accepted)});
+      return;
+    }
+    const Extension* installed =
+        ExtensionRegistry::Get(profile_)->GetInstalledExtension(id);
+    if (!installed || installed->version() >= accepted->version()) {
       return;
     }
     ExtensionUpdater::CheckParams params;
     params.fetch_priority = DownloadFetchPriority::kForeground;
     params.install_immediately = true;
     Check(*installed, params, base::DoNothing());
-    updates_.at(id).accepted = notice->update();
+    updates_.at(id).accepted = std::move(accepted);
   }
 
   void OnRefused(const ExtensionId& id) {

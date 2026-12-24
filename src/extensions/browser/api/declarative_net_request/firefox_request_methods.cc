@@ -32,6 +32,13 @@ const std::string* FindMethod(const dnr_api::RuleCondition& condition,
   return nullptr;
 }
 
+// The first method of `condition` that isn't in Chromium's list.
+const std::string* FindUnknownMethod(const dnr_api::RuleCondition& condition) {
+  return FindMethod(condition, [](const std::string& method) {
+    return dnr_api::ParseRequestMethod(method) == dnr_api::RequestMethod::kNone;
+  });
+}
+
 bool Contains(const flatbuffers::Vector<
                   flatbuffers::Offset<flatbuffers::String>>& methods,
               std::string_view method) {
@@ -49,6 +56,12 @@ bool HasLowercaseMethods(const dnr_api::RuleCondition& condition) {
   });
 }
 
+bool HasOnlyChromiumMethods(const std::vector<dnr_api::Rule>& rules) {
+  return std::ranges::none_of(rules, [](const dnr_api::Rule& rule) {
+    return FindUnknownMethod(rule.condition);
+  });
+}
+
 std::optional<std::u16string> StaticRuleMethodsError(
     const dnr_api::RuleCondition& condition,
     bool firefox_add_on) {
@@ -58,11 +71,7 @@ std::optional<std::u16string> StaticRuleMethodsError(
     }
     return u"request methods must be in lower case";
   }
-  const std::string* unknown =
-      FindMethod(condition, [](const std::string& method) {
-        return dnr_api::ParseRequestMethod(method) ==
-               dnr_api::RequestMethod::kNone;
-      });
+  const std::string* unknown = FindUnknownMethod(condition);
   if (!unknown) {
     return std::nullopt;
   }

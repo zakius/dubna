@@ -315,7 +315,10 @@ std::unique_ptr<PermissionSet> PermissionsOnceInstalled(
 // Whether `update` needs more than the user granted the installed version and
 // accepted with `accepted`: ChromeExtensionRegistrarDelegate's
 // CheckPermissionsIncrease(), which comes only once the update has replaced
-// that version.
+// that version. What that one lets through without a comparison never comes
+// here: a policy's extension, a component and one installed by default are .crx
+// files, whose IDs no Gecko ID makes, and UpdateUnzipped() refuses an unpacked
+// one.
 bool NeedsMorePermissions(Profile* profile,
                           const Extension& update,
                           const Extension* accepted) {

@@ -101,11 +101,14 @@ std::vector<std::u16string> FirefoxUpdateNotice::GetBubbleViewMessages() {
   std::vector<std::u16string> messages = {l10n_util::GetStringFUTF16(
       IDS_FIREFOX_UPDATE_NOTICE_TEXT,
       base::UTF8ToUTF16(update_->GetVersionForDisplay()))};
+  const ExtensionPrefs* prefs = ExtensionPrefs::Get(profile_);
   std::unique_ptr<const PermissionSet> granted =
-      ExtensionPrefs::Get(profile_)->GetGrantedPermissions(update_->id());
-  if (!granted) {
-    granted = std::make_unique<PermissionSet>();
-  }
+      prefs->GetGrantedPermissions(update_->id());
+  // As NeedsMorePermissions() in firefox_xpi_installer.cc.
+  granted = granted ? PermissionSet::CreateUnion(
+                          *granted,
+                          *prefs->GetRuntimeGrantedPermissions(update_->id()))
+                    : std::make_unique<PermissionSet>();
   for (const PermissionMessage& permission :
        update_->permissions_data()->GetNewPermissionMessages(*granted)) {
     messages.push_back(l10n_util::GetStringFUTF16(IDS_EXTENSION_PERMISSION_LINE,
