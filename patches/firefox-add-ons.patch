@@ -14515,7 +14515,7 @@
      "mojom/frame.mojom",
      "mojom/host_id.mojom",
      "mojom/injection_type.mojom",
-@@ -402,6 +405,54 @@ static_library("common") {
+@@ -402,6 +405,56 @@ static_library("common") {
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -14530,6 +14530,8 @@
 +    "firefox_cookie_store.h",
 +    "firefox_csp.cc",
 +    "firefox_csp.h",
++    "firefox_css_origin.cc",
++    "firefox_css_origin.h",
 +    "firefox_file_paths.cc",
 +    "firefox_file_paths.h",
 +    "firefox_gecko_id.cc",
@@ -15883,6 +15885,33 @@
    // Validate that background scripts exist.
    const std::vector<ExtensionResource>& background_scripts =
        BackgroundInfo::GetBackgroundScripts(&extension);
+--- a/extensions/common/manifest_handlers/content_scripts_handler.cc
++++ b/extensions/common/manifest_handlers/content_scripts_handler.cc
+@@ -17,6 +17,8 @@
+ #include "extensions/common/api/scripts_internal.h"
+ #include "extensions/common/api/scripts_internal/script_serialization.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_css_origin.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handlers/permissions_parser.h"
+ #include "extensions/common/mojom/host_id.mojom.h"
+@@ -89,9 +91,14 @@ std::unique_ptr<UserScript> CreateUserScript(
+   serialized_script.exclude_globs = std::move(content_script.exclude_globs);
+   serialized_script.run_at = content_script.run_at;
+ 
++  // Firefox add-ons (dubna): Firefox's css_origin.
++  serialized_script.css_origin =
++      FirefoxContentScriptCssOrigin(*extension, definition_index);
++
+   // Parse execution world. This should only be possible for MV3.
++  // Firefox add-ons (dubna): or for a Firefox add-on, as in Firefox.
+   if (content_script.world != api::extension_types::ExecutionWorld::kNone) {
+-    if (extension->manifest_version() >= 3) {
++    if (extension->manifest_version() >= 3 || IsFirefoxAddOn(*extension)) {
+       serialized_script.world = content_script.world;
+     } else {
+       extension->AddInstallWarning(
 --- a/extensions/common/manifest_handlers/csp_info.cc
 +++ b/extensions/common/manifest_handlers/csp_info.cc
 @@ -19,6 +19,7 @@
