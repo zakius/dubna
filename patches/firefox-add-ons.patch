@@ -1013,7 +1013,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +985,44 @@ source_set("extensions") {
+@@ -736,6 +985,49 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1055,10 +1055,15 @@
 +      # Firefox add-ons (dubna): a link in an options page opens a tab.
 +      "firefox_options_navigation_throttle.cc",
 +      "firefox_options_navigation_throttle.h",
++
++      # Firefox add-ons (dubna): the notice of an update that needs more
++      # permissions.
++      "firefox_update_notice.cc",
++      "firefox_update_notice.h",
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +1030,7 @@ source_set("extensions") {
+@@ -743,6 +1035,7 @@ source_set("extensions") {
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -1066,7 +1071,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1270,9 @@ source_set("extensions") {
+@@ -982,6 +1275,9 @@ source_set("extensions") {
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -1076,7 +1081,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1373,7 @@ source_set("extensions") {
+@@ -1082,6 +1378,7 @@ source_set("extensions") {
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -1610,26 +1615,29 @@
  
 --- a/chrome/browser/extensions/api/developer_private/extension_info_generator.cc
 +++ b/chrome/browser/extensions/api/developer_private/extension_info_generator.cc
-@@ -27,6 +27,8 @@
+@@ -27,6 +27,9 @@
  #include "chrome/browser/extensions/extension_service.h"
  #include "chrome/browser/extensions/extension_ui_util.h"
  #include "chrome/browser/extensions/extension_util.h"
++#include "chrome/browser/extensions/firefox_amo_updater.h"
 +#include "chrome/browser/extensions/firefox_update_manifest.h"
 +#include "chrome/browser/extensions/firefox_xpi_installer.h"
  #include "chrome/browser/extensions/shared_module_service_factory.h"
  #include "chrome/browser/extensions/sync/account_extension_tracker.h"
  #include "chrome/browser/profiles/profile.h"
-@@ -865,6 +867,9 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
+@@ -865,6 +868,11 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
    for (const std::string& warning : warnings) {
      info.runtime_warnings.push_back(warning);
    }
 +  // Firefox add-ons (dubna): an add-on from an unsigned .xpi is not verified.
 +  AddUnverifiedXpiWarning(browser_context_, extension.id(),
 +                          info.runtime_warnings);
++  // Firefox add-ons (dubna): an update waits for the user.
++  AddWaitingUpdateWarning(browser_context_, extension, info.runtime_warnings);
  
    info.state = state;
  
-@@ -872,6 +877,10 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
+@@ -872,6 +880,10 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
  
    info.update_url =
        extension_management->GetEffectiveUpdateURL(extension).spec();

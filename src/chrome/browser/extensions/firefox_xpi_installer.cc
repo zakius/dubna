@@ -3,6 +3,7 @@
 
 #include "chrome/browser/extensions/firefox_xpi_installer.h"
 
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -32,7 +33,9 @@
 #include "components/download/public/common/download_item.h"
 #include "crypto/hash.h"
 #include "extensions/browser/crx_installer.h"
+#include "extensions/browser/disable_reason.h"
 #include "extensions/browser/extension_file_task_runner.h"
+#include "extensions/browser/extension_install_prompt_client.h"
 #include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_registrar.h"
 #include "extensions/browser/extension_registry.h"
@@ -41,6 +44,7 @@
 #include "extensions/browser/install_prompt_data.h"
 #include "extensions/browser/install_tracker.h"
 #include "extensions/browser/load_error_reporter.h"
+#include "extensions/browser/permissions_manager.h"
 #include "extensions/browser/zipfile_installer.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/extension.h"
@@ -48,6 +52,8 @@
 #include "extensions/common/manifest.h"
 #include "extensions/common/permissions/api_permission_set.h"
 #include "extensions/common/permissions/permission_message.h"
+#include "extensions/common/permissions/permission_message_provider.h"
+#include "extensions/common/permissions/permission_set.h"
 #include "ui/base/l10n/l10n_util.h"
 
 #if BUILDFLAG(IS_ANDROID)
@@ -293,11 +299,102 @@ void InstallUnzipped(scoped_refptr<CrxInstaller> installer,
   ReportError(profile.get(), xpi, checked.error());
 }
 
+using NeedsPermissionsCallback =
+    base::OnceCallback<void(scoped_refptr<const Extension>)>;
+
+// The permissions that `extension` gets when it installs: what it requires,
+// without the hosts that the user withholds.
+std::unique_ptr<PermissionSet> PermissionsOnceInstalled(
+    Profile* profile,
+    const Extension& extension) {
+  const PermissionsManager* manager = PermissionsManager::Get(profile);
+  return manager->GetEffectivePermissionsToGrant(
+      extension, *manager->GetBoundedExtensionDesiredPermissions(extension));
+}
+
+// Whether `update` needs more than the user granted the installed version and
+// accepted with `accepted`: ChromeExtensionRegistrarDelegate's
+// CheckPermissionsIncrease(), which comes only once the update has replaced
+// that version.
+bool NeedsMorePermissions(Profile* profile,
+                          const Extension& update,
+                          const Extension* accepted) {
+  const ExtensionPrefs* prefs = ExtensionPrefs::Get(profile);
+  std::unique_ptr<const PermissionSet> granted =
+      prefs->GetGrantedPermissions(update.id());
+  if (!granted) {
+    return true;
+  }
+  granted = PermissionSet::CreateUnion(
+      *granted, *prefs->GetRuntimeGrantedPermissions(update.id()));
+  if (accepted) {
+    granted = PermissionSet::CreateUnion(
+        *granted, *PermissionsOnceInstalled(profile, *accepted));
+  }
+  return PermissionMessageProvider::Get()->IsPrivilegeIncrease(
+      *granted, *PermissionsOnceInstalled(profile, update), update.GetType());
+}
+
+// Takes the install prompt's place in an update, and answers it without the
+// user: CrxInstaller asks once it has read the new version, before that
+// replaces the installed one.
+class UpdatePermissionsCheck : public ExtensionInstallPromptClient {
+ public:
+  UpdatePermissionsCheck(base::WeakPtr<Profile> profile,
+                         scoped_refptr<const Extension> accepted,
+                         NeedsPermissionsCallback needs_permissions)
+      : profile_(std::move(profile)),
+        accepted_(std::move(accepted)),
+        needs_permissions_(std::move(needs_permissions)) {}
+
+  // ExtensionInstallPromptClient:
+  void ConfirmInstall(DoneCallback install_callback,
+                      const Extension* update) override {
+    if (!profile_ ||
+        NeedsMorePermissions(profile_.get(), *update, accepted_.get())) {
+      std::move(needs_permissions_).Run(base::WrapRefCounted(update));
+      std::move(install_callback)
+          .Run(DoneCallbackPayload(Result::USER_CANCELED));
+      return;
+    }
+    std::move(install_callback).Run(DoneCallbackPayload(Result::ACCEPTED));
+  }
+  void OnInstallSuccess(scoped_refptr<const Extension> extension,
+                        SkBitmap* icon) override {}
+  void OnInstallFailure(const CrxInstallError& error) override {}
+  void SetUseAppInstalledBubble(bool use_bubble) override {}
+  void SetSkipPostInstallUI(bool skip_ui) override {}
+  // An update has no other prompts.
+  void ConfirmReEnable(DoneCallback install_callback,
+                       const Extension* extension,
+                       content::BrowserContext* browser_context) override {
+    NOTREACHED();
+  }
+  void ConfirmPermissions(
+      DoneCallback done_callback,
+      const Extension* extension,
+      std::unique_ptr<const PermissionSet> custom_permissions) override {
+    NOTREACHED();
+  }
+  void ShowInstallDialog(DoneCallback install_callback,
+                         const Extension* extension,
+                         const SkBitmap* icon) override {
+    NOTREACHED();
+  }
+
+ private:
+  const base::WeakPtr<Profile> profile_;
+  const scoped_refptr<const Extension> accepted_;
+  NeedsPermissionsCallback needs_permissions_;
+};
+
 void UpdateUnzipped(base::WeakPtr<Profile> profile,
                     base::ScopedClosureRunner hold_garbage_collection,
                     const std::string& gecko_id,
                     const base::Version& version,
                     bool install_immediately,
+                    scoped_refptr<const Extension> accepted,
+                    NeedsPermissionsCallback needs_permissions,
                     base::OnceClosure done,
                     const base::FilePath& unzip_dir,
                     base::expected<CheckedXpi, std::u16string> checked) {
@@ -317,10 +414,22 @@ void UpdateUnzipped(base::WeakPtr<Profile> profile,
     std::move(done).Run();
     return;
   }
-  // Silent, so it grants the add-on no permissions: ExtensionRegistrar then
-  // disables one that asks for more than the user granted.
+  // An installed version that Chromium disabled for its permissions has
+  // nothing to keep on, and Chromium asks the user about it.
+  std::unique_ptr<UpdatePermissionsCheck> check;
+  if (needs_permissions &&
+      !ExtensionPrefs::Get(profile.get())
+           ->HasDisableReason(extension_id,
+                              disable_reason::DISABLE_PERMISSIONS_INCREASE)) {
+    check = std::make_unique<UpdatePermissionsCheck>(
+        profile, accepted, std::move(needs_permissions));
+  }
+  const bool grant_permissions = check && accepted;
   scoped_refptr<CrxInstaller> installer =
-      CrxInstaller::CreateSilent(profile.get());
+      CrxInstaller::Create(profile.get(), std::move(check));
+  // Else the update gets nothing new here: ExtensionRegistrar compares again,
+  // and disables one that asks for more than the user granted.
+  installer->set_grant_permissions(grant_permissions);
   installer->set_expected_version(version, /*fail_install_if_unexpected=*/true);
   installer->set_install_immediately(install_immediately);
   installer->AddInstallerCallback(base::BindOnce(
@@ -464,16 +573,20 @@ bool InstallXpiDownload(Profile* profile, const download::DownloadItem& item) {
   return true;
 }
 
-void InstallXpiUpdate(Profile* profile,
-                      const base::FilePath& xpi,
-                      const std::string& gecko_id,
-                      const base::Version& version,
-                      bool install_immediately,
-                      base::OnceClosure done) {
+void InstallXpiUpdate(
+    Profile* profile,
+    const base::FilePath& xpi,
+    const std::string& gecko_id,
+    const base::Version& version,
+    bool install_immediately,
+    scoped_refptr<const Extension> accepted,
+    base::OnceCallback<void(scoped_refptr<const Extension>)> needs_permissions,
+    base::OnceClosure done) {
   UnzipXpi(profile, xpi,
            base::BindOnce(&UpdateUnzipped, profile->GetWeakPtr(),
                           HoldGarbageCollection(profile), gecko_id, version,
-                          install_immediately, std::move(done)));
+                          install_immediately, std::move(accepted),
+                          std::move(needs_permissions), std::move(done)));
 }
 
 }  // namespace extensions
