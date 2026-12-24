@@ -20,7 +20,7 @@ class ScriptContext;
 // add-on itself sends of its navigator names Firefox.
 
 // Does so in `script_context`, if it is a Firefox add-on's page or background
-// service worker.
+// service worker. A few add-ons keep Chromium's (kChromiumNavigator).
 void SetFirefoxNavigator(const ScriptContext& script_context);
 
 // Does so in `context`, a new worker's on the worker's own thread, if the
