@@ -75,6 +75,19 @@ std::string_view GeckoId(const base::DictValue& manifest) {
   return std::string_view();
 }
 
+base::DictValue FirefoxRuntimeManifest(const base::DictValue& manifest) {
+  base::DictValue result = manifest.Clone();
+  if (result.FindInt("manifest_version").value_or(2) >= 3) {
+    result.Remove("applications");
+  }
+  const base::DictValue* settings =
+      manifest.FindDict("browser_specific_settings");
+  if (settings && settings->FindDict("gecko")) {
+    result.Set("applications", settings->Clone());
+  }
+  return result;
+}
+
 ExtensionId ExtensionIdFromManifest(const base::DictValue& manifest,
                                     const base::FilePath& path) {
   {

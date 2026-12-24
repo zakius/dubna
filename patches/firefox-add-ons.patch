@@ -17014,11 +17014,13 @@
  }
 --- a/extensions/renderer/api/runtime_hooks_delegate.cc
 +++ b/extensions/renderer/api/runtime_hooks_delegate.cc
-@@ -24,14 +24,17 @@
+@@ -24,14 +24,19 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
 +#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_gecko_id.h"
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_handlers/externally_connectable.h"
  #include "extensions/common/manifest_handlers/web_accessible_resources_info.h"
@@ -17032,7 +17034,7 @@
  #include "extensions/renderer/bindings/js_runner.h"
  #include "extensions/renderer/extension_frame_helper.h"
  #include "extensions/renderer/get_script_context.h"
-@@ -400,6 +403,18 @@ RequestResult RuntimeHooksDelegate::GetURL(
+@@ -400,6 +405,18 @@ RequestResult RuntimeHooksDelegate::GetURL(
      GURL::Replacements replacements;
      replacements.SetHostStr(extension->guid());
      url = url.ReplaceComponents(replacements);
@@ -17051,7 +17053,7 @@
    }
  
    RequestResult result(RequestResult::HANDLED);
-@@ -438,6 +453,18 @@ RequestResult RuntimeHooksDelegate::HandleRequest(
+@@ -438,6 +455,18 @@ RequestResult RuntimeHooksDelegate::HandleRequest(
  
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
  
@@ -17070,6 +17072,21 @@
    Handler handler = nullptr;
    for (const auto& handler_entry : kHandlers) {
      if (handler_entry.method == method_name) {
+@@ -493,6 +522,14 @@ RequestResult RuntimeHooksDelegate::HandleGetManifest(
+   CHECK(script_context->extension()->manifest()->value());
+ 
+   RequestResult result(RequestResult::HANDLED);
++  // Firefox add-ons (dubna): with Firefox's `applications`.
++  if (IsFirefoxAddOn(*script_context->extension())) {
++    result.return_value = content::V8ValueConverter::Create()->ToV8Value(
++        FirefoxRuntimeManifest(
++            *script_context->extension()->manifest()->value()),
++        script_context->v8_context());
++    return result;
++  }
+   result.return_value = content::V8ValueConverter::Create()->ToV8Value(
+       *script_context->extension()->manifest()->value(),
+       script_context->v8_context());
 --- a/extensions/renderer/api/web_request_hooks.cc
 +++ b/extensions/renderer/api/web_request_hooks.cc
 @@ -9,6 +9,7 @@
