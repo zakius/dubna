@@ -4,6 +4,7 @@
 #include "extensions/renderer/bindings/firefox_storage_clone.h"
 
 #include <stdint.h>
+#include <stdlib.h>
 
 #include <cmath>
 #include <string>
@@ -41,7 +42,14 @@ namespace {
 // (v8_value_converter_impl.cc). JSON files and IPC take about twice that.
 constexpr int kMaxJsonLevels = 100;
 
-using CloneBytes = std::vector<uint8_t>;
+// From malloc(), as V8 gives them, so that a large value isn't copied once more.
+using CloneBytes = base::HeapArray<uint8_t, base::FreeDeleter>;
+
+// SAFETY: every caller's `data` is a buffer from malloc() that holds `size`
+// bytes.
+CloneBytes TakeBytes(uint8_t* data, size_t size) {
+  return UNSAFE_BUFFERS(CloneBytes::FromOwningPointer(data, size));
+}
 
 // Without a delegate, V8 takes a DOM object for a plain one and writes {}.
 // The default WriteHostObject() refuses it, and Blink's serializer gets the
@@ -72,7 +80,10 @@ std::optional<CloneBytes> SerializeWithDomObjects(v8::Isolate* isolate,
   if (!message.blobs.empty() || !message.file_system_access_tokens.empty()) {
     return std::nullopt;
   }
-  return base::ToVector(message.encoded_message);
+  const size_t size = message.encoded_message.size();
+  CloneBytes bytes = TakeBytes(static_cast<uint8_t*>(malloc(size)), size);
+  bytes.copy_from(message.encoded_message);
+  return bytes;
 }
 
 std::optional<CloneBytes> Serialize(v8::Local<v8::Context> context,
@@ -87,11 +98,7 @@ std::optional<CloneBytes> Serialize(v8::Local<v8::Context> context,
     return SerializeWithDomObjects(isolate, value);
   }
   auto [data, size] = serializer.Release();
-  // SAFETY: Release() gives a buffer from realloc() that holds `size` bytes.
-  auto bytes = UNSAFE_BUFFERS(
-      base::HeapArray<uint8_t, base::FreeDeleter>::FromOwningPointer(data,
-                                                                     size));
-  return base::ToVector(bytes);
+  return TakeBytes(data, size);
 }
 
 // The value in `bytes` that SerializeWithDomObjects() gave, or an empty handle.
