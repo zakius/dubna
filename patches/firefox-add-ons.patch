@@ -2804,15 +2804,16 @@
    if (!source_tab_list->MoveTabGroupToWindow(
 --- a/chrome/browser/extensions/api/tab_groups/tab_groups_event_router.cc
 +++ b/chrome/browser/extensions/api/tab_groups/tab_groups_event_router.cc
-@@ -9,6 +9,7 @@
+@@ -9,6 +9,8 @@
  #include "base/memory/scoped_refptr.h"
  #include "base/strings/utf_string_conversions.h"
  #include "base/values.h"
 +#include "chrome/browser/extensions/api/tab_groups/firefox_tab_group_events.h"
++#include "chrome/browser/extensions/api/tabs/firefox_group_tabs.h"
  #include "chrome/browser/extensions/extension_tab_util.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-@@ -142,20 +143,44 @@ class TabGroupsEventRouter::PlatformDelegate
+@@ -142,20 +144,44 @@ class TabGroupsEventRouter::PlatformDelegate
    void OnTabGroupChanged(const TabGroupChange& change) override {
      switch (change.type) {
        case TabGroupChange::kCreated: {
@@ -2863,7 +2864,7 @@
          break;
        }
        case TabGroupChange::kMoved: {
-@@ -163,7 +188,12 @@ class TabGroupsEventRouter::PlatformDelegate
+@@ -163,7 +189,12 @@ class TabGroupsEventRouter::PlatformDelegate
          break;
        }
        case TabGroupChange::kVisualsChanged: {
@@ -2877,7 +2878,7 @@
          break;
        }
        case TabGroupChange::kEditorOpened:
-@@ -183,6 +213,8 @@ class TabGroupsEventRouter::PlatformDelegate
+@@ -183,6 +214,8 @@ class TabGroupsEventRouter::PlatformDelegate
    const raw_ptr<TabGroupsEventRouter> owner_;
    const raw_ptr<Profile> profile_;
    BrowserTabStripTracker browser_tab_strip_tracker_;
@@ -2886,7 +2887,7 @@
  };
  
  #endif  // BUILDFLAG(IS_ANDROID)
-@@ -196,7 +228,9 @@ TabGroupsEventRouter::TabGroupsEventRouter(content::BrowserContext* context)
+@@ -196,7 +229,9 @@ TabGroupsEventRouter::TabGroupsEventRouter(content::BrowserContext* context)
  
  TabGroupsEventRouter::~TabGroupsEventRouter() = default;
  
@@ -2897,7 +2898,7 @@
    std::optional<api::tab_groups::TabGroup> tab_group =
        ExtensionTabUtil::CreateTabGroupObject(group);
    if (!tab_group) {
-@@ -206,10 +240,13 @@ void TabGroupsEventRouter::DispatchGroupCreated(tab_groups::TabGroupId group) {
+@@ -206,10 +241,13 @@ void TabGroupsEventRouter::DispatchGroupCreated(tab_groups::TabGroupId group) {
    auto event_args = base::MakeRefCounted<EventArgs>(
        api::tab_groups::OnCreated::Create(*tab_group));
    DispatchEvent(events::TAB_GROUPS_ON_CREATED,
@@ -2913,7 +2914,7 @@
    std::optional<api::tab_groups::TabGroup> tab_group =
        ExtensionTabUtil::CreateTabGroupObject(group);
    if (!tab_group) {
-@@ -218,11 +255,18 @@ void TabGroupsEventRouter::DispatchGroupRemoved(tab_groups::TabGroupId group) {
+@@ -218,24 +256,38 @@ void TabGroupsEventRouter::DispatchGroupRemoved(tab_groups::TabGroupId group) {
    }
    auto event_args = base::MakeRefCounted<EventArgs>(
        api::tab_groups::OnRemoved::Create(*tab_group));
@@ -2934,7 +2935,13 @@
    std::optional<api::tab_groups::TabGroup> tab_group =
        ExtensionTabUtil::CreateTabGroupObject(group);
    if (!tab_group) {
-@@ -232,10 +276,13 @@ void TabGroupsEventRouter::DispatchGroupMoved(tab_groups::TabGroupId group) {
+     // May be nullopt in tests.
+     return;
+   }
++  // Firefox add-ons (dubna): firefox_group_tabs.h.
++  if (IsArrangingFirefoxGroup()) {
++    will_dispatch = ExceptForFirefoxAddOns();
++  }
    auto event_args = base::MakeRefCounted<EventArgs>(
        api::tab_groups::OnMoved::Create(*tab_group));
    DispatchEvent(events::TAB_GROUPS_ON_MOVED,
@@ -2950,7 +2957,7 @@
    std::optional<api::tab_groups::TabGroup> tab_group =
        ExtensionTabUtil::CreateTabGroupObject(group);
    if (!tab_group) {
-@@ -245,12 +292,15 @@ void TabGroupsEventRouter::DispatchGroupUpdated(tab_groups::TabGroupId group) {
+@@ -245,12 +297,15 @@ void TabGroupsEventRouter::DispatchGroupUpdated(tab_groups::TabGroupId group) {
    auto event_args = base::MakeRefCounted<EventArgs>(
        api::tab_groups::OnUpdated::Create(*tab_group));
    DispatchEvent(events::TAB_GROUPS_ON_UPDATED,
@@ -2968,7 +2975,7 @@
    // |event_router_| can be null in tests.
    if (!event_router_) {
      return;
-@@ -258,6 +308,7 @@ void TabGroupsEventRouter::DispatchEvent(events::HistogramValue histogram_value,
+@@ -258,6 +313,7 @@ void TabGroupsEventRouter::DispatchEvent(events::HistogramValue histogram_value,
  
    auto event = std::make_unique<Event>(histogram_value, event_name,
                                         std::move(args), profile_);
@@ -4020,7 +4027,7 @@
 +  // (firefox_previous_tab.h).
 +  // While they wait for the event, SendFirefoxActivations() asks for it.
 +  const FirefoxTabStatus::Audience audience =
-+      firefox_moved_tabs_.Activated(*tab);
++      firefox_moved_tabs_.Activated(*tab, *this);
 +  if (audience == FirefoxTabStatus::Audience::kAll) {
 +    if (std::optional<int> previous_tab_id =
 +            firefox_previous_tab_.Activated(tab_list, *tab)) {
@@ -14675,7 +14682,19 @@
    if (new_script.js) {
      original_script.js = std::move(new_script.js);
    }
-@@ -644,6 +705,16 @@ ExtensionFunction::ResponseAction UserScriptsConfigureWorldFunction::Run() {
+@@ -618,6 +679,11 @@ void UserScriptsUpdateFunction::OnUserScriptsUpdated(
+ }
+ 
+ ExtensionFunction::ResponseAction UserScriptsConfigureWorldFunction::Run() {
++  // Firefox add-ons (dubna): one call after the other.
++  if (IsFirefoxAddOn(*extension()) && !firefox_turn_.HasCome(*this)) {
++    return RespondLater();
++  }
++
+   std::optional<api::user_scripts::ConfigureWorld::Params> params(
+       api::user_scripts::ConfigureWorld::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
+@@ -644,6 +710,16 @@ ExtensionFunction::ResponseAction UserScriptsConfigureWorldFunction::Run() {
  
    mojom::UserScriptWorldInfoPtr world_info =
        config_manager->GetUserScriptWorldInfo(extension()->id(), world_id);
@@ -14692,7 +14711,21 @@
    bool changed = false;
  
    std::optional<std::string> csp = std::move(params->properties.csp);
-@@ -683,12 +754,30 @@ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
+@@ -666,6 +742,13 @@ ExtensionFunction::ResponseAction UserScriptsConfigureWorldFunction::Run() {
+ }
+ 
+ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
++  // Firefox add-ons (dubna): it waits for the calls before it, and the
++  // ones after it don't wait for its result.
++  if (IsFirefoxAddOn(*extension()) && !firefox_turn_.HasCome(*this)) {
++    return RespondLater();
++  }
++  firefox_turn_.End();
++
+   std::optional<api::user_scripts::Execute::Params> params(
+       api::user_scripts::Execute::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
+@@ -683,12 +766,30 @@ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
      }
    }
  
@@ -14723,7 +14756,7 @@
    // Retrieve injection sources in order. Since file sources need to be loaded,
    // we use a nullopt for placeholder in the source list. After files are
    // successfully loaded, they should be converted to js source too.
-@@ -797,6 +886,20 @@ bool UserScriptsExecuteFunction::Execute(
+@@ -797,6 +898,20 @@ bool UserScriptsExecuteFunction::Execute(
  
  void UserScriptsExecuteFunction::OnScriptExecuted(
      std::vector<ScriptExecutor::FrameResult> frame_results) {
@@ -14744,7 +14777,19 @@
    // If only a single frame was included and the injection failed, respond with
    // an error.
    if (frame_results.size() == 1 && !frame_results[0].error.empty()) {
-@@ -850,6 +953,12 @@ UserScriptsGetWorldConfigurationsFunction::Run() {
+@@ -834,6 +949,11 @@ void UserScriptsExecuteFunction::OnScriptExecuted(
+ 
+ ExtensionFunction::ResponseAction
+ UserScriptsGetWorldConfigurationsFunction::Run() {
++  // Firefox add-ons (dubna): one call after the other.
++  if (IsFirefoxAddOn(*extension()) && !firefox_turn_.HasCome(*this)) {
++    return RespondLater();
++  }
++
+   EXTENSION_FUNCTION_VALIDATE(extension());
+ 
+   std::vector<mojom::UserScriptWorldInfoPtr> world_configurations =
+@@ -850,12 +970,23 @@ UserScriptsGetWorldConfigurationsFunction::Run() {
      result.push_back(std::move(converted));
    }
  
@@ -14757,6 +14802,17 @@
    return RespondNow(ArgumentList(
        api::user_scripts::GetWorldConfigurations::Results::Create(result)));
  }
+ 
+ ExtensionFunction::ResponseAction
+ UserScriptsResetWorldConfigurationFunction::Run() {
++  // Firefox add-ons (dubna): one call after the other.
++  if (IsFirefoxAddOn(*extension()) && !firefox_turn_.HasCome(*this)) {
++    return RespondLater();
++  }
++
+   std::optional<api::user_scripts::ResetWorldConfiguration::Params> params(
+       api::user_scripts::ResetWorldConfiguration::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
 --- a/extensions/browser/api/user_scripts/user_scripts_api.h
 +++ b/extensions/browser/api/user_scripts/user_scripts_api.h
 @@ -5,6 +5,7 @@
@@ -14807,6 +14863,46 @@
  };
  
  class UserScriptsExecuteFunction : public ExtensionFunction {
+@@ -127,6 +140,9 @@ class UserScriptsExecuteFunction : public ExtensionFunction {
+   void OnScriptExecuted(std::vector<ScriptExecutor::FrameResult> frame_results);
+ 
+   api::user_scripts::UserScriptInjection injection_;
++
++  // Firefox add-ons (dubna): one call after the other.
++  firefox_scripting::Turn firefox_turn_;
+ };
+ 
+ class UserScriptsConfigureWorldFunction : public ExtensionFunction {
+@@ -145,6 +161,9 @@ class UserScriptsConfigureWorldFunction : public ExtensionFunction {
+ 
+  private:
+   ~UserScriptsConfigureWorldFunction() override = default;
++
++  // Firefox add-ons (dubna): one call after the other.
++  firefox_scripting::Turn firefox_turn_;
+ };
+ 
+ class UserScriptsGetWorldConfigurationsFunction : public ExtensionFunction {
+@@ -163,6 +182,9 @@ class UserScriptsGetWorldConfigurationsFunction : public ExtensionFunction {
+ 
+  private:
+   ~UserScriptsGetWorldConfigurationsFunction() override = default;
++
++  // Firefox add-ons (dubna): one call after the other.
++  firefox_scripting::Turn firefox_turn_;
+ };
+ 
+ class UserScriptsResetWorldConfigurationFunction : public ExtensionFunction {
+@@ -181,6 +203,9 @@ class UserScriptsResetWorldConfigurationFunction : public ExtensionFunction {
+ 
+  private:
+   ~UserScriptsResetWorldConfigurationFunction() override = default;
++
++  // Firefox add-ons (dubna): one call after the other.
++  firefox_scripting::Turn firefox_turn_;
+ };
+ 
+ }  // namespace extensions
 --- a/extensions/browser/api/web_request/extension_web_request_event_router.h
 +++ b/extensions/browser/api/web_request/extension_web_request_event_router.h
 @@ -8,6 +8,7 @@
@@ -15760,7 +15856,7 @@
      *data += script.relative_path().AsUTF8Unsafe();
      *data += "\"></script>\n";
    }
-@@ -975,6 +982,12 @@ class ExtensionURLLoader : public network::mojom::URLLoader {
+@@ -975,6 +982,17 @@ class ExtensionURLLoader : public network::mojom::URLLoader {
          BuildHttpHeaders(content_security_policy, cross_origin_embedder_policy,
                           cross_origin_opener_policy, origin_trial_tokens,
                           send_cors_header, include_allow_service_worker_header);
@@ -15769,6 +15865,11 @@
 +    // nosniff makes Blink refuse them too.
 +    if (extension && IsFirefoxAddOn(*extension)) {
 +      headers->SetHeader("X-Content-Type-Options", "nosniff");
++      // A page may see a resource timing entry for its request that the add-on
++      // redirected here (Blink's resource_fetcher.cc).
++      if (send_cors_header) {
++        headers->SetHeader("Timing-Allow-Origin", "*");
++      }
 +    }
      // Component extension resources may be part of the embedder's resource
      // files, for example component_extension_resources.pak in Chrome.
@@ -15846,6 +15947,23 @@
    }
  
    scripting::SetPersistentScriptURLPatterns(browser_context_, extension_id_,
+@@ -919,6 +948,16 @@ void ExtensionUserScriptLoader::OnInitialDynamicScriptsReadFromStateStore(
+     }
+   }
+ 
++  // Firefox add-ons (dubna): without a script to load, AddScripts() reports an
++  // error, and the registered scripts would be lost. The user may turn "Allow
++  // User Scripts" on again.
++  if (host_info_.firefox_add_on && scripts_to_add.empty()) {
++    OnInitialExtensionScriptsLoaded(std::move(initial_dynamic_scripts),
++                                    std::move(callback), this,
++                                    /*error=*/std::nullopt);
++    return;
++  }
++
+   AddScripts(std::move(scripts_to_add),
+              base::BindOnce(
+                  &ExtensionUserScriptLoader::OnInitialExtensionScriptsLoaded,
 --- a/extensions/browser/extension_user_script_loader.h
 +++ b/extensions/browser/extension_user_script_loader.h
 @@ -43,6 +43,9 @@ class ExtensionUserScriptLoader : public UserScriptLoader {
@@ -20964,6 +21082,29 @@
  }
  
  utils.expose(WebRequestEvent, WebRequestEventImpl, {
+--- a/extensions/renderer/script_context_set.cc
++++ b/extensions/renderer/script_context_set.cc
+@@ -15,6 +15,7 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/mojom/context_type.mojom.h"
+ #include "extensions/common/mojom/host_id.mojom.h"
+ #include "extensions/common/utils/extension_utils.h"
+@@ -298,6 +299,12 @@ mojom::ContextType ScriptContextSet::ClassifyJavaScriptContext(
+     return mojom::ContextType::kWebPage;
+   }
+ 
++  // Firefox add-ons (dubna): as in Firefox, a page in a frame whose sandbox
++  // gives it an opaque origin has no API either.
++  if (extension && IsFirefoxAddOn(*extension) && origin.IsOpaque()) {
++    return mojom::ContextType::kWebPage;
++  }
++
+   if (extension && active_extension_ids_->contains(extension->id())) {
+     // |extension| is active in this process, but it could be either a true
+     // extension process or within the extent of a hosted app. In the latter
 --- a/extensions/renderer/script_injection.cc
 +++ b/extensions/renderer/script_injection.cc
 @@ -22,12 +22,17 @@
@@ -23133,6 +23274,23 @@
    } else if (auto* svg_anchor = DynamicTo<SVGAElement>(result.URLElement())) {
      PopulateAnchorContextMenuData(svg_anchor, svg_names::kDownloadAttr,
                                    selected_frame, data);
+--- a/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
++++ b/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
+@@ -2667,7 +2667,13 @@ void ResourceFetcher::HandleLoaderFinish(Resource* resource,
+ 
+   PendingResourceTimingInfo info = resource_timing_info_map_.Take(resource);
+   if (!info.is_null()) {
+-    if (resource->GetResponse().ShouldPopulateResourceTiming()) {
++    // Firefox add-ons (dubna): as in Firefox, a request that an add-on
++    // redirected to one of its files has an entry. Only the responses of such
++    // files have this header without being HTTP (extension_protocols.cc).
++    if (resource->GetResponse().ShouldPopulateResourceTiming() ||
++        (resource->GetResourceRequest().Url().ProtocolIsInHttpFamily() &&
++         resource->GetResponse().HttpHeaderFields().Contains(
++             http_names::kTimingAllowOrigin))) {
+       PopulateAndAddResourceTimingInfo(resource, std::move(info), response_end);
+     }
+   }
 --- a/third_party/devtools-frontend/src/front_end/core/host/InspectorFrontendHostAPI.ts
 +++ b/third_party/devtools-frontend/src/front_end/core/host/InspectorFrontendHostAPI.ts
 @@ -515,6 +515,7 @@ export interface ExtensionDescriptor {

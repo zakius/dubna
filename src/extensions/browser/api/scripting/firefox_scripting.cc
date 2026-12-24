@@ -267,7 +267,8 @@ InjectionResults(const ExtensionFunction& function,
       if (base::DictValue* error = outcome->FindDict("error")) {
         if (error->empty()) {
           std::string path = "<anonymous code>";
-          // `files` of scripting.executeScript(), `js` of userScripts.execute().
+          // `files` of scripting.executeScript(), `js` of
+          // userScripts.execute().
           const base::ListValue* files = args[0].GetDict().FindList("files");
           const base::ListValue* sources = args[0].GetDict().FindList("js");
           const std::string* file = nullptr;
@@ -314,10 +315,14 @@ InjectionResults(const ExtensionFunction& function,
 Turn::Turn() = default;
 
 Turn::~Turn() {
+  End();
+}
+
+void Turn::End() {
   if (line_.empty()) {
     return;
   }
-  auto it = Lines().find(line_);
+  auto it = Lines().find(std::exchange(line_, std::string()));
   it->second.pop_front();
   if (it->second.empty()) {
     Lines().erase(it);

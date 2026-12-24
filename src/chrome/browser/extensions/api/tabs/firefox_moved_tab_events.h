@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "base/memory/raw_ptr.h"
+#include "base/timer/timer.h"
 #include "chrome/browser/extensions/api/tabs/firefox_tab_status.h"
 #include "components/split_tabs/split_tab_id.h"
 #include "components/tabs/public/tab_interface.h"
@@ -49,8 +50,11 @@ class FirefoxMovedTabEvents {
   // Firefox add-ons the events of all its tabs. Returns these tabs.
   std::vector<tabs::TabInterface*> SendArrived();
 
-  // `tab` is now the active tab of its window.
-  FirefoxTabStatus::Audience Activated(tabs::TabInterface& tab);
+  // `tab` is now the active tab of its window. While a group or split view is
+  // on its way, as when the user drags it, the event waits until `router`'s
+  // next task: in Firefox it comes after those of all the moved tabs.
+  FirefoxTabStatus::Audience Activated(tabs::TabInterface& tab,
+                                       TabsEventRouter& router);
 
   // From now on, Activated() keeps the tabs for TakeActivations().
   void HoldActivations();
@@ -85,6 +89,8 @@ class FirefoxMovedTabEvents {
 
   std::vector<MovedTabs> moved_;
   std::optional<std::vector<Activation>> activations_;
+  // Ends the wait that Activated() began.
+  base::OneShotTimer send_activations_;
 };
 
 // Firefox's tabs.move() and tabGroups.move() move all their tabs before they

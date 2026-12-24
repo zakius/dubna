@@ -5,6 +5,7 @@
 
 #include <algorithm>
 
+#include "base/auto_reset.h"
 #include "chrome/browser/extensions/api/tabs/firefox_move_tabs.h"
 #include "chrome/browser/extensions/api/tabs/tabs_util.h"
 #include "chrome/browser/extensions/window_controller.h"
@@ -15,6 +16,12 @@
 #include "ui/gfx/range/range.h"
 
 namespace extensions {
+
+namespace {
+
+bool g_arranging_group = false;
+
+}  // namespace
 
 std::optional<std::string> FirefoxGroupPrivacyError(
     WindowController& target,
@@ -97,6 +104,7 @@ FirefoxGroupedTabs::~FirefoxGroupedTabs() = default;
 
 void FirefoxGroupedTabs::Arrange(const tab_groups::TabGroupId& group) {
   if (start_) {
+    base::AutoReset<bool> arranging(&g_arranging_group, true);
     tab_list_->MoveGroupTo(group, *start_);
   }
   Order(from_left_);
@@ -119,6 +127,10 @@ void FirefoxGroupedTabs::Order(const std::vector<tabs::TabHandle>& tabs) {
     MoveFirefoxTab(*tab_list_, tab, next);
     next += static_cast<int>(FirefoxTabsTogether(*tab_list_, tab).size());
   }
+}
+
+bool IsArrangingFirefoxGroup() {
+  return g_arranging_group;
 }
 
 }  // namespace extensions

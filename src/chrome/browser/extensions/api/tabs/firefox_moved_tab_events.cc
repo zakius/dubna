@@ -9,7 +9,9 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/location.h"
 #include "base/memory/scoped_refptr.h"
+#include "base/time/time.h"
 #include "base/values.h"
 #include "build/build_config.h"
 #include "chrome/browser/extensions/api/tabs/firefox_previous_tab.h"
@@ -163,9 +165,18 @@ std::vector<tabs::TabInterface*> FirefoxMovedTabEvents::SendArrived() {
 }
 
 FirefoxTabStatus::Audience FirefoxMovedTabEvents::Activated(
-    tabs::TabInterface& tab) {
+    tabs::TabInterface& tab,
+    TabsEventRouter& router) {
   if (!activations_) {
-    return FirefoxTabStatus::Audience::kAll;
+    if (moved_.empty()) {
+      return FirefoxTabStatus::Audience::kAll;
+    }
+    HoldActivations();
+    // `router` owns this, and so the timer.
+    send_activations_.Start(
+        FROM_HERE, base::TimeDelta(),
+        base::BindOnce(&TabsEventRouter::SendFirefoxActivations,
+                       base::Unretained(&router)));
   }
   activations_->push_back(
       {.tab = tab.GetHandle(),
@@ -174,10 +185,13 @@ FirefoxTabStatus::Audience FirefoxMovedTabEvents::Activated(
 }
 
 void FirefoxMovedTabEvents::HoldActivations() {
-  activations_.emplace();
+  if (!activations_) {
+    activations_.emplace();
+  }
 }
 
 std::vector<tabs::TabInterface*> FirefoxMovedTabEvents::TakeActivations() {
+  send_activations_.Stop();
   std::vector<tabs::TabInterface*> tabs;
   for (const Activation& activation :
        std::exchange(activations_, std::nullopt).value()) {
