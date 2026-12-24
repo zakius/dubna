@@ -18,10 +18,12 @@
 #include "chrome/browser/ui/toolbar/toolbar_action_view_model.h"
 #include "content/public/browser/context_menu_params.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/browser/view_type_utils.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/firefox_menus_permission.h"
 #include "extensions/common/manifest_constants.h"
+#include "extensions/common/mojom/view_type.mojom.h"
 #include "ui/events/event_constants.h"
 
 namespace extensions {
@@ -151,9 +153,21 @@ void AddFirefoxClickData(const Extension* extension,
 }
 
 bool FirefoxClickWithoutTab(const Extension* extension,
+                            content::RenderFrameHost* frame,
                             const base::DictValue& properties) {
-  return extension && IsFirefoxAddOn(*extension) &&
-         properties.FindString("bookmarkId");
+  if (!extension || !IsFirefoxAddOn(*extension)) {
+    return false;
+  }
+  if (properties.FindString("bookmarkId")) {
+    return true;
+  }
+  if (!frame) {
+    return false;
+  }
+  const mojom::ViewType view_type =
+      GetViewType(content::WebContents::FromRenderFrameHost(frame));
+  return view_type == mojom::ViewType::kExtensionSidePanel ||
+         view_type == mojom::ViewType::kExtensionPopup;
 }
 
 bool ContextMenuMatcher::MiddleClickRuns(int command_id) const {

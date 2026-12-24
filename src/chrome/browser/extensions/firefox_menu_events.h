@@ -4,6 +4,7 @@
 #ifndef CHROME_BROWSER_EXTENSIONS_FIREFOX_MENU_EVENTS_H_
 #define CHROME_BROWSER_EXTENSIONS_FIREFOX_MENU_EVENTS_H_
 
+#include <memory>
 #include <set>
 #include <string>
 
@@ -17,6 +18,7 @@ class BrowserContext;
 namespace extensions {
 
 class ContextMenuMatcher;
+class Extension;
 
 // Firefox add-ons (dubna's webextensions/README.md): menus.onShown,
 // menus.onHidden and menus.refresh(), as Firefox's ext-menus.js has them.
@@ -67,6 +69,25 @@ struct FirefoxMenuState {
   raw_ptr<content::BrowserContext> browser_context = nullptr;
   // The Firefox add-ons that get onHidden.
   std::set<ExtensionId> shown_to;
+};
+
+// A click on an item of a Firefox add-on, whose onClicked waits until the
+// click's activeTab grant has taken effect. The menu closes before that, and
+// its onHidden to the add-on waits for this object to go, so that it comes
+// after onClicked, as in Firefox.
+class FirefoxMenuClick {
+ public:
+  // Null for another extension.
+  static std::unique_ptr<FirefoxMenuClick> MaybeCreate(
+      const Extension& extension);
+
+  explicit FirefoxMenuClick(const ExtensionId& extension_id);
+  FirefoxMenuClick(const FirefoxMenuClick&) = delete;
+  FirefoxMenuClick& operator=(const FirefoxMenuClick&) = delete;
+  ~FirefoxMenuClick();
+
+ private:
+  const ExtensionId extension_id_;
 };
 
 // menus.refresh() of `extension_id`: rebuilds its items in the open menu, if

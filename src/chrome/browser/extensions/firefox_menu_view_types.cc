@@ -4,14 +4,22 @@
 #include "chrome/browser/extensions/firefox_menu_view_types.h"
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/extensions/context_menu_matcher.h"
 #include "chrome/browser/extensions/menu_manager.h"
+#include "content/public/browser/web_contents.h"
+#include "extensions/browser/extension_registry.h"
 #include "extensions/browser/view_type_utils.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/firefox_add_on.h"
 #include "extensions/common/mojom/view_type.mojom.h"
+#include "ui/menus/simple_menu_model.h"
+#include "url/gurl.h"
 
 namespace extensions {
 
@@ -36,6 +44,32 @@ void SetFirefoxMenuViewTypes(
     names.push_back(api::context_menus::ToString(view_type));
   }
   item.set_firefox_view_types(std::move(names));
+}
+
+void RemoveFirefoxSidebarNavigation(content::WebContents* web_contents,
+                                    const GURL& page_url,
+                                    ui::SimpleMenuModel& menu_model) {
+  if (GetViewType(web_contents) != mojom::ViewType::kExtensionSidePanel) {
+    return;
+  }
+  const Extension* extension =
+      ExtensionRegistry::Get(web_contents->GetBrowserContext())
+          ->enabled_extensions()
+          .GetExtensionOrAppByURL(page_url);
+  if (!extension || !IsFirefoxAddOn(*extension)) {
+    return;
+  }
+  for (int command : {IDC_BACK, IDC_FORWARD, IDC_RELOAD}) {
+    const std::optional<size_t> index = menu_model.GetIndexOfCommandId(command);
+    if (!index) {
+      continue;
+    }
+    menu_model.RemoveItemAt(*index);
+    if (*index == 0 && menu_model.GetItemCount() > 0 &&
+        menu_model.GetTypeAt(0) == ui::MenuModel::TYPE_SEPARATOR) {
+      menu_model.RemoveItemAt(0);
+    }
+  }
 }
 
 void ContextMenuMatcher::SetFirefoxPageView(

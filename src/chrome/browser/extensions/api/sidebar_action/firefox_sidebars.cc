@@ -43,7 +43,9 @@ FirefoxSidebars::Values FirefoxSidebars::GetValues(const Extension& extension,
   Values result;
   if (const auto of_extension = values_.find(extension.id());
       of_extension != values_.end()) {
-    for (int key : {tab_id, window_id, kGlobal}) {
+    // Without a tab, the window's values come first, not the global ones.
+    const int first = tab_id == kGlobal ? window_id : tab_id;
+    for (int key : {first, window_id, kGlobal}) {
       const auto found = of_extension->second.find(key);
       if (found == of_extension->second.end()) {
         continue;
