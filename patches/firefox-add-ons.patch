@@ -677,7 +677,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +203,81 @@ source_set("extensions") {
+@@ -175,11 +203,85 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -744,6 +744,10 @@
 +    "api/tabs/firefox_tabs_api.cc",
 +    "api/tabs/firefox_tabs_api.h",
 +
++    # Firefox add-ons (dubna): tabs.onActivated's previousTabId.
++    "api/tabs/firefox_previous_tab.cc",
++    "api/tabs/firefox_previous_tab.h",
++
 +    # Firefox add-ons (dubna): tabs.onUpdated's status in Firefox.
 +    "api/tabs/firefox_tab_status.cc",
 +    "api/tabs/firefox_tab_status.h",
@@ -759,7 +763,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -190,6 +288,9 @@ source_set("extensions") {
+@@ -190,6 +292,9 @@ source_set("extensions") {
      "api/tabs/windows_event_router.h",
      "api/tabs/windows_util.cc",
      "api/tabs/windows_util.h",
@@ -769,7 +773,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +366,51 @@ source_set("extensions") {
+@@ -265,6 +370,51 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -821,7 +825,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +475,38 @@ source_set("extensions") {
+@@ -329,6 +479,38 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -860,7 +864,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +567,30 @@ source_set("extensions") {
+@@ -389,6 +571,30 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -891,7 +895,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +838,9 @@ source_set("extensions") {
+@@ -636,6 +842,9 @@ source_set("extensions") {
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -901,7 +905,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +863,18 @@ source_set("extensions") {
+@@ -658,6 +867,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -920,7 +924,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +953,44 @@ source_set("extensions") {
+@@ -736,6 +957,44 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -965,7 +969,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +998,7 @@ source_set("extensions") {
+@@ -743,6 +1002,7 @@ source_set("extensions") {
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -973,7 +977,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1238,9 @@ source_set("extensions") {
+@@ -982,6 +1242,9 @@ source_set("extensions") {
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -983,7 +987,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1341,7 @@ source_set("extensions") {
+@@ -1082,6 +1345,7 @@ source_set("extensions") {
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -3099,7 +3103,18 @@
  bool TabsEventRouter::ShouldTrackBrowser(BrowserWindowInterface& browser) {
    return profile_->IsSameOrParent(browser.GetProfile()) &&
           ExtensionTabUtil::BrowserSupportsTabs(&browser);
-@@ -302,15 +383,17 @@ TabsEventRouter::TabEntry* TabsEventRouter::GetTabEntry(
+@@ -247,6 +328,10 @@ void TabsEventRouter::TrackTabList(TabListInterface& tab_list) {
+   for (size_t i = 0u; i < tabs.size(); ++i) {
+     OnTabAdded(tab_list, tabs[i], i);
+   }
++  // Firefox add-ons (dubna): firefox_previous_tab.h.
++  if (tabs::TabInterface* active_tab = tab_list.GetActiveTab()) {
++    firefox_previous_tab_.Activated(tab_list, *active_tab);
++  }
+   // TODO(https://crbug.com/473593117): Do we also need to fire selection
+   // changed events? It looks like the non-Android BrowserTabStripTracker does.
+ }
+@@ -302,15 +387,17 @@ TabsEventRouter::TabEntry* TabsEventRouter::GetTabEntry(
  }
  
  void TabsEventRouter::TabUpdated(TabEntry* entry,
@@ -3120,7 +3135,7 @@
    CHECK(!changed_property_names.empty(), base::NotFatalUntil::M161);
    CHECK(contents, base::NotFatalUntil::M161);
  
-@@ -324,7 +407,7 @@ void TabsEventRouter::DispatchTabUpdatedEvent(
+@@ -324,7 +411,7 @@ void TabsEventRouter::DispatchTabUpdatedEvent(
    event->user_gesture = EventRouter::UserGestureState::kNotEnabled;
    event->will_dispatch_callback =
        base::BindRepeating(&WillDispatchTabUpdatedEvent, contents,
@@ -3129,18 +3144,32 @@
    EventRouter::Get(profile)->BroadcastEvent(std::move(event));
  }
  
+@@ -507,6 +594,12 @@ void TabsEventRouter::OnActiveTabChanged(TabListInterface& tab_list,
+   // The onActivated event takes one argument: {windowId, tabId}.
+   auto on_activated_args = base::MakeRefCounted<EventArgs>();
+   object_args.Set(kTabIdKey, tab_id);
++  // Firefox add-ons (dubna): only their view of the schema has it
++  // (firefox_previous_tab.h).
++  if (std::optional<int> previous_tab_id =
++          firefox_previous_tab_.Activated(tab_list, *tab)) {
++    object_args.Set("previousTabId", *previous_tab_id);
++  }
+   on_activated_args->data.Append(std::move(object_args));
+   DispatchEvent(
+       profile, events::TABS_ON_ACTIVATED, api::tabs::OnActivated::kEventName,
 --- a/chrome/browser/extensions/api/tabs/tabs_event_router.h
 +++ b/chrome/browser/extensions/api/tabs/tabs_event_router.h
-@@ -18,6 +18,8 @@
+@@ -18,6 +18,9 @@
  #include "base/scoped_multi_source_observation.h"
  #include "base/values.h"
  #include "build/build_config.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_closing_tab.h"
++#include "chrome/browser/extensions/api/tabs/firefox_previous_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_tab_status.h"
  #include "chrome/browser/tab_list/tab_list_interface.h"
  #include "chrome/browser/tab_list/tab_list_interface_observer.h"
  #include "components/favicon/core/favicon_driver.h"
-@@ -94,11 +96,15 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -94,11 +97,15 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      bool SetAudible(bool new_val);
  
      // content::WebContentsObserver:
@@ -3156,7 +3185,7 @@
      void WebContentsDestroyed() override;
  
      int last_known_index() const { return last_known_index_; }
-@@ -107,9 +113,16 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -107,9 +114,16 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      }
  
     private:
@@ -3173,7 +3202,7 @@
      // Called when the pin state has changed for the given tab.
      void OnPinnedStateChanged(tabs::TabInterface* tab, bool new_pinned_state);
  
-@@ -124,6 +137,12 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -124,6 +138,12 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      // changes.
      bool complete_waiting_on_load_ = false;
  
@@ -3186,7 +3215,7 @@
      GURL url_;
  
      // Callback subscription to be notified as the "pinned" state changes.
-@@ -136,6 +155,9 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -136,6 +156,9 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      // changes.
      base::CallbackListSubscription recently_audible_subscription_;
  
@@ -3196,7 +3225,7 @@
      // Event router that the WebContents's notifications are forwarded to.
      raw_ref<TabsEventRouter> router_;
  
-@@ -168,13 +190,21 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -168,13 +191,21 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
  
    // Internal processing of tab updated events. Intended to be called when
    // there's any changed property.
@@ -3222,10 +3251,13 @@
  
    // Dispatches the `tabs.onCreated` API event for the given `contents`.
    // `active` indicates if the tab is active in its tab strip.
-@@ -269,6 +299,9 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -269,6 +300,12 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
    // allow delayed instantiation. See also comment in the constructor
    // definition.
    std::optional<TabsEventRouterPlatformDelegate> platform_delegate_;
++
++  // Firefox add-ons (dubna): onActivated's previousTabId.
++  FirefoxPreviousTab firefox_previous_tab_;
 +
 +  // Firefox add-ons (dubna): for OnFirefoxHiddenChanged().
 +  base::CallbackListSubscription firefox_hidden_subscription_;
@@ -8934,6 +8966,22 @@
                }
              }
            },
+@@ -1345,6 +1723,15 @@
+                 "minimum": 0,
+                 "description": "The ID of the tab that has become active."
+               },
++              // Firefox add-ons (dubna): firefox_previous_tab.h.
++              "previousTabId": {
++                "firefox_only": true,
++                "type": "integer",
++                "minimum": 0,
++                "optional": true,
++                "nodoc": true,
++                "description": "Firefox's: the ID of the tab that was active before, if it is still open."
++              },
+               "windowId": {
+                 "type": "integer",
+                 "minimum": 0,
 --- a/chrome/common/extensions/api/top_sites.json
 +++ b/chrome/common/extensions/api/top_sites.json
 @@ -13,7 +13,10 @@
