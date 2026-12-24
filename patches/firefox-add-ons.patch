@@ -13191,7 +13191,15 @@
  #endif  // EXTENSIONS_BROWSER_API_WEB_REQUEST_WEB_REQUEST_API_H_
 --- a/extensions/browser/api/web_request/web_request_api_helpers.cc
 +++ b/extensions/browser/api/web_request/web_request_api_helpers.cc
-@@ -352,7 +352,10 @@ std::string GetDNRNewRequestHeaderValue(net::HttpRequestHeaders* headers,
+@@ -34,6 +34,7 @@
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "extensions/browser/api/declarative_net_request/constants.h"
++#include "extensions/browser/api/declarative_net_request/firefox_host_headers.h"
+ #include "extensions/browser/api/declarative_net_request/request_action.h"
+ #include "extensions/browser/api/extensions_api_client.h"
+ #include "extensions/browser/api/web_request/web_request_api_constants.h"
+@@ -352,7 +353,10 @@ std::string GetDNRNewRequestHeaderValue(net::HttpRequestHeaders* headers,
    std::optional<std::string> existing_value = headers->GetHeader(header_name);
    if (existing_value && operation == dnr_api::HeaderOperation::kAppend) {
      const auto it = dnr::kDNRRequestHeaderAppendAllowList.find(header_name);
@@ -13203,6 +13211,18 @@
      return base::StrCat({*existing_value, it->second, header_value});
    }
  
+@@ -820,6 +824,11 @@ EventResponseDelta CalculateOnBeforeSendHeadersDelta(
+                                     i.name())) {
+           continue;
+         }
++        // Firefox add-ons (dubna): firefox_host_headers.h.
++        if (extensions::declarative_net_request::IsRefusedHostHeader(
++                browser_context, extension_id, i.name(), i.value())) {
++          continue;
++        }
+         if (i.value() != old_headers->GetHeader(i.name())) {
+           result.modified_request_headers.SetHeader(i.name(), i.value());
+         }
 --- a/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h
 +++ b/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h
 @@ -65,6 +65,7 @@ struct URLLoaderCompletionStatus;
