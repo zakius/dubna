@@ -1803,17 +1803,43 @@
    void NotifyChange();
 --- a/chrome/browser/extensions/api/history/BUILD.gn
 +++ b/chrome/browser/extensions/api/history/BUILD.gn
-@@ -8,6 +8,7 @@ assert(enable_extensions_core)
+@@ -8,6 +8,9 @@ assert(enable_extensions_core)
  
  source_set("history") {
    sources = [
++    "firefox_history_add_url.cc",
++    "firefox_history_add_url.h",
 +    "firefox_history_title.cc",
      "history_api.cc",
      "history_api.h",
    ]
 --- a/chrome/browser/extensions/api/history/history_api.cc
 +++ b/chrome/browser/extensions/api/history/history_api.cc
-@@ -197,6 +197,9 @@ HistoryAPI::HistoryAPI(content::BrowserContext* context)
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/extensions/api/history/history_api.h"
+ 
++#include <algorithm>
+ #include <memory>
+ #include <set>
+ #include <utility>
+@@ -23,6 +24,7 @@
+ #include "base/time/time.h"
+ #include "base/values.h"
+ #include "chrome/browser/extensions/activity_log/activity_log.h"
++#include "chrome/browser/extensions/api/history/firefox_history_add_url.h"
+ #include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/history/web_history_service_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -37,6 +39,7 @@
+ #include "extensions/browser/extensions_browser_client.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/event_args.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "ui/base/page_transition_types.h"
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+@@ -197,6 +200,9 @@ HistoryAPI::HistoryAPI(content::BrowserContext* context)
    event_router->RegisterObserver(this, api::history::OnVisited::kEventName);
    event_router->RegisterObserver(this,
                                   api::history::OnVisitRemoved::kEventName);
@@ -1823,6 +1849,55 @@
  }
  
  HistoryAPI::~HistoryAPI() = default;
+@@ -300,6 +306,10 @@ void HistoryGetVisitsFunction::QueryComplete(
+     for (const history::VisitRow& visit : result.visits) {
+       visit_item_vec.push_back(GetVisitItem(visit));
+     }
++    // Firefox add-ons (dubna): Firefox gives the newest visit first.
++    if (extension() && IsFirefoxAddOn(*extension())) {
++      std::ranges::reverse(visit_item_vec);
++    }
+   }
+ 
+   Respond(ArgumentList(GetVisits::Results::Create(visit_item_vec)));
+@@ -330,6 +340,14 @@ ExtensionFunction::ResponseAction HistorySearchFunction::Run() {
+   if (params->query.max_results) {
+     options.max_count = *params->query.max_results;
+   }
++  // Firefox add-ons (dubna): Firefox's range has its end in it, and one that
++  // ends before it starts is an error.
++  if (extension() && IsFirefoxAddOn(*extension()) && params->query.end_time) {
++    if (options.begin_time > options.end_time) {
++      return RespondNow(Error("The startTime cannot be after the endTime"));
++    }
++    options.end_time += base::Microseconds(1);
++  }
+ 
+   history::HistoryService* hs = HistoryServiceFactory::GetForProfile(
+       GetProfile(), ServiceAccessType::EXPLICIT_ACCESS);
+@@ -365,6 +383,11 @@ ExtensionFunction::ResponseAction HistoryAddUrlFunction::Run() {
+ 
+   history::HistoryService* hs = HistoryServiceFactory::GetForProfile(
+       GetProfile(), ServiceAccessType::EXPLICIT_ACCESS);
++  // Firefox add-ons (dubna): firefox_history_add_url.h.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    error = AddFirefoxHistoryUrl(*hs, url, params->details);
++    return RespondNow(error.empty() ? NoArguments() : Error(std::move(error)));
++  }
+   hs->AddPage(url, base::Time::Now(), history::SOURCE_EXTENSION);
+ 
+   return RespondNow(NoArguments());
+@@ -415,6 +438,10 @@ ExtensionFunction::ResponseAction HistoryDeleteRangeFunction::Run() {
+ 
+   base::Time start_time = GetTime(params->range.start_time);
+   base::Time end_time = GetTime(params->range.end_time);
++  // Firefox add-ons (dubna): Firefox's range has its end in it.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    end_time += base::Microseconds(1);
++  }
+ 
+   history::HistoryService* hs = HistoryServiceFactory::GetForProfile(
+       GetProfile(), ServiceAccessType::EXPLICIT_ACCESS);
 --- a/chrome/browser/extensions/api/history/history_api.h
 +++ b/chrome/browser/extensions/api/history/history_api.h
 @@ -47,6 +47,10 @@ class HistoryEventRouter : public history::HistoryServiceObserver {
@@ -8720,7 +8795,26 @@
      ],
 --- a/chrome/common/extensions/api/history.json
 +++ b/chrome/common/extensions/api/history.json
-@@ -209,6 +209,24 @@
+@@ -129,9 +129,17 @@
+         "type": "function",
+         "description": "Adds a URL to the history at the current time with a <a href='#transition_types'>transition type</a> of \"link\".",
+         "parameters": [
++          // Firefox add-ons (dubna): firefox_history_add_url.h.
+           {
+             "name": "details",
+-            "$ref": "UrlDetails"
++            "type": "object",
++            "properties": {
++              "url": {"type": "string", "description": "The URL to add."},
++              "title": {"type": "string", "optional": true, "description": "The title of the page."},
++              "transition": {"$ref": "TransitionType", "optional": true, "description": "The visit's transition, \"link\" by default."},
++              "visitTime": {"type": "number", "optional": true, "description": "When the visit occurred, in milliseconds since the epoch. Now by default."}
++            },
++            "chromium": {"type": null, "properties": null, "$ref": "UrlDetails"}
+           }
+         ],
+         "returns_async": {
+@@ -209,6 +217,24 @@
              }
            }
          ]
@@ -17378,7 +17472,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +432,30 @@ source_set("renderer") {
+@@ -289,6 +432,32 @@ source_set("renderer") {
      ]
    }
  
@@ -17395,6 +17489,8 @@
 +    "bindings/firefox_command_shortcuts.h",
 +    "bindings/firefox_download_times.cc",
 +    "bindings/firefox_download_times.h",
++    "bindings/firefox_history_times.cc",
++    "bindings/firefox_history_times.h",
 +    "bindings/firefox_session_value_json.cc",
 +    "bindings/firefox_session_value_json.h",
 +
@@ -17900,13 +17996,14 @@
    // `id`, parsing its `webRequest.RequestFilter`. A listener whose filter
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -24,6 +24,14 @@
+@@ -24,6 +24,15 @@
  #include "extensions/renderer/bindings/api_type_reference_map.h"
  #include "extensions/renderer/bindings/binding_access_checker.h"
  #include "extensions/renderer/bindings/declarative_event.h"
 +#include "extensions/renderer/bindings/firefox_action_tab_ids.h"
 +#include "extensions/renderer/bindings/firefox_command_shortcuts.h"
 +#include "extensions/renderer/bindings/firefox_download_times.h"
++#include "extensions/renderer/bindings/firefox_history_times.h"
 +#include "extensions/renderer/bindings/firefox_invocation_errors.h"
 +#include "extensions/renderer/bindings/firefox_refused_call.h"
 +#include "extensions/renderer/bindings/firefox_script_arguments.h"
@@ -17915,7 +18012,7 @@
  #include "gin/arguments.h"
  #include "gin/per_context_data.h"
  #include "gin/public/gin_embedders.h"
-@@ -607,6 +615,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -607,6 +616,9 @@ void APIBinding::HandleCall(const std::string& name,
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -17925,7 +18022,7 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
-@@ -615,6 +626,55 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -615,6 +627,57 @@ void APIBinding::HandleCall(const std::string& name,
  
    v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
  
@@ -17948,6 +18045,8 @@
 +    arguments->ThrowTypeError(firefox_error);
 +    return;
 +  }
++  // Firefox add-ons (dubna): firefox_history_times.h.
++  NormalizeFirefoxHistoryTimes(context, name, argument_list);
 +  // Firefox add-ons (dubna): firefox_session_value_json.h.
 +  if (std::string firefox_error =
 +          StringifyFirefoxSessionValue(context, name, argument_list);
@@ -17981,7 +18080,7 @@
    bool invalid_invocation = false;
    v8::Local<v8::Function> custom_callback;
    binding::ResultModifierFunction result_modifier;
-@@ -663,8 +723,16 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -663,8 +726,16 @@ void APIBinding::HandleCall(const std::string& name,
    }
  
    if (invalid_invocation) {
@@ -18000,7 +18099,7 @@
      return;
    }
  
-@@ -697,8 +765,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -697,8 +768,9 @@ void APIBinding::HandleCall(const std::string& name,
      }
    }
    if (!parse_result.succeeded()) {

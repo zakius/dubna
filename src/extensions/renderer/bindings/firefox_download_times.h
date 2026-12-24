@@ -12,6 +12,11 @@
 
 namespace extensions {
 
+// The Date of the string `text`: milliseconds, or an ISO string with a date
+// at least. Empty when it is neither.
+v8::Local<v8::Date> ParseFirefoxTime(v8::Local<v8::Context> context,
+                                     const std::string& text);
+
 // Firefox add-ons (dubna's webextensions/README.md): the times of a
 // downloads.search() or erase() query (startedBefore, startedAfter,
 // endedBefore and endedAfter) are a Date, milliseconds since the epoch as a
