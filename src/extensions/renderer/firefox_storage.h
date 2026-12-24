@@ -28,11 +28,13 @@ class APITypeReferenceMap;
 // storage.session keep values by structured clone, as in Firefox, where
 // Chromium's bindings turn them to JSON (firefox_storage_clone.h).
 //
+// storage.sync keeps JSON in Firefox too, but as JSON.stringify() makes it.
+//
 // Answers `call`, a Firefox add-on's get() or set() (`method`) on such an
-// `area` in `context`, and returns true. set() stores its items as clones, and
-// rejects with Firefox's DataCloneError when one can't be cloned; get() gives
-// what the clones hold, and its defaults are clones too. Any other call goes
-// on as Chromium's: this returns false.
+// `area` in `context`, and returns true. set() stores its items as clones, or
+// as JSON in sync, and rejects with Firefox's DataCloneError when one can't be
+// stored; get() gives what the clones hold, and its defaults are clones too.
+// Any other call goes on as Chromium's, get() on sync too: this returns false.
 bool HandleFirefoxStorageCall(v8::Local<v8::Context> context,
                               std::string_view area,
                               std::string_view method,

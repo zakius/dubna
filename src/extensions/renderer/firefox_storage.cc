@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "base/functional/bind.h"
+#include "base/json/json_reader.h"
 #include "base/strings/strcat.h"
 #include "base/values.h"
 #include "content/public/renderer/v8_value_converter.h"
@@ -31,6 +32,8 @@
 #include "v8/include/v8-context.h"
 #include "v8/include/v8-exception.h"
 #include "v8/include/v8-isolate.h"
+#include "v8/include/v8-json.h"
+#include "v8/include/v8-microtask-queue.h"
 #include "v8/include/v8-object.h"
 #include "v8/include/v8-primitive.h"
 
@@ -76,10 +79,34 @@ binding::V8ArgumentList AddDefaults(base::DictValue defaults,
   return result;
 }
 
-// `items`, an object of the add-on's, as the values to store, or nullopt if
-// one can't be cloned.
+// What storage.sync stores for `value`, as Firefox's
+// ExtensionStorage.sanitize() has it: what JSON.parse() makes of
+// JSON.stringify(). So toJSON() is called, and a Date is its ISO string, where
+// Chromium's bindings make {} of it. nullopt for a function or an object in
+// itself, which have no JSON.
+std::optional<base::Value> ToFirefoxSyncValue(v8::Local<v8::Context> context,
+                                              v8::Local<v8::Value> value) {
+  if (value->IsUndefined()) {
+    return base::Value();
+  }
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  v8::MicrotasksScope microtasks(isolate, context->GetMicrotaskQueue(),
+                                 v8::MicrotasksScope::kDoNotRunMicrotasks);
+  v8::Local<v8::String> json;
+  if (!v8::JSON::Stringify(context, value).ToLocal(&json)) {
+    return std::nullopt;
+  }
+  // A function's is the text "undefined", which isn't JSON.
+  return base::JSONReader::Read(
+      gin::V8ToString(isolate, json),
+      base::JSON_PARSE_RFC | base::JSON_REPLACE_INVALID_CHARACTERS);
+}
+
+// `items`, an object of the add-on's, as the values that `area` stores, or
+// nullopt if it can't store one.
 std::optional<base::DictValue> ToStoredItems(v8::Local<v8::Context> context,
-                                             v8::Local<v8::Object> items) {
+                                             v8::Local<v8::Object> items,
+                                             std::string_view area) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   // What a getter throws refuses the call too.
   v8::TryCatch try_catch(isolate);
@@ -95,7 +122,9 @@ std::optional<base::DictValue> ToStoredItems(v8::Local<v8::Context> context,
         !items->Get(context, name).ToLocal(&item)) {
       return std::nullopt;
     }
-    std::optional<base::Value> value = ToFirefoxStorageValue(context, item);
+    std::optional<base::Value> value =
+        KeepsFirefoxStorageClones(area) ? ToFirefoxStorageValue(context, item)
+                                        : ToFirefoxSyncValue(context, item);
     if (!value) {
       return std::nullopt;
     }
@@ -128,8 +157,9 @@ bool HandleFirefoxStorageCall(v8::Local<v8::Context> context,
                               const APITypeReferenceMap& type_refs,
                               APIRequestHandler& request_handler,
                               gin::Arguments& call) {
-  if ((method != "get" && method != "set") ||
-      !KeepsFirefoxStorageClones(area)) {
+  const bool keeps_clones = KeepsFirefoxStorageClones(area);
+  if (!(method == "set" && (keeps_clones || area == "sync")) &&
+      !(method == "get" && keeps_clones)) {
     return false;
   }
   ScriptContext* script_context = GetScriptContextFromV8Context(context);
@@ -145,7 +175,7 @@ bool HandleFirefoxStorageCall(v8::Local<v8::Context> context,
                          !arguments[0]->IsFunction();
   std::optional<base::DictValue> items;
   if (has_items) {
-    items = ToStoredItems(context, arguments[0].As<v8::Object>());
+    items = ToStoredItems(context, arguments[0].As<v8::Object>(), area);
     // A getter may have removed the call's frame.
     if (!binding::IsContextValid(context)) {
       return true;
