@@ -4,6 +4,9 @@
 #ifndef EXTENSIONS_COMMON_FIREFOX_HOST_PERMISSIONS_H_
 #define EXTENSIONS_COMMON_FIREFOX_HOST_PERMISSIONS_H_
 
+#include <stddef.h>
+
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +37,16 @@ std::vector<std::string> TakeFirefoxHostPatterns(
 // warns that the pattern is malformed.
 bool IsQuietFirefoxHostPattern(const Extension& extension,
                                std::string_view pattern);
+
+// Firefox's warning for a permission's name ("tabs") as item `index` of a
+// Firefox add-on's host_permissions or optional_host_permissions (`key`), which
+// both browsers then ignore. nullopt for other extensions, other keys and other
+// malformed patterns, which keep Chromium's warning.
+std::optional<std::string> FirefoxHostPermissionWarning(
+    const Extension& extension,
+    std::string_view key,
+    size_t index,
+    std::string_view pattern);
 
 }  // namespace extensions
 

@@ -70,7 +70,8 @@ constexpr std::string_view kPageAction[] = {
 // ("min_manifest_version": 3).
 constexpr std::string_view kManifestV2Keys[] = {"applications",
                                                 "browser_action"};
-constexpr std::string_view kManifestV3Keys[] = {"action"};
+constexpr std::string_view kManifestV3Keys[] = {"action", "host_permissions",
+                                                "optional_host_permissions"};
 
 // Firefox's warning for each of `keys` in the manifest, keys of the other
 // manifest version, which Firefox then ignores, in place of Chromium's for the

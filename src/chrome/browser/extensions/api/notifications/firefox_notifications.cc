@@ -11,6 +11,7 @@
 #include "base/location.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/supports_user_data.h"
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/extensions/api/notifications/extension_notification_display_helper.h"
@@ -27,17 +28,19 @@ namespace {
 
 using api::notifications::TemplateType;
 
-// The options of the profile's notifications, by their scoped ID.
-struct ShownOptions : public base::SupportsUserData::Data {
-  std::map<std::string, base::DictValue> by_id;
+struct ProfileNotifications : public base::SupportsUserData::Data {
+  // The options of the profile's notifications, by their scoped ID.
+  std::map<std::string, base::DictValue> options;
+  // How many IDs NextFirefoxNotificationId() gave each add-on.
+  std::map<ExtensionId, int> given_ids;
 };
 
-std::map<std::string, base::DictValue>& GetShownOptions(Profile& profile) {
+ProfileNotifications& GetNotifications(Profile& profile) {
   static constexpr char kKey[] = "firefox_notifications";
   if (!profile.GetUserData(&kKey)) {
-    profile.SetUserData(&kKey, std::make_unique<ShownOptions>());
+    profile.SetUserData(&kKey, std::make_unique<ProfileNotifications>());
   }
-  return static_cast<ShownOptions*>(profile.GetUserData(&kKey))->by_id;
+  return static_cast<ProfileNotifications&>(*profile.GetUserData(&kKey));
 }
 
 bool IsShown(Profile& profile, const std::string& scoped_id) {
@@ -62,6 +65,30 @@ void DispatchOnShown(base::WeakPtr<Profile> profile,
 }
 
 }  // namespace
+
+std::string NextFirefoxNotificationId(Profile& profile,
+                                      const Extension& extension) {
+  return base::NumberToString(
+      GetNotifications(profile).given_ids[extension.id()]++);
+}
+
+bool CloseClearedFirefoxNotification(Profile& profile,
+                                     const Extension& extension,
+                                     const std::string& notification_id,
+                                     const base::ListValue& args) {
+  if (!IsFirefoxAddOn(extension) ||
+      !args[1].GetDict().FindBool("cleared").value_or(false)) {
+    return false;
+  }
+  EventRouter::Get(&profile)->DispatchEventToExtension(
+      extension.id(),
+      std::make_unique<Event>(
+          events::NOTIFICATIONS_ON_CLOSED,
+          api::notifications::OnClosed::kEventName,
+          base::MakeRefCounted<EventArgs>(api::notifications::OnClosed::Create(
+              notification_id, /*by_user=*/false))));
+  return true;
+}
 
 bool PrepareFirefoxNotification(
     const Extension& extension,
@@ -103,7 +130,8 @@ void OnFirefoxNotificationShown(Profile& profile,
   if (!IsFirefoxAddOn(extension)) {
     return;
   }
-  std::map<std::string, base::DictValue>& shown = GetShownOptions(profile);
+  std::map<std::string, base::DictValue>& shown =
+      GetNotifications(profile).options;
   std::erase_if(shown, [&profile](const auto& entry) {
     return !IsShown(profile, entry.first);
   });
@@ -129,7 +157,7 @@ base::Value GetAllValueOfNotification(Profile& profile,
                                       const std::string& scoped_id) {
   if (IsFirefoxAddOn(extension)) {
     const std::map<std::string, base::DictValue>& shown =
-        GetShownOptions(profile);
+        GetNotifications(profile).options;
     if (auto it = shown.find(scoped_id); it != shown.end()) {
       return base::Value(it->second.Clone());
     }

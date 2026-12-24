@@ -1809,7 +1809,15 @@
  #include "chrome/browser/notifications/notification_common.h"
  #include "chrome/browser/notifications/notification_handler.h"
  #include "chrome/browser/notifications/notifier_state_tracker.h"
-@@ -220,6 +221,10 @@ bool NotificationsApiFunction::CreateNotification(
+@@ -38,6 +39,7 @@
+ #include "extensions/browser/extensions_browser_client.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "third_party/skia/include/core/SkBitmap.h"
+ #include "ui/base/resource/resource_scale_factor.h"
+ #include "ui/gfx/geometry/skia_conversions.h"
+@@ -220,6 +222,10 @@ bool NotificationsApiFunction::CreateNotification(
    // These fields are defined as optional in IDL such that they can be used as
    // optional for notification updates. But for notification creations, they
    // should be present.
@@ -1820,7 +1828,7 @@
    if (options->type == api::notifications::TemplateType::kNone ||
        !options->icon_url || !options->title || !options->message) {
      *error = kMissingRequiredPropertiesForCreateNotification;
-@@ -246,9 +251,10 @@ bool NotificationsApiFunction::CreateNotification(
+@@ -246,9 +252,10 @@ bool NotificationsApiFunction::CreateNotification(
    const std::u16string message(base::UTF8ToUTF16(*options->message));
    gfx::Image icon;
  
@@ -1834,7 +1842,30 @@
      *error = kUnableToDecodeIconError;
      return false;
    }
-@@ -612,6 +618,10 @@ NotificationsCreateFunction::RunNotificationsApi() {
+@@ -595,6 +602,9 @@ NotificationsCreateFunction::RunNotificationsApi() {
+   if (params_->notification_id && !params_->notification_id->empty()) {
+     // If the caller provided a notificationId, use that.
+     notification_id = *params_->notification_id;
++  } else if (IsFirefoxAddOn(*extension())) {
++    // Firefox add-ons (dubna): firefox_notifications.h.
++    notification_id = NextFirefoxNotificationId(*GetProfile(), *extension());
+   } else {
+     // Otherwise, use a randomly created GUID. In case that
+     // Uuid::GenerateRandomV4().AsLowercaseString returns the empty string,
+@@ -605,6 +615,12 @@ NotificationsCreateFunction::RunNotificationsApi() {
+     }
+   }
+ 
++  // Firefox add-ons (dubna): firefox_notifications.h.
++  if (CloseClearedFirefoxNotification(*GetProfile(), *extension(),
++                                      notification_id, args())) {
++    return RespondNow(WithArguments(notification_id));
++  }
++
+   // TODO(dewittj): Add more human-readable error strings if this fails.
+   std::string error;
+   if (!CreateNotification(notification_id, &params_->options, &error)) {
+@@ -612,6 +628,10 @@ NotificationsCreateFunction::RunNotificationsApi() {
          api::notifications::Create::Results::Create(notification_id), error));
    }
  
@@ -1845,7 +1876,7 @@
    return RespondNow(WithArguments(notification_id));
  }
  
-@@ -681,7 +691,9 @@ NotificationsGetAllFunction::RunNotificationsApi() {
+@@ -681,7 +701,9 @@ NotificationsGetAllFunction::RunNotificationsApi() {
    base::DictValue result;
  
    for (const auto& entry : notification_ids) {
@@ -9210,6 +9241,52 @@
          url_spec.callback(imageData[index]);
        }
        callback(true);
+@@ -104,6 +109,20 @@ function replaceNotificationOptionURLs(notification_details, callback) {
+   });
+ }
+ 
++// Firefox add-ons (dubna): the create() calls whose images are loading, by the
++// ID they gave. In Firefox the notification is there as soon as create() is
++// called, so clear() closes it before it shows.
++const loadingNotifications = {__proto__: null};
++
++function handleFirefoxClear(id, success_callback) {
++  const loading = loadingNotifications[id];
++  if (loading)
++    loading.cleared = true;
++  bindingUtil.sendRequest(
++      'notifications.clear',
++      [id, (cleared) => success_callback(cleared || !!loading)], undefined);
++}
++
+ function generateHandler(name) {
+   return function(
+       id, notification_details, success_callback, failure_callback) {
+@@ -113,7 +132,16 @@ function generateHandler(name) {
+     // copy a complex JSON object.
+     const notification_details_copy =
+         $JSON.parse($JSON.stringify(notification_details));
++    // Firefox add-ons (dubna): see loadingNotifications.
++    const loading = {__proto__: null, cleared: false};
++    const isTracked = id && name === 'notifications.create' && IsFirefoxAddOn();
++    if (isTracked)
++      loadingNotifications[id] = loading;
+     replaceNotificationOptionURLs(notification_details_copy, function(success) {
++      if (isTracked && loadingNotifications[id] === loading)
++        delete loadingNotifications[id];
++      if (loading.cleared)
++        notification_details_copy.cleared = true;
+       if (success) {
+         bindingUtil.sendRequest(
+             name, [id, notification_details_copy, success_callback], undefined);
+@@ -132,4 +160,7 @@ apiBridge.registerCustomHook(function(bindingsAPI) {
+ 
+   apiFunctions.setHandleRequest(
+       'update', generateHandler('notifications.update'));
++
++  if (IsFirefoxAddOn())
++    apiFunctions.setHandleRequest('clear', handleFirefoxClear);
+ });
 --- a/components/download/internal/common/BUILD.gn
 +++ b/components/download/internal/common/BUILD.gn
 @@ -48,6 +48,9 @@ source_set("internal") {
@@ -14363,7 +14440,15 @@
      *error = ErrorUtils::FormatErrorMessageUTF16(errors::kInvalidHomepageURL,
 --- a/extensions/common/manifest_handlers/permissions_parser.cc
 +++ b/extensions/common/manifest_handlers/permissions_parser.cc
-@@ -19,6 +19,8 @@
+@@ -5,6 +5,7 @@
+ #include "extensions/common/manifest_handlers/permissions_parser.h"
+ 
+ #include <memory>
++#include <optional>
+ #include <utility>
+ 
+ #include "base/command_line.h"
+@@ -19,6 +20,8 @@
  #include "extensions/common/extensions_client.h"
  #include "extensions/common/features/feature.h"
  #include "extensions/common/features/feature_provider.h"
@@ -14372,7 +14457,7 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handler.h"
-@@ -190,6 +192,12 @@ void ParseHostPermissions(Extension* extension,
+@@ -190,6 +193,22 @@ void ParseHostPermissions(Extension* extension,
        continue;
      }
  
@@ -14382,10 +14467,38 @@
 +      continue;
 +    }
 +
++    // Firefox add-ons (dubna): Firefox's words for a permission's name among
++    // the host permissions.
++    std::optional<std::string> firefox_warning = FirefoxHostPermissionWarning(
++        *extension, key, iter - host_data.begin(), permission_str);
++    if (firefox_warning) {
++      extension->AddInstallWarning(
++          InstallWarning(*firefox_warning, key, permission_str));
++      continue;
++    }
++
      // It's probably an unknown API permission. Do not throw an error so
      // extensions can retain backwards compatibility (http://crbug.com/42742).
      extension->AddInstallWarning(
-@@ -285,6 +293,12 @@ bool ParseHelper(Extension* extension,
+@@ -252,6 +271,17 @@ bool ParseHelper(Extension* extension,
+       continue;
+     }
+ 
++    // Firefox add-ons (dubna): userScripts can only be optional
++    // (firefox_optional_permission.h).
++    if (IsOptionalOnlyForFirefoxAddOn(*extension, key, iter->id())) {
++      extension->AddInstallWarning(
++          InstallWarning(ErrorUtils::FormatErrorMessage(
++                             kFirefoxOptionalOnlyPermission, iter->name()),
++                         key, iter->name()));
++      to_remove.push_back(iter->id());
++      continue;
++    }
++
+     // Sneaky check for "experimental", which we always allow for extensions
+     // installed from the Webstore. This way we can allowlist extensions to
+     // have access to experimental in just the store, and not have to push a
+@@ -285,6 +315,12 @@ bool ParseHelper(Extension* extension,
      ParseHostPermissions(extension, key, host_data, *api_permissions,
                           host_permissions);
    } else {
@@ -14398,7 +14511,7 @@
      // Iterate through unhandled permissions (in |host_data|) and add an install
      // warning for each.
      for (const auto& permission_str : host_data) {
-@@ -308,6 +322,10 @@ void RemoveNonAllowedOptionalPermissions(
+@@ -308,6 +344,10 @@ void RemoveNonAllowedOptionalPermissions(
      if (api_permission->info()->supports_optional()) {
        continue;
      }
@@ -14680,7 +14793,28 @@
  using UserScriptList = std::vector<std::unique_ptr<UserScript>>;
 --- a/extensions/common/utils/content_script_utils.cc
 +++ b/extensions/common/utils/content_script_utils.cc
-@@ -463,6 +463,11 @@ bool ValidateFileSources(const UserScriptList& scripts,
+@@ -19,6 +19,7 @@
+ #include "content/public/common/url_constants.h"
+ #include "extensions/common/api/content_scripts.h"
+ #include "extensions/common/error_utils.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handlers/permissions_parser.h"
+ #include "extensions/common/mojom/match_origin_as_fallback.mojom-shared.h"
+@@ -377,6 +378,12 @@ bool ParseFileSources(
+     }
+   }
+ 
++  // Firefox add-ons (dubna): Firefox loads an add-on whose manifest has a
++  // content script without files; its matches still count as host permissions.
++  if (definition_index && IsFirefoxAddOn(*extension)) {
++    return true;
++  }
++
+   // The manifest needs to have at least one js or css user script definition.
+   if (result->js_scripts().empty() && result->css_scripts().empty()) {
+     *error = GetEmptyFilesError(result->id(), definition_index);
+@@ -463,6 +470,11 @@ bool ValidateFileSources(const UserScriptList& scripts,
  
      for (const std::unique_ptr<UserScript::Content>& css_script :
           script->css_scripts()) {
@@ -15452,7 +15586,7 @@
 +  if (firefox_schema_view::HasMarks(spec_list) ||
 +      (returns_async && firefox_schema_view::HasMarks(*returns_async))) {
 +    std::optional<base::Value> chromium_returns_async;
-+    if (returns_async) {
++    if (returns_async && !firefox_schema_view::IsFirefoxOnly(*returns_async)) {
 +      chromium_returns_async = firefox_schema_view::ChromiumView(*returns_async);
 +    }
 +    signature->chromium_view_ = CreateFromValues(
@@ -15916,7 +16050,7 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +838,22 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -800,6 +838,26 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      }
    }
  
@@ -15929,6 +16063,10 @@
 +  if (BindingsSystemPerContextData* data =
 +          GetBindingsDataFromContext(v8_context);
 +      data && !data->api_object.IsEmpty()) {
++    DeleteLostFirefoxApis(*context, features, chrome);
++    if (browser) {
++      DeleteLostFirefoxApis(*context, features, *browser);
++    }
 +    UpdateFirefoxMembers(*context, data->api_object.Get(isolate),
 +                         [&](const std::string& api_name) {
 +                           return api_system_.CreateAPIInstance(
@@ -15939,7 +16077,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1036,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
+@@ -982,6 +1040,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -15959,7 +16097,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1098,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
+@@ -1031,11 +1102,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -18721,7 +18859,18 @@
    return RespondLater();
  }
  
-@@ -1827,6 +1919,16 @@ ExtensionFunction::ResponseAction DownloadsGetFileIconFunction::RunInternal() {
+@@ -1594,6 +1686,10 @@ ExtensionFunction::ResponseAction DownloadsShowFunction::RunInternal() {
+   }
+   download_item->ShowDownloadInShell();
+   RecordApiFunctions(DownloadsFunctionName::kDownloadsFunctionShow);
++  // Firefox add-ons (dubna): Firefox's show() resolves to true.
++  if (IsFirefoxAddOn(*extension())) {
++    return RespondNow(WithArguments(true));
++  }
+   return RespondNow(NoArguments());
+ }
+ 
+@@ -1827,6 +1923,16 @@ ExtensionFunction::ResponseAction DownloadsGetFileIconFunction::RunInternal() {
    const std::optional<downloads::GetFileIconOptions>& options = params->options;
    DownloadItem* download_item = GetDownload(
        browser_context(), include_incognito_information(), params->download_id);
@@ -18738,7 +18887,7 @@
    std::string error;
    if (InvalidId(download_item, &error) ||
        Fault(download_item->GetTargetFilePath().empty(),
-@@ -2118,6 +2220,8 @@ void ExtensionDownloadsEventRouter::OnDownloadCreated(
+@@ -2118,6 +2224,8 @@ void ExtensionDownloadsEventRouter::OnDownloadCreated(
      DownloadManager* manager,
      DownloadItem* download_item) {
    CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M161);
@@ -18747,7 +18896,7 @@
    if (!ShouldExport(*download_item)) {
      return;
    }
-@@ -2135,8 +2239,9 @@ void ExtensionDownloadsEventRouter::OnDownloadCreated(
+@@ -2135,8 +2243,9 @@ void ExtensionDownloadsEventRouter::OnDownloadCreated(
    // download_item->GetFileExternallyRemoved() should always return false for
    // unfinished download.
    base::DictValue json_item = DownloadItemToJSON(download_item, profile_);
@@ -18758,7 +18907,7 @@
                  base::Value(json_item.Clone()));
    if (!ExtensionDownloadsEventRouterData::Get(download_item) &&
        (router->HasEventListener(downloads::OnChanged::kEventName) ||
-@@ -2156,6 +2261,10 @@ void ExtensionDownloadsEventRouter::OnDownloadUpdated(
+@@ -2156,6 +2265,10 @@ void ExtensionDownloadsEventRouter::OnDownloadUpdated(
    EventRouter* router = EventRouter::Get(profile_);
    ExtensionDownloadsEventRouterData* data =
        ExtensionDownloadsEventRouterData::Get(download_item);
@@ -18769,7 +18918,7 @@
    if (!ShouldExport(*download_item) ||
        !router->HasEventListener(downloads::OnChanged::kEventName)) {
      return;
-@@ -2227,10 +2336,17 @@ void ExtensionDownloadsEventRouter::OnDownloadUpdated(
+@@ -2227,10 +2340,17 @@ void ExtensionDownloadsEventRouter::OnDownloadUpdated(
    // Update the OnChangedStat and dispatch the event if something significant
    // changed. Replace the stored json with the new json.
    data->OnItemUpdated();
