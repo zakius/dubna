@@ -2703,7 +2703,32 @@
      if (!UpdateURL(original_contents, updated_url, tab_id, &error)) {
        return RespondNow(Error(std::move(error)));
      }
-@@ -1756,6 +1865,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
+@@ -1683,6 +1792,14 @@ bool TabsUpdateFunction::UpdateHighlightedTab(
+     }
+   }
+ 
++  // Firefox add-ons (dubna): in Firefox the only highlighted tab stays so
++  // without an error, and `active: false` highlights a tab without activating
++  // it.
++  const bool is_firefox_add_on = extension() && IsFirefoxAddOn(*extension());
++  if (selected_tabs.empty() && is_firefox_add_on) {
++    return true;
++  }
++
+   if (selected_tabs.empty()) {
+     // We don't allow no tabs to be selected.
+     error = kCannotUnhighlightAllTabsError;
+@@ -1694,7 +1811,8 @@ bool TabsUpdateFunction::UpdateHighlightedTab(
+   // tab in the selection.
+   ::tabs::TabInterface* active_tab = tab_list.GetActiveTab();
+   ::tabs::TabHandle tab_to_activate = active_tab->GetHandle();
+-  if (highlighted) {
++  if (highlighted &&
++      (!is_firefox_add_on || params.update_properties.active.value_or(true))) {
+     tab_to_activate = target_tab.GetHandle();
+   } else if (!selected_tabs.contains(tab_to_activate)) {
+     tab_to_activate = *selected_tabs.begin();
+@@ -1756,6 +1874,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
    // will stay in the omnibox - see https://crbug.com/40693812.
    load_params.transition_type = ui::PAGE_TRANSITION_FROM_API;
  
@@ -2713,7 +2738,7 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1801,6 +1913,27 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
+@@ -1801,6 +1922,27 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
  
    size_t num_tabs = 0;
    std::string error;
@@ -2741,7 +2766,7 @@
    if (params->tab_ids.as_integers) {
      std::vector<int>& tab_ids = *params->tab_ids.as_integers;
      num_tabs = tab_ids.size();
-@@ -2254,6 +2387,16 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
+@@ -2254,6 +2396,16 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
      }
    }
  
@@ -2758,7 +2783,7 @@
    // Move all tabs to the target browser, appending to the end each time. Only
    // tabs that are not already in the target browser are moved.
    for (size_t i = 0; i < tab_ids.size(); ++i) {
-@@ -2312,6 +2455,10 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
+@@ -2312,6 +2464,10 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
      return RespondNow(
          Error(ExtensionTabUtil::kTabStripDoesNotSupportTabGroupsError));
    }
@@ -2769,7 +2794,7 @@
    group_id = ExtensionTabUtil::GetGroupId(*final_group);
    CHECK_GT(group_id, 0, base::NotFatalUntil::M161);
  
-@@ -2676,6 +2823,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
+@@ -2676,6 +2832,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
    }
    content::WebContents* contents = tab->GetContents();
  
@@ -2785,7 +2810,7 @@
    if (!extension()->permissions_data()->CanCaptureVisiblePage(
            contents->GetLastCommittedURL(),
            sessions::SessionTabHelper::IdForTab(contents).id(), error,
-@@ -2717,6 +2873,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
+@@ -2717,6 +2882,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
        /*new_url=*/std::string(), js_callstack());
  #endif
  
@@ -2809,7 +2834,7 @@
    // NOTE: CaptureAsync() may invoke its callback from a background thread,
    // hence the BindPostTask().
    const CaptureResult capture_result = CaptureAsync(
-@@ -2743,7 +2916,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
+@@ -2743,7 +2925,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
  }
  
  bool TabsCaptureVisibleTabFunction::ShouldSkipQuotaLimiting() const {
@@ -2820,7 +2845,7 @@
  }
  
  void TabsCaptureVisibleTabFunction::OnCaptureSuccess(const SkBitmap& bitmap) {
-@@ -3001,6 +3176,14 @@ ExtensionFunction::ResponseAction TabsSetZoomFunction::Run() {
+@@ -3001,6 +3185,14 @@ ExtensionFunction::ResponseAction TabsSetZoomFunction::Run() {
      return RespondNow(Error(tabs_constants::kCannotZoomDisabledTabError));
    }
  
@@ -2835,7 +2860,7 @@
    return RespondNow(NoArguments());
  }
  
-@@ -3120,13 +3303,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3120,13 +3312,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
    std::optional<tabs::Discard::Params> params =
        tabs::Discard::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
@@ -2869,7 +2894,7 @@
      std::string error;
  
      int tab_index = -1;
-@@ -3177,7 +3379,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3177,7 +3388,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
      return RespondNow(Error(params->tab_id
                                  ? ErrorUtils::FormatErrorMessage(
                                        tabs_constants::kCannotDiscardTab,
@@ -2879,7 +2904,7 @@
                                  : kCannotFindTabToDiscard));
    }
  
-@@ -3186,6 +3389,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3186,6 +3398,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
            contents, extension(), source_context_type(), nullptr, -1))));
  }
  
