@@ -5,6 +5,7 @@
 #define EXTENSIONS_COMMON_FIREFOX_THEME_H_
 
 #include <optional>
+#include <string>
 
 #include "base/values.h"
 
@@ -20,6 +21,10 @@ const base::DictValue* GetFirefoxTheme(const Extension& extension);
 // The manifest's dark_theme, which Firefox shows in place of the theme while
 // the system is dark; null for a theme without one.
 const base::DictValue* GetFirefoxDarkTheme(const Extension& extension);
+
+// Why Firefox refuses to load the theme, empty if it doesn't: a theme's
+// manifest may only have a theme's keys, no background, permissions or button.
+std::string FirefoxThemeError(const Extension& extension);
 
 // What ThemeHandler reads in place of that theme, null when there is none: the
 // frame image alone, which Chromium's theme code then makes safe to decode as
