@@ -31,6 +31,11 @@ void AddFirefoxNullLastError(ScriptContext* script_context,
                              std::string_view api_name,
                              v8::Local<v8::Object> binding);
 
+// Makes `last_error`, Chromium's object with a message, an instance of Error in
+// a Firefox add-on's `context`, as Firefox's lastError is.
+void MakeFirefoxLastErrorAnError(v8::Local<v8::Context> context,
+                                 v8::Local<v8::Object> last_error);
+
 }  // namespace extensions
 
 #endif  // EXTENSIONS_RENDERER_FIREFOX_LAST_ERROR_H_
