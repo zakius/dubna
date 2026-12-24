@@ -2,12 +2,12 @@
  "date": "2026-12-24",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
  "commits": {
-  "oganesson": "5e20541e92a6fab0d4c644bf1789c8112291087a",
-  "dubna": "2dbc10c344951cbd214b5ceaeacff0a1d60dc649"
+  "oganesson": "5334a2c8453e315665a0c158bf8dbb56ce4da362",
+  "dubna": "47fce043ee97e434a3d3bf285ce1b724caecee29"
  },
- "passing": 259,
- "ported": 379,
- "total": 826,
+ "passing": 656,
+ "ported": 676,
+ "total": 770,
  "tests": {
   "browser/components/extensions/test/browser/browser_browserSetting_vertical_tabs.js": {
    "port": "firefox/browser_browserSetting_vertical_tabs.py",
@@ -42,6 +42,14 @@
    "error": null,
    "passing": [
     "test_actions_setPopup_allowed_urls"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_autoplayInBackground.js": {
+   "port": "firefox/browser_ext_autoplayInBackground.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_autoplay_in_background_script"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_activeTab.js": {
@@ -95,12 +103,16 @@
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_contextMenu.js": {
    "port": "firefox/browser_ext_browserAction_contextMenu.py",
-   "passed": false,
-   "error": "ERROR: test_04_browseraction_contextmenu_manage_extension (firefox.browser_ext_browserAction_contextMenu.BrowserActionContextMenuTest.test_04_browseraction_contextmenu_manage_extension): ConnectionError: debugging pipe closed",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_browseraction_popup_contextmenu",
     "test_02_browseraction_popup_contextmenu_hidden_items",
-    "test_03_browseraction_popup_image_contextmenu"
+    "test_03_browseraction_popup_image_contextmenu",
+    "test_04_browseraction_contextmenu_manage_extension",
+    "test_05_browseraction_contextmenu_remove_extension",
+    "test_06_unified_extensions_toolbar_pinning",
+    "test_07_unified_extensions_item_no_pinning"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_disabled.js": {
@@ -155,7 +167,7 @@
   "browser/components/extensions/test/browser/browser_ext_browserAction_pageAction_icon.js": {
    "port": "firefox/browser_ext_browserAction_pageAction_icon.py",
    "passed": false,
-   "error": "FAIL: test_01_details_objects (firefox.browser_ext_browserAction_pageAction_icon.BrowserActionPageActionIconHiDpiTest.test_01_details_objects): AssertionError: browser.test: browserActionImageURL of test 4 - Expected: chrome-extension://hngolbcjiemneiickmmeihaibdlgafac/data/a-x2.png, Actual: chrome-",
+   "error": "FAIL: test_01_details_objects (firefox.browser_ext_browserAction_pageAction_icon.BrowserActionPageActionIconHiDpiTest.test_01_details_objects): AssertionError: browser.test: browserActionImageURL of test 12 - Expected: chrome-extension://agplebegjdpjhngjhjanjnjjlaalbmbn/data/a.png, Actual: data:imag",
    "passing": [
     "test_02_page_action_icon_loading_on_browser_action_themed_icon",
     "test_02_page_action_icon_loading_on_browser_action_themed_icon"
@@ -163,11 +175,12 @@
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_pageAction_icon_permissions.js": {
    "port": "firefox/browser_ext_browserAction_pageAction_icon_permissions.py",
-   "passed": false,
-   "error": "FAIL: test_03_secure_urls_denied (firefox.browser_ext_browserAction_pageAction_icon_permissions.BrowserActionPageActionIconPermissionsTest.test_03_secure_urls_denied): AssertionError: browser.test: Promise rejected, expecting rejection to match '/Illegal URL/', got 'Error: Could not load action icon",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_invalid_icon_sizes",
     "test_02_default_details",
+    "test_03_secure_urls_denied",
     "test_04_secure_manifest_urls_denied"
    ]
   },
@@ -182,9 +195,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_popup_confirm_dialog.js": {
    "port": "firefox/browser_ext_browserAction_popup_confirm_dialog.py",
-   "passed": false,
-   "error": "FAIL: test_01_browserAction_popup_confirm_dialog_is_visible (firefox.browser_ext_browserAction_popup_confirm_dialog.BrowserActionPopupConfirmDialogTest.test_01_browserAction_popup_confirm_dialog_is_visible): AssertionError: timed out after 30s waiting for the confirm dialog's answer; the add-ons log",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_browserAction_popup_confirm_dialog_is_visible"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_popup_port.js": {
    "port": "firefox/browser_ext_browserAction_popup_port.py",
@@ -232,14 +247,16 @@
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_theme_icons.js": {
    "port": "firefox/browser_ext_browserAction_theme_icons.py",
-   "passed": false,
-   "error": "FAIL: test_browseraction_theme_icons_different_toolbars (firefox.browser_ext_browserAction_theme_icons.ThemeIconsTest.test_browseraction_theme_icons_different_toolbars): AssertionError: browser.test: Expected browser action icon to be white.png - Expected: white.png, Actual: black.png | Expected bro",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_browseraction_theme_icons_dark_theme",
+    "test_browseraction_theme_icons_different_toolbars",
     "test_browseraction_theme_icons_dynamic_theme_dark_system",
     "test_browseraction_theme_icons_dynamic_theme_light_system",
     "test_browseraction_theme_icons_light_theme",
-    "test_browseraction_theme_icons_menupanel_light_popup"
+    "test_browseraction_theme_icons_menupanel_light_popup",
+    "test_browseraction_theme_icons_overflow_panel"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_browsingData_cookieStoreId.js": {
@@ -265,6 +282,21 @@
    "error": null,
    "passing": [
     "test_01_history"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_commands_execute_browser_action.js": {
+   "port": "firefox/browser_ext_commands_execute_browser_action.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_execute_browser_action_with_popup",
+    "test_02_execute_browser_action_without_popup",
+    "test_03_execute_browser_action_command",
+    "test_04_execute_action_with_popup",
+    "test_05_execute_action_without_popup",
+    "test_06_execute_action_command",
+    "test_07_execute_browser_action_in_hamburger_menu_with_popup",
+    "test_08_execute_browser_action_in_hamburger_menu_without_popup"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_commands_execute_page_action.js": {
@@ -331,6 +363,74 @@
     "test_03_extended_function_keys"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_connect_and_move_tabs.js": {
+   "port": "firefox/browser_ext_connect_and_move_tabs.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_contentscript_connect_and_move_tabs",
+    "test_02_extension_tab_connect_and_move_tabs"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_contentscript_animate.js": {
+   "port": "firefox/browser_ext_contentscript_animate.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_animate",
+    "test_keyframe_effect"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_contentscript_connect.js": {
+   "port": "firefox/browser_ext_contentscript_connect.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_connect"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_contentscript_cross_docGroup_adoption_xhr.js": {
+   "port": "firefox/browser_ext_contentscript_cross_docGroup_adoption_xhr.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_cross_doc_group_adoption"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_contentscript_in_parent.js": {
+   "port": "firefox/browser_ext_contentscript_in_parent.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_no_script_in_browser_page"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_contentscript_incognito.js": {
+   "port": "firefox/browser_ext_contentscript_incognito.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_window_open_does_not_crash"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_contentscript_nontab_connect.js": {
+   "port": "firefox/browser_ext_contentscript_nontab_connect.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_connect_from_background_frame",
+    "test_connect_from_browser_action_popup",
+    "test_connect_from_sidebar_panel"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_contentscript_sender_url.js": {
+   "port": "firefox/browser_ext_contentscript_sender_url.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_sender_url"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_contextMenus.js": {
    "port": "firefox/browser_ext_contextMenus.py",
    "passed": true,
@@ -372,9 +472,10 @@
   },
   "browser/components/extensions/test/browser/browser_ext_contextMenus_icons.js": {
    "port": "firefox/browser_ext_contextMenus_icons.py",
-   "passed": false,
-   "error": "FAIL: test_child_icon (firefox.browser_ext_contextMenus_icons.ContextMenusIconsTest.test_child_icon): AssertionError: browser.test: child4's icon - Expected: the SVG data: URL, Actual: None",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_child_icon",
     "test_child_icon_update",
     "test_manifest_without_icons",
     "test_root_icon"
@@ -431,11 +532,21 @@
     "test_01"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_currentWindow.js": {
+   "port": "firefox/browser_ext_currentWindow.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_current_window"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_devtools_inspectedWindow.js": {
    "port": "firefox/browser_ext_devtools_inspectedWindow.py",
-   "passed": false,
-   "error": "FAIL: test_01_devtools_inspectedWindow_tabId (firefox.browser_ext_devtools_inspectedWindow.DevToolsInspectedWindowTest.test_01_devtools_inspectedWindow_tabId): AssertionError: browser.test: The `runtime.getBackgroundPage` API method should be missing in a devtools_page context - Expected: undefined,",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_devtools_inspectedWindow_tabId",
+    "test_02_devtools_inspectedWindow_eval",
     "test_03_devtools_inspectedWindow_eval_in_page_and_panel",
     "test_04_devtools_inspectedWindow_eval_target_lifecycle"
    ]
@@ -450,18 +561,21 @@
   },
   "browser/components/extensions/test/browser/browser_ext_devtools_inspectedWindow_eval_file.js": {
    "port": "firefox/browser_ext_devtools_inspectedWindow_eval_file.py",
-   "passed": false,
-   "error": "FAIL: test_02_devtools_inspectedWindow_eval_in_file_url_disallowed (firefox.browser_ext_devtools_inspectedWindow_eval_file.DevToolsInspectedWindowEvalFileTest.test_02_devtools_inspectedWindow_eval_in_file_url_disallowed): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the ",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_devtools_inspectedWindow_eval_in_file_url_allowed"
+    "test_01_devtools_inspectedWindow_eval_in_file_url_allowed",
+    "test_02_devtools_inspectedWindow_eval_in_file_url_disallowed"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_devtools_inspectedWindow_reload.js": {
    "port": "firefox/browser_ext_devtools_inspectedWindow_reload.py",
-   "passed": false,
-   "error": "FAIL: test_02_devtools_inspectedWindow_reload_custom_user_agent (firefox.browser_ext_devtools_inspectedWindow_reload.DevToolsInspectedWindowReloadTest.test_02_devtools_inspectedWindow_reload_custom_user_agent): AssertionError: timed out after 15s waiting for the cross origin sub frame",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_devtools_inspectedWindow_reload_ignore_cache"
+    "test_01_devtools_inspectedWindow_reload_ignore_cache",
+    "test_02_devtools_inspectedWindow_reload_custom_user_agent",
+    "test_03_devtools_inspectedWindow_reload_injected_script"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_devtools_inspectedWindow_targetSwitch.js": {
@@ -484,10 +598,12 @@
   },
   "browser/components/extensions/test/browser/browser_ext_devtools_network_access.js": {
    "port": "firefox/browser_ext_devtools_network_access.py",
-   "passed": false,
-   "error": "FAIL: test_01_devtools_network_guarded_domains (firefox.browser_ext_devtools_network_access.DevToolsNetworkAccessTest.test_01_devtools_network_guarded_domains): AssertionError: timed out after 30s waiting for the message 'devtools-page-loaded'; the add-ons logged: []",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_02_devtools_network_per_request_access"
+    "test_01_devtools_network_guarded_domains",
+    "test_02_devtools_network_per_request_access",
+    "test_03_devtools_network_restricted_top_level"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_devtools_network_targetSwitch.js": {
@@ -500,18 +616,20 @@
   },
   "browser/components/extensions/test/browser/browser_ext_devtools_page.js": {
    "port": "firefox/browser_ext_devtools_page.py",
-   "passed": false,
-   "error": "FAIL: test_01_devtools_page_runtime_api_messaging (firefox.browser_ext_devtools_page.DevToolsPageTest.test_01_devtools_page_runtime_api_messaging): AssertionError: browser.test: A DevTools page should not receive messages from content scripts | A DevTools page should not receive messages from conten",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_devtools_page_runtime_api_messaging",
     "test_02_devtools_page_and_extension_tab_messaging"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_devtools_page_incognito.js": {
    "port": "firefox/browser_ext_devtools_page_incognito.py",
-   "passed": false,
-   "error": "FAIL: test_02_devtools_page_allowed (firefox.browser_ext_devtools_page_incognito.DevToolsPageIncognitoTest.test_02_devtools_page_allowed): AssertionError: '[\"devtools_page:loaded\", \"devtools_page:loaded\"]' != '[]'",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_devtools_page_not_allowed"
+    "test_01_devtools_page_not_allowed",
+    "test_02_devtools_page_allowed"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_devtools_panel.js": {
@@ -538,15 +656,19 @@
   },
   "browser/components/extensions/test/browser/browser_ext_devtools_panels_elements.js": {
    "port": "firefox/browser_ext_devtools_panels_elements.py",
-   "passed": false,
-   "error": "FAIL: test_devtools_panels_elements_on_selection_changed (firefox.browser_ext_devtools_panels_elements.DevToolsPanelsElementsTest.test_devtools_panels_elements_on_selection_changed): AssertionError: timed out after 30s waiting for the message 'devtools_eval_result'; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_devtools_panels_elements_on_selection_changed"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_devtools_panels_elements_sidebar.js": {
    "port": "firefox/browser_ext_devtools_panels_elements_sidebar.py",
-   "passed": false,
-   "error": "FAIL: test_devtools_panels_elements_sidebar (firefox.browser_ext_devtools_panels_elements_sidebar.DevToolsPanelsElementsSidebarTest.test_devtools_panels_elements_sidebar): AssertionError: False is not true : The toolbox stays open on extension unload",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_devtools_panels_elements_sidebar"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_find.js": {
    "port": "firefox/browser_ext_find.py",
@@ -558,6 +680,38 @@
     "test_03_about_find",
     "test_04_incognito_find",
     "test_05_incognito_find_allowed"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_getViews.js": {
+   "port": "firefox/browser_ext_getViews.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_history_redirect.js": {
+   "port": "firefox/browser_ext_history_redirect.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_history_redirect"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_incognito_popup.js": {
+   "port": "firefox/browser_ext_incognito_popup.py",
+   "passed": false,
+   "error": "FAIL: test_01_incognito_popup (firefox.browser_ext_incognito_popup.IncognitoPopupTest.test_01_incognito_popup): AssertionError: browser.test: Correct incognito status in pageAction popup - Expected: true, Actual: false | Correct incognito status in browserAction popup - Expected: true, Actual: false",
+   "passing": [
+    "test_02_pageAction_incognito_not_allowed"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_lastError.js": {
+   "port": "firefox/browser_ext_lastError.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_lastError"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_menus.js": {
@@ -620,9 +774,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_menus_event_order.js": {
    "port": "firefox/browser_ext_menus_event_order.py",
-   "passed": false,
-   "error": "FAIL: test_01_menus_click_event_sequence (firefox.browser_ext_menus_event_order.MenusEventOrderTest.test_01_menus_click_event_sequence): AssertionError: browser.test: Expected order of menus events - Expected: ['onShown', 'onclick parameter of page menu item', 'onHidden'], Actual: ['onShown', 'onHid",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_menus_click_event_sequence"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_menus_eventpage.js": {
    "port": "firefox/browser_ext_menus_eventpage.py",
@@ -694,9 +850,10 @@
   },
   "browser/components/extensions/test/browser/browser_ext_menus_replace_menu.js": {
    "port": "firefox/browser_ext_menus_replace_menu.py",
-   "passed": false,
-   "error": "FAIL: test_01_overrideContext_in_extension_tab (firefox.browser_ext_menus_replace_menu.MenusReplaceMenuTest.test_01_overrideContext_in_extension_tab): AssertionError: 'Save as...' not found in ['bg_1', 'tab_1', 'tab_2', 'Reload', 'Save as…', 'Print…', 'Open in reading mode', 'other_extension_item', ",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_overrideContext_in_extension_tab",
     "test_02_overrideContext_sidebar_edge_cases"
    ]
   },
@@ -774,17 +931,45 @@
     "test_02_visible_true"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_messaging_windowId.js": {
+   "port": "firefox/browser_ext_messaging_windowId.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_sender_windowId"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_omnibox.js": {
+   "port": "firefox/browser_ext_omnibox.py",
+   "passed": false,
+   "error": "FAIL: test_01_omnibox (firefox.browser_ext_omnibox.OmniboxApiTest.test_01_omnibox): AssertionError: timed out after 30s waiting for the message 'on-input-changed-fired'; the add-ons logged: []",
+   "passing": [
+    "test_02_omnibox_event_page",
+    "test_03_omnibox_input_is_user_interaction"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_omnibox_activeTab.js": {
+   "port": "firefox/browser_ext_omnibox_activeTab.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_omnibox_input_entered_with_active_tab",
+    "test_02_omnibox_input_entered_without_active_tab"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_openPanel.js": {
    "port": "firefox/browser_ext_openPanel.py",
    "passed": false,
-   "error": "FAIL: test_01_openPopup_requires_user_interaction (firefox.browser_ext_openPanel.OpenPanelTest.test_01_openPopup_requires_user_interaction): AssertionError: '[\"ready\", \"panel-opened\", \"panel-opened\", \"panel-opened\", \"panel-opened\"]' != '[]'",
+   "error": "FAIL: test_01_openPopup_requires_user_interaction (firefox.browser_ext_openPanel.OpenPanelTest.test_01_openPopup_requires_user_interaction): AssertionError: timed out after 15s waiting for the add-on's popup to close",
    "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_optionsPage_activity.js": {
    "port": "firefox/browser_ext_optionsPage_activity.py",
-   "passed": false,
-   "error": "FAIL: test_options_activity (firefox.browser_ext_optionsPage_activity.OptionsPageActivityTest.test_options_activity): AssertionError: 'hidden' != 'visible'",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_options_activity"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_optionsPage_browser_style.js": {
    "port": "firefox/browser_ext_optionsPage_browser_style.py",
@@ -798,15 +983,19 @@
   },
   "browser/components/extensions/test/browser/browser_ext_optionsPage_links_open_in_tabs.js": {
    "port": "firefox/browser_ext_optionsPage_links_open_in_tabs.py",
-   "passed": false,
-   "error": "FAIL: test_options_links (firefox.browser_ext_optionsPage_links_open_in_tabs.OptionsPageLinksTest.test_options_links): AssertionError: timed out after 15s waiting for a new tab on the expected url",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_options_links"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_optionsPage_modals.js": {
    "port": "firefox/browser_ext_optionsPage_modals.py",
-   "passed": false,
-   "error": "FAIL: test_tab_options_modals (firefox.browser_ext_optionsPage_modals.OptionsPageModalsTest.test_tab_options_modals): AssertionError: timed out after 15s waiting for a visible MessageBoxView with {}",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_tab_options_modals"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_optionsPage_popups.js": {
    "port": "firefox/browser_ext_optionsPage_popups.py",
@@ -959,27 +1148,36 @@
   },
   "browser/components/extensions/test/browser/browser_ext_popup_links_open_in_tabs.js": {
    "port": "firefox/browser_ext_popup_links_open_in_tabs.py",
-   "passed": false,
-   "error": "FAIL: test_01_popup_links_open_tabs (firefox.browser_ext_popup_links_open_in_tabs.PopupLinksOpenInTabsTest.test_01_popup_links_open_tabs): AssertionError: timed out after 15s waiting for a new tab at https://example.com/popup-page-link",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_popup_links_open_tabs"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_popup_requestPermission.js": {
    "port": "firefox/browser_ext_popup_requestPermission.py",
-   "passed": false,
-   "error": "FAIL: test_01_popup_requestPermission_resolve (firefox.browser_ext_popup_requestPermission.PopupRequestPermissionTest.test_01_popup_requestPermission_resolve): AssertionError: timed out after 30s waiting for the permission; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_popup_requestPermission_resolve",
+    "test_02_popup_requestPermission_resolve_custom_icon"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_popup_select.js": {
    "port": "firefox/browser_ext_popup_select.py",
-   "passed": false,
-   "error": "FAIL: test_01_popup_select_popup (firefox.browser_ext_popup_select.PopupSelectTest.test_01_popup_select_popup): AssertionError: timed out after 15s waiting for the <select>'s list to close",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_popup_select_popup"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_popup_select_in_oopif.js": {
    "port": "firefox/browser_ext_popup_select_in_oopif.py",
-   "passed": false,
-   "error": "FAIL: test_01_popup_select_popup (firefox.browser_ext_popup_select_in_oopif.PopupSelectInOopifTest.test_01_popup_select_popup): AssertionError: timed out after 15s waiting for the <select>'s list to close",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_popup_select_popup"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_popup_sendMessage.js": {
    "port": "firefox/browser_ext_popup_sendMessage.py",
@@ -1000,13 +1198,76 @@
     "test_03_page_action"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_port_disconnect_on_crash.js": {
+   "port": "firefox/browser_ext_port_disconnect_on_crash.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_connect_from_tab_to_bg_and_crash_tab",
+    "test_02_connect_from_bg_to_tab_and_crash_tab"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_port_disconnect_on_window_close.js": {
+   "port": "firefox/browser_ext_port_disconnect_on_window_close.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_connect_from_window_and_close"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_request_permissions.js": {
    "port": "firefox/browser_ext_request_permissions.py",
-   "passed": false,
-   "error": "FAIL: test_02_optional_permissions_dialog_shows_full_domains_list (firefox.browser_ext_request_permissions.RequestPermissionsTest.test_02_optional_permissions_dialog_shows_full_domains_list): AssertionError: browser.test: Got the expected domains listed in the prompt - Expected: [0, 1, 2, 3, 4, 5, 6",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_permissions_prompt",
+    "test_02_optional_permissions_dialog_shows_full_domains_list",
     "test_03_request_permissions_in_popup_window"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_runtime_getContexts.js": {
+   "port": "firefox/browser_ext_runtime_getContexts.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_runtime_getContexts"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_runtime_openOptionsPage.js": {
+   "port": "firefox/browser_ext_runtime_openOptionsPage.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_inline_options",
+    "test_02_tab_options",
+    "test_03_options_no_manifest"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_runtime_openOptionsPage_containers.js": {
+   "port": "firefox/browser_ext_runtime_openOptionsPage_containers.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_options_page_loads_in_blank_tab"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_runtime_openOptionsPage_uninstall.js": {
+   "port": "firefox/browser_ext_runtime_openOptionsPage_uninstall.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_inline_options_uninstall"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_runtime_setUninstallURL.js": {
+   "port": "firefox/browser_ext_runtime_setUninstallURL.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_setuninstallurl_badargs",
+    "test_02_setuninstall_empty_url",
+    "test_03_setuninstallurl",
+    "test_04_setuninstall_null_url"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_search.js": {
@@ -1051,6 +1312,67 @@
    "passing": [
     "test_01_sessions_forget_closed_window",
     "test_02_sessions_forget_closed_window_private"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_sessions_getRecentlyClosed.js": {
+   "port": "firefox/browser_ext_sessions_getRecentlyClosed.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_sessions_get_recently_closed",
+    "test_02_sessions_get_recently_closed_navigated"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_sessions_getRecentlyClosed_private.js": {
+   "port": "firefox/browser_ext_sessions_getRecentlyClosed_private.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_sessions_get_recently_closed_default",
+    "test_02_sessions_get_recently_closed_private_incognito"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_sessions_getRecentlyClosed_tabs.js": {
+   "port": "firefox/browser_ext_sessions_getRecentlyClosed_tabs.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_sessions_get_recently_closed_tabs"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_sessions_incognito.js": {
+   "port": "firefox/browser_ext_sessions_incognito.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_sessions_tab_value_private"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_sessions_restore.js": {
+   "port": "firefox/browser_ext_sessions_restore.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_sessions_restore",
+    "test_02_sessions_event_page"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_sessions_restoreTab.js": {
+   "port": "firefox/browser_ext_sessions_restoreTab.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_restoring_modified_tab",
+    "test_02_restoring_closed_tab_with_too_large_index"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_sessions_restore_private.js": {
+   "port": "firefox/browser_ext_sessions_restore_private.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_sessions_get_recently_closed_private_incognito_spanning",
+    "test_02_sessions_get_recently_closed_private_incognito_not_allowed"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_sessions_window_tab_value.js": {
@@ -1098,19 +1420,22 @@
   },
   "browser/components/extensions/test/browser/browser_ext_sidebarAction_context.js": {
    "port": "firefox/browser_ext_sidebarAction_context.py",
-   "passed": false,
-   "error": "FAIL: test_03_property_removal (firefox.browser_ext_sidebarAction_context.SidebarActionContextTest.test_03_property_removal): AssertionError: browser.test: expected value from getTitle in {\"windowId\":499637234} - Expected: window, Actual: global | expected value from getPanel in {\"windowId\":49963723",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_tab_switch_context",
     "test_02_default_title",
+    "test_03_property_removal",
     "test_04_multiple_windows"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_sidebarAction_contextMenu.js": {
    "port": "firefox/browser_ext_sidebarAction_contextMenu.py",
-   "passed": false,
-   "error": "FAIL: test_01_sidebar_contextmenu (firefox.browser_ext_sidebarAction_contextMenu.SidebarActionContextMenuTest.test_01_sidebar_contextmenu): AssertionError: browser.test: tab argument is optional, and missing in clicks from sidebars - Expected: None, Actual: {'active': True, 'audible': False, 'autoDi",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_sidebar_contextmenu",
+    "test_02_sidebar_contextmenu_hidden_items",
     "test_03_sidebar_image_contextmenu"
    ]
   },
@@ -1162,6 +1487,91 @@
     "test_sidebar_requestPermission_resolve"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_simple.js": {
+   "port": "firefox/browser_ext_simple.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_simple",
+    "test_02_background"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabGroups.js": {
+   "port": "firefox/browser_ext_tabGroups.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_get_private",
+    "test_02_update_onUpdated"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabGroups_collapsed.js": {
+   "port": "firefox/browser_ext_tabGroups_collapsed.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_adopt_tab_or_group_around_collapsed_group"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabGroups_move.js": {
+   "port": "firefox/browser_ext_tabGroups_move.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tabGroups_move_index"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabGroups_move_event_order.js": {
+   "port": "firefox/browser_ext_tabGroups_move_event_order.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_move_to_other_window",
+    "test_02_move_multiple_tabs_to_other_window",
+    "test_03_move_tabs_onMoved_order"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabGroups_move_onMoved.js": {
+   "port": "firefox/browser_ext_tabGroups_move_onMoved.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_move_onMoved"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabGroups_private.js": {
+   "port": "firefox/browser_ext_tabGroups_private.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_events_from_private_browsing"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabGroups_query.js": {
+   "port": "firefox/browser_ext_tabGroups_query.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_query",
+    "test_02_query_validation"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tab_runtimeConnect.js": {
+   "port": "firefox/browser_ext_tab_runtimeConnect.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tab_runtimeConnect"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_autoDiscardable.js": {
+   "port": "firefox/browser_ext_tabs_autoDiscardable.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_autoDiscardable"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_tabs_cookieStoreId.js": {
    "port": "firefox/browser_ext_tabs_cookieStoreId.py",
    "passed": true,
@@ -1178,6 +1588,32 @@
    "error": null,
    "passing": [
     "test_01_perma_private_browsing_mode"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_create.js": {
+   "port": "firefox/browser_ext_tabs_create.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_test_create_options",
+    "test_02_test_create_with_popup"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_create_invalid_url.js": {
+   "port": "firefox/browser_ext_tabs_create_invalid_url.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_invalid_url_in_tabs_create"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_create_url.js": {
+   "port": "firefox/browser_ext_tabs_create_url.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_urlbar_focus",
+    "test_02_default_url"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_discard.js": {
@@ -1210,12 +1646,156 @@
     "test_06_update_discarded"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_tabs_duplicate.js": {
+   "port": "firefox/browser_ext_tabs_duplicate.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testDuplicateTab",
+    "test_02_testDuplicatePinnedTab",
+    "test_03_testDuplicateTabInBackground",
+    "test_04_testDuplicateTabAtIndex",
+    "test_05_testDuplicatePinnedTabAtIncorrectIndex",
+    "test_06_testDuplicateResolvePromiseRightAway"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_events.js": {
+   "port": "firefox/browser_ext_tabs_events.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tab_events_incognito_monitored",
+    "test_02_testTabRemovalEvent",
+    "test_03_testTabCreateRelated",
+    "test_04_testTabActivationEvent",
+    "test_05_tabs_event_page"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_events_order.js": {
+   "port": "firefox/browser_ext_tabs_events_order.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testTabEvents"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_executeScript.js": {
+   "port": "firefox/browser_ext_tabs_executeScript.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testExecuteScript"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_executeScript_about_blank.js": {
+   "port": "firefox/browser_ext_tabs_executeScript_about_blank.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testExecuteScript_at_about_blank"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_executeScript_bad.js": {
+   "port": "firefox/browser_ext_tabs_executeScript_bad.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testBadPermissions",
+    "test_02_testMatchDataURI",
+    "test_03_testBadURL"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_executeScript_file.js": {
+   "port": "firefox/browser_ext_tabs_executeScript_file.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testExecuteScript_at_file_url",
+    "test_02_testExecuteScript_at_file_url_with_activeTab"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_executeScript_good.js": {
+   "port": "firefox/browser_ext_tabs_executeScript_good.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testGoodPermissions"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_executeScript_multiple.js": {
+   "port": "firefox/browser_ext_tabs_executeScript_multiple.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testExecuteScript"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_executeScript_no_create.js": {
+   "port": "firefox/browser_ext_tabs_executeScript_no_create.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testExecuteScriptAtOnUpdated"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_tabs_executeScript_runAt.js": {
    "port": "firefox/browser_ext_tabs_executeScript_runAt.py",
    "passed": true,
    "error": null,
    "passing": [
     "test_01_testExecuteScript"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_getCurrent.js": {
+   "port": "firefox/browser_ext_tabs_getCurrent.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_getCurrent"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_goBack_goForward.js": {
+   "port": "firefox/browser_ext_tabs_goBack_goForward.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tabs_goBack_goForward"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_groupId.js": {
+   "port": "firefox/browser_ext_tabs_groupId.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tabs_Tab_groupId"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_group_splitview.js": {
+   "port": "firefox/browser_ext_tabs_group_splitview.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tab_group_of_splitview",
+    "test_02_tab_group_and_splitview_across_windows"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_group_ungroup.js": {
+   "port": "firefox/browser_ext_tabs_group_ungroup.py",
+   "passed": false,
+   "error": "FAIL: test_01_group_ungroup_and_index (firefox.browser_ext_tabs_group_ungroup.TabsGroupUngroupTest.test_01_group_ungroup_and_index): AssertionError: timed out after 30s waiting for the message 'done'; the add-ons logged: []",
+   "passing": [
+    "test_02_group_pinned_tab",
+    "test_03_group_pinned_tab_from_different_window"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_group_windowId.js": {
+   "port": "firefox/browser_ext_tabs_group_windowId.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_group_with_windowId",
+    "test_02_group_adopt_from_multiple_windows",
+    "test_03_group_across_private_browsing_windows"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_hide.js": {
@@ -1236,6 +1816,64 @@
     "test_02_tabs_disable"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_tabs_highlight.js": {
+   "port": "firefox/browser_ext_tabs_highlight.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_test_highlighted"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_incognito_not_allowed.js": {
+   "port": "firefox/browser_ext_tabs_incognito_not_allowed.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_executeScript_incognito_not_allowed"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_insertCSS.js": {
+   "port": "firefox/browser_ext_tabs_insertCSS.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testExecuteScript",
+    "test_02_testInsertCSS_cleanup",
+    "test_03_csscode_cleanup_on_closed_windows"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_lastAccessed.js": {
+   "port": "firefox/browser_ext_tabs_lastAccessed.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testLastAccessed"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_lazy.js": {
+   "port": "firefox/browser_ext_tabs_lazy.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_lazy"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_move_array.js": {
+   "port": "firefox/browser_ext_tabs_move_array.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_moveMultiple"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_move_array_multiple_windows.js": {
+   "port": "firefox/browser_ext_tabs_move_array_multiple_windows.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_moveMultipleWindows"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_tabs_move_discarded.js": {
    "port": "firefox/browser_ext_tabs_move_discarded.py",
    "passed": true,
@@ -1243,6 +1881,58 @@
    "passing": [
     "test_01_move_discarded_to_window",
     "test_02_move_hidden_discarded_to_window"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_move_splitview.js": {
+   "port": "firefox/browser_ext_tabs_move_splitview.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tabs_move"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_move_window.js": {
+   "port": "firefox/browser_ext_tabs_move_window.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_move_window",
+    "test_02_test_currentWindowAfterTabMoved"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_move_window_multiple.js": {
+   "port": "firefox/browser_ext_tabs_move_window_multiple.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_test_move_multiple_in_different_windows",
+    "test_02_test_move_all_tabs_of_window",
+    "test_03_test_move_all_except_one_tabs_of_window",
+    "test_04_test_move_same_tab_multiple_times"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_move_window_pinned.js": {
+   "port": "firefox/browser_ext_tabs_move_window_pinned.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_move_window_pinned"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_onCreated.js": {
+   "port": "firefox/browser_ext_tabs_onCreated.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_test_onCreated_active"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_onHighlighted.js": {
+   "port": "firefox/browser_ext_tabs_onHighlighted.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_test_onHighlighted"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_onUpdated.js": {
@@ -1273,6 +1963,26 @@
     "test_07_filter_property"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_tabs_onUpdated_groupId.js": {
+   "port": "firefox/browser_ext_tabs_onUpdated_groupId.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_onUpdated_when_grouping_and_ungrouping",
+    "test_02_onUpdated_when_grouping_and_regrouping",
+    "test_03_onUpdated_when_grouping_pinned_tab"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_opener.js": {
+   "port": "firefox/browser_ext_tabs_opener.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_opener",
+    "test_02_tabs_onUpdated_fired_on_openerTabId_change",
+    "test_03_errors_on_openerTabId_change"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_tabs_printPreview.js": {
    "port": "firefox/browser_ext_tabs_printPreview.py",
    "passed": true,
@@ -1281,11 +1991,57 @@
     "test_01_print_preview"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_tabs_query.js": {
+   "port": "firefox/browser_ext_tabs_query.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_query",
+    "test_02_testQueryPermissions",
+    "test_03_testInvalidUrl",
+    "test_04_query_index",
+    "test_05_query_window"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_tabs_readerMode.js": {
    "port": "firefox/browser_ext_tabs_readerMode.py",
    "passed": false,
    "error": "FAIL: test_01_reader_mode (firefox.browser_ext_tabs_readerMode.TabsReaderModeTest.test_01_reader_mode): AssertionError: timed out after 30s waiting for the message 'isArticle'; the add-ons logged: []",
    "passing": []
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_reload.js": {
+   "port": "firefox/browser_ext_tabs_reload.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_reload"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_reload_bypass_cache.js": {
+   "port": "firefox/browser_ext_tabs_reload_bypass_cache.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_reload_bypass_cache"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_remove.js": {
+   "port": "firefox/browser_ext_tabs_remove.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_undoCloseAfterExtRemovesOneTab",
+    "test_02_undoCloseAfterExtRemovesMultipleTabs",
+    "test_03_closeWindowIfExtClosesAllTabs"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_removeCSS.js": {
+   "port": "firefox/browser_ext_tabs_removeCSS.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testExecuteScript"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_saveAsPDF.js": {
    "port": "firefox/browser_ext_tabs_saveAsPDF.py",
@@ -1301,6 +2057,28 @@
     "test_07_undefined_filename"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_tabs_sendMessage.js": {
+   "port": "firefox/browser_ext_tabs_sendMessage.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tabsSendMessageReply",
+    "test_02_tabsSendHidden",
+    "test_03_tabsSendMessageNoExceptionOnNonExistentTab"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_splitViewId.js": {
+   "port": "firefox/browser_ext_tabs_splitViewId.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_existing_adjacent_tabs_in_splitview",
+    "test_02_move_another_tab_into_splitview",
+    "test_03_move_tabs_of_splitview_within_same_window",
+    "test_04_move_tabs_of_splitview_to_other_window",
+    "test_05_bulk_move_reorder_unsplit_splitview"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_tabs_successors.js": {
    "port": "firefox/browser_ext_tabs_successors.py",
    "passed": true,
@@ -1310,6 +2088,31 @@
     "test_02_move_in_succession_append_false",
     "test_03_move_in_succession_append_true",
     "test_04_move_in_succession_ignore_tabs_in_other_windows"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_update.js": {
+   "port": "firefox/browser_ext_tabs_update.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_update_active"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_update_highlighted.js": {
+   "port": "firefox/browser_ext_tabs_update_highlighted.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_update_highlighted"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_update_url.js": {
+   "port": "firefox/browser_ext_tabs_update_url.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tabs_update_url",
+    "test_02_update_reload"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_warmup.js": {
@@ -1398,13 +2201,32 @@
   },
   "browser/components/extensions/test/browser/browser_ext_webNavigation_urlbar_transitions.js": {
    "port": "firefox/browser_ext_webNavigation_urlbar_transitions.py",
-   "passed": false,
-   "error": "FAIL: test_03_webnavigation_urlbar_bookmark_transitions (firefox.browser_ext_webNavigation_urlbar_transitions.WebNavigationUrlbarTransitionsTest.test_03_webnavigation_urlbar_bookmark_transitions): AssertionError: browser.test: Got the expected transitionType - Expected: auto_bookmark, Actual: typed",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_webnavigation_urlbar_typed_transitions",
     "test_02_webnavigation_urlbar_typed_closed_popup_transitions",
+    "test_03_webnavigation_urlbar_bookmark_transitions",
     "test_04_webnavigation_urlbar_keyword_transition",
     "test_05_webnavigation_urlbar_search_transitions"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_webRequest.js": {
+   "port": "firefox/browser_ext_webRequest.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_newWindow",
+    "test_02_newTab"
+   ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_webRequest_error_after_stopped_or_closed.js": {
+   "port": "firefox/browser_ext_webRequest_error_after_stopped_or_closed.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_click_stop_button",
+    "test_02_remove_tab"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_windows.js": {
@@ -1447,16 +2269,20 @@
   },
   "browser/components/extensions/test/browser/browser_ext_windows_create_hidpi.js": {
    "port": "firefox/browser_ext_windows_create_hidpi.py",
-   "passed": false,
-   "error": "FAIL: test_01_windows_create_update_roundtrip_top_and_left (firefox.browser_ext_windows_create_hidpi.WindowsCreateHidpiTest.test_01_windows_create_update_roundtrip_top_and_left): AssertionError: browser.test: windows.create() preserves top: Expected 30, got 0 | windows.create() preserves left: Expec",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_windows_create_update_roundtrip_top_and_left"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_windows_create_params.js": {
    "port": "firefox/browser_ext_windows_create_params.py",
-   "passed": false,
-   "error": "FAIL: test_02_testWindowCreateFocused (firefox.browser_ext_windows_create_params.WindowsCreateParamsTest.test_02_testWindowCreateFocused): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: []",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_testWindowCreateParams"
+    "test_01_testWindowCreateParams",
+    "test_02_testWindowCreateFocused",
+    "test_03_testPopupTypeWithDimension"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_windows_create_tabId.js": {
@@ -1471,16 +2297,17 @@
   },
   "browser/components/extensions/test/browser/browser_ext_windows_events.js": {
    "port": "firefox/browser_ext_windows_events.py",
-   "passed": false,
-   "error": "FAIL: test_01_windows_events_not_allowed (firefox.browser_ext_windows_events.WindowsEventsTest.test_01_windows_events_not_allowed): AssertionError: '[\"window-focus-changed\"]' != '[]'",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_windows_events_not_allowed",
     "test_02_windows_event_page"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_windows_incognito.js": {
    "port": "firefox/browser_ext_windows_incognito.py",
    "passed": false,
-   "error": "FAIL: test_01_test_window_incognito (firefox.browser_ext_windows_incognito.WindowsIncognitoTest.test_01_test_window_incognito): AssertionError: browser.test: Promise resolved, expected rejection '/Invalid window/': should not be able to get incognito top window | Promise resolved, expected rejection",
+   "error": "FAIL: test_01_test_window_incognito (firefox.browser_ext_windows_incognito.WindowsIncognitoTest.test_01_test_window_incognito): AssertionError: browser.test: Promise resolved, expected rejection '/Extension does not have permission for incognito mode/': should not be able to create incognito window",
    "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_windows_onFocusChanged.js": {
@@ -1501,9 +2328,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_windows_size.js": {
    "port": "firefox/browser_ext_windows_size.py",
-   "passed": false,
-   "error": "FAIL: test_01_testWindowCreate (firefox.browser_ext_windows_size.WindowsSizeTest.test_01_testWindowCreate): AssertionError: browser.test: Expected 'left' value - Expected: 100, Actual: 0 | Expected 'top' value - Expected: 100, Actual: 0 | Expected 'width' value - Expected: 550, Actual: 1300 | Expect",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testWindowCreate"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_windows_update.js": {
    "port": "firefox/browser_ext_windows_update.py",
@@ -1511,11 +2340,25 @@
    "error": "ERROR: setUpClass (firefox.browser_ext_windows_update.WindowsUpdateStateTest): FileNotFoundError: [Errno 2] No such file or directory: 'labwc'",
    "passing": []
   },
+  "browser/components/extensions/test/browser/browser_toolbar_prefers_color_scheme.js": {
+   "port": "firefox/browser_toolbar_prefers_color_scheme.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_dark_toolbar_dark_text",
+    "test_01_dark_toolbar_dark_text",
+    "test_02_dark_theme_presence_overrides_heuristics",
+    "test_02_dark_theme_presence_overrides_heuristics",
+    "test_03_color_scheme_override",
+    "test_03_color_scheme_override"
+   ]
+  },
   "browser/components/extensions/test/xpcshell/test_ext_bookmarks.js": {
    "port": "firefox/test_ext_bookmarks.py",
-   "passed": false,
-   "error": "FAIL: test_01_bookmarks (firefox.test_ext_bookmarks.BookmarksTest.test_01_bookmarks): AssertionError: browser.test: onCreated event received the expected bookmark index - Expected: 0, Actual: 3 | onCreated event received the expected bookmark index - Expected: 0, Actual: 2 | onCreated event received",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_bookmarks",
     "test_02_get_recent_with_tag_and_query",
     "test_03_tree_with_empty_folder",
     "test_04_bookmarks_event_page"
@@ -1523,9 +2366,11 @@
   },
   "browser/components/extensions/test/xpcshell/test_ext_browsingData_downloads.js": {
    "port": "firefox/test_ext_browsingData_downloads.py",
-   "passed": false,
-   "error": "FAIL: test_01_downloads (firefox.test_ext_browsingData_downloads.BrowsingDataDownloadsTest.test_01_downloads): AssertionError: timed out after 30s waiting for the message 'setup'; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_downloads"
+   ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_browsingData_settings.js": {
    "port": "firefox/test_ext_browsingData_settings.py",
@@ -1534,6 +2379,20 @@
    "passing": [
     "test_01_settings_properties",
     "test_02_settings_since"
+   ]
+  },
+  "browser/components/extensions/test/xpcshell/test_ext_history.js": {
+   "port": "firefox/test_ext_history.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_delete",
+    "test_02_search",
+    "test_03_add_url",
+    "test_04_get_visits",
+    "test_05_transition_types",
+    "test_06_on_visited",
+    "test_07_history_event_page"
    ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_manifest.js": {
@@ -1552,6 +2411,24 @@
    "error": null,
    "passing": [
     "test_01_manifest_commands"
+   ]
+  },
+  "browser/components/extensions/test/xpcshell/test_ext_manifest_omnibox.js": {
+   "port": "firefox/test_ext_manifest_omnibox.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_accepted_keywords"
+   ]
+  },
+  "browser/components/extensions/test/xpcshell/test_ext_manifest_permissions.js": {
+   "port": "firefox/test_ext_manifest_permissions.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_action",
+    "test_02_browserAction",
+    "test_03_pageAction"
    ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_menu_startup.js": {
@@ -1593,12 +2470,73 @@
     "test_13_search_favicon_mv3"
    ]
   },
+  "browser/components/extensions/test/xpcshell/test_ext_topSites.js": {
+   "port": "firefox/test_ext_topSites.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_top_sites"
+   ]
+  },
   "toolkit/components/extensions/test/browser/browser_ext_background_serviceworker.js": {
    "port": "firefox/browser_ext_background_serviceworker.py",
-   "passed": false,
-   "error": "FAIL: test_01_serviceWorker_register (firefox.browser_ext_background_serviceworker.BackgroundServiceWorkerTest.test_01_serviceWorker_register): AssertionError: timed out after 15s waiting for the background's test API",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_serviceWorker_register",
+    "test_02_cache_api_allowed",
     "test_03_background_serviceworker_with_no_ext_apis"
+   ]
+  },
+  "toolkit/components/extensions/test/browser/browser_ext_downloads_referrer.js": {
+   "port": "firefox/browser_ext_downloads_referrer.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_download_item_referrer_info"
+   ]
+  },
+  "toolkit/components/extensions/test/browser/browser_ext_extension_page_tab_navigated.js": {
+   "port": "firefox/browser_ext_extension_page_tab_navigated.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_extension_page_sameprocess_navigation",
+    "test_02_extension_page_context_navigated_to_web_page"
+   ]
+  },
+  "toolkit/components/extensions/test/browser/browser_ext_themes_alpha_accentcolor.js": {
+   "port": "firefox/browser_ext_themes_alpha_accentcolor.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_alpha_frame_color"
+   ]
+  },
+  "toolkit/components/extensions/test/browser/browser_ext_themes_arrowpanels.js": {
+   "port": "firefox/browser_ext_themes_arrowpanels.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_popup_styling"
+   ]
+  },
+  "toolkit/components/extensions/test/browser/browser_ext_themes_autocomplete_popup.js": {
+   "port": "firefox/browser_ext_themes_autocomplete_popup.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_popup_url"
+   ]
+  },
+  "toolkit/components/extensions/test/browser/browser_ext_themes_chromeparity.js": {
+   "port": "firefox/browser_ext_themes_chromeparity.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_support_theme_frame",
+    "test_02_support_theme_frame_inactive",
+    "test_03_lack_of_theme_frame_inactive"
    ]
   },
   "toolkit/components/extensions/test/browser/browser_ext_themes_dynamic_getCurrent.js": {
@@ -1617,12 +2555,29 @@
     "test_01_on_updated"
    ]
   },
+  "toolkit/components/extensions/test/browser/browser_ext_themes_dynamic_updates.js": {
+   "port": "firefox/browser_ext_themes_dynamic_updates.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_dynamic_theme_updates",
+    "test_02_dynamic_theme_updates_with_data_url"
+   ]
+  },
   "toolkit/components/extensions/test/browser/browser_ext_themes_getCurrent_differentExt.js": {
    "port": "firefox/browser_ext_themes_getCurrent_differentExt.py",
    "passed": true,
    "error": null,
    "passing": [
     "test_01_getcurrent"
+   ]
+  },
+  "toolkit/components/extensions/test/browser/browser_ext_themes_highlight.js": {
+   "port": "firefox/browser_ext_themes_highlight.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_support_selection"
    ]
   },
   "toolkit/components/extensions/test/browser/browser_ext_themes_incognito.js": {
@@ -1674,6 +2629,16 @@
     "test_02_theme_reset_by_window_id"
    ]
   },
+  "toolkit/components/extensions/test/browser/browser_ext_themes_sanitization.js": {
+   "port": "firefox/browser_ext_themes_sanitization.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_04_sanitization_transparent",
+    "test_05_sanitization_transparent_frame_color",
+    "test_06_sanitization_transparent_tab_background_text_color"
+   ]
+  },
   "toolkit/components/extensions/test/browser/browser_ext_themes_separators.js": {
    "port": "firefox/browser_ext_themes_separators.py",
    "passed": true,
@@ -1707,6 +2672,14 @@
     "test_01_support_tab_loading_filling"
    ]
   },
+  "toolkit/components/extensions/test/browser/browser_ext_themes_tab_selected.js": {
+   "port": "firefox/browser_ext_themes_tab_selected.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tab_background_color_property"
+   ]
+  },
   "toolkit/components/extensions/test/browser/browser_ext_themes_tab_text.js": {
    "port": "firefox/browser_ext_themes_tab_text.py",
    "passed": true,
@@ -1714,6 +2687,43 @@
    "passing": [
     "test_01_support_tab_text_property_css_color",
     "test_02_support_tab_text_chrome_array"
+   ]
+  },
+  "toolkit/components/extensions/test/browser/browser_ext_themes_toolbar_fields.js": {
+   "port": "firefox/browser_ext_themes_toolbar_fields.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_support_toolbar_field_properties",
+    "test_02_support_toolbar_field_brighttext",
+    "test_03_support_toolbar_field_brighttext_dark_on_dark",
+    "test_04_lwt_has_toolbar_color_attribute"
+   ]
+  },
+  "toolkit/components/extensions/test/browser/browser_ext_themes_toolbarbutton_colors.js": {
+   "port": "firefox/browser_ext_themes_toolbarbutton_colors.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_button_background_properties"
+   ]
+  },
+  "toolkit/components/extensions/test/browser/browser_ext_themes_toolbarbutton_icons.js": {
+   "port": "firefox/browser_ext_themes_toolbarbutton_icons.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_icons_properties",
+    "test_02_no_icons_properties"
+   ]
+  },
+  "toolkit/components/extensions/test/browser/browser_ext_themes_toolbars.js": {
+   "port": "firefox/browser_ext_themes_toolbars.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_support_toolbar_property",
+    "test_02_bookmark_text_property"
    ]
   },
   "toolkit/components/extensions/test/browser/browser_ext_webNavigation_eventpage.js": {
@@ -1724,12 +2734,36 @@
     "test_01_webnav_test_eventpage"
    ]
   },
+  "toolkit/components/extensions/test/browser/browser_ext_webRequest_redirect_mozextension.js": {
+   "port": "firefox/browser_ext_webRequest_redirect_mozextension.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_mozextension_page_loaded_in_extension_process"
+   ]
+  },
   "toolkit/components/extensions/test/browser/browser_ext_windows_popup_title.js": {
    "port": "firefox/browser_ext_windows_popup_title.py",
    "passed": true,
    "error": null,
    "passing": [
     "test_popup_title"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_chrome_ext_contentscript_data_uri.html": {
+   "port": "firefox/test_chrome_ext_contentscript_data_uri.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_data_uri"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_chrome_ext_contentscript_unrecognizedprop_warning.html": {
+   "port": "firefox/test_chrome_ext_contentscript_unrecognizedprop_warning.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_chrome_ext_downloads_open.html": {
@@ -1742,6 +2776,22 @@
     "test_03_downloads_open_invalid_id"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_chrome_ext_downloads_saveAs.html": {
+   "port": "firefox/test_chrome_ext_downloads_saveAs.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_downloads_saveAs"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_chrome_ext_downloads_uniquify.html": {
+   "port": "firefox/test_chrome_ext_downloads_uniquify.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_downloads_uniquify"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_chrome_ext_permissions.html": {
    "port": "firefox/test_chrome_ext_permissions.py",
    "passed": true,
@@ -1752,12 +2802,30 @@
     "test_03_cookies"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_chrome_ext_webrequest_host_permissions.html": {
+   "port": "firefox/test_chrome_ext_webrequest_host_permissions.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_host_permissions"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_chrome_ext_webrequest_mozextension.html": {
+   "port": "firefox/test_chrome_ext_webrequest_mozextension.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_mozextension_fetch",
+    "test_02_webRequest_mozextension_tab_query"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_action.html": {
    "port": "firefox/test_ext_action.py",
-   "passed": false,
-   "error": "FAIL: test_02_action_isEnabled (firefox.test_ext_action.ActionTest.test_02_action_isEnabled): AssertionError: browser.test: Function threw, expecting error to match '\"Type error for parameter details (Value -1 must either: be an object value, or be at least 0) for action.isEnabled.\"', got 'TypeError",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_action_onClicked"
+    "test_01_action_onClicked",
+    "test_02_action_isEnabled"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_action_openPopup_multiple.html": {
@@ -1783,9 +2851,11 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_background_page.html": {
    "port": "firefox/test_ext_background_page.py",
-   "passed": false,
-   "error": "FAIL: test_01_alert_not_shown_in_background_window (firefox.test_ext_background_page.BackgroundPageTest.test_01_alert_not_shown_in_background_window): AssertionError: timed out after 30s waiting for the background to load; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_alert_not_shown_in_background_window"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_background_page_dpi.html": {
    "port": "firefox/test_ext_background_page_dpi.py",
@@ -1825,9 +2895,10 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_browserAction_openPopup.html": {
    "port": "firefox/test_ext_browserAction_openPopup.py",
-   "passed": false,
-   "error": "FAIL: test_01_browserAction_openPopup_activeTab (firefox.test_ext_browserAction_openPopup.BrowserActionOpenPopupTest.test_01_browserAction_openPopup_activeTab): AssertionError: browser.test: active tab permission only granted with user input - Expected: 1, Actual: 0",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_browserAction_openPopup_activeTab",
     "test_02_browserAction_openPopup_non_activeTab",
     "test_03_browserAction_openPopup_invalid_states",
     "test_04_browserAction_openPopup_no_click_event"
@@ -1912,6 +2983,92 @@
     "test_01_settings"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_clipboard.html": {
+   "port": "firefox/test_ext_clipboard.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_background_clipboard_permissions",
+    "test_02_background_clipboard_copy",
+    "test_03_contentscript_clipboard_permissions",
+    "test_04_contentscript_clipboard_copy",
+    "test_05_contentscript_clipboard_paste",
+    "test_06_background_clipboard_paste"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_clipboard_image.html": {
+   "port": "firefox/test_ext_clipboard_image.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_without_clipboard_permission",
+    "test_02_copy_png",
+    "test_03_copy_jpeg",
+    "test_04_copy_invalid_image",
+    "test_05_copy_invalid_image_type"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_contentscript_about_blank.html": {
+   "port": "firefox/test_ext_contentscript_about_blank.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_about_blank",
+    "test_toplevel_aboutblank_at_document_start",
+    "test_toplevel_aboutblank_match_with_permissions"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_contentscript_activeTab.html": {
+   "port": "firefox/test_ext_contentscript_activeTab.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_dynamic_frames_scripting",
+    "test_dynamic_frames_scripting_mv3",
+    "test_dynamic_frames_scripting_mv3_auto_active_tab",
+    "test_dynamic_frames_tabs",
+    "test_navigate_by_src_scripting",
+    "test_navigate_by_src_scripting_mv3",
+    "test_navigate_by_src_scripting_mv3_auto_active_tab",
+    "test_navigate_by_src_tabs",
+    "test_navigate_by_window_location_scripting",
+    "test_navigate_by_window_location_scripting_mv3",
+    "test_navigate_by_window_location_scripting_mv3_auto_active_tab",
+    "test_navigate_by_window_location_tabs",
+    "test_no_active_tab_scripting",
+    "test_no_active_tab_scripting_mv3",
+    "test_no_active_tab_scripting_mv3_auto_active_tab",
+    "test_no_active_tab_tabs",
+    "test_srcdoc_scripting",
+    "test_srcdoc_scripting_mv3",
+    "test_srcdoc_scripting_mv3_auto_active_tab",
+    "test_srcdoc_tabs"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_contentscript_blob.html": {
+   "port": "firefox/test_ext_contentscript_blob.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_at_blob_default"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_contentscript_data_url.html": {
+   "port": "firefox/test_ext_contentscript_data_url.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_data_url_via_match_origin_as_fallback_true"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_contentscript_fission_frame.html": {
+   "port": "firefox/test_ext_contentscript_fission_frame.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_content_script_cross_origin_frame"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_contentscript_getFrameId.html": {
    "port": "firefox/test_ext_contentscript_getFrameId.py",
    "passed": true,
@@ -1919,6 +3076,23 @@
    "passing": [
     "test_01_runtime_getFrameId_invalid",
     "test_02_contentscript_runtime_getFrameId"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_contentscript_incognito.html": {
+   "port": "firefox/test_ext_contentscript_incognito.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_incognito"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_contentscript_securecontext.html": {
+   "port": "firefox/test_ext_contentscript_securecontext.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_crypto_in_non_secure_context",
+    "test_contentscript_structured_clone_crypto_key"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies.html": {
@@ -1947,9 +3121,11 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_first_party.html": {
    "port": "firefox/test_ext_cookies_first_party.py",
-   "passed": false,
-   "error": "FAIL: test_01_first_party_domain (firefox.test_ext_cookies_first_party.CookiesFirstPartyTest.test_01_first_party_domain): AssertionError: timed out after 30s waiting for the message 'test_fpi_disabled'; the add-ons logged: ['\"Uncaught (in promise) Error: firstPartyDomain must be \"\": first-party isol",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_first_party_domain"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_incognito.html": {
    "port": "firefox/test_ext_cookies_incognito.py",
@@ -1961,15 +3137,19 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_permissions_bad.html": {
    "port": "firefox/test_ext_cookies_permissions_bad.py",
-   "passed": false,
-   "error": "FAIL: test_01_bad_cookie_permissions (firefox.test_ext_cookies_permissions_bad.CookiesPermissionsBadTest.test_01_bad_cookie_permissions): AssertionError: browser.test: expected two cookies for host - Expected: [('deleted', 'bar'), ('foo', 'bar')], Actual: [('deleted', 'bar'), ('evicted', 'bar'), ('f",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_bad_cookie_permissions"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_cookies_permissions_good.html": {
    "port": "firefox/test_ext_cookies_permissions_good.py",
-   "passed": false,
-   "error": "FAIL: test_01_good_cookie_permissions (firefox.test_ext_cookies_permissions_good.CookiesPermissionsGoodTest.test_01_good_cookie_permissions): AssertionError: browser.test: expected number of cookies - Expected: 2, Actual: 3 | got no eviction event | expected two cookies for host - Expected: [('bar',",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_good_cookie_permissions"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_dnr_other_extensions.html": {
    "port": "firefox/test_ext_dnr_other_extensions.py",
@@ -1996,13 +3176,100 @@
     "test_01_upgradeScheme_with_dnr"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_downloads_download.html": {
+   "port": "firefox/test_ext_downloads_download.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_downloads",
+    "test_02_download_disallowed_http_errors",
+    "test_03_download_allowed_http_errors",
+    "test_04_download_http_details",
+    "test_05_invalid_download_parameters"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_embeddedimg_iframe_frameAncestors.html": {
+   "port": "firefox/test_ext_embeddedimg_iframe_frameAncestors.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_frameAncestors"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_exclude_include_globs.html": {
+   "port": "firefox/test_ext_exclude_include_globs.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_contentscript"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_extension_getViews.html": {
+   "port": "firefox/test_ext_extension_getViews.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_runtime_getContexts"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_extension_iframe_messaging.html": {
+   "port": "firefox/test_ext_extension_iframe_messaging.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_moz_extension_iframe_messaging"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_external_messaging.html": {
+   "port": "firefox/test_ext_external_messaging.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_contentscript"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_generate.html": {
+   "port": "firefox/test_ext_generate.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_background"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_idle.html": {
+   "port": "firefox/test_ext_idle.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_with_real_idle_service",
+    "test_02_query_state_active",
+    "test_03_query_state_idle"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_inIncognitoContext_window.html": {
+   "port": "firefox/test_ext_inIncognitoContext_window.py",
+   "passed": false,
+   "error": "FAIL: test_01_in_incognito_context_true (firefox.test_ext_inIncognitoContext_window.InIncognitoContextWindowTest.test_01_in_incognito_context_true): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: []",
+   "passing": []
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_listener_proxies.html": {
+   "port": "firefox/test_ext_listener_proxies.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_listener_proxies"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_notifications.html": {
    "port": "firefox/test_ext_notifications.py",
-   "passed": false,
-   "error": "FAIL: test_01_notification (firefox.test_ext_notifications.NotificationsTest.test_01_notification): AssertionError: '02ce865c-b51e-45ae-97e0-f0a906cdc7c0' != '0'",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_notification",
+    "test_02_notification_events",
     "test_03_notifications_events_in_event_page",
     "test_04_notification_clear",
+    "test_05_notification_clear_before_shown",
     "test_06_notifications_empty_getAll",
     "test_07_notifications_populated_getAll",
     "test_08_notifications_different_contexts"
@@ -2025,12 +3292,37 @@
     "test_02_pageAction_onClicked_persistent_event"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_redirect_jar.html": {
+   "port": "firefox/test_ext_redirect_jar.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_redirect_to_jar"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_runtime_connect.html": {
    "port": "firefox/test_ext_runtime_connect.py",
    "passed": true,
    "error": null,
    "passing": [
     "test_01_contentscript"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_runtime_connect2.html": {
+   "port": "firefox/test_ext_runtime_connect2.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_contentscript"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_runtime_connect_iframe.html": {
+   "port": "firefox/test_ext_runtime_connect_iframe.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_connect_from_background_frame",
+    "test_02_connect_from_content_script_in_frame"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_runtime_connect_twoway.html": {
@@ -2050,6 +3342,25 @@
     "test_01_contentscript"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_runtime_getContexts.html": {
+   "port": "firefox/test_ext_runtime_getContexts_mochitest.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_runtime_getContexts"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_runtime_sendMessage_response_warning.html": {
+   "port": "firefox/test_ext_runtime_sendMessage_response_warning.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_emit_warning_before_promise_returns",
+    "test_02_emit_warning_after_promise_returns",
+    "test_03_send_response_not_ignored_and_no_warning_logged",
+    "test_04_content_script_sendResponse_warning"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_script_filenames.html": {
    "port": "firefox/test_ext_script_filenames_tabs.py",
    "passed": true,
@@ -2060,40 +3371,49 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_scripting_contentScripts.html": {
    "port": "firefox/test_ext_scripting_contentScripts.py",
-   "passed": false,
-   "error": "FAIL: test_05_registerContentScripts_js (firefox.test_ext_scripting_contentScripts.ScriptingContentScriptsTest.test_05_registerContentScripts_js): AssertionError: browser.test: got expected scripts - Expected: [{\"id\":\"script-1\",\"allFrames\":false,\"matches\":[\"*://test1.example.com/*\"],\"matchOriginAsFa",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_validate_registerContentScripts_params",
     "test_02_registerContentScripts_with_already_registered_id",
     "test_03_validate_getRegisteredContentScripts_params",
     "test_04_getRegisteredContentScripts",
+    "test_05_registerContentScripts_js",
     "test_06_registerContentScripts_are_not_unregistered",
     "test_07_scripts_dont_run_after_shutdown",
     "test_08_registerContentScripts_with_wrong_matches",
     "test_09_registerContentScripts_on_about_blank_frames",
+    "test_10_registerContentScripts_on_top_level_about_blank",
     "test_11_registerContentScripts_twice_with_same_id",
+    "test_12_getRegisteredContentScripts_during_a_registration",
     "test_13_validate_unregisterContentScripts_params",
     "test_14_unregisterContentScripts_with_chrome_compatible_callback",
-    "test_15_unregisterContentScripts"
+    "test_15_unregisterContentScripts",
+    "test_16_unregisterContentScripts_twice_with_same_id",
+    "test_17_validate_updateContentScripts_params",
+    "test_18_updateContentScripts"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_scripting_documentId.html": {
    "port": "firefox/test_ext_scripting_documentId.py",
-   "passed": false,
-   "error": "FAIL: test_01_executeScript_documentId_top_and_iframe (firefox.test_ext_scripting_documentId.ScriptingDocumentIdTest.test_01_executeScript_documentId_top_and_iframe): AssertionError: browser.test: scripting.executeScript with documentId for both frames works - Expected: [{\"frameId\":8,\"documentId\":\"d",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_executeScript_documentId_top_and_iframe",
     "test_02_executeScript_documentId_validation",
     "test_03_insertCSS_removeCSS_documentId"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_scripting_executeScript.html": {
    "port": "firefox/test_ext_scripting_executeScript.py",
-   "passed": false,
-   "error": "FAIL: test_01_executeScript_params_validation (firefox.test_ext_scripting_executeScript.ScriptingExecuteScriptTest.test_01_executeScript_params_validation): AssertionError: browser.test: Promise resolved, expected rejection '/Unserializable arguments/': expected error when: unserializable argument",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_executeScript_params_validation",
     "test_02_executeScript_with_wrong_host_permissions",
     "test_03_executeScript_with_invalid_tabId",
     "test_04_executeScript_with_func",
+    "test_05_executeScript_with_func_and_args",
     "test_06_executeScript_returns_nothing",
     "test_07_executeScript_returns_null",
     "test_08_executeScript_with_error_in_func",
@@ -2108,14 +3428,18 @@
     "test_17_executeScript_with_multiple_files_and_an_error",
     "test_18_executeScript_with_file_not_in_extension",
     "test_19_executeScript_allFrames",
+    "test_20_executeScript_runtime_errors",
     "test_21_executeScript_with_allFrames_and_wrong_host_permissions"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_scripting_executeScript_activeTab.html": {
    "port": "firefox/test_ext_scripting_executeScript_activeTab.py",
-   "passed": false,
-   "error": "FAIL: test_01_executeScript_activeTab_permission (firefox.test_ext_scripting_executeScript_activeTab.ScriptingExecuteScriptActiveTabTest.test_01_executeScript_activeTab_permission): AssertionError: browser.test: Unexpected execution | Promise resolved, expected rejection '\"Missing host permission fo",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_executeScript_activeTab_permission",
+    "test_02_executeScript_activeTab_automatic_originControls"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_scripting_executeScript_injectImmediately.html": {
    "port": "firefox/test_ext_scripting_executeScript_injectImmediately.py",
@@ -2128,27 +3452,34 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_scripting_executeScript_null_principal.html": {
    "port": "firefox/test_ext_scripting_executeScript_null_principal.py",
-   "passed": false,
-   "error": "FAIL: test_02_activeTab_executeScript_sandboxed_frames_mv2 (firefox.test_ext_scripting_executeScript_null_principal.ScriptingExecuteScriptNullPrincipalTest.test_02_activeTab_executeScript_sandboxed_frames_mv2): AssertionError: browser.test: activeTab grants access to all sandboxed frames (MV2) - Exp",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_executeScript_with_sandboxed_iframes",
+    "test_02_activeTab_executeScript_sandboxed_frames_mv2",
     "test_03_activeTab_executeScript_sandboxed_frames_mv3"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_scripting_executeScript_slow_frame.html": {
    "port": "firefox/test_ext_scripting_executeScript_slow_frame.py",
-   "passed": false,
-   "error": "FAIL: test_02_executeScript_allFrames_injectImmediately_false (firefox.test_ext_scripting_executeScript_slow_frame.ScriptingExecuteScriptSlowFrameTest.test_02_executeScript_allFrames_injectImmediately_false): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logge",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_executeScript_allFrames_injectImmediately_true"
+    "test_01_executeScript_allFrames_injectImmediately_true",
+    "test_02_executeScript_allFrames_injectImmediately_false",
+    "test_03_executeScript_frameId_slow_frame"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_scripting_executeScript_world.html": {
    "port": "firefox/test_ext_scripting_executeScript_world.py",
-   "passed": false,
-   "error": "FAIL: test_01_executeScript_main_world_files (firefox.test_ext_scripting_executeScript_world.ScriptingExecuteScriptWorldTest.test_01_executeScript_main_world_files): AssertionError: browser.test: executeScript with world:MAIN should run in the page's context - Expected: {\"varInPageReadByExt\":\"varInP",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_executeScript_main_world_files",
+    "test_02_executeScript_main_world_func",
+    "test_03_executeScript_anonymous_filename",
     "test_04_executeScript_invalid_world",
+    "test_05_executeScript_isolated_world",
     "test_06_execution_world_constants"
    ]
   },
@@ -2182,6 +3513,76 @@
     "test_03_removeCSS_with_origin_mismatch"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_sendmessage_doublereply.html": {
+   "port": "firefox/test_ext_sendmessage_doublereply.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_contentscript"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_sendmessage_frameId.html": {
+   "port": "firefox/test_ext_sendmessage_frameId.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_sendMessage_frameId"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_sendmessage_no_receiver.html": {
+   "port": "firefox/test_ext_sendmessage_no_receiver.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_content_script_sendMessage_without_listener",
+    "test_02_content_script_chrome_sendMessage_without_listener",
+    "test_03_chrome_sendMessage_without_listener_v3"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_sendmessage_reply.html": {
+   "port": "firefox/test_ext_sendmessage_reply.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_contentscript"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_sendmessage_reply2.html": {
+   "port": "firefox/test_ext_sendmessage_reply2.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_contentscript"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_storage_cleanup.html": {
+   "port": "firefox/test_ext_storage_cleanup.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_uninstall_with_webapi_storages",
+    "test_02_uninstall_with_storage_local",
+    "test_03_uninstall_with_storage_sync"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_storage_manager_capabilities.html": {
+   "port": "firefox/test_ext_storage_manager_capabilities.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_background_script",
+    "test_02_content_script",
+    "test_03_content_script_secure"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_storage_smoke_test.html": {
+   "port": "firefox/test_ext_storage_smoke_test.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_storage_smoke_test"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_streamfilter_multiple.html": {
    "port": "firefox/test_ext_streamfilter_multiple.py",
    "passed": true,
@@ -2198,6 +3599,15 @@
     "test_01_process_switch"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_subframes_privileges.html": {
+   "port": "firefox/test_ext_subframes_privileges.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webext_tab_subframe_privileges",
+    "test_02_webext_background_subframe_privileges"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_tabs_captureTab.html": {
    "port": "firefox/test_ext_tabs_captureTab.py",
    "passed": false,
@@ -2211,31 +3621,193 @@
     "test_13_capture_tab_discarded_tab"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_tabs_connect.html": {
+   "port": "firefox/test_ext_tabs_connect.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tabs_connect_using_documentId"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_tabs_create_cookieStoreId.html": {
    "port": "firefox/test_ext_tabs_create_cookieStoreId.py",
-   "passed": false,
-   "error": "FAIL: test_03_perma_private_browsing_mode (firefox.test_ext_tabs_create_cookieStoreId.TabsCreateCookieStoreIdPermaPrivateTest.test_03_perma_private_browsing_mode): AssertionError: browser.test: Promise rejected, expecting rejection to match '/Contextual identities are unavailable in permanent privat",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_no_cookies_permission",
     "test_02_invalid_cookieStoreId",
+    "test_03_perma_private_browsing_mode",
     "test_04_valid_cookieStoreId"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_tabs_executeScript_good.html": {
+   "port": "firefox/test_ext_tabs_executeScript_good.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testGoodPermissions"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_tabs_groupId.html": {
+   "port": "firefox/test_ext_tabs_groupId.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_default_groupId_value"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_tabs_permissions.html": {
+   "port": "firefox/test_ext_tabs_permissions.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_query_with_host_permission_url1",
+    "test_02_query_with_host_permission_url2",
+    "test_03_query_with_host_permission_all_urls",
+    "test_04_query_with_tabs_permission",
+    "test_05_query_with_activeTab_permission",
+    "test_06_query_without_permission",
+    "test_07_has_restricted_properties_with_host_permission_url1",
+    "test_08_has_restricted_properties_with_host_permission_url2",
+    "test_09_has_restricted_properties_with_host_permission_all_urls",
+    "test_10_has_restricted_properties_with_tabs_permission",
+    "test_11_has_restricted_properties_without_permission",
+    "test_12_onUpdateFilter_with_host_permission_url3",
+    "test_13_onUpdateFilter_with_host_permission_url2",
+    "test_14_onUpdateFilter_with_host_permission_all_urls",
+    "test_15_onUpdateFilter_with_tabs_permission"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_tabs_query_popup.html": {
+   "port": "firefox/test_ext_tabs_query_popup.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_query_currentWindow_from_popup",
+    "test_02_query_lastActiveWindow_from_popup"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_tabs_sendMessage.html": {
+   "port": "firefox/test_ext_tabs_sendMessage.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_tabs_sendMessage_to_extension_page_frame",
+    "test_02_tabs_sendMessage_using_frameId",
+    "test_03_tabs_sendMessage_aboutBlank",
+    "test_04_tabs_sendMessage_opaqueOrigin",
+    "test_05_tabs_sendMessage_using_documentId",
+    "test_06_tabs_sendMessage_documentId_bfcache",
+    "test_07_tabs_sendMessage_blob"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_tabs_splitViewId.html": {
+   "port": "firefox/test_ext_tabs_splitViewId.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_default_splitViewId_value"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_unlimitedStorage.html": {
+   "port": "firefox/test_ext_unlimitedStorage.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_unlimited_storage_removed_on_update",
+    "test_02_background_storage_persist"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_userScripts_execute.html": {
+   "port": "firefox/test_ext_userScripts_execute.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_execute_params_validation",
+    "test_02_execute_order_of_execution",
+    "test_03_execute_runtime_errors",
+    "test_04_execute_with_wrong_host_permissions",
+    "test_05_execute_in_frames_with_host_permission",
+    "test_06_execute_in_frames_with_wrong_host_permission",
+    "test_07_execute_with_iframe_srcdoc_and_aboutblank"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_userScripts_execute_activeTab.html": {
+   "port": "firefox/test_ext_userScripts_execute_activeTab.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_execute_activeTab_permission",
+    "test_02_execute_activeTab_automatic_originControls"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_userScripts_execute_injectImmediately.html": {
+   "port": "firefox/test_ext_userScripts_execute_injectImmediately.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_execute_injectImmediately",
+    "test_02_execute_injectImmediately_after_document_idle"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_userScripts_execute_null_principal.html": {
+   "port": "firefox/test_ext_userScripts_execute_null_principal.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_execute_with_sandboxed_iframes",
+    "test_02_activeTab_execute_sandboxed_iframes"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_userScripts_execute_world.html": {
+   "port": "firefox/test_ext_userScripts_execute_world.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_execute_anonymous_filename_file",
+    "test_02_execute_anonymous_filename_code",
+    "test_03_execute_invalid_world",
+    "test_04_execute_user_script_world",
+    "test_05_execution_world_constants",
+    "test_06_execute_with_registered_script_world"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_web_accessible_incognito.html": {
+   "port": "firefox/test_ext_web_accessible_incognito.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_web_accessible_resources_incognito"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_web_accessible_resources.html": {
+   "port": "firefox/test_ext_web_accessible_resources_mochitest.py",
+   "passed": false,
+   "error": "FAIL: test_01_web_accessible_resources_v2 (firefox.test_ext_web_accessible_resources_mochitest.WebAccessibleResourcesFramesTest.test_01_web_accessible_resources_v2): AssertionError: browser.test: accessible.html with the sandbox 'allow-scripts' - Expected: {'url': 'chrome-extension://dbnoajbcglfbgjn",
+   "passing": [
+    "test_01_web_accessible_resources_extensions_MV2",
+    "test_03_web_accessible_resources_v3_by_id",
+    "test_04_web_accessible_resources_mixed_content"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_webnavigation.html": {
    "port": "firefox/test_ext_webnavigation.py",
-   "passed": false,
-   "error": "FAIL: test_01_webnav_transitions_props (firefox.test_ext_webnavigation.WebNavigationTest.test_01_webnav_transitions_props): AssertionError: browser.test: Got the expected 'reload' transitionType in the OnCommitted event - Expected: reload, Actual: link | Got the expected 'link' transitionType in the",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_02_webnav_ordering"
+    "test_01_webnav_transitions_props",
+    "test_02_webnav_ordering",
+    "test_03_webnav_error_event"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_webnavigation_documentId.html": {
    "port": "firefox/test_ext_webnavigation_documentId.py",
-   "passed": false,
-   "error": "FAIL: test_03_webNavigation_getFrame_by_documentId (firefox.test_ext_webnavigation_documentId.WebNavigationDocumentIdTest.test_03_webNavigation_getFrame_by_documentId): AssertionError: timed out after 30s waiting for the message 'done'; the add-ons logged: ['\"Uncaught (in promise) Error: Invalid doc",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_webNavigation_documentId",
-    "test_02_onCommitted_documentId_in_subframe"
+    "test_02_onCommitted_documentId_in_subframe",
+    "test_03_webNavigation_getFrame_by_documentId"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_webnavigation_documentId_incognito.html": {
@@ -2248,9 +3820,12 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_webnavigation_filters.html": {
    "port": "firefox/test_ext_webnavigation_filters.py",
-   "passed": false,
-   "error": "FAIL: test_01_webnav_unresolved_uri_on_expected_URI_scheme (firefox.test_ext_webnavigation_filters.WebNavigationFiltersTest.test_01_webnav_unresolved_uri_on_expected_URI_scheme): AssertionError: timed out after 30s waiting for the message 'test-filter-next'; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webnav_unresolved_uri_on_expected_URI_scheme",
+    "test_02_webnav_empty_filter_validation_error"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_webnavigation_incognito.html": {
    "port": "firefox/test_ext_webnavigation_incognito.py",
@@ -2277,6 +3852,67 @@
     "test_01_filter_tabId_and_windowId"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_webrequest_auth.html": {
+   "port": "firefox/test_ext_webrequest_auth.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_auth_nonblocking_forward"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_webrequest_background_events.html": {
+   "port": "firefox/test_ext_webrequest_background_events.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_serviceworker_events",
+    "test_02_webRequest_background_events"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_webrequest_basic.html": {
+   "port": "firefox/test_ext_webrequest_basic.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_links",
+    "test_02_webRequest_images",
+    "test_03_webRequest_scripts",
+    "test_04_webRequest_xhr_get",
+    "test_05_webRequest_nonexistent",
+    "test_06_webRequest_checkCached",
+    "test_07_webRequest_headers",
+    "test_08_webRequest_tabId",
+    "test_09_webRequest_tabId_browser",
+    "test_10_webRequest_frames",
+    "test_11_case_preserving"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_webrequest_errors.html": {
+   "port": "firefox/test_ext_webrequest_errors.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_bad_cert"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_webrequest_filter.html": {
+   "port": "firefox/test_ext_webrequest_filter.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_filter_window",
+    "test_02_webRequest_filter_tab",
+    "test_03_webRequest_filter_background"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_webrequest_frameId.html": {
+   "port": "firefox/test_ext_webrequest_frameId.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_main_frame"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_webrequest_getSecurityInfo.html": {
    "port": "firefox/test_ext_webrequest_getSecurityInfo.py",
    "passed": true,
@@ -2295,17 +3931,127 @@
     "test_03_nonBlocking_securityInfo"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_webrequest_redirect_bypass_cors.html": {
+   "port": "firefox/test_ext_webrequest_redirect_bypass_cors.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_redirect_cors_bypass"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_webrequest_redirect_data_uri.html": {
+   "port": "firefox/test_ext_webrequest_redirect_data_uri.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_redirect_data_uri"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_webrequest_upgrade.html": {
+   "port": "firefox/test_ext_webrequest_upgrade.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_upgrade",
+    "test_02_webRequest_redirect_wins",
+    "test_03_upgradeToSecure_for_https_is_noop"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_webrequest_upload.html": {
+   "port": "firefox/test_ext_webrequest_upload.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_xhr_forms"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_webrequest_worker.html": {
+   "port": "firefox/test_ext_webrequest_worker.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_worker"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_webrequest_worker_importscripts.html": {
+   "port": "firefox/test_ext_webrequest_worker_importscripts.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_worker_importscripts_frameId"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_window_postMessage.html": {
+   "port": "firefox/test_ext_window_postMessage.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_postMessage"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_alarms.js": {
+   "port": "firefox/test_ext_alarms.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_alarm_without_permissions",
+    "test_02_alarm_clear_non_matching_name",
+    "test_03_alarm_get_and_clear_single_argument",
+    "test_04_alarm_name_arg_null_or_undefined",
+    "test_05_get_get_all_clear_all_alarms",
+    "test_06_alarm_fires",
+    "test_07_alarm_persists",
+    "test_08_alarms_create_return"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_alarms_does_not_fire.js": {
+   "port": "firefox/test_ext_alarms_does_not_fire.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_cleared_alarm_does_not_fire"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_alarms_periodic.js": {
+   "port": "firefox/test_ext_alarms_periodic.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_periodic_alarm_fires"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_alarms_replaces.js": {
+   "port": "firefox/test_ext_alarms_replaces.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_duplicate_alarm_name_replaces_alarm"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_api_permissions.js": {
+   "port": "firefox/test_ext_api_permissions.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_storage_api_without_permissions",
+    "test_02_storage_api_with_permissions"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_api_injection.js": {
    "port": "firefox/test_ext_background_api_injection.py",
-   "passed": false,
-   "error": "FAIL: test_01_background_window (firefox.test_ext_background_api_injection.BackgroundApiInjectionTest.test_01_background_window): AssertionError: timed out after 15s waiting for the page's error",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_background_window"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_early_shutdown.js": {
    "port": "firefox/test_ext_background_early_shutdown.py",
-   "passed": false,
-   "error": "FAIL: test_01_crash_while_starting_event_page_without_context (firefox.test_ext_background_early_shutdown.BackgroundEarlyShutdownTest.test_01_crash_while_starting_event_page_without_context): AssertionError: browser.test: Background startup should have been interrupted | Expected exactly one request",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_crash_while_starting_event_page_without_context",
+    "test_02_crash_while_starting_event_page_with_context",
     "test_03_crash_after_event_page_startup",
     "test_04_crash_and_wakeup_via_persistent_listeners",
     "test_05_background_restarted_after_crash"
@@ -2322,9 +4068,11 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_file_invalid.js": {
    "port": "firefox/test_ext_background_file_invalid.py",
-   "passed": false,
-   "error": "FAIL: test_01_missing_background_file (firefox.test_ext_background_file_invalid.BackgroundFileInvalidTest.test_01_missing_background_file): AssertionError: browser.test: extension.getBackgroundPage() is null - Expected: undefined, Actual: null | runtime.getBackgroundPage() is null - Expected: undefi",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_missing_background_file"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_generated_load_events.js": {
    "port": "firefox/test_ext_background_generated_load_events.py",
@@ -2336,9 +4084,11 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_generated_reload.js": {
    "port": "firefox/test_ext_background_generated_reload.py",
-   "passed": false,
-   "error": "FAIL: test_01_reload_generated_background_page (firefox.test_ext_background_generated_reload.BackgroundGeneratedReloadTest.test_01_reload_generated_background_page): AssertionError: timed out after 30s waiting for the background to load; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_reload_generated_background_page"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_global_history.js": {
    "port": "firefox/test_ext_background_global_history.py",
@@ -2359,15 +4109,19 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_private_browsing.js": {
    "port": "firefox/test_ext_background_private_browsing.py",
-   "passed": false,
-   "error": "FAIL: test_01_background_incognito (firefox.test_ext_background_private_browsing.BackgroundPrivateBrowsingTest.test_01_background_incognito): AssertionError: browser.test: inIncognitoContext is true for permanent private browsing - Expected: false, Actual: true",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_background_incognito"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_runtime_connect_params.js": {
    "port": "firefox/test_ext_background_runtime_connect_params.py",
-   "passed": false,
-   "error": "FAIL: test_01_background_runtime_connect_params (firefox.test_ext_background_runtime_connect_params.BackgroundRuntimeConnectParamsTest.test_01_background_runtime_connect_params): AssertionError: browser.test: exception message is correct | exception message is correct | exception message is correct",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_background_runtime_connect_params"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_script_and_service_worker.js": {
    "port": "firefox/test_ext_background_script_and_service_worker.py",
@@ -2425,14 +4179,23 @@
     "test_01_background_window_properties"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_brokenlinks.js": {
+   "port": "firefox/test_ext_brokenlinks.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_XPIMissingPageScript"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_browserSettings.js": {
    "port": "firefox/test_ext_browserSettings.py",
-   "passed": false,
-   "error": "FAIL: test_04_delay_updates_settings_after_restart (firefox.test_ext_browserSettings.BrowserSettingsTest.test_04_delay_updates_settings_after_restart): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: []",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_browser_settings",
     "test_02_bad_value",
-    "test_03_bad_value_android"
+    "test_03_bad_value_android",
+    "test_04_delay_updates_settings_after_restart"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_browserSettings_homepage.js": {
@@ -2469,17 +4232,30 @@
     "test_01_cookies"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_cache_api.js": {
+   "port": "firefox/test_ext_cache_api.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_cache_api_http_resource_allowed",
+    "test_02_cache_api_from_ext_shared_worker"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_captivePortal.js": {
    "port": "firefox/test_ext_captivePortal.py",
-   "passed": false,
-   "error": "FAIL: test_01_captivePortal_basic (firefox.test_ext_captivePortal.CaptivePortalTest.test_01_captivePortal_basic): AssertionError: timed out after 30s waiting for the message 'state'; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_captivePortal_basic"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_captivePortal_url.js": {
    "port": "firefox/test_ext_captivePortal_url.py",
-   "passed": false,
-   "error": "FAIL: test_01_url_get_without_set (firefox.test_ext_captivePortal_url.CaptivePortalUrlTest.test_01_url_get_without_set): AssertionError: timed out after 30s waiting for the message 'url'; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_url_get_without_set"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentScripts_register.js": {
    "port": "firefox/test_ext_contentScripts_register.py",
@@ -2494,6 +4270,85 @@
     "test_06_contentscripts_register_cookieStoreId"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript.js": {
+   "port": "firefox/test_ext_contentscript.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_cached_contentscript_on_document_start",
+    "test_contentscript_run_at",
+    "test_contentscript_window_open"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_about_blank_start.js": {
+   "port": "firefox/test_ext_contentscript_about_blank_start.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_content_script_at_document_start",
+    "test_content_style_at_document_start"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_adoptedStyleSheets.js": {
+   "port": "firefox/test_ext_contentscript_adoptedStyleSheets.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_document_assign_array",
+    "test_document_assign_index",
+    "test_document_push_sheet",
+    "test_shadow_root"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_api_injection.js": {
+   "port": "firefox/test_ext_contentscript_api_injection.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_api_injection"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_async_loading.js": {
+   "port": "firefox/test_ext_contentscript_async_loading.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_async_loading"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_context.js": {
+   "port": "firefox/test_ext_contentscript_context.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_context",
+    "test_contentscript_context_incognito_not_allowed"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_create_iframe.js": {
+   "port": "firefox/test_ext_contentscript_create_iframe.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_create_iframe"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_csp.js": {
+   "port": "firefox/test_ext_contentscript_csp.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_eval_allowed_by_v2_csp",
+    "test_eval_disallowed_by_v3_csp",
+    "test_fetch_uses_extension_csp",
+    "test_function_uses_v3_csp",
+    "test_http_request_upgraded_in_v3",
+    "test_image_uses_extension_csp",
+    "test_remote_script_fails_in_v3",
+    "test_remote_script_passes_in_v2",
+    "test_web_socket_upgraded_in_v3"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_css.js": {
    "port": "firefox/test_ext_contentscript_css.py",
    "passed": true,
@@ -2502,13 +4357,144 @@
     "test_01_content_script_css"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_css_origin.js": {
+   "port": "firefox/test_ext_contentscript_css_origin.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_content_script_css_origin"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_dynamic_registration.js": {
    "port": "firefox/test_ext_contentscript_dynamic_registration.py",
-   "passed": false,
-   "error": "FAIL: test_03_userScripts_register (firefox.test_ext_contentscript_dynamic_registration.ContentScriptDynamicRegistrationTest.test_03_userScripts_register): AssertionError: timed out after 30s waiting for the message 'background-done'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Cannot re",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_scripting_registerContentScripts",
-    "test_02_contentScripts_register"
+    "test_02_contentScripts_register",
+    "test_03_userScripts_register"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_errors.js": {
+   "port": "firefox/test_ext_contentscript_errors.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_content_script_errors"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_importmap.js": {
+   "port": "firefox/test_ext_contentscript_importmap.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_import_maps_not_supported"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_in_background.js": {
+   "port": "firefox/test_ext_contentscript_in_background.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_content_script_in_background_frame"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_integritypolicy.js": {
+   "port": "firefox/test_ext_contentscript_integritypolicy.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_integrity_policy"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_json_api.js": {
+   "port": "firefox/test_ext_contentscript_json_api.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_mv2",
+    "test_mv3"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_module_import.js": {
+   "port": "firefox/test_ext_contentscript_module_import.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_import_in_sandboxed_document",
+    "test_import_non_web_accessible_mv3",
+    "test_import_non_web_accessible_strict",
+    "test_import_web_accessible",
+    "test_import_web_accessible_after_page"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_order.js": {
+   "port": "firefox/test_ext_contentscript_order.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_css_order",
+    "test_js_order"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_permissions_change.js": {
+   "port": "firefox/test_ext_contentscript_permissions_change.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_mv3_permissions"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_permissions_fetch.js": {
+   "port": "firefox/test_ext_contentscript_permissions_fetch.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_fetch_origin_permissions_change"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_scriptCreated.js": {
+   "port": "firefox/test_ext_contentscript_scriptCreated.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_script_created"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_slow_frame.js": {
+   "port": "firefox/test_ext_contentscript_slow_frame.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_slow_frame_in_html",
+    "test_slow_frame_inserted_via_javascript"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_world.js": {
+   "port": "firefox/test_ext_contentscript_world.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_anonymous_filename",
+    "test_invalid_world",
+    "test_world_main",
+    "test_world_main_run_at_order"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_xml_prettyprint.js": {
+   "port": "firefox/test_ext_contentscript_xml_prettyprint.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_content_script_on_xml_prettyprinted_document"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_xorigin_frame.js": {
+   "port": "firefox/test_ext_contentscript_xorigin_frame.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_process_switch_cross_origin_frame"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contextual_identities.js": {
@@ -2558,9 +4544,10 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_02_cookies_firstParty (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_02_cookies_firstParty): AssertionError: browser.test: cookies sent from chrome-extension://ckknoafinfpgajmheapegbhdnjjlgbif/page.html?nestedfetch - Expected: none=a, Actual: none=a; lax=b; strict=c",
+   "error": "FAIL: test_03_cookies_iframes (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_03_cookies_iframes): AssertionError: timed out after 30s waiting for the message 'extfetch:example.com'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Failed to fetch\", source: chrome-extension://",
    "passing": [
     "test_01_setup",
+    "test_02_cookies_firstParty",
     "test_04_cookies_background",
     "test_05_cookies_contentScript"
    ]
@@ -2575,14 +4562,20 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_partitionKey.js": {
    "port": "firefox/test_ext_cookies_partitionKey.py",
-   "passed": false,
-   "error": "FAIL: test_02_firstPartyIsolate (firefox.test_ext_cookies_partitionKey.CookiesPartitionKeyTest.test_02_firstPartyIsolate): AssertionError: browser.test: cookies.getAll returns consistent results - Expected: delete_me domain=first.example.com firstPartyDomain= partitionKey=null , edit_me domain=first",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_no_partitioning",
-    "test_09_dfpi_moz_extension",
-    "test_10_dfpi_about_scheme_as_partitionKey",
-    "test_11_url_is_same_site_as_partitionKey",
-    "test_13_getAll_partitionKey_hasCrossSiteAncestor"
+    "test_02_dfpi",
+    "test_03_dfpi_with_ip_and_port",
+    "test_04_dfpi_with_nested_subdomains",
+    "test_05_dfpi_invalid_partitionKey",
+    "test_06_dfpi_moz_extension",
+    "test_07_dfpi_about_scheme_as_partitionKey",
+    "test_08_url_is_same_site_as_partitionKey",
+    "test_09_getAll_partitionKey",
+    "test_10_getAll_partitionKey_hasCrossSiteAncestor",
+    "test_11_no_unexpected_cookies_at_end_of_test"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_samesite.js": {
@@ -2610,6 +4603,32 @@
     "test_03_nameless_cookie_with_valueless_pref_off"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_cors_mozextension.js": {
+   "port": "firefox/test_ext_cors_mozextension.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_load_moz_extension_with_and_without_cors"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_csp_frame_ancestors.js": {
+   "port": "firefox/test_ext_csp_frame_ancestors.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_frame_ancestors_missing_allows_self",
+    "test_02_frame_ancestors_self_allows_self",
+    "test_03_frame_ancestors_none_blocks_self",
+    "test_04_frame_ancestors_missing_allowed_in_web_page",
+    "test_05_frame_ancestors_self_blocked_in_web_page",
+    "test_06_frame_ancestors_scheme_allowed_in_web_page",
+    "test_07_frame_ancestors_origin_allowed_in_web_page",
+    "test_08_frame_ancestors_mismatch_blocked_in_web_page",
+    "test_09_frame_ancestors_top_mismatch_blocked",
+    "test_10_frame_ancestors_parent_mismatch_blocked",
+    "test_11_frame_ancestors_middle_rejected"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_across_redirects.js": {
    "port": "firefox/test_ext_dnr_across_redirects.py",
    "passed": true,
@@ -2620,13 +4639,16 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_allowAllRequests.js": {
    "port": "firefox/test_ext_dnr_allowAllRequests.py",
-   "passed": false,
-   "error": "FAIL: test_05_allowAllRequests_initiatorDomains (firefox.test_ext_dnr_allowAllRequests.DnrAllowAllRequestsTest.test_05_allowAllRequests_initiatorDomains): AssertionError: browser.test: about:srcdoc with matching initiator - Expected: {'error': 'TypeError: Failed to fetch'}, Actual: {'returnValue': '",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_allowAllRequests_allows_request",
     "test_02_allowAllRequests_in_sub_frame",
     "test_03_allowAllRequests_does_not_affect_other_extension",
     "test_04_allowAllRequests_multiple_frames_and_modifyHeaders",
+    "test_05_allowAllRequests_initiatorDomains",
+    "test_06_allowAllRequests_initiatorDomains_dnrWithHostAccess",
+    "test_07_allowAllRequests_initiator_is_parent",
     "test_08_allowAllRequests_during_and_after_navigation",
     "test_09_allowAllRequests_and_bfcache_navigation",
     "test_10_allowAllRequests_navigate_with_http_method_POST"
@@ -2634,19 +4656,30 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_api.js": {
    "port": "firefox/test_ext_dnr_api.py",
-   "passed": false,
-   "error": "FAIL: test_02_with_declarativeNetRequest_permission (firefox.test_ext_dnr_api.DnrApiTest.test_02_with_declarativeNetRequest_permission): AssertionError: browser.test: declarativeNetRequest.testMatchOutcome availability - Expected: undefined, Actual: function testMatchOutcome() { [native code] }",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_dnr_available_in_mv2",
+    "test_02_with_declarativeNetRequest_permission",
+    "test_03_with_declarativeNetRequestWithHostAccess_permission",
+    "test_04_with_all_declarativeNetRequest_permissions",
     "test_05_no_declarativeNetRequest_permission",
-    "test_06_with_declarativeNetRequestFeedback_permission"
+    "test_06_with_declarativeNetRequestFeedback_permission",
+    "test_07_declarativeNetRequestFeedback_is_optional",
+    "test_08_dnr_limits_namespace_properties"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_cache.js": {
    "port": "firefox/test_ext_dnr_cache.py",
-   "passed": false,
-   "error": "FAIL: test_01_testStaticRuleset (firefox.test_ext_dnr_cache.DnrCacheTest.test_01_testStaticRuleset): AssertionError: timed out after 30s waiting for the message 'test:wait-ready:done'; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testStaticRuleset",
+    "test_02_testStaticRule",
+    "test_03_testDynamicRule",
+    "test_04_testSessionRule",
+    "test_05_testNoRule"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_domainType.js": {
    "port": "firefox/test_ext_dnr_domainType.py",
@@ -2669,18 +4702,24 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_dynamic_rules.js": {
    "port": "firefox/test_ext_dnr_dynamic_rules.py",
-   "passed": false,
-   "error": "FAIL: test_02_dynamic_rules_count_limits (firefox.test_ext_dnr_dynamic_rules.DnrDynamicRulesTest.test_02_dynamic_rules_count_limits): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) Error: Unsupported obj type: [object Error]\", s",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_dynamic_rule_registration",
+    "test_02_dynamic_rules_count_limits",
+    "test_03_save_and_load_dynamic_rules",
+    "test_04_tabId_conditions_invalid_in_dynamic_rules",
     "test_05_register_dynamic_rules_after_restart"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_file_access.js": {
    "port": "firefox/test_ext_dnr_file_access.py",
-   "passed": false,
-   "error": "FAIL: test_01_dnr_without_file_permissions (firefox.test_ext_dnr_file_access.DnrFileAccessTest.test_01_dnr_without_file_permissions): AssertionError: browser.test: Can match requests from file:-initiator for main_frame requests - Expected: [1,2], Actual: [] | Cannot match file:-requests from file. -",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_dnr_without_file_permissions",
+    "test_02_dnr_with_file_permissions"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_loadingPrincipal.js": {
    "port": "firefox/test_ext_dnr_loadingPrincipal.py",
@@ -2693,21 +4732,26 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_modifyHeaders.js": {
    "port": "firefox/test_ext_dnr_modifyHeaders.py",
-   "passed": false,
-   "error": "FAIL: test_01_modifyHeaders_requestHeaders (firefox.test_ext_dnr_modifyHeaders.DnrModifyHeadersTest.test_01_modifyHeaders_requestHeaders): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Uncaught (in promise) Error: Rule with id 3 specifies an invalid",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_modifyHeaders_requestHeaders",
+    "test_02_requestHeaders_set_host_header",
+    "test_03_requestHeaders_set_host_header_multiple_extensions",
     "test_04_modifyHeaders_responseHeaders",
     "test_05_responseHeaders_set_content_security_policy_header",
-    "test_06_requestHeaders_and_responseHeaders_cookies"
+    "test_06_requestHeaders_and_responseHeaders_cookies",
+    "test_07_modifyHeaders_multiple_extensions"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_private_browsing.js": {
    "port": "firefox/test_ext_dnr_private_browsing.py",
-   "passed": false,
-   "error": "FAIL: test_03_testMatchOutcome_unaffected_by_privateBrowsing (firefox.test_ext_dnr_private_browsing.DnrPrivateBrowsingTest.test_03_testMatchOutcome_unaffected_by_privateBrowsing): AssertionError: timed out after 15s waiting for chrome-extension://kpdaopimmlkbdcjfjllnbfojdiagicap/page.html to load",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_private_browsing_not_allowed_by_default",
-    "test_02_private_browsing_allowed"
+    "test_02_private_browsing_allowed",
+    "test_03_testMatchOutcome_unaffected_by_privateBrowsing"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_redirect_main_frame.js": {
@@ -2720,91 +4764,140 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_redirect_transform.js": {
    "port": "firefox/test_ext_dnr_redirect_transform.py",
-   "passed": false,
-   "error": "FAIL: test_01_redirect_transform_scheme (firefox.test_ext_dnr_redirect_transform.DnrRedirectTransformTest.test_01_redirect_transform_scheme): AssertionError: browser.test: Promise rejected, expecting rejection to match '\"Failed to fetch\"', got 'TypeError: Cannot read properties of undefined (reading",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_redirect_transform_scheme",
     "test_02_redirect_transform_host",
     "test_03_redirect_transform_port",
     "test_04_redirect_transform_path",
+    "test_05_redirect_transform_query",
     "test_06_redirect_transform_fragment"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_regexFilter.js": {
    "port": "firefox/test_ext_dnr_regexFilter.py",
-   "passed": false,
-   "error": "FAIL: test_01_regexFilter_basic (firefox.test_ext_dnr_regexFilter.DnrRegexFilterTest.test_01_regexFilter_basic): AssertionError: browser.test: regexFilter http://example.com/ should match: http://from/http://example.com/ - Expected: http://dest/, Actual: http://from/http://dest/ | regexFilter http:/",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_regexFilter_basic",
+    "test_02_regexFilter_more_than_basic",
+    "test_03_regexFilter_invalid",
+    "test_04_regexFilter_isUrlFilterCaseSensitive",
+    "test_05_regexSubstitution_invalid",
+    "test_06_regexSubstitution_valid",
     "test_07_regexSubstitution_redirect_chain"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_regexFilter_limits.js": {
    "port": "firefox/test_ext_dnr_regexFilter_limits.py",
-   "passed": false,
-   "error": "FAIL: test_01_session_and_dynamic_regexFilter_limit (firefox.test_ext_dnr_regexFilter_limits.DnrRegexFilterLimitsTest.test_01_session_and_dynamic_regexFilter_limit): AssertionError: browser.test: Unexpected error for testPart1_session_and_dynamic_quota: Error: Session rule count for regex rules exce",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_session_and_dynamic_regexFilter_limit",
+    "test_02_static_regexFilter_limit"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_session_rules.js": {
    "port": "firefox/test_ext_dnr_session_rules.py",
-   "passed": false,
-   "error": "FAIL: test_01_register_and_retrieve_session_rules (firefox.test_ext_dnr_session_rules.DnrSessionRulesTest.test_01_register_and_retrieve_session_rules): AssertionError: browser.test: getSessionRules() returns all registered session rules - Expected: [{\"id\":4321,\"condition\":{\"urlFilter\":null,\"regexFil",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_register_and_retrieve_session_rules",
+    "test_02_validate_resourceTypes",
+    "test_03_validate_requestMethods",
+    "test_04_validate_tabIds",
+    "test_05_validate_domains",
+    "test_06_validate_urlFilter",
+    "test_07_validate_regexFilter",
+    "test_08_validate_actions",
+    "test_09_validate_action_redirect_transform",
+    "test_10_session_rules_total_rule_limit"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_static_rules.js": {
    "port": "firefox/test_ext_dnr_static_rules.py",
-   "passed": false,
-   "error": "ERROR: test_04_tabId_conditions_invalid_in_static_rules (firefox.test_ext_dnr_static_rules.DnrStaticRulesTest.test_04_tabId_conditions_invalid_in_static_rules): RuntimeError: Extensions.loadUnpacked: {'code': -32600, 'message': 'ruleset1.json: Rule with id 1 specifies a value for \"tabIds\" or \"exclud",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_load_static_rules",
     "test_02_enable_disabled_static_rules_after_restart",
+    "test_03_updateEnabledRuleset_id_validation",
+    "test_04_tabId_conditions_invalid_in_static_rules",
     "test_05_dnr_all_rules_disabled_allowed"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_testMatchOutcome.js": {
    "port": "firefox/test_ext_dnr_testMatchOutcome.py",
-   "passed": false,
-   "error": "FAIL: test_03_url_validation (firefox.test_ext_dnr_testMatchOutcome.DnrTestMatchOutcomeTest.test_03_url_validation): AssertionError: browser.test: Disallowed url: about:config - Expected: [], Actual: [1] | Disallowed url: about:mozilla - Expected: [], Actual: [1] | Disallowed url: chrome://extension",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_validate_required_params",
     "test_02_resource_type_validation",
+    "test_03_url_validation",
+    "test_04_rule_priority_and_action_type_precedence",
+    "test_05_declarativeNetRequest_and_host_permissions",
+    "test_06_declarativeNetRequest_permission_only",
     "test_07_declarativeNetRequestWithHostAccess_only",
+    "test_08_declarativeNetRequestWithHostAccess_and_host_perm",
+    "test_09_match_condition_types_and_methods",
+    "test_10_match_request_domains",
     "test_11_match_request_domains_punycode",
+    "test_12_match_initiator_domains",
     "test_13_match_initiator_moz_extension",
-    "test_14_match_domainType"
+    "test_14_match_domainType",
+    "test_15_match_urlFilter",
+    "test_16_match_regexFilter",
+    "test_17_match_tabIds",
+    "test_18_action_precedence_between_extensions"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_update_static_rules.js": {
    "port": "firefox/test_ext_dnr_update_static_rules.py",
-   "passed": false,
-   "error": "FAIL: test_01_update_individual_static_rules (firefox.test_ext_dnr_update_static_rules.DnrUpdateStaticRulesTest.test_01_update_individual_static_rules): AssertionError: browser.test: Got the expected enabled ruleset ids from dnr.getEnabledRulesets API method - Expected: ['ruleset2'], Actual: [] | Go",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_update_individual_static_rules",
+    "test_02_max_disabled_static_rules_limit"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_urlFilter.js": {
    "port": "firefox/test_ext_dnr_urlFilter.py",
-   "passed": false,
-   "error": "FAIL: test_01_ambiguous_urlFilter_patterns (firefox.test_ext_dnr_urlFilter.DnrUrlFilterTest.test_01_ambiguous_urlFilter_patterns): AssertionError: browser.test: url should be canonical - Expected: http://a./%7C%7C%7C, Actual: http://a./||| | urlFilter ^^^ should not match: file:hello/no/three/consec",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_ambiguous_urlFilter_patterns",
     "test_02_urlFilter_domain_anchor",
-    "test_04_isUrlFilterCaseSensitive"
+    "test_03_extreme_urlFilter_patterns",
+    "test_04_isUrlFilterCaseSensitive",
+    "test_05_chrome_parity"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_webrequest.js": {
    "port": "firefox/test_ext_dnr_webrequest.py",
-   "passed": false,
-   "error": "FAIL: test_02_upgradeScheme_and_redirect_request_with_dnr (firefox.test_ext_dnr_webrequest.DnrWebrequestTest.test_02_upgradeScheme_and_redirect_request_with_dnr): AssertionError: browser.test: Expected onBeforeRequest events - Expected: [\"http://example.com/never_reached\",\"https://example.com/never_",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_block_request_with_dnr"
+    "test_01_block_request_with_dnr",
+    "test_02_upgradeScheme_and_redirect_request_with_dnr",
+    "test_03_block_request_with_webRequest_after_allow_with_dnr",
+    "test_04_redirect_with_webRequest_after_failing_dnr_redirect"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_without_webrequest.js": {
    "port": "firefox/test_ext_dnr_without_webrequest.py",
-   "passed": false,
-   "error": "FAIL: test_03_block_in_sandboxed_extension_page (firefox.test_ext_dnr_without_webrequest.DnrWithoutWebrequestTest.test_03_block_in_sandboxed_extension_page): AssertionError: browser.test: DNR can block request from sandboxed page in other extension - Expected: FETCH_BLOCKED, Actual: FETCH_ALLOWED",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_block_request_with_dnr",
     "test_02_block_with_declarativeNetRequestWithHostAccess",
+    "test_03_block_in_sandboxed_extension_page",
     "test_04_upgradeScheme_declarativeNetRequestWithHostAccess",
     "test_05_redirect_request_with_dnr",
-    "test_07_redirect_request_with_dnr_multiple_hops"
+    "test_06_redirect_request_with_dnr_cors_preflight",
+    "test_07_redirect_request_with_dnr_multiple_hops",
+    "test_08_redirect_request_with_dnr_with_redirect_loop",
+    "test_09_redirect_request_with_dnr_to_extensionPath"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dns.js": {
@@ -2819,28 +4912,69 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_dns_doh_settings.js": {
    "port": "firefox/test_ext_dns_doh_settings.py",
    "passed": false,
-   "error": "FAIL: test_02_get_defaults (firefox.test_ext_dns_doh_settings.DnsDohSettingsTest.test_02_get_defaults): AssertionError: timed out after 15s waiting for Local State",
+   "error": "FAIL: test_06_locked_prefs (firefox.test_ext_dns_doh_settings.DnsDohSettingsTest.test_06_locked_prefs): AssertionError: the DnsOverHttpsMode policy, which locks the setting here, can't be set by the harness yet (see the module's docstring)",
    "passing": [
     "test_01_android",
-    "test_07_requires_proxy"
+    "test_02_get_defaults",
+    "test_03_set",
+    "test_04_invalid_values",
+    "test_05_requires_private_browsing",
+    "test_07_requires_proxy",
+    "test_08_optional_proxy_permission",
+    "test_09_restore_prefs",
+    "test_10_user_change_is_preserved",
+    "test_11_precedence",
+    "test_12_restart",
+    "test_13_doh_lookup"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_downloads.js": {
+   "port": "firefox/test_ext_downloads.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_downloads_api_namespace_and_permissions"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_downloads_blob_url.js": {
+   "port": "firefox/test_ext_downloads_blob_url.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_download_blob_with_slow_file_picker"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_downloads_cookieStoreId.js": {
    "port": "firefox/test_ext_downloads_cookieStoreId.py",
-   "passed": false,
-   "error": "FAIL: test_02_download_cookieStoreId (firefox.test_ext_downloads_cookieStoreId.DownloadsCookieStoreIdTest.test_02_download_cookieStoreId): AssertionError: timed out after 30s waiting for the message 'getDownload'; the add-ons logged: []",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_setup"
+    "test_01_setup",
+    "test_02_download_cookieStoreId"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_downloads_cookies.js": {
    "port": "firefox/test_ext_downloads_cookies.py",
-   "passed": false,
-   "error": "FAIL: test_05_download_cookies_in_perma_private_browsing (firefox.test_ext_downloads_cookies.DownloadsCookiesPermaPrivateTest.test_05_download_cookies_in_perma_private_browsing): AssertionError: browser.test: Cookies for downloads.download in perma-private-browsing mode - Expected: c_none=1; c_lax=1",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_setup",
     "test_02_download_cookies_basic",
-    "test_03_download_cookies_from_tracker_url"
+    "test_03_download_cookies_from_tracker_url",
+    "test_04_download_cookies_without_host_permissions",
+    "test_05_download_cookies_in_perma_private_browsing"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_downloads_download.js": {
+   "port": "firefox/test_ext_downloads_download.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_downloads",
+    "test_02_download_disallowed_http_errors",
+    "test_03_download_allowed_http_errors",
+    "test_04_download_http_details",
+    "test_05_invalid_download_parameters"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_downloads_eventpage.js": {
@@ -2874,11 +5008,13 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_downloads_private.js": {
    "port": "firefox/test_ext_downloads_private.py",
-   "passed": false,
-   "error": "FAIL: test_02_private_download (firefox.test_ext_downloads_private.DownloadsPrivateTest.test_02_private_download): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: ['\"Unchecked runtime.lastError: Invalid download id 1\", source: chrome-extension://kkpeahoe",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_setup",
-    "test_03_download_blob_in_perma_private_browsing"
+    "test_02_private_download",
+    "test_03_download_blob_in_perma_private_browsing",
+    "test_04_download_blob_in_container"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_downloads_resume.js": {
@@ -2899,10 +5035,18 @@
     "test_02_inprogress"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_downloads_urlencoded.js": {
+   "port": "firefox/test_ext_downloads_urlencoded.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_decoded_filename_download"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_eventpage_idle.js": {
    "port": "firefox/test_ext_eventpage_idle.py",
-   "passed": false,
-   "error": "FAIL: test_12_eventpage_idle_reset_on_async_listener_unresolved (firefox.test_ext_eventpage_idle.EventPageIdleTest.test_12_eventpage_idle_reset_on_async_listener_unresolved): AssertionError: timed out after 30s waiting for the message 'allowPopupsForUserEvents:awaiting'; the add-ons logged: []",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_eventpage_idle",
     "test_02_eventpage_runtime_parentApiCall_resets_timeout",
@@ -2915,6 +5059,7 @@
     "test_09_wakeupBackground_after_extension_hasShutdown",
     "test_10_mv2_suspend_shutdown_race",
     "test_11_mv3_suspend_shutdown_race",
+    "test_12_eventpage_idle_reset_on_async_listener_unresolved",
     "test_13_pending_async_listeners_promises_rejected_on_shutdown",
     "test_14_eventpage_idle_reset_once_on_pending_async_listeners",
     "test_15_reset_idle_while_stopped_is_ignored"
@@ -2966,16 +5111,47 @@
     "test_01_eventpages"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_extension.js": {
+   "port": "firefox/test_ext_extension.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_is_allowed_incognito_access",
+    "test_02_is_denied_incognito_access",
+    "test_03_in_incognito_context_false",
+    "test_04_is_allowed_file_scheme_access_change_optin"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_extension_page_navigated.js": {
+   "port": "firefox/test_ext_extension_page_navigated.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_extension_page_sameprocess_navigation",
+    "test_02_extension_page_context_navigated_to_web_page"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_geturl.js": {
+   "port": "firefox/test_ext_geturl.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_runtime_getURL",
+    "test_02_contentscript"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_i18n.js": {
    "port": "firefox/test_ext_i18n.py",
-   "passed": false,
-   "error": "FAIL: test_05_get_accept_languages (firefox.test_ext_i18n.I18nTest.test_05_get_accept_languages): AssertionError: browser.test: got expected number of languages in contentScript - Expected: 4, Actual: 2 | got expected number of languages in background - Expected: 4, Actual: 2",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_i18n",
     "test_02_extension_id_without_default_locale",
     "test_03_i18n_negotiation",
     "test_04_i18n_language_fallbacks",
-    "test_06_get_ui_language"
+    "test_05_get_accept_languages",
+    "test_06_get_ui_language",
+    "test_07_detect_language"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_i18n_css.js": {
@@ -2995,11 +5171,48 @@
     "test_01_get_preferred_system_languages"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_idle.js": {
+   "port": "firefox/test_ext_idle.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_with_real_idle_service",
+    "test_02_query_state_active",
+    "test_03_query_state_idle"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_incognito.js": {
+   "port": "firefox/test_ext_incognito.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_extension_incognito_spanning",
+    "test_02_extension_incognito_override_spanning",
+    "test_05_extension_upgrade_not_allowed"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_ipcBlob.js": {
+   "port": "firefox/test_ext_ipcBlob.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_parent_to_child"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_localStorage.js": {
+   "port": "firefox/test_ext_localStorage.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_localStorage"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_management.js": {
    "port": "firefox/test_ext_management.py",
-   "passed": false,
-   "error": "FAIL: test_01_management_permission (firefox.test_ext_management.ManagementTest.test_01_management_permission): AssertionError: browser.test: management.install does not exist - Expected: true, Actual: false",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_management_permission",
     "test_02_management_getAll",
     "test_03_management_event_page"
    ]
@@ -3041,10 +5254,63 @@
     "test_12_load_mv3_theme"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_manifest_content_security_policy.js": {
+   "port": "firefox/test_ext_manifest_content_security_policy.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_manifest_csp",
+    "test_02_manifest_csp_v3",
+    "test_03_valid_sandbox_csp",
+    "test_04_invalid_sandbox_csp"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_manifest_incognito.js": {
+   "port": "firefox/test_ext_manifest_incognito.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_manifest_incognito"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_manifest_minimum_chrome_version.js": {
+   "port": "firefox/test_ext_manifest_minimum_chrome_version.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_manifest_minimum_chrome_version"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_manifest_minimum_opera_version.js": {
+   "port": "firefox/test_ext_manifest_minimum_opera_version.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_manifest_minimum_opera_version"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_manifest_themes.js": {
+   "port": "firefox/test_ext_manifest_themes.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_manifest_themes"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_messaging_startup.js": {
+   "port": "firefox/test_ext_messaging_startup.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_onMessage",
+    "test_02_onConnect",
+    "test_03_other_startup"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_native_messaging.js": {
    "port": "firefox/test_ext_native_messaging.py",
-   "passed": false,
-   "error": "FAIL: test_15_child_process (firefox.test_ext_native_messaging.NativeMessagingTest.test_15_child_process): AssertionError: browser.test: Received two command line arguments - Expected: 3, Actual: 2 | Command line argument is the path to the native host manifest - Expected: ['/home/zakius/dev/superhe",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_happy_path",
     "test_02_relative_path_unsupported",
@@ -3060,6 +5326,7 @@
     "test_12_read_limit",
     "test_13_ext_permission",
     "test_14_app_permission",
+    "test_15_child_process",
     "test_16_stderr",
     "test_17_multiple_connects",
     "test_18_connect_native_from_content_script",
@@ -3067,19 +5334,53 @@
     "test_20_open_connectNativePort_resets_bgscript_idle_timeout"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_native_messaging_concurrent.js": {
+   "port": "firefox/test_ext_native_messaging_concurrent.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_many_connectNative_calls"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_native_messaging_perf.js": {
+   "port": "firefox/test_ext_native_messaging_perf.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_round_trip_perf"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_native_messaging_unresponsive.js": {
+   "port": "firefox/test_ext_native_messaging_unresponsive.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_unresponsive_native_app"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_notifications_incognito.js": {
+   "port": "firefox/test_ext_notifications_incognito.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_notification_private_browsing_flag"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_optional_host_permissions.js": {
    "port": "firefox/test_ext_optional_host_permissions.py",
-   "passed": false,
-   "error": "FAIL: test_01_api_permission_ignored (firefox.test_ext_optional_host_permissions.OptionalHostPermissionsTest.test_01_api_permission_ignored): AssertionError: browser.test: Expected warning. - Actual: [\"URL pattern 'tabs' is malformed.\"]",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_api_permission_ignored",
     "test_02_api_permission_all_urls",
-    "test_03_api_permission_about_urls"
+    "test_03_api_permission_about_urls",
+    "test_04_api_permission_mv2"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_permissions.js": {
    "port": "firefox/test_ext_permissions.py",
-   "passed": false,
-   "error": "ERROR: test_09_content_script_is_optional_mv2 (firefox.test_ext_permissions.PermissionsTest.test_09_content_script_is_optional_mv2): RuntimeError: Extensions.loadUnpacked: {'code': -32600, 'message': \"At least one js or css file is required for 'content_scripts[0]'.\"}",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_permissions_on_startup",
     "test_02_normal_mv2",
@@ -3089,35 +5390,44 @@
     "test_06_alreadyGranted_mv2",
     "test_07_alreadyGranted_mv3",
     "test_08_optional_all_urls",
+    "test_09_content_script_is_optional_mv2",
+    "test_10_content_script_is_optional_mv3",
+    "test_11_permissions_prompt_mv2",
+    "test_12_permissions_prompt_mv3",
     "test_13_internal_permissions",
     "test_14_onAdded_all_urls"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_permissions_api.js": {
    "port": "firefox/test_ext_permissions_api.py",
-   "passed": false,
-   "error": "ERROR: test_03_browserSetting_permissions (firefox.test_ext_permissions_api.PermissionsApiTest.test_03_browserSetting_permissions): KeyError: 'browser.cache.disk.enable'",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_04_permissions_event_page",
-    "test_05_permissions_request_idle_suspend",
-    "test_06_request_with_data_collection"
+    "test_01_api_on_permissions_changed",
+    "test_02_browserSetting_permissions",
+    "test_03_permissions_event_page",
+    "test_04_permissions_request_idle_suspend",
+    "test_05_request_with_data_collection"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_permissions_migrate.js": {
    "port": "firefox/test_ext_permissions_migrate.py",
-   "passed": false,
-   "error": "ERROR: test_03_required_permissions_removed (firefox.test_ext_permissions_migrate.PermissionsMigrateTest.test_03_required_permissions_removed): KeyError: 'browser.cache.disk.enable'",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_migrated_permission_to_optional_mv2",
-    "test_02_migrated_permission_to_optional_mv3"
+    "test_02_migrated_permission_to_optional_mv3",
+    "test_03_required_permissions_removed",
+    "test_04_granted_permissions_removed"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_permissions_optional_only.js": {
    "port": "firefox/test_ext_permissions_optional_only.py",
-   "passed": false,
-   "error": "FAIL: test_02_optional_only_permission_in_permissions_mv3 (firefox.test_ext_permissions_optional_only.PermissionsOptionalOnlyTest.test_02_optional_only_permission_in_permissions_mv3): AssertionError: browser.test: Optional-only permission not granted when in permissions[]. - Expected: true, Actual: ",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_optional_only_permission_in_permissions_mv2",
+    "test_02_optional_only_permission_in_permissions_mv3",
     "test_03_optional_only_in_optional_permissions_mv3",
     "test_04_at_most_one_optional_only_permission_in_request",
     "test_05_at_most_one_optional_only_permission_in_request_with_data_collection"
@@ -3125,10 +5435,11 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_privacy.js": {
    "port": "firefox/test_ext_privacy.py",
-   "passed": false,
-   "error": "FAIL: test_02_privacy_other_prefs (firefox.test_ext_privacy.PrivacyTest.test_02_privacy_other_prefs): AssertionError: timed out after 30s waiting for the message 'settingData'; the add-ons logged: []",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_privacy",
+    "test_02_privacy_other_prefs",
     "test_03_exceptions"
    ]
   },
@@ -3151,7 +5462,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_privacy_update.js": {
    "port": "firefox/test_ext_privacy_update.py",
    "passed": false,
-   "error": "FAIL: test_01_privacy_update (firefox.test_ext_privacy_update.PrivacyUpdateTest.test_01_privacy_update): AssertionError: timed out after 15s waiting for the update to start",
+   "error": "ERROR: test_01_privacy_update (firefox.test_ext_privacy_update.PrivacyUpdateTest.test_01_privacy_update): TypeError: UpdateTest.check_for_updates() missing 1 required positional argument: 'extension'",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_proxy_authorization_via_proxyinfo.js": {
@@ -3173,38 +5484,46 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_proxy_config.js": {
    "port": "firefox/test_ext_proxy_config.py",
-   "passed": false,
-   "error": "ERROR: test_03_proxy_settings_permissions (firefox.test_ext_proxy_config.ProxyConfigTest.test_03_proxy_settings_permissions): KeyError: 'firefox'",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_browser_settings",
-    "test_02_bad_value_proxy_config"
+    "test_02_bad_value_proxy_config",
+    "test_03_proxy_settings_permissions"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_proxy_documentId.js": {
    "port": "firefox/test_ext_proxy_documentId.py",
-   "passed": false,
-   "error": "FAIL: test_01_proxy_documentId (firefox.test_ext_proxy_documentId.ProxyDocumentIdTest.test_01_proxy_documentId): AssertionError: '[\"done\"]' != '[]'",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_proxy_documentId"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_proxy_onauthrequired.js": {
    "port": "firefox/test_ext_proxy_onauthrequired.py",
-   "passed": false,
-   "error": "FAIL: test_01_webRequest_auth_proxy (firefox.test_ext_proxy_onauthrequired.ProxyOnAuthRequiredTest.test_01_webRequest_auth_proxy): AssertionError: browser.test: got expected event - Expected: onAuthRequired, Actual: onBeforeSendHeaders | got expected event - Expected: onAuthRequired, Actual: onSendH",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_webRequest_auth_proxy",
     "test_02_webRequest_auth_proxy_https"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_proxy_settings.js": {
    "port": "firefox/test_ext_proxy_settings.py",
-   "passed": false,
-   "error": "FAIL: test_01_proxy_settings (firefox.test_ext_proxy_settings.ProxySettingsTest.test_01_proxy_settings): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_proxy_settings"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_proxy_socks.js": {
    "port": "firefox/test_ext_proxy_socks.py",
-   "passed": false,
-   "error": "FAIL: test_01_webRequest_socks_proxy (firefox.test_ext_proxy_socks.ProxySocksTest.test_01_webRequest_socks_proxy): AssertionError: timed out after 30s waiting for the message 'done'; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_socks_proxy"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_proxy_speculative.js": {
    "port": "firefox/test_ext_proxy_speculative.py",
@@ -3223,6 +5542,23 @@
     "test_02_webRequest_before_proxy"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_redirects.js": {
+   "port": "firefox/test_ext_redirects.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_redirect_to_non_accessible_resource",
+    "test_02_302_redirect_to_extension",
+    "test_03_content_redirect_to_non_accessible_resource",
+    "test_04_content_302_redirect_to_extension",
+    "test_05_extension_302_redirect_web",
+    "test_06_extension_302_redirect_opening",
+    "test_07_extension_302_redirect_modify",
+    "test_08_extension_302_redirect_tracing",
+    "test_09_redirect_with_onHeadersReceived",
+    "test_10_no_redirect_with_location_in_onHeadersReceived"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_runtime_connect_no_receiver.js": {
    "port": "firefox/test_ext_runtime_connect_no_receiver.py",
    "passed": true,
@@ -3231,12 +5567,29 @@
     "test_01_connect_without_listener"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_getBackgroundPage.js": {
+   "port": "firefox/test_ext_runtime_getBackgroundPage.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_getBackgroundPage_noBackground",
+    "test_02_getBackgroundPage_eventpage"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_runtime_getBrowserInfo.js": {
    "port": "firefox/test_ext_runtime_getBrowserInfo.py",
    "passed": true,
    "error": null,
    "passing": [
     "test_01_getBrowserInfo"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_getContexts.js": {
+   "port": "firefox/test_ext_runtime_getContexts.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_runtime_getContexts"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_runtime_getDocumentId.js": {
@@ -3249,12 +5602,156 @@
     "test_03_getDocumentId_cross_origin_frames"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_getPlatformInfo.js": {
+   "port": "firefox/test_ext_runtime_getPlatformInfo.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_getPlatformInfo"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_getVersion.js": {
+   "port": "firefox/test_ext_runtime_getVersion.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_runtime_getVersion"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_id.js": {
+   "port": "firefox/test_ext_runtime_id.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_runtime_id"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_messaging_self.js": {
+   "port": "firefox/test_ext_runtime_messaging_self.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_messaging_to_self_should_not_trigger_onMessage_onConnect"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_onInstalled_and_onStartup.js": {
+   "port": "firefox/test_ext_runtime_onInstalled_and_onStartup.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_should_fire_on_addon_update",
+    "test_01_temporary_installation",
+    "test_02_should_fire_on_browser_start",
+    "test_03_should_not_fire_on_reload",
+    "test_04_should_not_fire_on_restart",
+    "test_05_runtime_eventpage",
+    "test_06_runtime_onStartup_eventpage"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_ports.js": {
+   "port": "firefox/test_ext_runtime_ports.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_port_disconnected_from_wrong_window"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_sendMessage.js": {
+   "port": "firefox/test_ext_runtime_sendMessage.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_runtimeSendMessageReply",
+    "test_02_runtimeSendMessageBlob",
+    "test_03_sendMessageResponseGC",
+    "test_04_sendMessage_async_response_multiple_contexts"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_sendMessage_args.js": {
+   "port": "firefox/test_ext_runtime_sendMessage_args.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_args",
+    "test_02_sendMessage_to_badid"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_sendMessage_errors.js": {
+   "port": "firefox/test_ext_runtime_sendMessage_errors.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_sendMessage_error"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_sendMessage_multiple.js": {
+   "port": "firefox/test_ext_runtime_sendMessage_multiple.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_onMessage_ignores_destroyed_contexts"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_sendMessage_no_receiver.js": {
+   "port": "firefox/test_ext_runtime_sendMessage_no_receiver.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_sendMessage_without_listener",
+    "test_02_chrome_sendMessage_without_listener"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_runtime_sendMessage_response_warning.js": {
+   "port": "firefox/test_ext_runtime_sendMessage_response_warning.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_emit_warning_before_promise_returns",
+    "test_02_emit_warning_after_promise_returns",
+    "test_03_send_response_not_ignored_and_no_warning_logged",
+    "test_04_content_script_sendResponse_warning"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_same_site_cookies.js": {
+   "port": "firefox/test_ext_same_site_cookies.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_same_site_cookie_access"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_sandbox_csp.js": {
+   "port": "firefox/test_ext_sandbox_csp.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_02_sandbox_null_origin",
+    "test_03_sandbox_csp",
+    "test_08_sandbox_pages"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_sandbox_var.js": {
    "port": "firefox/test_ext_sandbox_var.py",
    "passed": true,
    "error": null,
    "passing": [
     "test_01_contentscript"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_sandboxed_resource.js": {
+   "port": "firefox/test_ext_sandboxed_resource.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_02_webext_background_sandbox_iframe_import"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_schema.js": {
+   "port": "firefox/test_ext_schema.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_empty_schema"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_script_filenames.js": {
@@ -3274,20 +5771,23 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_scripting_contentScripts.js": {
    "port": "firefox/test_ext_scripting_contentScripts_xpcshell.py",
-   "passed": false,
-   "error": "FAIL: test_01_registerContentScripts_runAt (firefox.test_ext_scripting_contentScripts_xpcshell.ScriptingContentScriptsTest.test_01_registerContentScripts_runAt): AssertionError: browser.test: got expected scripts - Expected: [{\"id\":\"script-idle\",\"allFrames\":false,\"matches\":[\"http://*/*/file_sample.h",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_registerContentScripts_runAt",
     "test_02_registerContentScripts_world_MAIN",
     "test_03_register_and_unregister",
     "test_04_register_and_unregister_multiple_times",
+    "test_05_register_update_and_unregister",
     "test_06_contentScriptsAPI_vs_scriptingGetRegistered"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_scripting_contentScripts_css.js": {
    "port": "firefox/test_ext_scripting_contentScripts_css.py",
-   "passed": false,
-   "error": "FAIL: test_01_registerContentScripts_css (firefox.test_ext_scripting_contentScripts_css.ScriptingContentScriptsCssTest.test_01_registerContentScripts_css): AssertionError: browser.test: a css file - got expected registered scripts - Expected: [{\"id\":\"check-applied-styles\",\"allFrames\":true,\"matches\":",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_registerContentScripts_css",
     "test_02_css_origin"
    ]
   },
@@ -3309,8 +5809,8 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_scripting_persistAcrossSessions.js": {
    "port": "firefox/test_ext_scripting_persistAcrossSessions.py",
-   "passed": false,
-   "error": "FAIL: test_08_updateContentScripts_persistAcrossSessions_true (firefox.test_ext_scripting_persistAcrossSessions.ScriptingPersistAcrossSessionsTest.test_08_updateContentScripts_persistAcrossSessions_true): AssertionError: browser.test: expected scripts - Expected: [{\"id\":\"script\",\"allFrames\":false,\"m",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_registerContentScripts_mv2",
     "test_02_registerContentScripts_mv3",
@@ -3318,15 +5818,53 @@
     "test_04_updateContentScripts_mv3",
     "test_05_unregisterContentScripts",
     "test_06_unregisterContentScripts_mv3",
-    "test_07_disable_and_reenable_extension"
+    "test_07_disable_and_reenable_extension",
+    "test_08_updateContentScripts_persistAcrossSessions_true",
+    "test_09_multiple_extensions_and_scripts"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_scripting_updateContentScripts.js": {
    "port": "firefox/test_ext_scripting_updateContentScripts.py",
-   "passed": false,
-   "error": "FAIL: test_02_scripting_updateContentScripts_non_default_values (firefox.test_ext_scripting_updateContentScripts.ScriptingUpdateContentScriptsTest.test_02_scripting_updateContentScripts_non_default_values): AssertionError: timed out after 30s waiting for the message 'background-done'; the add-ons lo",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_01_scripting_updateContentScripts"
+    "test_01_scripting_updateContentScripts",
+    "test_02_scripting_updateContentScripts_non_default_values"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_shadowdom.js": {
+   "port": "firefox/test_ext_shadowdom.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_contentscript_shadowDOM"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_shared_array_buffer.js": {
+   "port": "firefox/test_ext_shared_array_buffer.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_shared_array_buffer_content_script"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_shared_workers.js": {
+   "port": "firefox/test_ext_shared_workers.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_spawn_shared_worker"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_simple.js": {
+   "port": "firefox/test_ext_simple.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_simple",
+    "test_02_manifest_unsupported_version",
+    "test_03_manifest_V3_enabled",
+    "test_04_background"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_storage_content_local.js": {
@@ -3338,6 +5876,15 @@
     "test_02_contentscript_storage_local_idb_backend",
     "test_03_contentscript_storage_local_file_getBytesInUse",
     "test_04_contentscript_storage_local_idb_getBytesInUse"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_storage_content_sync.js": {
+   "port": "firefox/test_ext_storage_content_sync.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_contentscript_storage_sync",
+    "test_02_contentscript_bytes_in_use_sync"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_storage_local.js": {
@@ -3359,6 +5906,14 @@
    "error": null,
    "passing": [
     "test_01_storage_local_set_quota_exceeded_error"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_storage_sanitizer.js": {
+   "port": "firefox/test_ext_storage_sanitizer.py",
+   "passed": false,
+   "error": "FAIL: test_02_sanitize_extension_local_storage (firefox.test_ext_storage_sanitizer.StorageSanitizerTest.test_02_sanitize_extension_local_storage): AssertionError: timed out after 15s waiting for the site data to be cleared",
+   "passing": [
+    "test_01_sanitize_extension_indexed_db"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_storage_session.js": {
@@ -3385,12 +5940,199 @@
     "test_02_storage_session_after_crash_event_page"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_storage_sync.js": {
+   "port": "firefox/test_ext_storage_sync.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_sync_reloading_extensions_works",
+    "test_02_storage_sync",
+    "test_03_bytes_in_use",
+    "test_04_storage_onChanged_event_page",
+    "test_05_storage_sync_getBytesInUse"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_storage_tab.js": {
+   "port": "firefox/test_ext_storage_tab.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_storage_local_from_tab",
+    "test_02_storage_local_destroyed_context_promise"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_unknown_permissions.js": {
+   "port": "firefox/test_ext_unknown_permissions.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_unknown_permissions"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_unlimitedStorage.js": {
+   "port": "firefox/test_ext_unlimitedStorage.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_unlimited_storage_removed_on_update",
+    "test_02_background_storage_persist"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_unload_frame.js": {
+   "port": "firefox/test_ext_unload_frame.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_testSendMessage_and_remove_frame",
+    "test_02_testConnect_and_remove_frame",
+    "test_03_testConnect_and_remove_window"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_userScripts.js": {
+   "port": "firefox/test_ext_userScripts.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_userScripts_manifest_property_required",
+    "test_02_userScripts_matches_denied",
+    "test_03_userScripts_no_webext_apis",
+    "test_04_cached_userScript_on_document_start",
+    "test_05_user_script_api_script_required",
+    "test_06_scriptMetaData",
+    "test_07_userScriptOptions_js_property_required",
+    "test_08_userScripts_are_unregistered_on_unload"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_userScripts_exports.js": {
+   "port": "firefox/test_ext_userScripts_exports.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_apiScript_exports_simple_sync_method",
+    "test_02_apiScript_async_method",
+    "test_03_apiScript_method_with_webpage_objects_params",
+    "test_04_apiScript_method_throws_errors",
+    "test_05_apiScript_method_return_proxy_object",
+    "test_06_apiScript_returns_functions",
+    "test_07_apiScript_method_clone_non_subsumed_returned_values",
+    "test_08_apiScript_method_export_primitive_types",
+    "test_09_apiScript_method_avoid_unnecessary_params_cloning",
+    "test_10_apiScript_method_export_sparse_arrays"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_userScripts_mv3_availability.js": {
+   "port": "firefox/test_ext_userScripts_mv3_availability.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_legacy_userScripts_unavailable_in_mv3",
+    "test_02_legacy_userScripts_unavailable_in_mv3_content_script",
+    "test_03_legacy_userScripts_plus_userScripts_permission_mv2",
+    "test_04_legacy_userScripts_plus_userScripts_permission_mv3",
+    "test_05_enable_userScripts_via_permissions_request"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_userScripts_mv3_csp.js": {
+   "port": "firefox/test_ext_userScripts_mv3_csp.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_clear_csp_in_default_USER_SCRIPT_world",
+    "test_02_world_specific_csp_override",
+    "test_03_configuration_persists_across_restarts"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_userScripts_mv3_injection.js": {
+   "port": "firefox/test_ext_userScripts_mv3_injection.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_userScript_runs_in_MAIN_world",
+    "test_02_userScript_require_host_permissions",
+    "test_03_userScript_runs_in_USER_SCRIPT_world"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_userScripts_mv3_messaging.js": {
+   "port": "firefox/test_ext_userScripts_mv3_messaging.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_runtime_messaging_errors",
+    "test_02_onUserScriptMessage",
+    "test_03_configureWorld_messaging_existing_world",
+    "test_04_onUserScriptConnect",
+    "test_05_onUserScriptConnect_port_disconnect_on_navigate"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_userScripts_mv3_persistence.js": {
+   "port": "firefox/test_ext_userScripts_mv3_persistence.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_register_and_restart",
+    "test_02_register_and_update_all_values",
+    "test_03_no_partial_registrations_on_error"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_userScripts_mv3_worlds.js": {
+   "port": "firefox/test_ext_userScripts_mv3_worlds.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_default_USER_SCRIPT_world_behavior",
+    "test_02_multiple_scripts_share_same_default_world",
+    "test_03_worldId_validation",
+    "test_04_default_and_many_non_default_worldIds"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_userScripts_register.js": {
+   "port": "firefox/test_ext_userScripts_register.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_userscripts_register_cookieStoreId"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_StreamFilter_disconnect_transitions.js": {
    "port": "firefox/test_ext_webRequest_StreamFilter_disconnect_transitions.py",
    "passed": true,
    "error": null,
    "passing": [
     "test_01_disconnect_keeps_body_intact"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_auth.js": {
+   "port": "firefox/test_ext_webRequest_auth.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_auth_with_webRequestBlocking",
+    "test_02_webRequest_auth_with_webRequestAuthProvider",
+    "test_03_webRequest_auth_with_asyncBlocking",
+    "test_04_mutually_exclusive_asyncBlocking_and_blocking",
+    "test_05_webRequest_auth_cancelled",
+    "test_06_webRequest_auth_nonblocking",
+    "test_07_webRequest_auth_blocking_noreturn",
+    "test_08_webRequest_duelingAuth",
+    "test_09_asyncBlocking_onAuthRequired_startup"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_cached.js": {
+   "port": "firefox/test_ext_webRequest_cached.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_replaceResponseHeaders",
+    "test_02_addContentTypeHeaders"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_documentId.js": {
+   "port": "firefox/test_ext_webRequest_documentId.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_documentId",
+    "test_02_webRequest_navigation_trigger_parentDocumentId"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_download.js": {
@@ -3401,19 +6143,106 @@
     "test_01_testDownload"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_error_after_redirect.js": {
+   "port": "firefox/test_ext_webRequest_error_after_redirect.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_error_occurred_after_redirect"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_error_no_response.js": {
+   "port": "firefox/test_ext_webRequest_error_no_response.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_error_occurred_no_response"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_filterResponseData.js": {
    "port": "firefox/test_ext_webRequest_filterResponseData.py",
-   "passed": false,
-   "error": "FAIL: test_06_filter_302_cross_origin_and_full_permissions (firefox.test_ext_webRequest_filterResponseData.WebRequestFilterResponseDataTest.test_06_filter_302_cross_origin_and_full_permissions): AssertionError: browser.test: The page got the filter's script - Expected: True, Actual: False",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_stream_encoding_data",
     "test_02_xml_document_loadgroup_blocking",
     "test_03_filter_content_fetch",
     "test_04_filter_301",
     "test_05_filter_302",
+    "test_06_filter_302_cross_origin_and_full_permissions",
     "test_07_filter_302_cross_origin_and_missing_permissions",
     "test_08_alternate_cached_data",
     "test_09_webRequestFilterResponse_permission"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_filterTypes.js": {
+   "port": "firefox/test_ext_webRequest_filterTypes.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_all_webRequest_ResourceTypes"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_filter_urls.js": {
+   "port": "firefox/test_ext_webRequest_filter_urls.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_invalid_urls_in_webRequest_filter"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_from_extension_page.js": {
+   "port": "firefox/test_ext_webRequest_from_extension_page.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_request_from_extension_page"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_handlerBehaviorChanged.js": {
+   "port": "firefox/test_ext_webRequest_handlerBehaviorChanged.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_handlerBehaviorChanged_onBeforeRequest",
+    "test_02_handlerBehaviorChanged_callback",
+    "test_03_handlerBehaviorChanged_promise",
+    "test_04_handlerBehaviorChanged_limit"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_host.js": {
+   "port": "firefox/test_ext_webRequest_host.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_host_header_accepted",
+    "test_02_host_header_denied"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_incognito.js": {
+   "port": "firefox/test_ext_webRequest_incognito.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_incognito_webrequest_access"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_mergecsp.js": {
+   "port": "firefox/test_ext_webRequest_mergecsp.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_mergecsp",
+    "test_02_remove_and_replace_csp_mv2"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_permission.js": {
+   "port": "firefox/test_ext_webRequest_permission.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_permissions",
+    "test_02_missing_required_perm_for_blocking_error"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_redirect_StreamFilter.js": {
@@ -3425,6 +6254,20 @@
     "test_02_redirect_document_cross_origin"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_redirect_mozextension.js": {
+   "port": "firefox/test_ext_webRequest_redirect_mozextension.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_mozextension_page_loaded_in_extension_process"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_redirect_resource_timing.js": {
+   "port": "firefox/test_ext_webRequest_redirect_resource_timing.py",
+   "passed": false,
+   "error": "FAIL: test_01_resource_timing_for_extension_redirect (firefox.test_ext_webRequest_redirect_resource_timing.WebRequestRedirectResourceTimingTest.test_01_resource_timing_for_extension_redirect): AssertionError: browser.test: one resource timing entry, under the original URL, with the initiator type of",
+   "passing": []
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_requestBody_no_content_type.js": {
    "port": "firefox/test_ext_webRequest_requestBody_no_content_type.py",
    "passed": true,
@@ -3433,22 +6276,51 @@
     "test_01_request_body_without_content_type"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_requestSize.js": {
+   "port": "firefox/test_ext_webRequest_requestSize.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_request_response_size"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_responseBody.js": {
    "port": "firefox/test_ext_webRequest_responseBody.py",
-   "passed": false,
-   "error": "FAIL: test_02_cachedResponse (firefox.test_ext_webRequest_responseBody.WebRequestResponseBodyTest.test_02_cachedResponse): AssertionError: timed out after 30s waiting for the message 'from-cache'; the add-ons logged: []",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_tasks",
+    "test_02_cachedResponse",
     "test_03_late_close",
     "test_04_permissions",
     "test_05_invalidId"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_set_cookie.js": {
+   "port": "firefox/test_ext_webRequest_set_cookie.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_modifying_cookies_from_onHeadersReceived"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_startup.js": {
+   "port": "firefox/test_ext_webRequest_startup.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_nonblocking",
+    "test_02_eventpage_nonblocking",
+    "test_03_persistent_blocking"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_startup_StreamFilter.js": {
    "port": "firefox/test_ext_webRequest_startup_StreamFilter.py",
-   "passed": false,
-   "error": "FAIL: test_01_StreamFilter_at_restart (firefox.test_ext_webRequest_startup_StreamFilter.StartupStreamFilterTest.test_01_StreamFilter_at_restart): AssertionError: browser.test: Stream filter was properly installed for a load during startup - Expected: <!DOCTYPE html>",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_StreamFilter_at_restart"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_streaming_upload.js": {
    "port": "firefox/test_ext_webRequest_streaming_upload.py",
@@ -3474,6 +6346,40 @@
     "test_04_logged_error_on_promise_result"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_type_json.js": {
+   "port": "firefox/test_ext_webRequest_type_json.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_static_import",
+    "test_02_dynamic_import"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_type_text.js": {
+   "port": "firefox/test_ext_webRequest_type_text.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_static_import",
+    "test_02_dynamic_import"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_userContextId.js": {
+   "port": "firefox/test_ext_webRequest_userContextId.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_userContextId_webrequest"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_viewsource.js": {
+   "port": "firefox/test_ext_webRequest_viewsource.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webRequest_viewsource"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_viewsource_StreamFilter.js": {
    "port": "firefox/test_ext_webRequest_viewsource_StreamFilter.py",
    "passed": true,
@@ -3484,13 +6390,66 @@
     "test_03_StreamFilter_viewsource_cancel"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_webSocket.js": {
+   "port": "firefox/test_ext_webRequest_webSocket.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webSocket"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_web_accessible_resources.js": {
+   "port": "firefox/test_ext_web_accessible_resources.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_web_accessible_resources_csp"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_web_accessible_resources_matches.js": {
+   "port": "firefox/test_ext_web_accessible_resources_matches.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_web_accessible_resources_matching",
+    "test_02_web_accessible_resources",
+    "test_03_web_accessible_resources_extensions",
+    "test_04_web_accessible_resources_inaccessible",
+    "test_05_web_accessible_resources_empty_extension_ids",
+    "test_06_web_accessible_resources_empty",
+    "test_07_web_accessible_resources_empty_matches",
+    "test_08_web_accessible_resources_from_null_principal",
+    "test_09_web_accessible_resources_from_file_principal",
+    "test_10_web_accessible_resources_unknown_property"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_web_accessible_workers.js": {
+   "port": "firefox/test_ext_web_accessible_workers.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_webaccessible_url_as_webpage_worker",
+    "test_02_worker_redirected_to_ext_webaccessible",
+    "test_03_create_extension_worker_from_contentscript",
+    "test_04_webcontent_sw_register_webaccessible_url"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_xhr_capabilities.js": {
+   "port": "firefox/test_ext_xhr_capabilities.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_xhr_capabilities"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_proxy_failover.js": {
    "port": "firefox/test_proxy_failover.py",
-   "passed": false,
-   "error": "FAIL: test_03_failover_pac (firefox.test_proxy_failover.ProxyFailoverTest.test_03_failover_pac): AssertionError: browser.test: autoconfig type set - Expected: pac_script, Actual: None | autoconfig url set",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_failover_content_direct",
-    "test_02_failover_content"
+    "test_02_failover_content",
+    "test_03_failover_pac"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_proxy_incognito.js": {
@@ -3503,15 +6462,18 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_proxy_info_results.js": {
    "port": "firefox/test_proxy_info_results.py",
-   "passed": false,
-   "error": "FAIL: test_01_proxyInfo_results (firefox.test_proxy_info_results.ProxyInfoResultsTest.test_01_proxyInfo_results): AssertionError: '[\"proxy-error-received\", \"proxy-error-received\", \"proxy-error-received\"]' != '[]'",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_proxyInfo_results"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_proxy_listener.js": {
    "port": "firefox/test_proxy_listener.py",
-   "passed": false,
-   "error": "FAIL: test_01_proxy_listener (firefox.test_proxy_listener.ProxyListenerTest.test_01_proxy_listener): AssertionError: browser.test: Expected proxy username to be johnsmith - Expected: johnsmith, Actual:  | Expected proxy password to be pass123 - Expected: pass123, Actual:  | Expected failoverTimeout ",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_proxy_listener",
     "test_02_passthrough",
     "test_03_ftp_disabled",
     "test_04_ws"
@@ -3523,6 +6485,33 @@
    "error": null,
    "passing": [
     "test_01_userContextId_proxy_onRequest"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_webRequest_ancestors.js": {
+   "port": "firefox/test_webRequest_ancestors.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_ancestors_exist"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_webRequest_cookies.js": {
+   "port": "firefox/test_webRequest_cookies.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_cookies"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_webRequest_filtering.js": {
+   "port": "firefox/test_webRequest_filtering.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_filter_urls",
+    "test_02_filter_types",
+    "test_03_filter_windowId",
+    "test_04_filter_tabId"
    ]
   }
  }
