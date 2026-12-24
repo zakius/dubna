@@ -36,9 +36,9 @@ bool MayScriptFirefoxTopLevelAboutBlank(
 
 // The same for `script`, a content script that the manifest or an API
 // registered. As in Firefox, it runs there when its `matches` match every http
-// and https URL, whatever it excludes. Unlike Firefox, the add-on also needs
-// host permissions for all of them, as Chromium wants for a script that an API
-// registered.
+// and https URL and it has no include_globs, whatever it excludes. Unlike
+// Firefox, the add-on also needs host permissions for all of them, as Chromium
+// wants for a script that an API registered.
 bool MayRunFirefoxContentScriptInTopLevelAboutBlank(
     const UserScript& script,
     blink::WebLocalFrame* frame);

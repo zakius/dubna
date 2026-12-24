@@ -69,8 +69,10 @@ bool MayRunFirefoxContentScriptInTopLevelAboutBlank(
   }
   const Extension* extension =
       RendererExtensionRegistry::Get()->GetByID(script.extension_id());
+  // As in Firefox, a script with include_globs isn't for every page, whatever
+  // its patterns are.
   if (!extension || !IsFirefoxAddOn(*extension) ||
-      !MatchesAllWebUrls(script.url_patterns())) {
+      !MatchesAllWebUrls(script.url_patterns()) || !script.globs().empty()) {
     return false;
   }
   const PermissionSet& permissions =
