@@ -2387,7 +2387,15 @@
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/api/tabs/tabs_util.h"
  #include "chrome/browser/extensions/browser_extension_window_controller.h"
-@@ -67,6 +72,7 @@
+@@ -57,6 +62,7 @@
+ #include "components/translate/core/browser/language_state.h"
+ #include "components/translate/core/common/language_detection_details.h"
+ #include "components/zoom/zoom_controller.h"
++#include "content/public/browser/firefox_tab_zoom.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/navigation_handle.h"
+@@ -67,6 +73,7 @@
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
@@ -2395,7 +2403,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/incognito_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -497,6 +503,11 @@ ExtensionFunction::ResponseAction TabsGetCurrentFunction::Run() {
+@@ -497,6 +504,11 @@ ExtensionFunction::ResponseAction TabsGetCurrentFunction::Run() {
    // a tab, return nothing (making the returned value undefined to the
    // extension), rather than an error.
    content::WebContents* caller_contents = GetSenderWebContents();
@@ -2407,7 +2415,7 @@
    if (caller_contents && ExtensionTabUtil::GetTabId(caller_contents) >= 0) {
      return RespondNow(ArgumentList(tabs::Get::Results::Create(
          CreateTabObjectHelper(caller_contents, extension(),
-@@ -791,6 +802,14 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -791,6 +803,14 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
      return false;
    }
  
@@ -2422,7 +2430,7 @@
  #if BUILDFLAG(ENABLE_EXTENSIONS)
    auto* tab_lifecycle_unit_external =
        resource_coordinator::TabLifecycleUnitExternal::FromWebContents(
-@@ -804,7 +823,8 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -804,7 +824,8 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
      return false;
    }
  
@@ -2432,7 +2440,7 @@
                     tab_lifecycle_unit_external->GetTabState() ==
                         ::mojom::LifecycleUnitState::DISCARDED)) {
      return false;
-@@ -820,6 +840,18 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -820,6 +841,18 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
      return false;
    }
  
@@ -2451,7 +2459,7 @@
    // "title" and "url" properties are considered privileged data and can
    // only be checked if the extension has access to the tab's data.
    // Otherwise, this tab is considered not matched.
-@@ -911,6 +943,19 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+@@ -911,6 +944,19 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
    }
  #endif
  
@@ -2471,7 +2479,7 @@
    opener_tab_id_ = create_properties.opener_tab_id;
  
    // TODO(jstritar): Add a constant, chrome.tabs.TAB_ID_ACTIVE, that
-@@ -1148,8 +1193,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+@@ -1148,8 +1194,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
                                            content::WebContents* opener_tab) {
    OpenTabHelper::Params options;
  
@@ -2496,7 +2504,7 @@
    options.index = index_;
    options.split_with_tab_id = split_with_tab_id_;
  
-@@ -1526,6 +1587,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1526,6 +1588,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
      }
    }
  
@@ -2513,7 +2521,7 @@
    // TODO(rafaelw): handle setting remaining tab properties:
    // -title
    // -favIconUrl
-@@ -1544,6 +1615,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1544,6 +1616,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
                                    ? contents->GetVisibleURL().spec()
                                    : std::string();
  
@@ -2522,7 +2530,7 @@
      if (!UpdateURL(original_contents, updated_url, tab_id, &error)) {
        return RespondNow(Error(std::move(error)));
      }
-@@ -1756,6 +1829,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
+@@ -1756,6 +1830,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
    // will stay in the omnibox - see https://crbug.com/40693812.
    load_params.transition_type = ui::PAGE_TRANSITION_FROM_API;
  
@@ -2532,7 +2540,7 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1828,7 +1904,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
+@@ -1828,7 +1905,8 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
    if (num_tabs == 0) {
      return RespondNow(Error("No tabs given."));
    }
@@ -2542,7 +2550,7 @@
      CHECK_EQ(1u, tab_values.size());
      return RespondNow(WithArguments(std::move(tab_values[0])));
    }
-@@ -2676,6 +2753,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
+@@ -2676,6 +2754,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
    }
    content::WebContents* contents = tab->GetContents();
  
@@ -2558,7 +2566,7 @@
    if (!extension()->permissions_data()->CanCaptureVisiblePage(
            contents->GetLastCommittedURL(),
            sessions::SessionTabHelper::IdForTab(contents).id(), error,
-@@ -2717,6 +2803,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
+@@ -2717,6 +2804,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
        /*new_url=*/std::string(), js_callstack());
  #endif
  
@@ -2582,7 +2590,7 @@
    // NOTE: CaptureAsync() may invoke its callback from a background thread,
    // hence the BindPostTask().
    const CaptureResult capture_result = CaptureAsync(
-@@ -2743,7 +2846,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
+@@ -2743,7 +2847,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
  }
  
  bool TabsCaptureVisibleTabFunction::ShouldSkipQuotaLimiting() const {
@@ -2593,7 +2601,22 @@
  }
  
  void TabsCaptureVisibleTabFunction::OnCaptureSuccess(const SkBitmap& bitmap) {
-@@ -3120,13 +3225,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3001,6 +3107,14 @@ ExtensionFunction::ResponseAction TabsSetZoomFunction::Run() {
+     return RespondNow(Error(tabs_constants::kCannotZoomDisabledTabError));
+   }
+ 
++  // Firefox add-ons (dubna): once the page has the zoom.
++  if (IsFirefoxAddOn(*extension())) {
++    content::RunWhenFirefoxZoomArrived(
++        *web_contents,
++        base::BindOnce(&TabsSetZoomFunction::Respond, this, NoArguments()));
++    return did_respond() ? AlreadyResponded() : RespondLater();
++  }
++
+   return RespondNow(NoArguments());
+ }
+ 
+@@ -3120,13 +3234,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
    std::optional<tabs::Discard::Params> params =
        tabs::Discard::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
@@ -2627,7 +2650,7 @@
      std::string error;
  
      int tab_index = -1;
-@@ -3177,7 +3301,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3177,7 +3310,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
      return RespondNow(Error(params->tab_id
                                  ? ErrorUtils::FormatErrorMessage(
                                        tabs_constants::kCannotDiscardTab,
@@ -2637,7 +2660,7 @@
                                  : kCannotFindTabToDiscard));
    }
  
-@@ -3186,6 +3311,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3186,6 +3320,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
            contents, extension(), source_context_type(), nullptr, -1))));
  }
  
@@ -9652,13 +9675,15 @@
        </div>
 --- a/content/browser/BUILD.gn
 +++ b/content/browser/BUILD.gn
-@@ -994,6 +994,9 @@ source_set("browser") {
+@@ -994,6 +994,11 @@ source_set("browser") {
      "download/save_package_serialization_handler.h",
      "download/save_types.cc",
      "download/save_types.h",
 +
 +    # Firefox add-ons (dubna): downloads that answer at once.
 +    "download/firefox_add_on_downloads.cc",
++    # tabs.setZoom() waits for the page.
++    "renderer_host/firefox_tab_zoom.cc",
      "embedder_isolation_info.cc",
      "embedder_isolation_info.h",
      "eye_dropper_chooser_impl.cc",
@@ -9761,6 +9786,18 @@
      // The main frame RenderWidgetHost sets is_discarding of RenderWidgetHost to
      // true at DiscardFrame(). However, the is_discarding state is not reset if
      // the renderer process terminates before sending a response to
+--- a/content/browser/renderer_host/render_widget_host_impl.h
++++ b/content/browser/renderer_host/render_widget_host_impl.h
+@@ -828,6 +828,9 @@ class CONTENT_EXPORT RenderWidgetHostImpl
+   // latest visual properties are sent to the renderer before another IPC.
+   bool SynchronizeVisualPropertiesIgnoringPendingAck();
+ 
++  // Firefox add-ons (dubna): content/public/browser/firefox_tab_zoom.h.
++  void RunWhenFirefoxZoomArrived(base::OnceClosure callback);
++
+   // Called when we receive a notification indicating that the renderer process
+   // is gone. This will reset our state so that our state will be consistent if
+   // a new renderer is created.
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
 @@ -2849,9 +2849,8 @@ const std::string& WebContentsImpl::GetEncoding() {
