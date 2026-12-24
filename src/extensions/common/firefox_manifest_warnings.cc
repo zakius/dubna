@@ -65,6 +65,22 @@ constexpr std::string_view kPageAction[] = {
     "show_matches",  "hide_matches", "pinned",
 };
 
+// manifest.json: ContentScript.
+constexpr std::string_view kContentScript[] = {
+    "matches",
+    "exclude_matches",
+    "include_globs",
+    "exclude_globs",
+    "css",
+    "css_origin",
+    "js",
+    "all_frames",
+    "match_about_blank",
+    "match_origin_as_fallback",
+    "run_at",
+    "world",
+};
+
 // The manifest's keys that Firefox's schemas give only to Manifest V2
 // ("max_manifest_version": 2) and only to Manifest V3 and later
 // ("min_manifest_version": 3).
@@ -186,6 +202,16 @@ void AddFirefoxManifestWarnings(const Manifest& manifest,
   }
 
   WarnUnexpectedAt(value, "page_action", kPageAction, warnings);
+
+  const base::ListValue* scripts = value.FindList("content_scripts");
+  for (size_t i = 0; scripts && i < scripts->size(); ++i) {
+    if ((*scripts)[i].is_dict()) {
+      WarnUnexpected(
+          (*scripts)[i].GetDict(),
+          base::StrCat({"content_scripts.", base::NumberToString(i)}),
+          kContentScript, warnings);
+    }
+  }
 
   const base::DictValue* overrides =
       value.FindDict("chrome_settings_overrides");
