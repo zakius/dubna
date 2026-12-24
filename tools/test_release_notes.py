@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 """release_notes.py on a throwaway repo: the first release lists the latest
 changes, a later one the changes since its tag, docs-only commits are left
-out, a release without changes says it's a rebuild, and notes that touch
+out, a merged pull request shows as its commits, a release without changes
+says it's a rebuild, and notes that touch
 WebExtensions end with the Firefox test score."""
 import json
 import subprocess
@@ -63,6 +64,27 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertIn('Feature B', text)
         for left_out in ('Feature A', 'README', 'CI'):
             self.assertNotIn(left_out, text)
+
+    def test_pull_request(self):
+        """The commits of a merged pull request, without the merge itself."""
+        self.commit('src/a.cc', 'Feature A')
+        self.git('tag', 'v1')
+        self.git('checkout', '-q', '-b', 'feature')
+        self.commit('src/b.cc', 'Feature B')
+        self.git('checkout', '-q', '-')
+        self.git('merge', '-q', '--no-ff', '-m', 'Merge pull request #1', 'feature')
+        text = notes(self.repo, SKIP, limit=20)
+        self.assertIn('Feature B', text)
+        self.assertNotIn('Merge pull request', text)
+
+    def test_skip_pattern(self):
+        self.commit('src/a.cc', 'Feature A')
+        self.git('tag', 'v1')
+        self.commit('tools/a_test.py', 'Test A')
+        self.commit('tools/names.py', 'The name')
+        text = notes(self.repo, ['tools/*_test.py'], limit=20)
+        self.assertIn('The name', text)
+        self.assertNotIn('Test A', text)
 
     def test_rebuild(self):
         self.commit('src/a.cc', 'Feature A')
