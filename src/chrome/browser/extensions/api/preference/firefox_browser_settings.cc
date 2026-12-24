@@ -25,6 +25,8 @@
 #include "components/content_settings/core/browser/website_settings_info.h"
 #include "components/content_settings/core/browser/website_settings_registry.h"
 #include "components/prefs/pref_service.h"
+#include "extensions/browser/extension_pref_value_map.h"
+#include "extensions/browser/extension_pref_value_map_factory.h"
 #include "extensions/browser/extension_prefs_helper.h"
 #include "extensions/common/api/types.h"
 #include "url/gurl.h"
@@ -241,6 +243,23 @@ std::optional<base::Value> CurrentValue(Profile& profile,
   return std::nullopt;
 }
 
+// The add-on whose home page or new tab page the read-only setting `name`
+// gives; empty for the browser's own or the user's, and for any other setting.
+ExtensionId PageOwner(Profile& profile, std::string_view name) {
+  if (name == "homepageOverride" && profile.GetPrefs()
+                                        ->FindPreference(prefs::kHomePage)
+                                        ->IsExtensionControlled()) {
+    return ExtensionPrefValueMapFactory::GetForBrowserContext(&profile)
+        ->GetExtensionControllingPref(prefs::kHomePage);
+  }
+  if (name == "newTabPageOverride") {
+    const Extension* add_on = ExtensionUrlOverrides::GetExtensionControllingURL(
+        GURL(chrome::kChromeUINewTabURL), &profile);
+    return add_on ? add_on->id() : ExtensionId();
+  }
+  return ExtensionId();
+}
+
 // What the setting's prefs (FirefoxBrowserSettingPrefs(), in its order) are for
 // `value`; empty for a value that Firefox refuses.
 std::vector<base::Value> PrefValues(const PrefService& prefs,
@@ -406,6 +425,10 @@ base::expected<base::DictValue, std::string> GetFirefoxBrowserSetting(
   if (!prefs.empty()) {
     level = preference_helpers::GetLevelOfControl(
         &profile, extension_id, prefs.front(), /*incognito=*/false);
+  } else if (const ExtensionId owner = PageOwner(profile, name);
+             !owner.empty()) {
+    level = owner == extension_id ? "controlled_by_this_extension"
+                                  : "controlled_by_other_extensions";
   }
   if (key == kFirefoxDohSettingsKey) {
     level = FirefoxDohLevelOfControl(profile, std::move(level));

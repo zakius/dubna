@@ -230,10 +230,7 @@ void AddFirefoxManifestWarnings(const Manifest& manifest,
     }
   }
 
-  const base::DictValue* overrides =
-      value.FindDict("chrome_settings_overrides");
-  if (overrides && overrides->Find("search_provider") &&
-      !overrides->Find("homepage")) {
+  if (value.FindDict("chrome_settings_overrides")) {
     std::erase_if(*warnings, [](const InstallWarning& warning) {
       return warning.key == "chrome_settings_overrides";
     });

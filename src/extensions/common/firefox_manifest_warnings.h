@@ -31,8 +31,8 @@ struct InstallWarning;
 //   ignores: Firefox's warning replaces Chromium's.
 //
 // Takes away Chromium's warning on Linux that chrome_settings_overrides isn't
-// for this platform, when the add-on only brings a search engine with it, which
-// works (firefox_search_engines.h).
+// for this platform: its search engine (firefox_search_engines.h) and home page
+// (firefox_settings_overrides.h) work.
 //
 // Other extensions keep Chromium's warnings.
 void AddFirefoxManifestWarnings(const Manifest& manifest,
