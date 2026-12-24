@@ -15342,48 +15342,10 @@
    // TODO(clamy): See if it would be possible to have just one source for the
    // FrameData that works both for navigations and subresources loads.
 +  // Firefox add-ons (dubna): firefox_request_details.h.
-+  firefox_origin_url_ = FirefoxOriginUrl(*navigation_handle);
++  KeepFirefoxOriginUrl(*navigation_handle);
  }
  
  ExtensionNavigationUIData::ExtensionNavigationUIData(
-@@ -145,6 +148,7 @@ std::unique_ptr<ExtensionNavigationUIData> ExtensionNavigationUIData::DeepCopy()
-   copy->parent_routing_id_ = parent_routing_id_;
-   copy->is_privileged_ = is_privileged_;
-   copy->frame_tree_node_id_ = frame_tree_node_id_;
-+  copy->firefox_origin_url_ = firefox_origin_url_;
-   return copy;
- }
- 
---- a/extensions/browser/extension_navigation_ui_data.h
-+++ b/extensions/browser/extension_navigation_ui_data.h
-@@ -12,6 +12,7 @@
- #include "content/public/browser/global_routing_id.h"
- #include "extensions/browser/extension_api_frame_id_map.h"
- #include "extensions/buildflags/buildflags.h"
-+#include "url/gurl.h"
- 
- static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
- 
-@@ -78,6 +79,9 @@ class ExtensionNavigationUIData {
-     return frame_tree_node_id_;
-   }
- 
-+  // Firefox add-ons (dubna): firefox_request_details.h.
-+  const GURL& firefox_origin_url() const { return firefox_origin_url_; }
-+
-  private:
-   ExtensionNavigationUIData(
-       content::WebContents* web_contents,
-@@ -105,6 +109,9 @@ class ExtensionNavigationUIData {
-   content::GlobalRenderFrameHostId parent_routing_id_;
- 
-   content::FrameTreeNodeId frame_tree_node_id_;
-+
-+  // Firefox add-ons (dubna): the address of the page that started it.
-+  GURL firefox_origin_url_;
- };
- 
- }  // namespace extensions
 --- a/extensions/browser/extension_protocols.cc
 +++ b/extensions/browser/extension_protocols.cc
 @@ -77,6 +77,7 @@
@@ -23800,7 +23762,7 @@
 +  GURL firefox_origin_url =
 +      info_ ? std::move(info_->firefox_origin_url)
 +            : FirefoxOriginUrl(request_for_info,
-+                               factory_->navigation_ui_data_.get(),
++                               factory_->navigation_id_,
 +                               factory_->loader_factory_type_);
    info_.emplace(std::move(info_params));
 +  // Firefox add-ons (dubna): firefox_web_request_errors.h.
@@ -24487,7 +24449,24 @@
  
    if (is_lazy) {
      // Replace any inactive listener that already exists for this sub-event
-@@ -2773,6 +2882,12 @@ bool WebRequestEventRouter::HasExtraHeadersListenerForRequest(
+@@ -2410,11 +2519,16 @@ bool WebRequestEventRouter::AddEventListener(
+                                  browser_context_id, *listener) > 0u;
+   }
+ 
++  const EventListener& added = *listener;
+   AddListenerToList(browser_context,
+                     data_[browser_context_id].active_listeners[event_name],
+                     std::move(listener),
+                     is_reactivated ? ListenerCountUpdate::kAlreadyCounted
+                                    : ListenerCountUpdate::kIncrement);
++  // Firefox add-ons (dubna): firefox_web_request_start.h.
++  if (firefox_start_) {
++    firefox_start_->OnListenerAdded(added);
++  }
+ 
+   return true;
+ }
+@@ -2773,6 +2887,12 @@ bool WebRequestEventRouter::HasExtraHeadersListenerForRequest(
      }
    }
  
@@ -24500,7 +24479,7 @@
    // Check declarative net request API rulesets.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
        ->ruleset_manager()
-@@ -2790,10 +2905,15 @@ bool WebRequestEventRouter::HasSecurityInfoListenerForRequest(
+@@ -2790,10 +2910,15 @@ bool WebRequestEventRouter::HasSecurityInfoListenerForRequest(
  
    int extra_info_spec = 0;
    for (const char* name : kWebRequestEvents) {
@@ -24517,7 +24496,7 @@
    }
  
    // SecurityInfo is not supported in declarative requests.
-@@ -2814,6 +2934,12 @@ bool WebRequestEventRouter::HasAnyExtraHeadersListener(
+@@ -2814,6 +2939,12 @@ bool WebRequestEventRouter::HasAnyExtraHeadersListener(
      return true;
    }
  
@@ -24530,7 +24509,7 @@
    // The RulesMonitorService instance is shared between the regular and
    // the OTR BrowserContext, so it doesn't matter which one we use.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
-@@ -2834,6 +2960,11 @@ bool WebRequestEventRouter::HasAnySecurityInfoListener(
+@@ -2834,6 +2965,11 @@ bool WebRequestEventRouter::HasAnySecurityInfoListener(
      return true;
    }
  
@@ -24542,7 +24521,7 @@
    // SecurityInfo is not supported in declarative requests.
    return false;
  }
-@@ -3028,6 +3159,28 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
+@@ -3028,6 +3164,28 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
    return blocked_request;
  }
  
@@ -24571,7 +24550,7 @@
  bool WebRequestEventRouter::IsPageLoad(const WebRequestInfo& request) const {
    return request.web_request_type == WebRequestResourceType::MAIN_FRAME;
  }
-@@ -3151,9 +3304,13 @@ bool WebRequestEventRouter::ListenerMatchesRequest(
+@@ -3151,9 +3309,13 @@ bool WebRequestEventRouter::ListenerMatchesRequest(
      return false;
    }
  
@@ -24587,7 +24566,7 @@
      return false;
    }
  
-@@ -3303,13 +3460,23 @@ int WebRequestEventRouter::ExecuteDeltas(
+@@ -3303,13 +3465,23 @@ int WebRequestEventRouter::ExecuteDeltas(
      helpers::MergeOnBeforeRequestResponses(
          *request, blocked_request.response_deltas, blocked_request.new_url,
          &extension_id, &ignored_actions);
@@ -24616,7 +24595,7 @@
    } else if (blocked_request.event == EventTypes::kOnHeadersReceived) {
      CHECK(!blocked_request.callback.is_null());
      helpers::MergeOnHeadersReceivedResponses(
-@@ -3545,6 +3712,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
+@@ -3545,6 +3717,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
                        0 /* extra_info_spec */);
  }
  

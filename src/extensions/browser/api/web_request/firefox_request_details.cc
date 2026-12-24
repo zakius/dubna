@@ -3,12 +3,15 @@
 
 #include "extensions/browser/api/web_request/firefox_request_details.h"
 
+#include <map>
 #include <optional>
 #include <utility>
 
+#include "base/no_destructor.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/containers_partition.h"
 #include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/navigation_handle_user_data.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_process_host.h"
 #include "content/public/browser/security_principal.h"
@@ -20,7 +23,6 @@
 #include "extensions/browser/api/web_request/web_request_info.h"
 #include "extensions/browser/api/web_request/web_request_permissions.h"
 #include "extensions/browser/extension_api_frame_id_map.h"
-#include "extensions/browser/extension_navigation_ui_data.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/common/api/web_request/web_request_resource_type.h"
 #include "extensions/common/extension.h"
@@ -54,6 +56,34 @@ GURL PageUrl(content::RenderFrameHost& frame) {
   const GURL& url = frame.GetLastCommittedURL();
   return origin.IsSameOriginWith(url) ? url.GetWithoutRef() : origin.GetURL();
 }
+
+// The address of the page that started a navigation, for as long as the
+// navigation lasts.
+class NavigationOrigin
+    : public content::NavigationHandleUserData<NavigationOrigin> {
+ public:
+  ~NavigationOrigin() override { Urls().erase(navigation_id_); }
+
+  // By the navigations' IDs.
+  static std::map<int64_t, GURL>& Urls() {
+    static base::NoDestructor<std::map<int64_t, GURL>> urls;
+    return *urls;
+  }
+
+ private:
+  friend content::NavigationHandleUserData<NavigationOrigin>;
+
+  NavigationOrigin(content::NavigationHandle& navigation, const GURL& url)
+      : navigation_id_(navigation.GetNavigationId()) {
+    Urls()[navigation_id_] = url;
+  }
+
+  const int64_t navigation_id_;
+
+  NAVIGATION_HANDLE_USER_DATA_KEY_DECL();
+};
+
+NAVIGATION_HANDLE_USER_DATA_KEY_IMPL(NavigationOrigin);
 
 void SetUrl(base::DictValue& details, const char* key, const GURL& url) {
   if (url.is_valid()) {
@@ -180,23 +210,27 @@ bool IsFirefoxThirdParty(const WebRequestInfo& info) {
              net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
 }
 
-GURL FirefoxOriginUrl(content::NavigationHandle& navigation) {
+void KeepFirefoxOriginUrl(content::NavigationHandle& navigation) {
   if (!navigation.GetInitiatorFrameToken()) {
-    return GURL();
+    return;
   }
   content::RenderFrameHost* frame = content::RenderFrameHost::FromFrameToken(
       content::GlobalRenderFrameHostToken(
           navigation.GetInitiatorProcessId(),
           *navigation.GetInitiatorFrameToken()));
-  return frame ? PageUrl(*frame) : GURL();
+  if (frame) {
+    NavigationOrigin::CreateForNavigationHandle(navigation, PageUrl(*frame));
+  }
 }
 
 GURL FirefoxOriginUrl(
     const network::ResourceRequest& request,
-    const ExtensionNavigationUIData* navigation,
+    std::optional<int64_t> navigation_id,
     content::ContentBrowserClient::URLLoaderFactoryType type) {
-  if (navigation) {
-    return navigation->firefox_origin_url();
+  if (navigation_id) {
+    const auto& urls = NavigationOrigin::Urls();
+    auto url = urls.find(*navigation_id);
+    return url == urls.end() ? GURL() : url->second;
   }
   using Type = content::ContentBrowserClient::URLLoaderFactoryType;
   if ((type != Type::kWorkerSubResource &&

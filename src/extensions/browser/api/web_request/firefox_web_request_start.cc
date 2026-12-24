@@ -9,11 +9,15 @@
 #include <string>
 #include <utility>
 
+#include "base/functional/bind.h"
+#include "base/logging.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "base/values.h"
 #include "content/public/browser/browser_context.h"
 #include "extensions/browser/api/web_request/web_request_api_helpers.h"
 #include "extensions/browser/api/web_request/web_request_info.h"
+#include "extensions/browser/event_router.h"
 #include "extensions/browser/extension_host.h"
 #include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_system.h"
@@ -32,14 +36,34 @@ namespace {
 using extension_web_request_api_helpers::ExtraInfoSpec;
 
 // In an add-on's preferences: its blocking listeners, each a dictionary of
-// the filter and, if it has extraHeaders, a true.
+// the event, the filter and, if it has extraHeaders, a true.
 constexpr char kListenersPref[] = "firefox_web_request_listeners";
+constexpr char kEventKey[] = "event";
 constexpr char kFilterKey[] = "filter";
 constexpr char kExtraHeadersKey[] = "extra_headers";
 
-// How long all requests together may wait. A background page loads in about
-// 0.1 s; every restored tab waits for one that is slow or broken.
+// How long all requests together may wait, and how long after its load a
+// background page may still add a listener that they wait for. A page starts in
+// about 0.1 s; every restored tab waits for one that is slow or broken.
 constexpr base::TimeDelta kMaxWait = base::Seconds(1);
+
+bool HoldsRequests(const Extension& extension) {
+  return HasFirefoxResponseFilters(extension) &&
+         BackgroundInfo::HasPersistentBackgroundPage(&extension);
+}
+
+void StoreListeners(content::BrowserContext* context,
+                    const ExtensionId& extension_id,
+                    base::ListValue listeners) {
+  VLOG(1) << extension_id << " has " << listeners.size()
+          << " listeners to wait for at the next start";
+  std::optional<base::Value> value;
+  if (!listeners.empty()) {
+    value = base::Value(std::move(listeners));
+  }
+  ExtensionPrefs::Get(context)->UpdateExtensionPref(
+      extension_id, kListenersPref, std::move(value));
+}
 
 }  // namespace
 
@@ -84,8 +108,7 @@ void FirefoxWebRequestStart::OnExtensionLoaded(content::BrowserContext* context,
                                                const Extension* extension) {
   // The installed extensions load before the system is ready. One that loads
   // later was just installed, enabled or reloaded, and holds no requests.
-  if (!HasFirefoxResponseFilters(*extension) ||
-      !BackgroundInfo::HasPersistentBackgroundPage(extension) ||
+  if (!HoldsRequests(*extension) ||
       ExtensionSystem::Get(context_)->is_ready()) {
     return;
   }
@@ -99,15 +122,19 @@ void FirefoxWebRequestStart::OnExtensionLoaded(content::BrowserContext* context,
   for (const base::Value& value : *remembered) {
     const base::DictValue* dict = value.GetIfDict();
     const base::DictValue* filter = dict ? dict->FindDict(kFilterKey) : nullptr;
+    const std::string* event = dict ? dict->FindString(kEventKey) : nullptr;
+    if (!filter || !event) {
+      continue;
+    }
     // No process and no worker: ListenerMatchesRequest() then never matches a
     // request of an extension's process.
     auto listener = std::make_unique<WebRequestEventRouter::EventListener>(
         WebRequestEventRouter::EventListener::ID(
-            context_, extension->id(), std::string(), content::ChildProcessId(),
+            context_, extension->id(), *event, content::ChildProcessId(),
             /*web_view_instance_id=*/0, kMainThreadId,
             blink::mojom::kInvalidServiceWorkerVersionId));
     std::string error;
-    if (!filter || !listener->filter.InitFromValue(*filter, &error)) {
+    if (!listener->filter.InitFromValue(*filter, &error)) {
       continue;
     }
     listener->firefox_add_on = IsFirefoxAddOn(*extension);
@@ -117,6 +144,8 @@ void FirefoxWebRequestStart::OnExtensionLoaded(content::BrowserContext* context,
     }
     listeners.push_back(std::move(listener));
   }
+  VLOG(1) << extension->id() << " starts: requests wait for "
+          << listeners.size() << " listeners";
   if (!listeners.empty()) {
     starting_[extension->id()] = std::move(listeners);
   }
@@ -126,6 +155,7 @@ void FirefoxWebRequestStart::OnExtensionUnloaded(
     content::BrowserContext* context,
     const Extension* extension,
     UnloadedExtensionReason reason) {
+  settling_.erase(extension->id());
   Started(extension->id());
 }
 
@@ -137,48 +167,103 @@ void FirefoxWebRequestStart::OnExtensionHostCompletedFirstLoad(
   if (context != context_ ||
       host->extension_host_type() !=
           mojom::ViewType::kExtensionBackgroundPage ||
-      !host->extension() || !HasFirefoxResponseFilters(*host->extension())) {
+      !host->extension() || !HoldsRequests(*host->extension())) {
     return;
   }
-  Remember(host->extension_id());
-  Started(host->extension_id());
+  settling_[host->extension_id()].Start(
+      FROM_HERE, kMaxWait,
+      base::BindOnce(&FirefoxWebRequestStart::OnSettled, base::Unretained(this),
+                     host->extension_id()));
 }
 
-void FirefoxWebRequestStart::Remember(const ExtensionId& extension_id) {
+void FirefoxWebRequestStart::OnListenerAdded(
+    const WebRequestEventRouter::EventListener& listener) {
+  const ExtensionId& id = listener.id.extension_id;
+  const Extension* extension =
+      ExtensionRegistry::Get(context_)->enabled_extensions().GetByID(id);
+  if (listener.id.browser_context.get() != context_ || !extension ||
+      !HoldsRequests(*extension) || !CanRemember(listener)) {
+    return;
+  }
+  const base::DictValue added = ToDict(listener);
+
+  // At once, not in OnSettled(): the browser may quit before.
+  auto timer = settling_.find(id);
+  if (timer == settling_.end() || timer->second.IsRunning()) {
+    const base::ListValue* remembered =
+        ExtensionPrefs::Get(context_)->ReadPrefAsList(id, kListenersPref);
+    if (!remembered || !remembered->contains(added)) {
+      base::ListValue listeners =
+          remembered ? remembered->Clone() : base::ListValue();
+      listeners.Append(added.Clone());
+      StoreListeners(context_, id, std::move(listeners));
+    }
+  }
+
+  auto awaited = starting_.find(id);
+  if (awaited == starting_.end() ||
+      !std::erase_if(awaited->second, [&](const auto& remembered) {
+        return ToDict(*remembered) == added;
+      })) {
+    return;
+  }
+  VLOG(1) << id << " added a listener; requests wait for "
+          << awaited->second.size() << " more";
+  if (awaited->second.empty()) {
+    starting_.erase(awaited);
+  }
+  // Not from here, where the event's registration is under way.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&FirefoxWebRequestStart::EndHolds,
+                                weak_factory_.GetWeakPtr()));
+}
+
+// static
+bool FirefoxWebRequestStart::CanRemember(
+    const WebRequestEventRouter::EventListener& listener) {
+  return listener.IsBlocking() && listener.id.web_view_instance_id == 0 &&
+         listener.filter.tab_id == -1 && listener.filter.window_id == -1;
+}
+
+// static
+base::DictValue FirefoxWebRequestStart::ToDict(
+    const WebRequestEventRouter::EventListener& listener) {
+  base::DictValue dict;
+  dict.Set(kEventKey,
+           EventRouter::GetBaseEventName(listener.id.sub_event_name));
+  dict.Set(kFilterKey, listener.filter.ToValue());
+  if (listener.HasExtraHeaders()) {
+    dict.Set(kExtraHeadersKey, true);
+  }
+  return dict;
+}
+
+void FirefoxWebRequestStart::OnSettled(const ExtensionId& extension_id) {
+  Started(extension_id);
+
   base::ListValue listeners;
   auto data = router_->data_.find(router_->GetBrowserContextID(context_));
   if (data != router_->data_.end()) {
     for (const auto& [event_name, event_listeners] :
          data->second.active_listeners) {
       for (const auto& listener : event_listeners) {
-        // The IDs of tabs and windows mean others after a restart.
         if (listener->id.extension_id != extension_id ||
-            !listener->IsBlocking() || listener->id.web_view_instance_id != 0 ||
-            listener->filter.tab_id != -1 || listener->filter.window_id != -1) {
+            !CanRemember(*listener)) {
           continue;
         }
-        base::DictValue dict;
-        dict.Set(kFilterKey, listener->filter.ToValue());
-        if (listener->HasExtraHeaders()) {
-          dict.Set(kExtraHeadersKey, true);
-        }
+        base::DictValue dict = ToDict(*listener);
         if (!listeners.contains(dict)) {
           listeners.Append(std::move(dict));
         }
       }
     }
   }
-  ExtensionPrefs* prefs = ExtensionPrefs::Get(context_);
   const base::ListValue* remembered =
-      prefs->ReadPrefAsList(extension_id, kListenersPref);
-  if (remembered ? *remembered == listeners : listeners.empty()) {
-    return;
+      ExtensionPrefs::Get(context_)->ReadPrefAsList(extension_id,
+                                                    kListenersPref);
+  if (remembered ? *remembered != listeners : !listeners.empty()) {
+    StoreListeners(context_, extension_id, std::move(listeners));
   }
-  std::optional<base::Value> value;
-  if (!listeners.empty()) {
-    value = base::Value(std::move(listeners));
-  }
-  prefs->UpdateExtensionPref(extension_id, kListenersPref, std::move(value));
 }
 
 void FirefoxWebRequestStart::Started(const ExtensionId& extension_id) {
@@ -196,9 +281,10 @@ void FirefoxWebRequestStart::EndHolds() {
   if (!starting()) {
     timeout_.Stop();
   }
-  // A request that another add-on must see too comes back through Hold().
+  // A request that must wait for another listener comes back through Hold().
   std::set<uint64_t> held;
   held.swap(held_);
+  VLOG(1) << held.size() << " requests go on, or wait again";
   for (uint64_t request_id : held) {
     router_->EndFirefoxHold(request_id);
   }

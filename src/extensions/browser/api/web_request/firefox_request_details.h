@@ -33,7 +33,6 @@ struct ResourceRequest;
 // DispatchEvent()). WebRequestInfo keeps them for the request's later events.
 namespace extensions {
 
-class ExtensionNavigationUIData;
 class PermissionHelper;
 struct WebRequestInfo;
 
@@ -49,16 +48,17 @@ std::string FirefoxCookieStoreOf(const WebRequestInfo& info,
 // outside a frame, than the worker that made it.
 bool IsFirefoxThirdParty(const WebRequestInfo& info);
 
-// The address of the page that starts `navigation`, empty if no page does.
-GURL FirefoxOriginUrl(content::NavigationHandle& navigation);
+// Keeps the address of the page that starts `navigation`, if one does, while
+// the navigation lasts: webRequest sees only the navigation's ID.
+void KeepFirefoxOriginUrl(content::NavigationHandle& navigation);
 
 // WebRequestInfo's `firefox_origin_url`, which the request's frame can't tell:
-// the page that started a navigation, or the script of the worker that makes
-// `request`. The browser knows a worker's script only by the referrer, so this
-// is empty where the referrer policy cuts it, which by default is to another
-// site. Empty for a page's other requests.
+// the page that started the navigation `navigation_id`, or the script of the
+// worker that makes `request`. The browser knows a worker's script only by the
+// referrer, so this is empty where the referrer policy cuts it, which by
+// default is to another site. Empty for a page's other requests.
 GURL FirefoxOriginUrl(const network::ResourceRequest& request,
-                      const ExtensionNavigationUIData* navigation,
+                      std::optional<int64_t> navigation_id,
                       content::ContentBrowserClient::URLLoaderFactoryType type);
 
 // WebRequestInfo's `firefox_type`: the type of `request` for Firefox add-ons
