@@ -81,6 +81,9 @@ constexpr std::string_view kContentScript[] = {
     "world",
 };
 
+constexpr std::string_view kWebAccessibleResource[] = {
+    "extension_ids", "matches", "resources", "use_dynamic_url"};
+
 // The manifest's keys that Firefox's schemas give only to Manifest V2
 // ("max_manifest_version": 2) and only to Manifest V3 and later
 // ("min_manifest_version": 3).
@@ -210,6 +213,17 @@ void AddFirefoxManifestWarnings(const Manifest& manifest,
           (*scripts)[i].GetDict(),
           base::StrCat({"content_scripts.", base::NumberToString(i)}),
           kContentScript, warnings);
+    }
+  }
+
+  // Strings in Manifest V2.
+  const base::ListValue* resources = value.FindList("web_accessible_resources");
+  for (size_t i = 0; resources && i < resources->size(); ++i) {
+    if ((*resources)[i].is_dict()) {
+      WarnUnexpected(
+          (*resources)[i].GetDict(),
+          base::StrCat({"web_accessible_resources.", base::NumberToString(i)}),
+          kWebAccessibleResource, warnings);
     }
   }
 

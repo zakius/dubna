@@ -17287,6 +17287,60 @@
      // A permission that doesn't support being optional was listed in optional
      // permissions. Add a warning, and slate it for removal from the set.
      install_warnings.emplace_back(
+--- a/extensions/common/manifest_handlers/web_accessible_resources_info.cc
++++ b/extensions/common/manifest_handlers/web_accessible_resources_info.cc
+@@ -21,6 +21,9 @@
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/extension_id.h"
+ #include "extensions/common/extension_urls.h"
++#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_gecko_id.h"
++#include "extensions/common/install_warning.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "url/url_constants.h"
+@@ -81,7 +84,7 @@ std::unique_ptr<WebAccessibleResourcesInfo> ParseResourceStringList(
+ }
+ 
+ std::unique_ptr<WebAccessibleResourcesInfo> ParseEntryList(
+-    const Extension& extension,
++    Extension& extension,
+     std::u16string* error) {
+   auto info = std::make_unique<WebAccessibleResourcesInfo>();
+   auto get_error = [](size_t i, std::string_view message) {
+@@ -119,6 +122,17 @@ std::unique_ptr<WebAccessibleResourcesInfo> ParseEntryList(
+     if (web_accessible_resource.matches) {
+       for (const std::string& match : *web_accessible_resource.matches) {
+         URLPattern pattern(URLPattern::SCHEME_ALL);
++        // Firefox add-ons (dubna): Firefox takes a pattern with a path. Its
++        // pages can't load the resource here, but the add-on works.
++        if (IsFirefoxAddOn(extension) &&
++            pattern.Parse(match) == URLPattern::ParseResult::kSuccess &&
++            pattern.path() != "/*") {
++          extension.AddInstallWarning(InstallWarning(
++              "web_accessible_resources: \"" + match +
++                  "\" is ignored: a pattern's path must be \"/*\" here.",
++              WebAccessibleResourcesManifestKeys::kWebAccessibleResources));
++          continue;
++        }
+         if (pattern.Parse(match) != URLPattern::ParseResult::kSuccess ||
+             pattern.path() != "/*") {
+           *error = get_error(i, "Invalid match pattern.");
+@@ -138,6 +152,14 @@ std::unique_ptr<WebAccessibleResourcesInfo> ParseEntryList(
+           allow_all_extensions = true;
+           continue;
+         }
++        // Firefox add-ons (dubna): an add-on names another by its Gecko ID.
++        if (IsFirefoxAddOn(extension)) {
++          ExtensionId from_gecko_id = ExtensionIdFromGeckoId(extension_id);
++          if (!from_gecko_id.empty()) {
++            extension_id_list.push_back(std::move(from_gecko_id));
++            continue;
++          }
++        }
+         if (!crx_file::id_util::IdIsValid(extension_id)) {
+           *error = get_error(i, "Invalid extension id.");
+           return nullptr;
 --- a/extensions/common/message_bundle.cc
 +++ b/extensions/common/message_bundle.cc
 @@ -17,6 +17,7 @@
