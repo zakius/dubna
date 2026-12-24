@@ -143,7 +143,8 @@ FirefoxSendResponse::FirefoxSendResponse(v8::Local<v8::Context> context,
     : context_(context), args_(args), own_args_(v8::Isolate::GetCurrent()) {
   // An add-on can also dispatch the event itself, with any arguments.
   if ((event_name != "runtime.onMessage" &&
-       event_name != "runtime.onMessageExternal") ||
+       event_name != "runtime.onMessageExternal" &&
+       event_name != "runtime.onUserScriptMessage") ||
       !firefox_schema_view::IsFirefoxContext(context) ||
       args.size() <= kSendResponseIndex ||
       !args[kSendResponseIndex]->IsFunction()) {

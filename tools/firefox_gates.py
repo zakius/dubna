@@ -75,6 +75,11 @@ UNREAD_KEYS = ('description', 'compiler_options', 'nodoc', 'nocompile', 'manifes
 
 # Feature changes that the delegated check doesn't gate, with what gates each one instead. file: {feature: reason}.
 ALLOWED_CHANGES = {
+    'extensions/common/api/_api_features.json': {
+        'clipboard.setImageData': 'a fix for every extension: not on Android, whose build has no '
+                                  'schema for it, so that reading chrome.clipboard ends the page\'s '
+                                  'process',
+    },
     'chrome/common/extensions/api/_api_features.json': {
         'contextMenus': 'its alias, menus, is a feature of its own, which is Firefox add-ons\'',
     },

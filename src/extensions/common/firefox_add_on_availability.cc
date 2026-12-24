@@ -26,6 +26,7 @@ namespace {
 constexpr auto kFeatures = std::to_array<std::string_view>({
     "browserSettings",
     "captivePortal",
+    "clipboard.onClipboardDataChanged",
     "contentScripts",
     "contextMenus.overrideContext",
     "contextualIdentities",
@@ -93,6 +94,11 @@ bool IsAvailable(std::string_view api_full_name,
   }
   if (api_full_name == "declarativeNetRequest.testMatchOutcome") {
     return HasTestMatchOutcome(*extension);
+  }
+  // Firefox has no such event, and an add-on without clipboardWrite no
+  // clipboard namespace.
+  if (api_full_name == "clipboard.onClipboardDataChanged") {
+    return !IsFirefoxAddOn(*extension);
   }
   return api_full_name == "webRequest.filterResponseData"
              ? HasFirefoxResponseFilters(*extension)

@@ -1053,7 +1053,7 @@
 +  public_deps += [ "//chrome/browser/extensions/api/theme" ]
 +
 +  # Firefox add-ons (dubna): Firefox's clipboard API.
-+  if (!is_chromeos) {
++  if (!is_chromeos && !is_android) {
 +    public_deps += [ "//chrome/browser/extensions/api/clipboard" ]
 +  }
 +
@@ -4746,21 +4746,28 @@
  
 --- a/chrome/browser/extensions/chrome_extensions_browser_api_provider.cc
 +++ b/chrome/browser/extensions/chrome_extensions_browser_api_provider.cc
-@@ -4,6 +4,8 @@
+@@ -4,10 +4,15 @@
  
  #include "chrome/browser/extensions/chrome_extensions_browser_api_provider.h"
  
 +#include "build/build_config.h"
-+#include "chrome/browser/extensions/api/clipboard/clipboard_api.h"
  #include "chrome/browser/extensions/api/generated_api_registration.h"
  #include "extensions/browser/extension_function_registry.h"
  #include "extensions/buildflags/buildflags.h"
-@@ -21,6 +23,12 @@ void ChromeExtensionsBrowserAPIProvider::RegisterExtensionFunctions(
+ 
++#if !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/extensions/api/clipboard/clipboard_api.h"
++#endif
++
+ static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
+ 
+ namespace extensions {
+@@ -21,6 +26,12 @@ void ChromeExtensionsBrowserAPIProvider::RegisterExtensionFunctions(
      ExtensionFunctionRegistry* registry) {
    // Generated APIs from Chrome.
    api::ChromeGeneratedFunctionRegistry::RegisterAll(registry);
 +
-+#if !BUILDFLAG(IS_CHROMEOS)
++#if !BUILDFLAG(IS_CHROMEOS) && !BUILDFLAG(IS_ANDROID)
 +  // Firefox add-ons (dubna): clipboard.setImageData(), which Chromium
 +  // implements only on ChromeOS. Other extensions still get its error.
 +  registry->RegisterFunction<ClipboardSetImageDataFunction>();
@@ -14116,7 +14123,19 @@
    bool changed = false;
  
    std::optional<std::string> csp = std::move(params->properties.csp);
-@@ -689,6 +760,18 @@ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
+@@ -683,12 +754,30 @@ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
+     }
+   }
+ 
++  // Firefox add-ons (dubna): an empty ID is the default world's, which Firefox
++  // takes with every world.
++  if (IsFirefoxAddOn(*extension()) && injection_.world_id == "") {
++    injection_.world_id.reset();
++  }
++
+   // Validate injection world id.
+   std::string error;
+   if (!IsValidWorldId(injection_.world, injection_.world_id, &error)) {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -14135,7 +14154,7 @@
    // Retrieve injection sources in order. Since file sources need to be loaded,
    // we use a nullopt for placeholder in the source list. After files are
    // successfully loaded, they should be converted to js source too.
-@@ -797,6 +880,20 @@ bool UserScriptsExecuteFunction::Execute(
+@@ -797,6 +886,20 @@ bool UserScriptsExecuteFunction::Execute(
  
  void UserScriptsExecuteFunction::OnScriptExecuted(
      std::vector<ScriptExecutor::FrameResult> frame_results) {
@@ -14156,7 +14175,7 @@
    // If only a single frame was included and the injection failed, respond with
    // an error.
    if (frame_results.size() == 1 && !frame_results[0].error.empty()) {
-@@ -850,6 +947,12 @@ UserScriptsGetWorldConfigurationsFunction::Run() {
+@@ -850,6 +953,12 @@ UserScriptsGetWorldConfigurationsFunction::Run() {
      result.push_back(std::move(converted));
    }
  
@@ -15268,14 +15287,28 @@
    // TODO(crbug.com/415850597): Could we immediately call
    // OnExtensionSystemReady() if the ExtensionSystem is ready now to be more
    // efficient?
-@@ -844,6 +859,13 @@ void ExtensionUserScriptLoader::DynamicScriptsStorageHelper::SetDynamicScripts(
+@@ -831,6 +846,11 @@ void ExtensionUserScriptLoader::DynamicScriptsStorageHelper::SetDynamicScripts(
+     return;
+   }
+ 
++  const Extension* extension = ExtensionRegistry::Get(browser_context_)
++                                   ->enabled_extensions()
++                                   .GetByID(extension_id_);
++  const bool is_firefox_add_on = extension && IsFirefoxAddOn(*extension);
++
+   base::ListValue scripts_value;
+   URLPatternSet persistent_patterns;
+   for (const std::unique_ptr<UserScript>& script : scripts) {
+@@ -844,6 +864,15 @@ void ExtensionUserScriptLoader::DynamicScriptsStorageHelper::SetDynamicScripts(
  
      scripts_value.Append(std::move(value));
      persistent_patterns.AddPatterns(script->url_patterns());
-+    // Firefox add-ons (dubna): only their scripts can have globs alone, which
-+    // may match any page. The first pages wait for the script as they do for
-+    // one with patterns.
-+    if (script->url_patterns().is_empty()) {
++    // Firefox add-ons (dubna): their user scripts also run where only a glob
++    // matches, which may be any page. The first pages wait for the script as
++    // they do for one with patterns.
++    if (script->url_patterns().is_empty() ||
++        (is_firefox_add_on && !script->globs().empty() &&
++         script->GetSource() == UserScript::Source::kDynamicUserScript)) {
 +      persistent_patterns.AddPattern(
 +          URLPattern(URLPattern::SCHEME_ALL, URLPattern::kAllUrlsPattern));
 +    }
@@ -16054,7 +16087,23 @@
    deps = [
 --- a/extensions/common/api/_api_features.json
 +++ b/extensions/common/api/_api_features.json
-@@ -179,12 +179,14 @@
+@@ -155,10 +155,13 @@
+     "contexts": ["privileged_extension"]
+   },
+   "clipboard.onClipboardDataChanged": {
+-    "dependencies": ["permission:clipboardRead"]
++    "dependencies": ["permission:clipboardRead"],
++    "platforms": ["chromeos", "linux", "mac", "win"],
++    "requires_delegated_availability_check": true
+   },
+   "clipboard.setImageData": {
+-    "dependencies": ["permission:clipboardWrite"]
++    "dependencies": ["permission:clipboardWrite"],
++    "platforms": ["chromeos", "linux", "mac", "win"]
+   },
+   "cookies": {
+     "dependencies": ["permission:cookies"],
+@@ -179,12 +182,14 @@
      "dependencies": ["permission:declarativeNetRequestFeedback", "permission:declarativeNetRequestWithHostAccess"],
      "location": "unpacked"
    }],
@@ -16071,7 +16120,7 @@
    }],
    "declarativeWebRequest": {
      "dependencies": ["permission:declarativeWebRequest"],
-@@ -199,6 +201,12 @@
+@@ -199,6 +204,12 @@
      "dependencies": ["permission:dns"],
      "contexts": ["privileged_extension"]
    },
@@ -16084,7 +16133,7 @@
    "dom": {
      "channel": "stable",
      "contexts": ["privileged_extension", "content_script"]
-@@ -695,15 +703,22 @@
+@@ -695,15 +706,22 @@
        "chrome-untrusted://terminal/html/terminal_ssh.html*"
      ]
    }],
@@ -16110,7 +16159,7 @@
      "contexts": [
        "privileged_extension",
        "offscreen_extension",
-@@ -712,6 +727,27 @@
+@@ -712,6 +730,27 @@
      ],
      "disallow_for_service_workers": true,
      "feature_flag": "ApiRuntimeGetDocumentId"
@@ -16138,7 +16187,7 @@
    },
    "runtime.getURL": {
      "contexts": [
-@@ -810,14 +846,29 @@
+@@ -810,14 +849,29 @@
        "chrome-untrusted://terminal/*"
      ]
    }],
@@ -16173,7 +16222,7 @@
    "scripting.globalParams": {
      "channel": "trunk",
      "dependencies": ["permission:scripting"],
-@@ -881,9 +932,15 @@
+@@ -881,9 +935,15 @@
        "content_script"
      ]
    },
@@ -16191,7 +16240,7 @@
    "system.cpu": {
      "dependencies": ["permission:system.cpu"],
      "contexts": ["privileged_extension"]
-@@ -976,6 +1033,12 @@
+@@ -976,6 +1036,12 @@
      "dependencies": ["permission:webRequest"],
      "contexts": ["privileged_extension"]
    },

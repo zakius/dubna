@@ -13,8 +13,8 @@ class SkBitmap;
 namespace extensions {
 
 // Firefox add-ons (dubna's webextensions/README.md): Firefox's
-// clipboard.setImageData(). Firefox for Android has the function, which always
-// fails there.
+// clipboard.setImageData(). Not on Android, where Chromium has no clipboard
+// schema, and where Firefox's function always fails.
 class ClipboardSetImageDataFunction : public ExtensionFunction {
  public:
   DECLARE_EXTENSION_FUNCTION("clipboard.setImageData", UNKNOWN)

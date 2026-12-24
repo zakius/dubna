@@ -3,11 +3,6 @@
 
 #include "chrome/browser/extensions/api/clipboard/clipboard_api.h"
 
-#include "build/build_config.h"
-#include "extensions/common/extension.h"
-#include "extensions/common/firefox_add_on.h"
-
-#if !BUILDFLAG(IS_ANDROID)
 #include <algorithm>
 #include <cstdint>
 #include <optional>
@@ -21,6 +16,8 @@
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/clipboard_types.h"
 #include "extensions/common/api/clipboard.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/firefox_add_on.h"
 #include "services/data_decoder/public/cpp/decode_image.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/clipboard/clipboard_buffer.h"
@@ -30,7 +27,6 @@
 #include "ui/base/data_transfer_policy/data_transfer_endpoint.h"
 #include "ui/gfx/geometry/size.h"
 #include "url/gurl.h"
-#endif
 
 namespace extensions {
 
@@ -42,16 +38,6 @@ ExtensionFunction::ResponseAction ClipboardSetImageDataFunction::Run() {
   }
   return SetImageData();
 }
-
-#if BUILDFLAG(IS_ANDROID)
-
-ExtensionFunction::ResponseAction
-ClipboardSetImageDataFunction::SetImageData() {
-  return RespondNow(
-      Error("Writing images to the clipboard is not supported on Android"));
-}
-
-#else
 
 namespace {
 
@@ -155,7 +141,5 @@ void ClipboardSetImageDataFunction::OnDecoded(const std::string& image_type,
           },
           base::WrapRefCounted(this), source, off_the_record));
 }
-
-#endif  // BUILDFLAG(IS_ANDROID)
 
 }  // namespace extensions
