@@ -14227,19 +14227,40 @@
          if (i.value() != old_headers->GetHeader(i.name())) {
            result.modified_request_headers.SetHeader(i.name(), i.value());
          }
-@@ -1647,7 +1656,11 @@ void MergeOnHeadersReceivedResponses(
+@@ -1623,6 +1632,8 @@ void MergeOnHeadersReceivedResponses(
+   // lower case.
+   std::set<ResponseHeader> removed_headers;
+   std::set<ResponseHeader> added_headers;
++  // Firefox add-ons (dubna): those that another extension removed.
++  std::set<ResponseHeader> others_removed_headers;
+ 
+   // We assume here that the deltas are sorted in decreasing extension
+   // precedence (i.e. decreasing extension installation time).
+@@ -1647,7 +1658,13 @@ void MergeOnHeadersReceivedResponses(
      bool extension_conflicts = false;
      for (const ResponseHeader& header : delta.deleted_response_headers) {
        ResponseHeader lowercase_header(ToLowerCase(header));
 -      if (removed_headers.contains(lowercase_header) ||
 +      // Firefox add-ons (dubna): when several change the page's CSP, all their
 +      // policies apply, as in Firefox.
-+      const bool merges = delta.firefox_add_on &&
-+                          lowercase_header.first == "content-security-policy";
++      const bool merges =
++          delta.firefox_add_on &&
++          lowercase_header.first == "content-security-policy" &&
++          !others_removed_headers.contains(lowercase_header);
 +      if ((!merges && removed_headers.contains(lowercase_header)) ||
            dnr_header_actions.contains(lowercase_header.first)) {
          extension_conflicts = true;
          break;
+@@ -1683,6 +1700,9 @@ void MergeOnHeadersReceivedResponses(
+           (*override_response_headers)
+               ->RemoveHeaderLine(header.first, header.second);
+           removed_headers.insert(ToLowerCase(header));
++          if (!delta.firefox_add_on) {
++            others_removed_headers.insert(ToLowerCase(header));
++          }
+         }
+       }
+ 
 --- a/extensions/browser/api/web_request/web_request_api_helpers.h
 +++ b/extensions/browser/api/web_request/web_request_api_helpers.h
 @@ -347,6 +347,9 @@ struct EventResponseDelta {
@@ -21255,12 +21276,14 @@
  
    // If the request is to a URL that we can determine is an LNA request from
    // just the URL, then trigger the LNA prompt. We only trigger this for request
-@@ -968,6 +974,12 @@ mojom::URLResponseHeadPtr URLLoader::BuildResponseHead() const {
+@@ -968,6 +974,14 @@ mojom::URLResponseHeadPtr URLLoader::BuildResponseHead() const {
        devtools_request_id().value_or(""));
    response->pvt_token_removed_due_to_cookies =
        pvt_token_removed_due_to_cookies_;
-+  // Firefox add-ons (dubna): only where the browser's webRequest proxy takes it
-+  // out again, as it tells a page how long another site's cookies are.
++  // Firefox add-ons (dubna): only where a header client listens, as it tells how
++  // long another site's cookies are. The browser's webRequest proxy takes it out
++  // again. Other header clients (a policy's custom headers) leave it in the
++  // response head, which no page can read.
 +  if (url_loader_header_client_) {
 +    response->firefox_request_size =
 +        url_request_->GetTotalSentBytes().InBytes();
