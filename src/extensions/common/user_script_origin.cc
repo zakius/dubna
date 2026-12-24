@@ -20,6 +20,11 @@ namespace {
 // Whether `glob` matches some string that starts with `start`: a first part of
 // the glob takes all of `start`, and the rest can match what follows.
 bool GlobMayMatchStart(std::string_view glob, std::string_view start) {
+  // This runs for every page that loads, so a glob of any length must be
+  // quick. One this long counts as a match.
+  if (glob.size() > 1000) {
+    return true;
+  }
   for (size_t length = 0; length <= glob.size(); ++length) {
     if (base::MatchPattern(start, glob.substr(0, length))) {
       return true;

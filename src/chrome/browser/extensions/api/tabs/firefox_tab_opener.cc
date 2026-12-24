@@ -70,9 +70,13 @@ std::optional<std::string> SetFirefoxOpenerTabId(
   }
   tab_list->SetOpenerForTab(
       tab.GetHandle(), opener ? opener->GetHandle() : tabs::TabHandle::Null());
-  // Null until an extension listens for a tabs event.
-  if (TabsEventRouter* router = TabsWindowsAPI::Get(function.browser_context())
-                                    ->tabs_event_router()) {
+  // Null until an extension listens for a tabs event. A private profile has no
+  // TabsWindowsAPI: the regular one's router sends its windows' events too.
+  if (TabsEventRouter* router =
+          TabsWindowsAPI::Get(
+              Profile::FromBrowserContext(function.browser_context())
+                  ->GetOriginalProfile())
+              ->tabs_event_router()) {
     router->OnFirefoxOpenerChanged(tab);
   }
   return std::nullopt;

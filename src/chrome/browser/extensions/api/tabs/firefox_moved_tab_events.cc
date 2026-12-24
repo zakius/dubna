@@ -16,6 +16,7 @@
 #include "chrome/browser/extensions/api/tabs/tabs_event_router.h"
 #include "chrome/browser/extensions/api/tabs/tabs_windows_api.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
+#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/tab_list/tab_list_interface.h"
 #include "chrome/common/extensions/api/tabs.h"
 #include "components/tabs/public/tab_collection.h"
@@ -214,7 +215,11 @@ void TabsEventRouter::SendFirefoxActivations() {
 
 ScopedFirefoxActivationHold::ScopedFirefoxActivationHold(
     content::BrowserContext* context)
-    : router_(TabsWindowsAPI::Get(context)->tabs_event_router()) {
+    // The regular profile's router also sends a private window's events, and a
+    // private profile has no TabsWindowsAPI.
+    : router_(TabsWindowsAPI::Get(
+                  Profile::FromBrowserContext(context)->GetOriginalProfile())
+                  ->tabs_event_router()) {
   if (router_) {
     router_->HoldFirefoxActivations();
   }

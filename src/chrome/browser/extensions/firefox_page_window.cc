@@ -55,7 +55,9 @@ void ChromeExtensionWebContentsObserver::SetFirefoxOptionsTab(
   sessions::SessionTabHelper* const tab =
       owner ? sessions::SessionTabHelper::FromWebContents(owner) : nullptr;
   mojom::LocalFrame* const frame = GetLocalFrame(&render_frame_host);
-  if (!tab || !frame) {
+  // A guest in its owner's own frame tree already has the tab's IDs.
+  if (!tab || !frame ||
+      owner == content::WebContents::FromRenderFrameHost(&render_frame_host)) {
     return;
   }
   frame->SetTabId(tab->session_id().id());
