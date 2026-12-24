@@ -54,6 +54,12 @@ namespace extensions {
 
 namespace {
 
+blink::WebStyleSheetKey StyleSheetKey(const GURL& url) {
+  return blink::WebString::FromUtf8(url.spec());
+}
+
+}  // namespace
+
 bool IsFirefoxAddOnHost(const mojom::HostID& host_id) {
   if (host_id.type != mojom::HostID::HostType::kExtensions) {
     return false;
@@ -62,12 +68,6 @@ bool IsFirefoxAddOnHost(const mojom::HostID& host_id) {
       RendererExtensionRegistry::Get()->GetByID(host_id.id);
   return extension && IsFirefoxAddOn(*extension);
 }
-
-blink::WebStyleSheetKey StyleSheetKey(const GURL& url) {
-  return blink::WebString::FromUtf8(url.spec());
-}
-
-}  // namespace
 
 blink::WebStyleSheetKey FirefoxContentStyleSheetKey(
     const mojom::HostID& host_id,

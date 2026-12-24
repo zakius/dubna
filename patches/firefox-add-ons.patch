@@ -18702,11 +18702,7 @@
      arguments->Return(promise);
 --- a/extensions/renderer/user_script_injector.cc
 +++ b/extensions/renderer/user_script_injector.cc
-@@ -15,9 +15,12 @@
- #include "content/public/renderer/render_frame.h"
- #include "content/public/renderer/render_thread.h"
- #include "extensions/common/extension.h"
-+#include "extensions/common/firefox_user_scripts.h"
+@@ -18,6 +18,8 @@
  #include "extensions/common/permissions/permissions_data.h"
  #include "extensions/grit/extensions_renderer_generated_resources.h"
  #include "extensions/renderer/extension_frame_helper.h"
@@ -18715,7 +18711,7 @@
  #include "extensions/renderer/injection_host.h"
  #include "extensions/renderer/script_context.h"
  #include "extensions/renderer/scripts_run_info.h"
-@@ -177,7 +180,8 @@ blink::mojom::PromiseResultOption UserScriptInjector::ShouldWaitForPromise()
+@@ -177,7 +179,8 @@ blink::mojom::PromiseResultOption UserScriptInjector::ShouldWaitForPromise()
  }
  
  mojom::CSSOrigin UserScriptInjector::GetCssOrigin() const {
@@ -18725,7 +18721,7 @@
  }
  
  mojom::CSSInjection::Operation UserScriptInjector::GetCSSInjectionOperation()
-@@ -243,6 +247,11 @@ PermissionsData::PageAccess UserScriptInjector::CanExecuteOnFrame(
+@@ -243,6 +246,11 @@ PermissionsData::PageAccess UserScriptInjector::CanExecuteOnFrame(
    }
  #endif
  
@@ -18737,20 +18733,20 @@
    GURL effective_document_url =
        ScriptContext::GetEffectiveDocumentURLForInjection(
            web_frame, web_frame->GetDocument().Url(),
-@@ -272,6 +281,12 @@ std::vector<blink::WebScriptSource> UserScriptInjector::GetJsSources(
+@@ -272,6 +280,12 @@ std::vector<blink::WebScriptSource> UserScriptInjector::GetJsSources(
    // user scripts.
    if (script_->emulate_greasemonkey())
      sources.push_back(GetGreasemonkeyApi().GetSource());
-+  // Firefox add-ons (dubna): a Manifest V2 user script has its own world, so
-+  // it runs its files whatever ran elsewhere.
-+  std::set<std::string> user_script_files;
-+  if (IsFirefoxUserScriptWorld(script_->world_id())) {
-+    executing_scripts = &user_script_files;
++  // Firefox add-ons (dubna): as in Firefox, each of the add-on's scripts runs
++  // all its files, whatever another one ran.
++  std::set<std::string> own_files;
++  if (IsFirefoxAddOnHost(host_id_)) {
++    executing_scripts = &own_files;
 +  }
    for (const std::unique_ptr<UserScript::Content>& file : js_scripts) {
      const GURL& script_url = file->url();
      // Check if the script is already injected.
-@@ -313,8 +328,10 @@ std::vector<ScriptInjector::CSSSource> UserScriptInjector::GetCssSources(
+@@ -313,8 +327,10 @@ std::vector<ScriptInjector::CSSSource> UserScriptInjector::GetCssSources(
        continue;
      }
  
