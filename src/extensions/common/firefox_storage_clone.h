@@ -25,7 +25,7 @@ namespace extensions {
 // value with a DOM object such as an ImageData, what Blink's serializer writes,
 // which starts with a version of its own. Both read their older versions, since
 // IndexedDB has the same bytes on disk. A browser from before Blink's bytes
-// can't read such a value and leaves its item out.
+// can't read such a value: the add-on gets this dictionary.
 //
 // Only an item's whole value is such a dictionary, never a part of it. An
 // add-on's own value that has this key at its top is stored as a clone too,

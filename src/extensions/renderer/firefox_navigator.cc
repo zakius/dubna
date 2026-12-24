@@ -8,6 +8,7 @@
 #include <string_view>
 #include <tuple>
 
+#include "base/memory/scoped_refptr.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/firefox_gecko_id.h"
@@ -29,18 +30,24 @@ namespace extensions {
 
 namespace {
 
-// The Gecko IDs of the add-ons whose pages keep Chromium's navigator. They
-// tell Firefox by moz-extension: in their address, which no page has here, and
-// then read Chromium's version from the user agent. Without it they take the
-// browser for version 120, and inject their scripts as Firefox before 128
-// needed it, with wrappedJSObject (dubna#100). All are uBlock Origin or made
-// from it.
+// The Gecko IDs of the add-ons whose pages and workers keep Chromium's
+// navigator. They tell Firefox by moz-extension: in their address, which no
+// page has here, and then read Chromium's version from the user agent. Without
+// it they take the browser for version 120, and inject their scripts as Firefox
+// before 128 needed it, with wrappedJSObject (dubna#100). All are uBlock Origin
+// or made from it.
 constexpr auto kChromiumNavigator = std::to_array<std::string_view>({
     "uBlock0@raymondhill.net",
     "adnauseam@rednoise.org",
     "AdBlockerLavaSoftFF@lavasoft.com",
     "bidev@ingenit.com",
 });
+
+// Whether `extension`, a Firefox add-on, gets Firefox's navigator.
+bool HasFirefoxNavigator(const Extension& extension) {
+  return !std::ranges::contains(kChromiumNavigator,
+                                GeckoId(*extension.manifest()->value()));
+}
 
 void GetData(const v8::FunctionCallbackInfo<v8::Value>& info) {
   info.GetReturnValue().Set(info.DataV2().As<v8::Value>());
@@ -104,14 +111,14 @@ void SetFirefoxNavigator(const ScriptContext& script_context) {
   // and of a frame before its page loads, whose navigator the page can keep.
   const Extension* extension = script_context.effective_extension();
   if (extension && IsFirefoxAddOn(*extension) &&
-      !std::ranges::contains(kChromiumNavigator,
-                             GeckoId(*extension->manifest()->value()))) {
+      HasFirefoxNavigator(*extension)) {
     SetNavigator(script_context.v8_context());
   }
 }
 
 void SetFirefoxWorkerNavigator(v8::Local<v8::Context> context) {
-  if (IsFirefoxAddOnWorker(context)) {
+  scoped_refptr<const Extension> extension = FirefoxAddOnOfWorker(context);
+  if (extension && HasFirefoxNavigator(*extension)) {
     SetNavigator(context);
   }
 }

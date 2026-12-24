@@ -21,13 +21,14 @@ namespace extensions {
 bool KeepsFirefoxStorageClones(std::string_view area);
 
 // What to store for `value`, or nullopt if it can't be cloned: a function, a
-// symbol, a DOM object, or an object with one of these in it. Reads the
-// value's properties, whose getters may run the add-on's script.
+// symbol, a Blob or another DOM object whose data isn't in its clone, or an
+// object with one of these in it. Reads the value's properties, whose getters
+// may run the add-on's script.
 std::optional<base::Value> ToFirefoxStorageValue(v8::Local<v8::Context> context,
                                                  v8::Local<v8::Value> value);
 
-// The value in `base64`, what V8's serializer wrote, or an empty handle if it
-// holds none.
+// The value in `base64`, what V8's or Blink's serializer wrote, or an empty
+// handle if it holds none.
 v8::Local<v8::Value> ReadFirefoxClone(v8::Local<v8::Context> context,
                                       std::string_view base64);
 
