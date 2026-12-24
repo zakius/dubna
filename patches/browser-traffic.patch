@@ -479,6 +479,25 @@
      }
  
      return GetServicesBaseURL(prefs).Resolve(
+@@ -227,13 +246,11 @@
+   }
+ 
+   GURL url(kHeliumConnectivityCheckURL);
+-  if (std::optional<GURL> user_url = GetValidUserOverridenURL(prefs)) {
+-    GURL::Replacements replacements;
+-    replacements.SetHostStr(user_url->host());
+-    url = url.ReplaceComponents(replacements);
+-  }
+-
+-  return url;
++  // dubna: browser traffic's server answers the check, never Helium's host.
++  const GURL server = GetServicesBaseURL(prefs);
++  GURL::Replacements replacements;
++  replacements.SetHostStr(server.host());
++  return url.ReplaceComponents(replacements);
+ }
+ 
+ void ConfigurePrefChangeRegistrarFor(std::string_view pref_name,
 --- a/components/helium_services/helium_services_helpers.h
 +++ b/components/helium_services/helium_services_helpers.h
 @@ -6,6 +6,8 @@

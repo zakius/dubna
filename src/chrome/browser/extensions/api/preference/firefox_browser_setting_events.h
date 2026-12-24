@@ -37,8 +37,11 @@ class FirefoxBrowserSettingEvents {
   // The names of the events, for EventRouter::RegisterObserver().
   static std::vector<std::string> EventNames();
 
+  // Fires the setting's onChange soon: once, however often this is called until
+  // then.
+  void Fire(const std::string& key);
+
  private:
-  void OnPrefChanged(const std::string& key);
   void Dispatch(const std::string& key);
 
   const raw_ptr<Profile> profile_;

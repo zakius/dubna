@@ -2021,7 +2021,21 @@
    EventRouter::Get(profile_)->UnregisterObserver(this);
    if (!ExtensionPrefs::Get(profile_)->extensions_disabled()) {
      ClearIncognitoSessionOnlyContentSettings();
-@@ -263,6 +286,8 @@ BrowserContextKeyedAPIFactory<PreferenceAPI>::DeclareFactoryDependencies() {
+@@ -230,6 +253,13 @@ void PreferenceAPI::EnsurePreferenceEventRouterCreated() {
+   }
+ }
+ 
++void PreferenceAPI::OnFirefoxSettingSet(const std::string& key) {
++  // Without it no add-on listens.
++  if (preference_event_router_) {
++    preference_event_router_->firefox_events().Fire(key);
++  }
++}
++
+ void PreferenceAPI::OnContentSettingChanged(const ExtensionId& extension_id,
+                                             bool incognito) {
+   if (incognito) {
+@@ -263,6 +293,8 @@ BrowserContextKeyedAPIFactory<PreferenceAPI>::DeclareFactoryDependencies() {
    DependsOn(ExtensionPrefsFactory::GetInstance());
    DependsOn(ExtensionPrefValueMapFactory::GetInstance());
    DependsOn(ExtensionsBrowserClient::Get()->GetExtensionSystemFactory());
@@ -2030,7 +2044,7 @@
  }
  
  PreferenceFunction::~PreferenceFunction() = default;
-@@ -277,11 +302,46 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
+@@ -277,11 +309,46 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
    const std::string& pref_key = args()[0].GetString();
    const base::Value& details = args()[1];
  
@@ -2077,7 +2091,7 @@
    // Check incognito access.
    if (incognito) {
      // Extensions are only allowed to modify incognito preferences if they are
-@@ -318,6 +378,9 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
+@@ -318,6 +385,9 @@ ExtensionFunction::ResponseAction GetPreferenceFunction::Run() {
    std::string level_of_control =
        extensions::preference_helpers::GetLevelOfControl(
            profile, extension_id(), browser_pref, incognito);
@@ -2087,7 +2101,7 @@
  
    base::DictValue result;
    ProduceGetResult(&result, pref->GetValue(), level_of_control, browser_pref,
-@@ -334,6 +397,9 @@ void GetPreferenceFunction::ProduceGetResult(
+@@ -334,6 +404,9 @@ void GetPreferenceFunction::ProduceGetResult(
      bool incognito) {
    PrefTransformerInterface* transformer =
        PrefMapping::GetInstance()->FindTransformerForBrowserPref(browser_pref);
@@ -2097,7 +2111,7 @@
    std::optional<base::Value> transformed_value =
        transformer->BrowserToExtensionPref(*pref_value, incognito);
    if (!transformed_value) {
-@@ -367,6 +433,30 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -367,6 +440,33 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    const base::Value* value = details.Find(kValue);
    EXTENSION_FUNCTION_VALIDATE(value);
  
@@ -2121,6 +2135,9 @@
 +    const base::expected<bool, std::string> result = SetFirefoxBrowserSetting(
 +        *Profile::FromBrowserContext(browser_context()), extension_id(),
 +        pref_key, *value);
++    if (result.value_or(false)) {
++      PreferenceAPI::Get(browser_context())->OnFirefoxSettingSet(pref_key);
++    }
 +    return RespondNow(result.has_value() ? WithArguments(*result)
 +                                         : Error(result.error()));
 +  }
@@ -2128,7 +2145,7 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
-@@ -425,6 +515,15 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -425,6 +525,15 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    PrefTransformerInterface* transformer =
        PrefMapping::GetInstance()->FindTransformerForBrowserPref(browser_pref);
    CHECK(transformer);
@@ -2144,7 +2161,7 @@
    if (!transformer->IsExtensionModifiable(profile)) {
      return RespondNow(Error(kNotControllableErrorMessage, pref_key));
    }
-@@ -463,6 +562,12 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
+@@ -463,6 +572,12 @@ ExtensionFunction::ResponseAction SetPreferenceFunction::Run() {
    prefs_helper->SetExtensionControlledPref(extension_id(), browser_pref, scope,
                                             browser_pref_value->Clone());
  
@@ -2157,7 +2174,7 @@
    return RespondNow(NoArguments());
  }
  
-@@ -476,6 +581,26 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
+@@ -476,6 +591,26 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
    std::string pref_key = args()[0].GetString();
    const base::DictValue& details = args()[1].GetDict();
  
@@ -2184,7 +2201,7 @@
    ChromeSettingScope scope = ChromeSettingScope::kRegular;
    if (const std::string* scope_str = details.FindString(kScopeKey)) {
      EXTENSION_FUNCTION_VALIDATE(StringToScope(*scope_str, scope));
-@@ -506,6 +631,21 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
+@@ -506,6 +641,21 @@ ExtensionFunction::ResponseAction ClearPreferenceFunction::Run() {
  
    auto* prefs_helper = ExtensionPrefsHelper::Get(browser_context());
  
@@ -2220,7 +2237,17 @@
  class PreferenceEventRouter : public ProfileObserver {
   public:
    explicit PreferenceEventRouter(Profile* profile);
-@@ -52,6 +57,7 @@ class PreferenceEventRouter : public ProfileObserver {
+@@ -40,6 +45,9 @@ class PreferenceEventRouter : public ProfileObserver {
+ 
+   ~PreferenceEventRouter() override;
+ 
++  // Firefox add-ons (dubna).
++  FirefoxBrowserSettingEvents& firefox_events() { return *firefox_events_; }
++
+  private:
+   void OnPrefChanged(PrefService* pref_service,
+                      const std::string& pref_key);
+@@ -52,6 +60,7 @@ class PreferenceEventRouter : public ProfileObserver {
  
    PrefChangeRegistrar registrar_;
    std::unique_ptr<PrefChangeRegistrar> incognito_registrar_;
@@ -2228,7 +2255,18 @@
  
    // Weak, owns us (transitively via ExtensionService).
    raw_ptr<Profile> profile_;
-@@ -108,6 +114,11 @@ class PreferenceAPI : public BrowserContextKeyedAPI,
+@@ -87,6 +96,10 @@ class PreferenceAPI : public BrowserContextKeyedAPI,
+   // Ensures that a PreferenceEventRouter is created only once.
+   void EnsurePreferenceEventRouterCreated();
+ 
++  // Firefox add-ons (dubna): a set() of the add-on that controls the setting
++  // fires onChange in Firefox, also one that changes nothing.
++  void OnFirefoxSettingSet(const std::string& key);
++
+  private:
+   friend class BrowserContextKeyedAPIFactory<PreferenceAPI>;
+ 
+@@ -108,6 +121,11 @@ class PreferenceAPI : public BrowserContextKeyedAPI,
    static const bool kServiceIsNULLWhileTesting = true;
    static const bool kServiceRedirectedInIncognito = true;
  
@@ -11593,7 +11631,27 @@
  class WebRequestRulesRegistry;
  class WebRequestEventDetails;
  struct WebRequestInfo;
-@@ -319,6 +321,19 @@ class WebRequestEventRouter : public KeyedService,
+@@ -212,6 +214,19 @@ class WebRequestEventRouter : public KeyedService,
+                      const WebRequestInfo* request,
+                      const net::HttpRequestHeaders& headers);
+ 
++  // Firefox add-ons (dubna): Firefox sends a request again with the login that
++  // an add-on's onAuthRequired gave, and fires onBeforeSendHeaders and
++  // onSendHeaders again for it. These fire them to Firefox add-ons alone. The
++  // first is as OnBeforeSendHeaders(), but an add-on can only cancel the
++  // request there: the network service keeps its headers.
++  int OnBeforeSendHeadersWithLogin(content::BrowserContext* browser_context,
++                                   const WebRequestInfo* request,
++                                   BeforeSendHeadersCallback callback,
++                                   const net::HttpRequestHeaders& headers);
++  void OnSendHeadersWithLogin(content::BrowserContext* browser_context,
++                              const WebRequestInfo* request,
++                              const net::HttpRequestHeaders& headers);
++
+   // Dispatches the onHeadersReceived event. This is fired for HTTP(s)
+   // requests only, and allows modification of incoming response headers.
+   // Returns net::ERR_IO_PENDING if an extension is intercepting the request,
+@@ -319,6 +334,19 @@ class WebRequestEventRouter : public KeyedService,
                             int worker_thread_id,
                             int64_t service_worker_version_id);
  
@@ -11613,7 +11671,7 @@
    // Adds a listener to the given event. `event_name` specifies the event being
    // listened to. `sub_event_name` is an internal event uniquely generated in
    // the extension process to correspond to the given filter and
-@@ -479,6 +494,8 @@ class WebRequestEventRouter : public KeyedService,
+@@ -479,6 +507,8 @@ class WebRequestEventRouter : public KeyedService,
    }
  
    friend class WebRequestAPI;
@@ -11622,7 +11680,7 @@
  
    struct EventListener {
      struct ID {
-@@ -522,7 +539,9 @@ class WebRequestEventRouter : public KeyedService,
+@@ -522,7 +552,9 @@ class WebRequestEventRouter : public KeyedService,
  
      bool HasSecurityInfo() const {
        using extension_web_request_api_helpers::ExtraInfoSpec;
@@ -11633,7 +11691,7 @@
      }
  
      bool IsBlocking() const {
-@@ -536,6 +555,8 @@ class WebRequestEventRouter : public KeyedService,
+@@ -536,6 +568,8 @@ class WebRequestEventRouter : public KeyedService,
      events::HistogramValue histogram_value = events::UNKNOWN;
      RequestFilter filter;
      int extra_info_spec = 0;
@@ -11642,7 +11700,21 @@
      absl::flat_hash_set<uint64_t> blocked_requests;
    };
  
-@@ -946,6 +967,13 @@ class WebRequestEventRouter : public KeyedService,
+@@ -880,6 +914,13 @@ class WebRequestEventRouter : public KeyedService,
+                                     const WebRequestInfo* request,
+                                     int* extra_info_spec);
+ 
++  // Firefox add-ons (dubna): the same, of Firefox add-ons alone.
++  RawListeners GetMatchingFirefoxListeners(
++      content::BrowserContext* browser_context,
++      const std::string& event_name,
++      const WebRequestInfo* request,
++      int* extra_info_spec);
++
+   // Returns true if the given `listener` matches the `request`.
+   // This needs to be a class method because `EventListener` is a private
+   // struct.
+@@ -946,6 +987,13 @@ class WebRequestEventRouter : public KeyedService,
                              uint64_t request_id,
                              RequestStage request_stage);
  
@@ -11656,7 +11728,7 @@
    // Sets the flag that `event_type` has been signaled for `request_id`.
    // Returns the value of the flag before setting it.
    bool GetAndSetSignaled(content::BrowserContext* browser_context,
-@@ -1049,6 +1077,9 @@ class WebRequestEventRouter : public KeyedService,
+@@ -1049,6 +1097,9 @@ class WebRequestEventRouter : public KeyedService,
    mojo::AssociatedReceiverSet<mojom::WebRequestHost, content::ChildProcessId>
        receivers_;
  
@@ -11814,7 +11886,21 @@
  
      void ContinueToBeforeSendHeaders(State state_on_error, int error_code);
      void ContinueToBeforeSendHeadersWithOk();
-@@ -323,6 +331,13 @@ class WebRequestProxyingURLLoaderFactory
+@@ -201,6 +209,13 @@ class WebRequestProxyingURLLoaderFactory
+     void OnAuthRequestHandled(
+         WebRequestAPI::AuthRequestCallback callback,
+         WebRequestEventRouter::AuthRequiredResponse response);
++    // Firefox add-ons (dubna): goes on once onBeforeSendHeaders has answered
++    // for the request with an add-on's login, which `send_login` gives.
++    void OnBeforeSendHeadersWithLogin(
++        base::OnceClosure send_login,
++        const std::set<std::string>& removed_headers,
++        const std::set<std::string>& set_headers,
++        int error_code);
+     void ContinueToBeforeRedirect(const net::RedirectInfo& redirect_info,
+                                   int error_code);
+     void HandleResponseOrRedirectHeaders(
+@@ -323,6 +338,13 @@ class WebRequestProxyingURLLoaderFactory
      // called at most once. It is added to debug crbug.com/463388771.
      bool has_forwarded_response_ = false;
  
@@ -11828,7 +11914,7 @@
      // A task runner that should be used for the request's Mojo receivers when
      // non-null. Non-null for non-CORS-preflight requests created on navigation
      // factories or on document subresource factories whose creator opted in to
-@@ -408,6 +423,10 @@ class WebRequestProxyingURLLoaderFactory
+@@ -408,6 +430,10 @@ class WebRequestProxyingURLLoaderFactory
        int32_t request_id,
        WebRequestAPI::AuthRequestCallback callback) override;
    void OnDNRExtensionUnloaded(const Extension* extension) override;
@@ -19498,7 +19584,52 @@
      factory_->target_factory_->CreateLoaderAndStart(
          target_loader_.BindNewPipeAndPassReceiver(
              navigation_response_task_runner_),
-@@ -1335,6 +1398,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1114,10 +1177,44 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+   }
+ 
+   auth_credentials_ = std::nullopt;
++  // Firefox add-ons (dubna): onBeforeSendHeaders and onSendHeaders again for
++  // the request with the login, as in Firefox.
++  if (response == WebRequestEventRouter::AuthRequiredResponse::
++                      AUTH_REQUIRED_RESPONSE_SET_AUTH &&
++      !for_cors_preflight_) {
++    auto [async_continuation, sync_continuation] = base::SplitOnceCallback(
++        base::BindOnce(&InProgressRequest::OnBeforeSendHeadersWithLogin,
++                       weak_factory_.GetWeakPtr(), std::move(completion)));
++    const int result = WebRequestEventRouter::Get(factory_->browser_context_)
++                           ->OnBeforeSendHeadersWithLogin(
++                               factory_->browser_context_, &info_.value(),
++                               std::move(async_continuation), request_.headers);
++    if (result != net::ERR_IO_PENDING) {
++      std::move(sync_continuation).Run({}, {}, result);
++    }
++    return;
++  }
+   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+       FROM_HERE, std::move(completion));
+ }
+ 
++void WebRequestProxyingURLLoaderFactory::InProgressRequest::
++    OnBeforeSendHeadersWithLogin(base::OnceClosure send_login,
++                                 const std::set<std::string>& removed_headers,
++                                 const std::set<std::string>& set_headers,
++                                 int error_code) {
++  if (error_code != net::OK) {
++    OnRequestError(CreateURLLoaderCompletionStatus(error_code),
++                   State::kRejectedByOnBeforeSendHeaders);
++    return;
++  }
++  WebRequestEventRouter::Get(factory_->browser_context_)
++      ->OnSendHeadersWithLogin(factory_->browser_context_, &info_.value(),
++                               request_.headers);
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE, std::move(send_login));
++}
++
+ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+     ContinueToHandleOverrideHeaders(int error_code) {
+   TRACE_EVENT(
+@@ -1335,6 +1432,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      response_to_forward->cache_storage_side_data_writer =
          std::move(current_response_->cache_storage_side_data_writer);
    }
@@ -19512,7 +19643,7 @@
    target_client_->OnReceiveResponse(std::move(response_to_forward),
                                      std::move(current_body_),
                                      std::move(current_cached_metadata_));
-@@ -1357,6 +1427,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1357,6 +1461,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      return;
    }
  
@@ -19524,7 +19655,7 @@
    info_->AddResponseInfoFromResourceResponse(*current_response_);
  
    if (proxied_client_receiver_.is_bound()) {
-@@ -1394,6 +1469,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1394,6 +1503,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        request_.url.SchemeIs(url::kUuidInPackageScheme)) {
      DCHECK(info_.has_value());
      bool should_collapse_initiator = false;
@@ -19538,7 +19669,7 @@
      int result = WebRequestEventRouter::Get(factory_->browser_context_)
                       ->OnHeadersReceived(
                           factory_->browser_context_, &info_.value(),
-@@ -1799,6 +1881,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
+@@ -1799,6 +1915,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
    }
  }
  
@@ -19722,7 +19853,16 @@
  #include "extensions/browser/api/web_request/permission_helper.h"
  #include "extensions/browser/api/web_request/web_request_api_constants.h"
  #include "extensions/browser/api/web_request/web_request_api_helpers.h"
-@@ -526,11 +529,13 @@ void ClearCrossContextData(content::BrowserContext* browser_context) {
+@@ -64,6 +67,8 @@
+ #include "extensions/common/event_args.h"
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/extension_set.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/mojom/event_dispatcher.mojom.h"
+ 
+ #if BUILDFLAG(ENABLE_GUEST_VIEW)
+@@ -526,11 +531,13 @@ void ClearCrossContextData(content::BrowserContext* browser_context) {
  }  // namespace
  
  WebRequestEventRouter::WebRequestEventRouter(content::BrowserContext* context)
@@ -19737,7 +19877,7 @@
    // TODO(crbug.com/40264286): This overlaps with OnOTRBrowserContextDestroyed.
    // We should decide whether this can be cleaned up.
    OnBrowserContextShutdown(browser_context_);
-@@ -1004,6 +1009,11 @@ int WebRequestEventRouter::OnBeforeRequest(
+@@ -1004,6 +1011,11 @@ int WebRequestEventRouter::OnBeforeRequest(
    RawListeners listeners = GetMatchingListeners(
        browser_context, web_request::OnBeforeRequest::kEventName, request,
        &extra_info_spec);
@@ -19749,7 +19889,7 @@
    if (!listeners.empty() && !GetAndSetSignaled(browser_context, request->id,
                                                 EventTypes::kOnBeforeRequest)) {
      std::unique_ptr<WebRequestEventDetails> event_details(
-@@ -1073,6 +1083,9 @@ int WebRequestEventRouter::OnBeforeRequest(
+@@ -1073,6 +1085,9 @@ int WebRequestEventRouter::OnBeforeRequest(
            ClearPendingCallbacks(*request);
            DCHECK_EQ(1u, actions.size());
            DCHECK(action.redirect_url);
@@ -19759,7 +19899,81 @@
            OnDNRActionMatched(browser_context, *request, action);
            *new_url = GetNewUrl(action.extension_id, action.redirect_url.value(),
                                 browser_context);
-@@ -2367,6 +2380,9 @@ bool WebRequestEventRouter::AddEventListener(
+@@ -1202,6 +1217,73 @@ void WebRequestEventRouter::OnSendHeaders(
+   DispatchEvent(browser_context, request, listeners, std::move(event_details));
+ }
+ 
++// Firefox add-ons (dubna).
++WebRequestEventRouter::RawListeners
++WebRequestEventRouter::GetMatchingFirefoxListeners(
++    content::BrowserContext* browser_context,
++    const std::string& event_name,
++    const WebRequestInfo* request,
++    int* extra_info_spec) {
++  RawListeners listeners = GetMatchingListeners(browser_context, event_name,
++                                                request, extra_info_spec);
++  const ExtensionSet& extensions =
++      ExtensionRegistry::Get(browser_context)->enabled_extensions();
++  std::erase_if(listeners, [&extensions](const EventListener* listener) {
++    const Extension* extension = extensions.GetByID(listener->id.extension_id);
++    return !extension || !IsFirefoxAddOn(*extension);
++  });
++  return listeners;
++}
++
++int WebRequestEventRouter::OnBeforeSendHeadersWithLogin(
++    content::BrowserContext* browser_context,
++    const WebRequestInfo* request,
++    BeforeSendHeadersCallback callback,
++    const net::HttpRequestHeaders& headers) {
++  if (ShouldHideEvent(browser_context, *request)) {
++    return net::OK;
++  }
++  int extra_info_spec = 0;
++  RawListeners listeners = GetMatchingFirefoxListeners(
++      browser_context, keys::kOnBeforeSendHeadersEvent, request,
++      &extra_info_spec);
++  if (listeners.empty()) {
++    return net::OK;
++  }
++  std::unique_ptr<WebRequestEventDetails> event_details(
++      CreateEventDetails(*request, extra_info_spec));
++  event_details->SetRequestHeaders(headers);
++  if (!DispatchEvent(browser_context, request, listeners,
++                     std::move(event_details))) {
++    return net::OK;
++  }
++  // Without request_headers, ExecuteDeltas() changes none.
++  BlockedRequest& blocked_request =
++      GetOrAddBlockedRequest(browser_context, request->id);
++  blocked_request.event = EventTypes::kOnBeforeSendHeaders;
++  blocked_request.before_send_headers_callback = std::move(callback);
++  return net::ERR_IO_PENDING;
++}
++
++void WebRequestEventRouter::OnSendHeadersWithLogin(
++    content::BrowserContext* browser_context,
++    const WebRequestInfo* request,
++    const net::HttpRequestHeaders& headers) {
++  if (ShouldHideEvent(browser_context, *request)) {
++    return;
++  }
++  int extra_info_spec = 0;
++  RawListeners listeners = GetMatchingFirefoxListeners(
++      browser_context, keys::kOnSendHeadersEvent, request, &extra_info_spec);
++  if (listeners.empty()) {
++    return;
++  }
++  std::unique_ptr<WebRequestEventDetails> event_details(
++      CreateEventDetails(*request, extra_info_spec));
++  event_details->SetRequestHeaders(headers);
++  DispatchEvent(browser_context, request, listeners, std::move(event_details));
++}
++
+ int WebRequestEventRouter::OnHeadersReceived(
+     content::BrowserContext* browser_context,
+     WebRequestInfo* request,
+@@ -2367,6 +2449,9 @@ bool WebRequestEventRouter::AddEventListener(
    listener->histogram_value = GetEventHistogramValue(event_name);
    listener->filter = std::move(filter);
    listener->extra_info_spec = extra_info_spec;
@@ -19769,7 +19983,7 @@
  
    if (is_lazy) {
      // Replace any inactive listener that already exists for this sub-event
-@@ -2773,6 +2789,12 @@ bool WebRequestEventRouter::HasExtraHeadersListenerForRequest(
+@@ -2773,6 +2858,12 @@ bool WebRequestEventRouter::HasExtraHeadersListenerForRequest(
      }
    }
  
@@ -19782,7 +19996,7 @@
    // Check declarative net request API rulesets.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
        ->ruleset_manager()
-@@ -2790,10 +2812,15 @@ bool WebRequestEventRouter::HasSecurityInfoListenerForRequest(
+@@ -2790,10 +2881,15 @@ bool WebRequestEventRouter::HasSecurityInfoListenerForRequest(
  
    int extra_info_spec = 0;
    for (const char* name : kWebRequestEvents) {
@@ -19799,7 +20013,7 @@
    }
  
    // SecurityInfo is not supported in declarative requests.
-@@ -2814,6 +2841,12 @@ bool WebRequestEventRouter::HasAnyExtraHeadersListener(
+@@ -2814,6 +2910,12 @@ bool WebRequestEventRouter::HasAnyExtraHeadersListener(
      return true;
    }
  
@@ -19812,7 +20026,7 @@
    // The RulesMonitorService instance is shared between the regular and
    // the OTR BrowserContext, so it doesn't matter which one we use.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
-@@ -2834,6 +2867,11 @@ bool WebRequestEventRouter::HasAnySecurityInfoListener(
+@@ -2834,6 +2936,11 @@ bool WebRequestEventRouter::HasAnySecurityInfoListener(
      return true;
    }
  
@@ -19824,7 +20038,7 @@
    // SecurityInfo is not supported in declarative requests.
    return false;
  }
-@@ -3028,6 +3066,28 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
+@@ -3028,6 +3135,28 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
    return blocked_request;
  }
  
@@ -19853,7 +20067,7 @@
  bool WebRequestEventRouter::IsPageLoad(const WebRequestInfo& request) const {
    return request.web_request_type == WebRequestResourceType::MAIN_FRAME;
  }
-@@ -3303,6 +3363,11 @@ int WebRequestEventRouter::ExecuteDeltas(
+@@ -3303,13 +3432,21 @@ int WebRequestEventRouter::ExecuteDeltas(
      helpers::MergeOnBeforeRequestResponses(
          *request, blocked_request.response_deltas, blocked_request.new_url,
          &extension_id, &ignored_actions);
@@ -19864,8 +20078,23 @@
 +    }
    } else if (blocked_request.event == EventTypes::kOnBeforeSendHeaders) {
      CHECK(!blocked_request.before_send_headers_callback.is_null());
-     helpers::MergeOnBeforeSendHeadersResponses(
-@@ -3545,6 +3610,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
+-    helpers::MergeOnBeforeSendHeadersResponses(
+-        *request, blocked_request.response_deltas,
+-        blocked_request.request_headers, &ignored_actions,
+-        &request_headers_removed, &request_headers_set,
+-        &request_headers_modified, &matched_dnr_actions);
++    // Firefox add-ons (dubna): none in OnBeforeSendHeadersWithLogin().
++    if (blocked_request.request_headers) {
++      helpers::MergeOnBeforeSendHeadersResponses(
++          *request, blocked_request.response_deltas,
++          blocked_request.request_headers, &ignored_actions,
++          &request_headers_removed, &request_headers_set,
++          &request_headers_modified, &matched_dnr_actions);
++    }
+   } else if (blocked_request.event == EventTypes::kOnHeadersReceived) {
+     CHECK(!blocked_request.callback.is_null());
+     helpers::MergeOnHeadersReceivedResponses(
+@@ -3545,6 +3682,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
                        0 /* extra_info_spec */);
  }
  
