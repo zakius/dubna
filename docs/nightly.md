@@ -206,7 +206,7 @@ When the release workflow succeeded with every platform, or once the PR is merge
 A build costs minutes when it is incremental and one to three hours when it isn't. Build only what the stage needs:
 
 - Windows (`./oganesson.py build --windows`): only the release run builds it, or a stage that fixes a Windows bug. No other stage builds it as a check: a Windows failure shows in the release run and is fixed there ("Every platform ships").
-- oganesson: always `build --release`. Without `--release` it is the dev build in out/Default, which nothing ships or tests and which no other stage keeps up to date, so it recompiles everything (112 minutes on 2026-12-22, for a change that took 3 minutes with `--release`).
+- oganesson: always `build --release`, never `build --dev`: the dev build is in out/Default, which nothing ships or tests and which no other stage keeps up to date, so it recompiles everything (112 minutes on 2026-12-22, for a change that took 3 minutes with `--release`).
 - tennessine: one APK per batch, once the batch's code is final: x64 (`build x64`) when the batch needs an emulator test, else arm64. The release run builds both.
 - One build per browser for the whole batch. Collect the fixes that the tests ask for, and build once for all of them.
 - A change to tests, tools or docs alone needs no build.
