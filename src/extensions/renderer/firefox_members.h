@@ -20,6 +20,7 @@ class ScriptContext;
 // leave `feature_name` out of a Firefox add-on's `script_context`, as they
 // leave out a feature the context doesn't have, where Chromium has it and
 // Firefox doesn't, so that `typeof` is "undefined":
+// - what Firefox doesn't have at all, such as downloads.onDeterminingFilename.
 // - storage.session in a content script, where Chromium's calls fail until the
 //   background page calls setAccessLevel(), which Firefox doesn't have.
 // - downloads.open without the downloads.open permission, where Chromium's
@@ -28,6 +29,14 @@ class ScriptContext;
 //   tabs.captureVisibleTab without it and activeTab, where the calls fail.
 bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
                               std::string_view feature_name);
+
+// Firefox add-ons: deletes from `object`, the global browser or chrome of a
+// Firefox add-on's `script_context`, the properties that Firefox doesn't have
+// and that need no permission: chrome.dom, and chrome.loadTimes() and
+// chrome.csi(), which Chromium gives every page and by which libraries know
+// Chrome.
+void DeleteChromiumNamespaces(ScriptContext& script_context,
+                              v8::Local<v8::Object> object);
 
 // Firefox add-ons: a page that the add-on gets a permission in, such as
 // nativeMessaging after permissions.request(), has the permission's functions

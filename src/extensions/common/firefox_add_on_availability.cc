@@ -38,6 +38,7 @@ constexpr auto kFeatures = std::to_array<std::string_view>({
     "notifications.onShown",
     "pageAction",
     "runtime.connectNative",
+    "runtime.getContexts",
     "runtime.getDocumentId",
     "runtime.getFrameId",
     "runtime.sendNativeMessage",

@@ -3,11 +3,70 @@
 
 #include "extensions/common/firefox_optional_permission.h"
 
+#include <algorithm>
+
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/manifest_constants.h"
 
 namespace extensions {
+
+namespace {
+
+// The permissions of Firefox's schemas (toolkit/components/extensions/schemas/
+// and browser/components/extensions/schemas/) that this browser has.
+// "contextMenus" stands for "menus" too, which is its alias here.
+constexpr std::string_view kFirefoxPermissions[] = {
+    "activeTab",
+    "alarms",
+    "bookmarks",
+    "browserSettings",
+    "browsingData",
+    "captivePortal",
+    "clipboardRead",
+    "clipboardWrite",
+    "contextMenus",
+    "contextualIdentities",
+    "cookies",
+    "declarativeNetRequest",
+    "declarativeNetRequestFeedback",
+    "declarativeNetRequestWithHostAccess",
+    "devtools",
+    "dns",
+    "downloads",
+    "downloads.open",
+    "find",
+    "geolocation",
+    "history",
+    "identity",
+    "idle",
+    "management",
+    "menus.overrideContext",
+    "nativeMessaging",
+    "notifications",
+    "privacy",
+    "proxy",
+    "publicSuffix",
+    "scripting",
+    "search",
+    "sessions",
+    "storage",
+    "tabGroups",
+    "tabHide",
+    "tabs",
+    "theme",
+    "topSites",
+    "unlimitedStorage",
+    "userScripts",
+    "webNavigation",
+    "webRequest",
+    "webRequestAuthProvider",
+    "webRequestBlocking",
+    "webRequestFilterResponse",
+    "webRequestFilterResponse.serviceWorkerScript",
+};
+
+}  // namespace
 
 bool IsOptionalForFirefoxAddOn(const Extension& extension,
                                mojom::APIPermissionID permission) {
@@ -21,6 +80,12 @@ bool IsOptionalOnlyForFirefoxAddOn(const Extension& extension,
   return permission == mojom::APIPermissionID::kUserScripts &&
          key == manifest_keys::kPermissions &&
          extension.manifest_version() >= 3 && IsFirefoxAddOn(extension);
+}
+
+bool IsUnknownPermissionForFirefoxAddOn(const Extension& extension,
+                                        std::string_view name) {
+  return IsFirefoxAddOn(extension) &&
+         !std::ranges::contains(kFirefoxPermissions, name);
 }
 
 }  // namespace extensions

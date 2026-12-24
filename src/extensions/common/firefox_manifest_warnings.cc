@@ -10,8 +10,10 @@
 #include "base/containers/span.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
 #include "base/values.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/firefox_data_collection.h"
 #include "extensions/common/firefox_version.h"
 #include "extensions/common/install_warning.h"
 #include "extensions/common/manifest.h"
@@ -33,6 +35,13 @@ constexpr std::string_view kGecko[] = {
     "strict_max_version",
     "admin_install_only",
     "data_collection_permissions",
+};
+
+// manifest.json: gecko's data_collection_permissions.
+constexpr std::string_view kDataCollection[] = {
+    "required",
+    "optional",
+    "has_previous_consent",
 };
 
 // manifest.json: GeckoAndroidSpecificProperties.
@@ -171,6 +180,90 @@ void WarnEmptyBackground(const base::DictValue& manifest,
       "background");
 }
 
+// Firefox gives a Manifest V3 add-on's pages no style of its own. A page that
+// opens in a tab never had one, so Firefox doesn't warn of it.
+void WarnBrowserStyle(const base::DictValue& manifest,
+                      std::vector<InstallWarning>* warnings) {
+  for (std::string_view key :
+       {"options_ui", "action", "page_action", "sidebar_action"}) {
+    const base::DictValue* object = manifest.FindDict(key);
+    if (!object || !object->FindBool("browser_style").value_or(false) ||
+        (key == "options_ui" &&
+         object->FindBool("open_in_tab").value_or(false))) {
+      continue;
+    }
+    warnings->emplace_back(
+        base::StrCat({"Reading manifest: Warning processing ", key,
+                      ".browser_style: \"browser_style:true\" is no longer "
+                      "supported in Manifest Version 3."}),
+        key, "browser_style");
+  }
+}
+
+constexpr char kDataCollectionPath[] =
+    "browser_specific_settings.gecko.data_collection_permissions";
+
+void WarnDataCollection(std::string_view path,
+                        std::string_view text,
+                        std::vector<InstallWarning>* warnings) {
+  warnings->emplace_back(
+      base::StrCat({"Reading manifest: Warning processing ", path, ": ", text}),
+      kDataCollectionPath);
+}
+
+// Firefox's schema drops each value of the list `key`, "required" or
+// "optional", that is neither a kind of data nor `other`, and warns of it.
+void WarnDataCollectionValues(const base::DictValue& declared,
+                              std::string_view key,
+                              std::string_view other,
+                              std::vector<InstallWarning>* warnings) {
+  const base::ListValue* list = declared.FindList(key);
+  const std::string path = base::StrCat({kDataCollectionPath, ".", key});
+  for (size_t i = 0; list && i < list->size(); ++i) {
+    const std::string* name = (*list)[i].GetIfString();
+    if (!name || *name == other ||
+        std::ranges::contains(kFirefoxCommonDataCollection, *name)) {
+      continue;
+    }
+    WarnDataCollection(
+        path,
+        base::StrCat({"Error processing ", path, ".", base::NumberToString(i),
+                      ": Value \"", *name, "\" must either: be one of [\"",
+                      base::JoinString(kFirefoxCommonDataCollection, "\", \""),
+                      "\"], or be one of [\"", other, "\"]"}),
+        warnings);
+  }
+}
+
+void WarnDataCollectionPermissions(const base::DictValue& manifest,
+                                   std::vector<InstallWarning>* warnings) {
+  const base::DictValue* declared =
+      manifest.FindDictByDottedPath(kDataCollectionPath);
+  if (!declared) {
+    return;
+  }
+  WarnUnexpected(*declared, kDataCollectionPath, kDataCollection, warnings);
+  WarnDataCollectionValues(*declared, "required", kFirefoxNoDataCollection,
+                           warnings);
+  WarnDataCollectionValues(*declared, "optional", kFirefoxTechnicalData,
+                           warnings);
+  const base::ListValue* required = declared->FindList("required");
+  if (required && required->contains(kFirefoxNoDataCollection) &&
+      std::ranges::any_of(*required, [](const base::Value& name) {
+        return name.is_string() &&
+               std::ranges::contains(kFirefoxCommonDataCollection,
+                                     name.GetString());
+      })) {
+    WarnDataCollection(
+        base::StrCat({kDataCollectionPath, ".required"}),
+        "Data collection permission \"none\" is ignored because other data "
+        "collection permissions have been specified. Either remove \"none\" "
+        "from the required list, or do not include other required data "
+        "collection permissions.",
+        warnings);
+  }
+}
+
 }  // namespace
 
 void AddFirefoxManifestWarnings(const Manifest& manifest,
@@ -185,10 +278,12 @@ void AddFirefoxManifestWarnings(const Manifest& manifest,
     WarnUnsupported(value, kManifestV3Keys, manifest_version, warnings);
   } else {
     WarnUnsupported(value, kManifestV2Keys, manifest_version, warnings);
+    WarnBrowserStyle(value, warnings);
   }
   WarnUnexpectedAt(value, "browser_specific_settings.gecko", kGecko, warnings);
   WarnUnexpectedAt(value, "browser_specific_settings.gecko_android",
                    kGeckoAndroid, warnings);
+  WarnDataCollectionPermissions(value, warnings);
   WarnUnexpectedAt(value, "background", kBackground, warnings);
   WarnEmptyBackground(value, warnings);
   // Firefox's schema has browser_action up to Manifest V2 and action from V3.

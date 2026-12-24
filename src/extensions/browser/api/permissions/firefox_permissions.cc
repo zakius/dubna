@@ -15,7 +15,11 @@
 #include "extensions/common/api/permissions.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/firefox_data_collection.h"
 #include "extensions/common/manifest.h"
+#include "extensions/common/manifest_handlers/permissions_parser.h"
+#include "extensions/common/mojom/api_permission_id.mojom-shared.h"
+#include "extensions/common/permissions/api_permission.h"
 #include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/url_pattern.h"
 #include "extensions/common/url_pattern_set.h"
@@ -76,17 +80,6 @@ std::set<std::string> AsStrings(const URLPatternSet& patterns) {
   return strings;
 }
 
-// Whether the manifest lets the add-on ask for the data collection permission
-// `name`.
-bool IsOptionalDataCollection(const Extension& extension,
-                              const std::string& name) {
-  const base::ListValue* optional =
-      extension.manifest()->value()->FindListByDottedPath(
-          "browser_specific_settings.gecko.data_collection_permissions."
-          "optional");
-  return optional && optional->contains(name);
-}
-
 }  // namespace
 
 void SetFirefoxPermissions(const Extension& extension,
@@ -97,6 +90,10 @@ void SetFirefoxPermissions(const Extension& extension,
   }
   std::vector<std::string> order = ManifestOrder(extension);
   if (packed.permissions) {
+    // The one that holds the data collection permissions, with its names.
+    std::erase_if(*packed.permissions, [](const std::string& name) {
+      return name.starts_with(kFirefoxDataCollectionPermission);
+    });
     SortBy(order, *packed.permissions);
   }
   packed.origins.emplace();
@@ -106,7 +103,8 @@ void SetFirefoxPermissions(const Extension& extension,
     packed.origins->push_back(pattern.GetAsString());
   }
   SortBy(order, *packed.origins);
-  packed.data_collection.emplace();
+  packed.data_collection = GetFirefoxDataCollection(set);
+  SortBy(GetManifestDataCollection(extension), *packed.data_collection);
 }
 
 void DropContentScriptOrigins(const Extension& extension,
@@ -127,10 +125,34 @@ void DropContentScriptOrigins(const Extension& extension,
   asked.required_scriptable_hosts = std::move(kept);
 }
 
-bool HasDataCollection(const Extension& extension,
-                       const api::permissions::Permissions& permissions) {
-  return IsFirefoxAddOn(extension) && permissions.data_collection &&
-         !permissions.data_collection->empty();
+void AddDataCollection(const Extension& extension,
+                       const api::permissions::Permissions& permissions,
+                       UnpackPermissionSetResult& asked) {
+  if (!IsFirefoxAddOn(extension) || !permissions.data_collection) {
+    return;
+  }
+  const std::vector<std::string> required = GetFirefoxDataCollection(
+      PermissionsParser::GetRequiredPermissions(&extension));
+  const std::vector<std::string> optional = GetFirefoxDataCollection(
+      PermissionsParser::GetOptionalPermissions(&extension));
+  std::vector<std::string> asked_required;
+  std::vector<std::string> asked_optional;
+  for (const std::string& name : *permissions.data_collection) {
+    if (std::ranges::contains(required, name)) {
+      asked_required.push_back(name);
+    } else if (std::ranges::contains(optional, name)) {
+      asked_optional.push_back(name);
+    } else {
+      asked.unlisted_apis.insert(
+          mojom::APIPermissionID::kFirefoxDataCollection);
+    }
+  }
+  if (!asked_required.empty()) {
+    asked.required_apis.insert(CreateFirefoxDataCollection(asked_required));
+  }
+  if (!asked_optional.empty()) {
+    asked.optional_apis.insert(CreateFirefoxDataCollection(asked_optional));
+  }
 }
 
 std::optional<std::string> FirefoxPermissionsRequestError(
@@ -166,7 +188,7 @@ std::optional<std::string> FirefoxPermissionsRequestError(
   }
   if (permissions.data_collection) {
     for (const std::string& name : *permissions.data_collection) {
-      if (!IsOptionalDataCollection(extension, name)) {
+      if (!IsOptionalFirefoxDataCollection(extension, name)) {
         return base::StrCat({"Cannot request data collection permission ", name,
                              " since it was not declared in "
                              "data_collection_permissions.optional"});

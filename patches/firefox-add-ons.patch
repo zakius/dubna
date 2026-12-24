@@ -4924,6 +4924,26 @@
    OverrideWebPreferencesAfterNavigation(web_contents, main_frame_site,
                                          web_prefs);
  }
+--- a/chrome/browser/extensions/chrome_extension_registrar_delegate.cc
++++ b/chrome/browser/extensions/chrome_extension_registrar_delegate.cc
+@@ -47,6 +47,7 @@
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/crash_keys.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/firefox_data_collection.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handlers/incognito_info.h"
+ #include "extensions/common/manifest_handlers/shared_module_info.h"
+@@ -551,6 +552,9 @@ void ChromeExtensionRegistrarDelegate::CheckPermissionsIncrease(
+     std::unique_ptr<const PermissionSet> total_permissions =
+         PermissionSet::CreateUnion(*granted_permissions,
+                                    *runtime_granted_permissions);
++    // Firefox add-ons (dubna): firefox_data_collection.h.
++    total_permissions =
++        WithInstalledDataCollection(*extension, std::move(total_permissions));
+ 
+     // Check if an extension's privileges have increased in a manner that
+     // requires the user's approval. This could occur because the browser
 --- a/chrome/browser/extensions/chrome_extension_web_contents_observer.cc
 +++ b/chrome/browser/extensions/chrome_extension_web_contents_observer.cc
 @@ -72,6 +72,8 @@ void ChromeExtensionWebContentsObserver::RenderFrameCreated(
@@ -8445,6 +8465,17 @@
      "pref_names.h",
    ]
  
+--- a/chrome/common/extensions/BUILD.gn
++++ b/chrome/common/extensions/BUILD.gn
+@@ -52,6 +52,8 @@ source_set("extensions") {
+     "permissions/chrome_api_permissions.cc",
+     "permissions/chrome_permission_message_provider.cc",
+     "permissions/chrome_permission_message_rules.cc",
++    "permissions/firefox_data_collection_message.cc",
++    "permissions/firefox_data_collection_message.h",
+     "sync_helper.cc",
+   ]
+ 
 --- a/chrome/common/extensions/api/BUILD.gn
 +++ b/chrome/common/extensions/api/BUILD.gn
 @@ -49,6 +49,9 @@ generated_json_strings("generated_api_json_strings") {
@@ -11012,7 +11043,15 @@
    if (!LoadImages(*extension, *theme_dict, error, &image_warnings,
 --- a/chrome/common/extensions/permissions/chrome_api_permissions.cc
 +++ b/chrome/common/extensions/permissions/chrome_api_permissions.cc
-@@ -110,6 +110,17 @@ constexpr APIPermissionInfo::InitInfo permissions_to_register[] = {
+@@ -9,6 +9,7 @@
+ #include <memory>
+ 
+ #include "base/memory/ptr_util.h"
++#include "extensions/common/firefox_data_collection.h"
+ #include "extensions/common/permissions/api_permission.h"
+ #include "extensions/common/permissions/api_permission_set.h"
+ #include "extensions/common/permissions/permissions_info.h"
+@@ -110,6 +111,20 @@ constexpr APIPermissionInfo::InitInfo permissions_to_register[] = {
      {APIPermissionID::kPlatformKeys, "platformKeys",
       APIPermissionInfo::kFlagDoesNotRequireManagedSessionFullLoginWarning},
      {APIPermissionID::kPrivacy, "privacy"},
@@ -11027,10 +11066,13 @@
 +     "webRequestFilterResponse.serviceWorkerScript"},
 +    {APIPermissionID::kMenusOverrideContext, "menus.overrideContext"},
 +    {APIPermissionID::kTabHide, "tabHide"},
++    {APIPermissionID::kFirefoxDataCollection, kFirefoxDataCollectionPermission,
++     APIPermissionInfo::kFlagInternal,
++     &CreateAPIPermission<FirefoxDataCollectionPermission>},
      {APIPermissionID::kProcesses, "processes",
       APIPermissionInfo::kFlagRequiresManagementUIWarning},
      {APIPermissionID::kReadingList, "readingList"},
-@@ -223,7 +234,9 @@ base::span<const APIPermissionInfo::InitInfo> GetPermissionInfos() {
+@@ -223,7 +238,9 @@ base::span<const APIPermissionInfo::InitInfo> GetPermissionInfos() {
  base::span<const Alias> GetPermissionAliases() {
    // In alias constructor, first value is the alias name; second value is the
    // real name. See also alias.h.
@@ -11043,15 +11085,17 @@
  }
 --- a/chrome/common/extensions/permissions/chrome_permission_message_rules.cc
 +++ b/chrome/common/extensions/permissions/chrome_permission_message_rules.cc
-@@ -17,6 +17,7 @@
+@@ -16,7 +16,9 @@
+ #include "base/stl_util.h"
  #include "base/strings/string_util.h"
  #include "base/strings/utf_string_conversions.h"
++#include "chrome/common/extensions/permissions/firefox_data_collection_message.h"
  #include "chrome/grit/generated_resources.h"
 +#include "chrome/grit/oganesson_strings.h"
  #include "extensions/common/mojom/api_permission_id.mojom.h"
  #include "ui/base/l10n/l10n_util.h"
  
-@@ -702,6 +703,15 @@ ChromePermissionMessageRule::GetAllRules() {
+@@ -702,6 +704,20 @@ ChromePermissionMessageRule::GetAllRules() {
         {APIPermissionID::kNativeMessaging},
         {}},
        {IDS_EXTENSION_PROMPT_WARNING_PRIVACY, {APIPermissionID::kPrivacy}, {}},
@@ -11064,6 +11108,11 @@
 +      {IDS_FIREFOX_FIND_PROMPT_WARNING, {APIPermissionID::kFind}, {}},
 +      // Firefox add-ons (dubna): Firefox's tabHide, with Firefox's warning.
 +      {IDS_FIREFOX_TAB_HIDE_PROMPT_WARNING, {APIPermissionID::kTabHide}, {}},
++      // Firefox add-ons (dubna): the data collection permissions, with
++      // Firefox's line.
++      {std::make_unique<FirefoxDataCollectionFormatter>(),
++       {APIPermissionID::kFirefoxDataCollection},
++       {}},
        {IDS_EXTENSION_PROMPT_WARNING_SYNCFILESYSTEM,
         {APIPermissionID::kSyncFileSystem},
         {}},
@@ -14583,20 +14632,26 @@
  #include "extensions/browser/api/permissions/permissions_api_helpers.h"
  #include "extensions/browser/extension_api_frame_id_map.h"
  #include "extensions/browser/extension_function.h"
-@@ -164,6 +165,12 @@ ExtensionFunction::ResponseAction PermissionsContainsFunction::Run() {
+@@ -27,6 +28,7 @@
+ #include "extensions/common/api/permissions.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/firefox_data_collection.h"
+ #include "extensions/common/manifest_handlers/permissions_parser.h"
+ #include "extensions/common/permissions/permission_message_provider.h"
+ #include "extensions/common/permissions/permissions_data.h"
+@@ -164,6 +166,10 @@ ExtensionFunction::ResponseAction PermissionsContainsFunction::Run() {
      return RespondNow(Error(std::move(error)));
    }
  
 +  // Firefox add-ons (dubna): Firefox's rules (firefox_permissions.h).
 +  DropContentScriptOrigins(*extension(), *unpack_result);
-+  if (HasDataCollection(*extension(), params->permissions)) {
-+    return RespondNow(WithArguments(false));
-+  }
++  AddDataCollection(*extension(), params->permissions, *unpack_result);
 +
    const PermissionSet& active_permissions =
        extension()->permissions_data()->active_permissions();
  
-@@ -201,6 +208,10 @@ ExtensionFunction::ResponseAction PermissionsGetAllFunction::Run() {
+@@ -201,6 +207,10 @@ ExtensionFunction::ResponseAction PermissionsGetAllFunction::Run() {
    std::unique_ptr<Permissions> permissions =
        permissions_api_helpers::PackPermissionSet(
            extension()->permissions_data()->active_permissions());
@@ -14607,17 +14662,18 @@
    return RespondNow(
        ArgumentList(api::permissions::GetAll::Results::Create(*permissions)));
  }
-@@ -224,6 +235,9 @@ ExtensionFunction::ResponseAction PermissionsRemoveFunction::Run() {
+@@ -224,6 +234,10 @@ ExtensionFunction::ResponseAction PermissionsRemoveFunction::Run() {
      return RespondNow(Error(std::move(error)));
    }
  
 +  // Firefox add-ons (dubna): what Firefox would remove.
++  AddDataCollection(*extension(), params->permissions, *unpack_result);
 +  KeepRemovablePermissions(*extension(), *unpack_result);
 +
    // We can't remove any permissions that weren't specified in the manifest.
    if (!unpack_result->unlisted_apis.empty() ||
        !unpack_result->unlisted_hosts.is_empty()) {
-@@ -344,6 +358,16 @@ ExtensionFunction::ResponseAction PermissionsRequestFunction::Run() {
+@@ -344,6 +358,14 @@ ExtensionFunction::ResponseAction PermissionsRequestFunction::Run() {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -14627,13 +14683,22 @@
 +          *extension(), params->permissions, *unpack_result)) {
 +    return RespondNow(Error(std::move(*firefox_error)));
 +  }
-+  if (HasDataCollection(*extension(), params->permissions)) {
-+    return RespondNow(WithArguments(false));
-+  }
++  AddDataCollection(*extension(), params->permissions, *unpack_result);
 +
    // Don't allow the extension to request any permissions that weren't specified
    // in the manifest.
    if (!unpack_result->unlisted_apis.empty() ||
+@@ -423,6 +445,10 @@ ExtensionFunction::ResponseAction PermissionsRequestFunction::Run() {
+   std::unique_ptr<const PermissionSet> already_granted_permissions =
+       PermissionSet::CreateIntersection(*granted_permissions,
+                                         *requested_optional_);
++  // Firefox add-ons (dubna): the user is asked again about data collection that
++  // the add-on gave up, as in Firefox.
++  already_granted_permissions =
++      WithoutDataCollection(std::move(already_granted_permissions));
+   total_new_permissions = PermissionSet::CreateDifference(
+       *total_new_permissions, *already_granted_permissions);
+ 
 --- a/extensions/browser/api/permissions/permissions_api_helpers.cc
 +++ b/extensions/browser/api/permissions/permissions_api_helpers.cc
 @@ -127,7 +127,9 @@ bool UnpackAPIPermissions(const std::vector<std::string>& permissions_input,
@@ -17602,7 +17667,7 @@
      "mojom/frame.mojom",
      "mojom/host_id.mojom",
      "mojom/injection_type.mojom",
-@@ -402,6 +408,58 @@ static_library("common") {
+@@ -402,6 +408,60 @@ static_library("common") {
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -17619,6 +17684,8 @@
 +    "firefox_csp.h",
 +    "firefox_css_origin.cc",
 +    "firefox_css_origin.h",
++    "firefox_data_collection.cc",
++    "firefox_data_collection.h",
 +    "firefox_file_paths.cc",
 +    "firefox_file_paths.h",
 +    "firefox_gecko_id.cc",
@@ -17661,7 +17728,7 @@
      "frame_context_data.h",
      "hashed_extension_id.cc",
      "hashed_extension_id.h",
-@@ -557,6 +615,10 @@ static_library("common") {
+@@ -557,6 +617,10 @@ static_library("common") {
      "url_pattern_set.h",
      "user_script.cc",
      "user_script.h",
@@ -17733,7 +17800,7 @@
    "dom": {
      "channel": "stable",
      "contexts": ["privileged_extension", "content_script"]
-@@ -695,15 +706,22 @@
+@@ -695,15 +706,27 @@
        "chrome-untrusted://terminal/html/terminal_ssh.html*"
      ]
    }],
@@ -17742,6 +17809,7 @@
      "dependencies": ["permission:nativeMessaging"],
      "contexts": ["privileged_extension"]
 -  },
+-  "runtime.getContexts": {
 +  }, {
 +    // Firefox add-ons (dubna): Firefox has it in content scripts too, where
 +    // its port disconnects at once.
@@ -17750,16 +17818,22 @@
 +    "contexts": ["content_script"],
 +    "platforms": ["chromeos", "linux", "mac", "win"]
 +  }],
-   "runtime.getContexts": {
++  // Firefox add-ons (dubna): Firefox has it in Manifest V2 too.
++  "runtime.getContexts": [{
      "min_manifest_version": 3,
      "contexts": ["privileged_extension"]
-   },
+-  },
 -  "runtime.getDocumentId": {
++  }, {
++    "requires_delegated_availability_check": true,
++    "max_manifest_version": 2,
++    "contexts": ["privileged_extension"]
++  }],
 +  "runtime.getDocumentId": [{
      "contexts": [
        "privileged_extension",
        "offscreen_extension",
-@@ -712,6 +730,27 @@
+@@ -712,6 +735,27 @@
      ],
      "disallow_for_service_workers": true,
      "feature_flag": "ApiRuntimeGetDocumentId"
@@ -17787,7 +17861,7 @@
    },
    "runtime.getURL": {
      "contexts": [
-@@ -810,14 +849,29 @@
+@@ -810,14 +854,29 @@
        "chrome-untrusted://terminal/*"
      ]
    }],
@@ -17822,7 +17896,7 @@
    "scripting.globalParams": {
      "channel": "trunk",
      "dependencies": ["permission:scripting"],
-@@ -881,9 +935,15 @@
+@@ -881,9 +940,15 @@
        "content_script"
      ]
    },
@@ -17840,7 +17914,7 @@
    "system.cpu": {
      "dependencies": ["permission:system.cpu"],
      "contexts": ["privileged_extension"]
-@@ -976,6 +1036,12 @@
+@@ -976,6 +1041,12 @@
      "dependencies": ["permission:webRequest"],
      "contexts": ["privileged_extension"]
    },
@@ -19360,16 +19434,17 @@
  #include <utility>
  
  #include "base/command_line.h"
-@@ -19,6 +20,8 @@
+@@ -19,6 +20,9 @@
  #include "extensions/common/extensions_client.h"
  #include "extensions/common/features/feature.h"
  #include "extensions/common/features/feature_provider.h"
++#include "extensions/common/firefox_data_collection.h"
 +#include "extensions/common/firefox_host_permissions.h"
 +#include "extensions/common/firefox_optional_permission.h"
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handler.h"
-@@ -190,6 +193,22 @@ void ParseHostPermissions(Extension* extension,
+@@ -190,6 +194,22 @@ void ParseHostPermissions(Extension* extension,
        continue;
      }
  
@@ -19392,7 +19467,7 @@
      // It's probably an unknown API permission. Do not throw an error so
      // extensions can retain backwards compatibility (http://crbug.com/42742).
      extension->AddInstallWarning(
-@@ -252,6 +271,17 @@ bool ParseHelper(Extension* extension,
+@@ -252,6 +272,28 @@ bool ParseHelper(Extension* extension,
        continue;
      }
  
@@ -19407,10 +19482,21 @@
 +      continue;
 +    }
 +
++    // Firefox add-ons (dubna): a permission that only Chromium has is an
++    // unknown one (firefox_optional_permission.h).
++    if (IsUnknownPermissionForFirefoxAddOn(*extension, iter->name())) {
++      extension->AddInstallWarning(
++          InstallWarning(ErrorUtils::FormatErrorMessage(
++                             manifest_errors::kPermissionUnknown, iter->name()),
++                         key, iter->name()));
++      to_remove.push_back(iter->id());
++      continue;
++    }
++
      // Sneaky check for "experimental", which we always allow for extensions
      // installed from the Webstore. This way we can allowlist extensions to
      // have access to experimental in just the store, and not have to push a
-@@ -285,6 +315,12 @@ bool ParseHelper(Extension* extension,
+@@ -285,6 +327,12 @@ bool ParseHelper(Extension* extension,
      ParseHostPermissions(extension, key, host_data, *api_permissions,
                           host_permissions);
    } else {
@@ -19423,7 +19509,7 @@
      // Iterate through unhandled permissions (in |host_data|) and add an install
      // warning for each.
      for (const auto& permission_str : host_data) {
-@@ -308,6 +344,10 @@ void RemoveNonAllowedOptionalPermissions(
+@@ -308,6 +356,10 @@ void RemoveNonAllowedOptionalPermissions(
      if (api_permission->info()->supports_optional()) {
        continue;
      }
@@ -19434,6 +19520,18 @@
      // A permission that doesn't support being optional was listed in optional
      // permissions. Add a warning, and slate it for removal from the set.
      install_warnings.emplace_back(
+@@ -463,6 +515,11 @@ bool PermissionsParser::Parse(Extension* extension, std::u16string* error) {
+       extension, initial_required_permissions_->host_permissions,
+       &initial_optional_permissions_->host_permissions);
+ 
++  // Firefox add-ons (dubna): firefox_data_collection.h.
++  ParseFirefoxDataCollection(*extension,
++                             initial_required_permissions_->api_permissions,
++                             initial_optional_permissions_->api_permissions);
++
+   return true;
+ }
+ 
 --- a/extensions/common/manifest_handlers/web_accessible_resources_info.cc
 +++ b/extensions/common/manifest_handlers/web_accessible_resources_info.cc
 @@ -21,6 +21,10 @@
@@ -19605,7 +19703,7 @@
                         var_end_delimiter.size(),
 --- a/extensions/common/mojom/api_permission_id.mojom
 +++ b/extensions/common/mojom/api_permission_id.mojom
-@@ -300,6 +300,25 @@ enum APIPermissionID {
+@@ -300,6 +300,28 @@ enum APIPermissionID {
    kPublicSuffix = 273,
    kEnterpriseWebrtc = 274,
    kMimeTypesHandlerPdf = 275,
@@ -19628,6 +19726,9 @@
 +  kTabHide = 993,
 +  // Firefox add-ons (dubna): Firefox's captivePortal, as theme.
 +  kCaptivePortal = 992,
++  // Firefox add-ons (dubna): Firefox's data collection permissions
++  // (firefox_data_collection.h).
++  kFirefoxDataCollection = 989,
  
    // Add new entries at the end of the enum and be sure to update the
    // "ExtensionPermission3" enum in
@@ -21559,7 +21660,7 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +846,36 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -800,6 +846,40 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      }
    }
  
@@ -21579,6 +21680,10 @@
 +    MarkFirefoxBrowserObject(*context, chrome, *browser);
 +  }
 +  // Firefox add-ons (dubna): firefox_members.h.
++  DeleteChromiumNamespaces(*context, chrome);
++  if (browser) {
++    DeleteChromiumNamespaces(*context, *browser);
++  }
 +  if (BindingsSystemPerContextData* data =
 +          GetBindingsDataFromContext(v8_context);
 +      data && !data->api_object.IsEmpty()) {
@@ -21596,7 +21701,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1058,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
+@@ -982,6 +1062,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -21616,7 +21721,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1120,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
+@@ -1031,11 +1124,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  

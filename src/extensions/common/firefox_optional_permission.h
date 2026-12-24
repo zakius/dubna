@@ -26,7 +26,14 @@ bool IsOptionalOnlyForFirefoxAddOn(const Extension& extension,
                                    std::string_view key,
                                    mojom::APIPermissionID permission);
 
-// The warning for such a permission.
+// Whether Firefox doesn't know the permission `name`, such as "offscreen", so
+// that a Firefox add-on doesn't get it. An add-on whose manifest also names
+// Chrome's permissions then takes the path that it takes in Firefox, as in
+// `if (chrome.offscreen)`, and no prompt asks the user for them.
+bool IsUnknownPermissionForFirefoxAddOn(const Extension& extension,
+                                        std::string_view name);
+
+// The warning for a permission that can only be optional.
 inline constexpr char kFirefoxOptionalOnlyPermission[] =
     "Permission '*' can only be listed in optional_permissions. This "
     "permission will be omitted.";
