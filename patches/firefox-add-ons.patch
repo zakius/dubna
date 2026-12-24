@@ -677,7 +677,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +203,85 @@ source_set("extensions") {
+@@ -175,11 +203,86 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -696,7 +696,8 @@
 +    "api/preference/firefox_stored_settings.cc",
 +    "api/preference/firefox_stored_settings.h",
 +
-+    # Firefox add-ons (dubna): no "pinned" update for a closing tab.
++    # Firefox add-ons (dubna): no "pinned" or "groupId" update for a closing
++    # tab.
 +    "api/tabs/firefox_closing_tab.cc",
 +    "api/tabs/firefox_closing_tab.h",
 +
@@ -763,7 +764,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -190,6 +292,9 @@ source_set("extensions") {
+@@ -190,6 +293,9 @@ source_set("extensions") {
      "api/tabs/windows_event_router.h",
      "api/tabs/windows_util.cc",
      "api/tabs/windows_util.h",
@@ -773,7 +774,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +370,51 @@ source_set("extensions") {
+@@ -265,6 +371,51 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -825,7 +826,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +479,38 @@ source_set("extensions") {
+@@ -329,6 +480,38 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -864,7 +865,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +571,30 @@ source_set("extensions") {
+@@ -389,6 +572,30 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -895,7 +896,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +842,9 @@ source_set("extensions") {
+@@ -636,6 +843,9 @@ source_set("extensions") {
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -905,7 +906,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +867,18 @@ source_set("extensions") {
+@@ -658,6 +868,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -924,7 +925,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +957,44 @@ source_set("extensions") {
+@@ -736,6 +958,44 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -969,7 +970,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +1002,7 @@ source_set("extensions") {
+@@ -743,6 +1003,7 @@ source_set("extensions") {
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -977,7 +978,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1242,9 @@ source_set("extensions") {
+@@ -982,6 +1243,9 @@ source_set("extensions") {
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -987,7 +988,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1345,7 @@ source_set("extensions") {
+@@ -1082,6 +1346,7 @@ source_set("extensions") {
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -3062,7 +3063,7 @@
  void TabsEventRouter::TabEntry::WebContentsDestroyed() {
    int tab_id = ExtensionTabUtil::GetTabId(web_contents());
    if (!SessionID::IsValidValue(tab_id)) {
-@@ -204,9 +269,14 @@ void TabsEventRouter::TabEntry::OnRecentlyAudibleStateChanged(
+@@ -204,15 +269,20 @@ void TabsEventRouter::TabEntry::OnRecentlyAudibleStateChanged(
    router_->TabUpdated(this, {kAudibleKey});
  }
  
@@ -3074,10 +3075,17 @@
  void TabsEventRouter::TabEntry::OnPinnedStateChanged(tabs::TabInterface* tab,
                                                       bool new_pinned_state) {
 -  router_->TabUpdated(this, {kPinnedKey});
-+  router_->TabUpdated(this, {kPinnedKey}, firefox_closing_.PinnedAudience());
++  router_->TabUpdated(this, {kPinnedKey}, firefox_closing_.UpdateAudience());
  }
  
  void TabsEventRouter::TabEntry::OnGroupChanged(
+     tabs::TabInterface* tab,
+     std::optional<tab_groups::TabGroupId> new_group) {
+-  router_->TabUpdated(this, {kGroupIdKey});
++  router_->TabUpdated(this, {kGroupIdKey}, firefox_closing_.UpdateAudience());
+ }
+ 
+ ////////////////////////////////////////////////////////////////////////////////
 @@ -227,6 +297,11 @@ TabsEventRouter::TabsEventRouter(Profile* profile) : profile_(profile) {
    // are fully instantiated before those methods are called.
    platform_delegate_.emplace(*this, *profile);
@@ -3209,7 +3217,7 @@
 +    // Firefox add-ons: the status changes that follow the top frame.
 +    FirefoxTabStatus firefox_status_;
 +
-+    // Firefox add-ons: no "pinned" update for a closing tab.
++    // Firefox add-ons: no "pinned" or "groupId" update for a closing tab.
 +    FirefoxClosingTab firefox_closing_;
 +
      GURL url_;
