@@ -15,28 +15,16 @@
 #include "base/no_destructor.h"
 #include "base/time/time.h"
 #include "content/public/browser/browser_context.h"
-#include "content/public/browser/containers_partition.h"
-#include "content/public/browser/render_frame_host.h"
-#include "content/public/browser/render_process_host.h"
-#include "content/public/browser/security_principal.h"
-#include "content/public/browser/site_instance.h"
-#include "content/public/browser/storage_partition.h"
-#include "content/public/browser/storage_partition_config.h"
-#include "content/public/browser/web_contents.h"
+#include "extensions/browser/api/web_request/firefox_request_details.h"
 #include "extensions/browser/api/web_request/web_request_event_details.h"
 #include "extensions/browser/api/web_request/web_request_info.h"
-#include "extensions/browser/extension_registry.h"
 #include "extensions/common/api/web_request/web_request_resource_type.h"
 #include "extensions/common/extension.h"
-#include "extensions/common/extension_set.h"
 #include "extensions/common/firefox_add_on.h"
-#include "extensions/common/firefox_cookie_store.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "net/base/firefox_proxy_request.h"
-#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
 #include "url/gurl.h"
-#include "url/origin.h"
 
 namespace extensions {
 
@@ -66,43 +54,6 @@ std::map<content::BrowserContext*, FirefoxProxySource*>& Sources() {
       std::map<content::BrowserContext*, FirefoxProxySource*>>
       sources;
   return *sources;
-}
-
-// The cookieStoreId of the storage partition that `info`'s request is made in,
-// as far as the browser can tell before the network service has it.
-std::string CookieStoreOf(const WebRequestInfo& info,
-                          content::BrowserContext* context) {
-  if (context->IsOffTheRecord()) {
-    return kFirefoxPrivateCookieStore;
-  }
-  std::optional<content::StoragePartitionConfig> config;
-  if (content::WebContents* contents =
-          content::WebContents::FromFrameTreeNodeId(
-              info.navigation_frame_tree_node_id)) {
-    config = contents->GetSiteInstance()
-                 ->GetSecurityPrincipal()
-                 .GetStoragePartitionConfig();
-  } else if (content::RenderProcessHost* process =
-                 content::RenderProcessHost::FromID(info.global_id.child_id)) {
-    config = process->GetStoragePartition()->GetConfig();
-  }
-  if (config && content::IsContainersPartition(*config)) {
-    return FirefoxContainerStoreId(config->partition_name());
-  }
-  return kFirefoxDefaultCookieStore;
-}
-
-// Whether a Firefox add-on may see webRequest's events.
-bool HasFirefoxWebRequest(content::BrowserContext* context) {
-  for (const auto& extension :
-       ExtensionRegistry::Get(context)->enabled_extensions()) {
-    if (IsFirefoxAddOn(*extension) &&
-        extension->permissions_data()->HasAPIPermission(
-            mojom::APIPermissionID::kWebRequest)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 // Whether a request to `info`'s URL resolves its proxy for `url`, which is
@@ -143,23 +94,6 @@ std::string TypeName(WebRequestResourceType type) {
     return "other";
   }
   return WebRequestResourceTypeToString(type);
-}
-
-// Whether the request goes to another site than the page its frame is in, or,
-// outside a frame, than the worker that made it.
-bool IsThirdParty(const WebRequestInfo& info) {
-  if (info.web_request_type == WebRequestResourceType::MAIN_FRAME) {
-    return false;
-  }
-  std::optional<url::Origin> page = info.initiator;
-  if (content::RenderFrameHost* frame =
-          content::RenderFrameHost::FromID(info.parent_routing_id)) {
-    page = frame->GetOutermostMainFrame()->GetLastCommittedOrigin();
-  }
-  return page &&
-         !net::registry_controlled_domains::SameDomainOrHost(
-             info.url, *page,
-             net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
 }
 
 }  // namespace
@@ -222,7 +156,7 @@ bool FirefoxProxyRequestEntry::FindProxies(content::BrowserContext* context,
   if (source == Sources().end()) {
     return false;
   }
-  cookie_store_id_ = CookieStoreOf(*info_, context);
+  cookie_store_id_ = FirefoxCookieStoreOf(*info_, context);
   source->second->FindProxies(
       info_->url, key_, cookie_store_id_,
       base::BindOnce(&FirefoxProxyRequestEntry::OnProxies,
@@ -296,7 +230,7 @@ FirefoxProxyRequest GetFirefoxProxyRequest(content::BrowserContext* context,
   request.details.Remove("frameType");
   request.details.Remove("documentLifecycle");
   request.details.Set("type", TypeName(info->web_request_type));
-  request.details.Set("thirdParty", IsThirdParty(*info));
+  request.details.Set("thirdParty", IsFirefoxThirdParty(*info));
   request.details.Set("fromCache", false);
   request.window_id = info->frame_data.window_id;
   return request;
