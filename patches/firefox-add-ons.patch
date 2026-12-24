@@ -10008,7 +10008,7 @@
      // a bool to indicate whether the operation completed successfully.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -303,6 +303,41 @@ source_set("browser_sources") {
+@@ -303,6 +303,43 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -10033,6 +10033,8 @@
 +    "firefox_svg_images.h",
 +    "firefox_web_page_host.cc",
 +    "firefox_web_page_host.h",
++    "api/web_request/firefox_from_cache.cc",
++    "api/web_request/firefox_from_cache.h",
 +    "api/web_request/firefox_proxy_info.cc",
 +    "api/web_request/firefox_proxy_info.h",
 +    "api/web_request/firefox_proxy_request.cc",
@@ -10050,7 +10052,7 @@
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
-@@ -702,6 +737,7 @@ source_set("browser_sources") {
+@@ -702,6 +739,7 @@ source_set("browser_sources") {
      "//ui/color",
      "//ui/display",
      "//ui/menus",
@@ -14967,7 +14969,7 @@
      "api/core_extensions_renderer_api_provider.cc",
      "api/core_extensions_renderer_api_provider.h",
      "api/declarative_content_hooks_delegate.cc",
-@@ -27,8 +35,37 @@ source_set("renderer") {
+@@ -27,8 +35,41 @@ source_set("renderer") {
      "api/feedback_private_hooks_delegate.h",
      "api/file_system_natives.cc",
      "api/file_system_natives.h",
@@ -14999,13 +15001,17 @@
 +    # Firefox add-ons (dubna): document_idle scripts wait for the load event.
 +    "firefox_document_idle.cc",
 +
++    # Firefox add-ons (dubna): an add-on's pages in DevTools.
++    "firefox_devtools_page.cc",
++    "firefox_devtools_page.h",
++
 +    # Firefox add-ons (dubna): content scripts in the pages already open.
 +    "firefox_open_pages.cc",
 +    "firefox_open_pages.h",
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +136,27 @@ source_set("renderer") {
+@@ -99,6 +140,27 @@ source_set("renderer") {
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -15033,7 +15039,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +302,70 @@ source_set("renderer") {
+@@ -244,6 +306,70 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -15104,7 +15110,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +411,30 @@ source_set("renderer") {
+@@ -289,6 +415,30 @@ source_set("renderer") {
      ]
    }
  
@@ -15293,7 +15299,7 @@
  #include "content/public/common/content_constants.h"
  #include "content/public/renderer/render_frame.h"
  #include "content/public/renderer/v8_value_converter.h"
-@@ -27,10 +29,14 @@
+@@ -27,12 +29,17 @@
  #include "extensions/common/mojom/event_dispatcher.mojom.h"
  #include "extensions/common/mojom/message_port.mojom-shared.h"
  #include "extensions/common/utils/extension_utils.h"
@@ -15307,8 +15313,11 @@
 +#include "extensions/renderer/bindings/firefox_schema_view.h"
  #include "extensions/renderer/bindings/get_per_context_data.h"
  #include "extensions/renderer/extension_interaction_provider.h"
++#include "extensions/renderer/firefox_devtools_page.h"
  #include "extensions/renderer/get_script_context.h"
-@@ -107,6 +113,22 @@ class NativeRendererMessagingService::MessagePortScope
+ #include "extensions/renderer/ipc_message_sender.h"
+ #include "extensions/renderer/native_extension_bindings_system.h"
+@@ -107,6 +114,22 @@ class NativeRendererMessagingService::MessagePortScope
          /*restrict_to_render_frame=*/GetRestrictToRenderFrame());
    }
  
@@ -15331,7 +15340,7 @@
    void DeliverMessage(extensions::Message message) override {
      auto target_port_id = message_port_dispatchers_.current_context();
      messaging_service_->DeliverMessage(
-@@ -394,6 +416,18 @@ GinPort* NativeRendererMessagingService::Connect(
+@@ -394,6 +417,18 @@ GinPort* NativeRendererMessagingService::Connect(
                                data->next_port_id++, is_opener, format);
    GinPort* port =
        CreatePort(script_context, channel_name, channel_type, port_id);
@@ -15350,7 +15359,7 @@
    scope->BindNewMessagePort(port_id, messsage_port, messsage_port_host);
  
    bindings_system_->GetIPCMessageSender()->SendOpenMessageChannel(
-@@ -418,6 +452,24 @@ v8::Local<v8::Promise> NativeRendererMessagingService::SendOneTimeMessage(
+@@ -418,6 +453,24 @@ v8::Local<v8::Promise> NativeRendererMessagingService::SendOneTimeMessage(
  
    MessagePortScope* scope =
        GetMessagePortScope(script_context->GetRenderFrame());
@@ -15375,7 +15384,20 @@
    bool is_opener = true;
  
    // TODO(crbug.com/40321352): Instead of inferring the
-@@ -690,7 +742,9 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -533,6 +586,12 @@ void NativeRendererMessagingService::DispatchOnConnectToScriptContext(
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): firefox_devtools_page.h.
++  if (info.source_endpoint.type == MessagingEndpoint::Type::kContentScript &&
++      IsFirefoxDevToolsPage(*script_context)) {
++    return;
++  }
++
+   // First, determine the event we'll use to connect.
+   std::string target_extension_id = script_context->GetExtensionID();
+   std::string event_name = messaging_util::GetEventForChannel(
+@@ -690,7 +749,9 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
      sender_builder.Set("frameId", source.frame_id);
    }
    if (!source.document_id.empty()) {
@@ -15386,7 +15408,7 @@
    }
    if (!source.document_lifecycle.empty()) {
      sender_builder.Set("documentLifecycle", source.document_lifecycle);
-@@ -699,8 +753,15 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -699,8 +760,15 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
    const Extension* extension = script_context->extension();
    if (extension) {
      if (!source.tab.empty() && !extension->is_platform_app()) {
@@ -15404,7 +15426,7 @@
      }
  
      const ExternallyConnectableInfo* externally_connectable =
-@@ -807,6 +868,10 @@ void NativeRendererMessagingService::DispatchOnDisconnectToListeners(
+@@ -807,6 +875,10 @@ void NativeRendererMessagingService::DispatchOnDisconnectToListeners(
      bindings_system_->api_system()->request_handler()->last_error()->SetError(
          v8_context, error_message);
    }
@@ -15415,7 +15437,7 @@
  
    port->DispatchOnDisconnect(v8_context);
    // Note: Arbitrary JS may have run; the context may now be deleted.
-@@ -858,6 +923,8 @@ GinPort* NativeRendererMessagingService::CreatePort(
+@@ -858,6 +930,8 @@ GinPort* NativeRendererMessagingService::CreatePort(
  
    v8::Local<v8::Object> port_object = port->GetWrapper(isolate).ToLocalChecked();
    data->ports[port_id].Reset(isolate, port_object);
@@ -17719,6 +17741,20 @@
  };
  
  }  // namespace net
+--- a/net/ssl/ssl_info.h
++++ b/net/ssl/ssl_info.h
+@@ -112,6 +112,11 @@ class NET_EXPORT SSLInfo {
+   // and false otherwise.
+   bool is_fatal_cert_error = false;
+ 
++  // Firefox add-ons (dubna): whether the response came from the cache. Set only
++  // where URLRequestHttpJob asks its NetworkDelegate about the response's
++  // headers (extensions/browser/api/web_request/firefox_from_cache.h).
++  bool firefox_from_cache = false;
++
+ #if BUILDFLAG(CHROME_ROOT_STORE_SUPPORTED)
+   // The stable identifier of the root of the chain of `verified_cert`, or one
+   // of the special values in CertVerifyResult::CrsRootIdSpecialValues.
 --- a/net/url_request/url_request_http_job.cc
 +++ b/net/url_request/url_request_http_job.cc
 @@ -40,6 +40,7 @@
@@ -17738,6 +17774,16 @@
  
    // Privacy mode could still be disabled in SetCookieHeaderAndStart if we are
    // going to send previously saved cookies.
+@@ -1254,6 +1257,9 @@ void URLRequestHttpJob::OnStartCompleted(int result) {
+       std::optional<net::SSLInfo> ssl_info;
+       if (transaction_ && transaction_->GetResponseInfo()) {
+         ssl_info = transaction_->GetResponseInfo()->ssl_info;
++        // Firefox add-ons (dubna): fromCache in webRequest.onHeadersReceived.
++        ssl_info->firefox_from_cache =
++            transaction_->GetResponseInfo()->was_cached;
+       }
+       // The NetworkDelegate must watch for OnRequestDestroyed and not modify
+       // any of the arguments after it's called.
 --- a/services/network/proxy_lookup_request.cc
 +++ b/services/network/proxy_lookup_request.cc
 @@ -8,6 +8,7 @@
@@ -17832,6 +17878,28 @@
  
    static bool Read(network::mojom::ProxyRulesDataView data,
                     net::ProxyConfig::ProxyRules* out_proxy_rules);
+--- a/services/network/public/cpp/ssl_info_mojom_traits.cc
++++ b/services/network/public/cpp/ssl_info_mojom_traits.cc
+@@ -54,6 +54,7 @@ bool StructTraits<network::mojom::SSLInfoDataView, net::SSLInfo>::Read(
+   out->pkp_bypassed = data.pkp_bypassed();
+   out->client_cert_sent = data.client_cert_sent();
+   out->encrypted_client_hello = data.encrypted_client_hello();
++  out->firefox_from_cache = data.firefox_from_cache();
+   out->is_fatal_cert_error = data.is_fatal_cert_error();
+   return data.ReadCert(&out->cert) &&
+          data.ReadUnverifiedCert(&out->unverified_cert) &&
+--- a/services/network/public/cpp/ssl_info_mojom_traits.h
++++ b/services/network/public/cpp/ssl_info_mojom_traits.h
+@@ -84,6 +84,9 @@ class COMPONENT_EXPORT(NETWORK_CPP_NETWORK_PARAM)
+   static bool is_fatal_cert_error(const net::SSLInfo& info) {
+     return info.is_fatal_cert_error;
+   }
++  static bool firefox_from_cache(const net::SSLInfo& info) {
++    return info.firefox_from_cache;
++  }
+ 
+   static bool Read(network::mojom::SSLInfoDataView data, net::SSLInfo* out);
+ };
 --- a/services/network/public/mojom/network_param.mojom
 +++ b/services/network/public/mojom/network_param.mojom
 @@ -53,6 +53,9 @@ struct ResolveErrorInfo {
@@ -17855,6 +17923,17 @@
  };
  
  // This corresponds to `net::ProxyConfig::ProxyOverrideRule::Result`.
+--- a/services/network/public/mojom/ssl_info.mojom
++++ b/services/network/public/mojom/ssl_info.mojom
+@@ -39,6 +39,8 @@ struct SSLInfo {
+   array<SignedCertificateTimestampAndStatus> signed_certificate_timestamps;
+   CTPolicyCompliance ct_policy_compliance;
+   bool is_fatal_cert_error;
++  // Firefox add-ons (dubna).
++  bool firefox_from_cache;
+ 
+   // TODO(crbug.com/501919014): `net::SSLInfo` has two additional fields which
+   // are not passed over IPC: `early_data_received` and `early_data_accepted`.
 --- a/services/network/resolve_host_request.cc
 +++ b/services/network/resolve_host_request.cc
 @@ -17,6 +17,8 @@
@@ -19352,16 +19431,17 @@
  }
 --- a/extensions/browser/api/web_request/web_request_event_details.cc
 +++ b/extensions/browser/api/web_request/web_request_event_details.cc
-@@ -22,6 +22,8 @@
+@@ -22,6 +22,9 @@
  #include "content/public/browser/render_frame_host.h"
  #include "content/public/browser/render_process_host.h"
  #include "extensions/browser/api/extensions_api_client.h"
++#include "extensions/browser/api/web_request/firefox_from_cache.h"
 +#include "extensions/browser/api/web_request/firefox_proxy_info.h"
 +#include "extensions/browser/api/web_request/firefox_web_request_errors.h"
  #include "extensions/browser/api/web_request/upload_data_presenter.h"
  #include "extensions/browser/api/web_request/web_request_api_constants.h"
  #include "extensions/browser/api/web_request/web_request_api_helpers.h"
-@@ -136,6 +138,9 @@
+@@ -136,6 +139,9 @@ WebRequestEventDetails::WebRequestEventDetails(const WebRequestInfo& request,
    initiator_ = request.initiator;
    // TODO(crbug.com/379869738): Remove GetUnsafeValue.
    render_process_id_ = request.global_id.child_id.GetUnsafeValue();
@@ -19371,12 +19451,16 @@
  }
  
  WebRequestEventDetails::~WebRequestEventDetails() = default;
-@@ -301,6 +306,10 @@
+@@ -301,6 +307,14 @@ base::DictValue WebRequestEventDetails::GetFilteredDict(
        result.Set(keys::kInitiatorKey, initiator_->Serialize());
      }
    }
 +  // Firefox add-ons (dubna): proxyInfo (firefox_proxy_info.h).
 +  AddFirefoxProxyInfo(firefox_proxy_, permission_helper, extension_id, result);
++  if (firefox_from_cache_) {
++    AddFirefoxFromCache(*firefox_from_cache_, permission_helper, extension_id,
++                        result);
++  }
 +  SetFirefoxWebRequestErrors(firefox_streamed_body_, firefox_has_response_,
 +                             permission_helper, extension_id, result);
    return result;
@@ -19392,13 +19476,28 @@
  #include "url/origin.h"
  
  static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
-@@ -123,6 +124,13 @@
+@@ -88,6 +89,11 @@ class WebRequestEventDetails {
+   // - ip
+   void SetResponseSource(const WebRequestInfo& request);
+ 
++  // Firefox add-ons (dubna): fromCache for them (firefox_from_cache.h).
++  void SetFirefoxFromCache(bool from_cache) {
++    firefox_from_cache_ = from_cache;
++  }
++
+   void SetBoolean(const std::string& key, bool value) { dict_.Set(key, value); }
+ 
+   void SetInteger(const std::string& key, int value) { dict_.Set(key, value); }
+@@ -123,6 +129,16 @@ class WebRequestEventDetails {
    int extra_info_spec_;
  
    int render_process_id_;
 +
 +  // Firefox add-ons (dubna): the request's proxy so far (firefox_proxy_info.h).
 +  net::ProxyChain firefox_proxy_;
++  // Whether onHeadersReceived's headers are the cache's. Unset in the other
++  // events.
++  std::optional<bool> firefox_from_cache_;
 +  // Whether its body is a stream, and whether it has a response
 +  // (firefox_web_request_errors.h).
 +  bool firefox_streamed_body_ = false;
@@ -19441,7 +19540,7 @@
  #include "net/http/http_request_headers.h"
  #include "net/http/http_response_headers.h"
  #include "net/ssl/ssl_info.h"
-@@ -234,6 +236,20 @@ struct WebRequestInfo {
+@@ -234,6 +236,24 @@ struct WebRequestInfo {
  
    // For SecurityInfo object.
    std::optional<net::SSLInfo> ssl_info;
@@ -19449,6 +19548,10 @@
 +  // Firefox add-ons (dubna): the request's proxy, invalid while it isn't known
 +  // (firefox_proxy_info.h).
 +  net::ProxyChain firefox_proxy;
++
++  // Firefox add-ons (dubna): whether the headers of onHeadersReceived are the
++  // cache's (firefox_from_cache.h).
++  bool firefox_from_cache = false;
 +
 +  // Firefox add-ons (dubna): whether the body is a stream, and whether an
 +  // add-on's redirect of it fails (firefox_web_request_errors.h). Mutable
@@ -19569,7 +19672,17 @@
    // We first need to simulate |onHeadersReceived| for the response headers
    // which indicated a need to authenticate.
    HandleResponseOrRedirectHeaders(base::BindOnce(
-@@ -933,6 +988,14 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -742,6 +797,9 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnHeadersReceived(
+   current_response_ = network::mojom::URLResponseHead::New();
+   current_response_->headers = std::move(parsed_headers);
+   current_response_->remote_endpoint = remote_endpoint;
++  // Firefox add-ons (dubna): firefox_from_cache.h.
++  current_response_->was_fetched_via_cache =
++      ssl_info && ssl_info->firefox_from_cache;
+   HandleResponseOrRedirectHeaders(
+       base::BindOnce(&InProgressRequest::ContinueToHandleOverrideHeaders,
+                      weak_factory_.GetWeakPtr()));
+@@ -933,6 +991,14 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      if (has_any_extra_headers_listeners_ || has_any_security_info_listeners_) {
        options |= network::mojom::kURLLoadOptionUseHeaderClient;
      }
@@ -19584,7 +19697,7 @@
      factory_->target_factory_->CreateLoaderAndStart(
          target_loader_.BindNewPipeAndPassReceiver(
              navigation_response_task_runner_),
-@@ -1114,10 +1177,44 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1114,10 +1180,44 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
    }
  
    auth_credentials_ = std::nullopt;
@@ -19629,7 +19742,7 @@
  void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      ContinueToHandleOverrideHeaders(int error_code) {
    TRACE_EVENT(
-@@ -1335,6 +1432,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1335,6 +1435,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      response_to_forward->cache_storage_side_data_writer =
          std::move(current_response_->cache_storage_side_data_writer);
    }
@@ -19643,7 +19756,7 @@
    target_client_->OnReceiveResponse(std::move(response_to_forward),
                                      std::move(current_body_),
                                      std::move(current_cached_metadata_));
-@@ -1357,6 +1461,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1357,6 +1464,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      return;
    }
  
@@ -19655,7 +19768,7 @@
    info_->AddResponseInfoFromResourceResponse(*current_response_);
  
    if (proxied_client_receiver_.is_bound()) {
-@@ -1394,6 +1503,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1394,6 +1506,15 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        request_.url.SchemeIs(url::kUuidInPackageScheme)) {
      DCHECK(info_.has_value());
      bool should_collapse_initiator = false;
@@ -19666,10 +19779,12 @@
 +      TakeFirefoxSecurityInfo(factory_->browser_context_, request_, options_,
 +                              *current_response_, *info_);
 +    }
++    // firefox_from_cache.h.
++    info_->firefox_from_cache = current_response_->was_fetched_via_cache;
      int result = WebRequestEventRouter::Get(factory_->browser_context_)
                       ->OnHeadersReceived(
                           factory_->browser_context_, &info_.value(),
-@@ -1799,6 +1915,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
+@@ -1799,6 +1920,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
    }
  }
  
@@ -19973,7 +20088,16 @@
  int WebRequestEventRouter::OnHeadersReceived(
      content::BrowserContext* browser_context,
      WebRequestInfo* request,
-@@ -2367,6 +2449,9 @@ bool WebRequestEventRouter::AddEventListener(
+@@ -1237,6 +1319,8 @@ int WebRequestEventRouter::OnHeadersReceived(
+         CreateEventDetails(*request, extra_info_spec));
+     event_details->SetResponseHeaders(*request, original_response_headers);
+     event_details->SetSecurityInfo(*request);
++    // Firefox add-ons (dubna): firefox_from_cache.h.
++    event_details->SetFirefoxFromCache(request->firefox_from_cache);
+ 
+     initialize_blocked_requests |= DispatchEvent(
+         browser_context, request, listeners, std::move(event_details));
+@@ -2367,6 +2451,9 @@ bool WebRequestEventRouter::AddEventListener(
    listener->histogram_value = GetEventHistogramValue(event_name);
    listener->filter = std::move(filter);
    listener->extra_info_spec = extra_info_spec;
@@ -19983,7 +20107,7 @@
  
    if (is_lazy) {
      // Replace any inactive listener that already exists for this sub-event
-@@ -2773,6 +2858,12 @@ bool WebRequestEventRouter::HasExtraHeadersListenerForRequest(
+@@ -2773,6 +2860,12 @@ bool WebRequestEventRouter::HasExtraHeadersListenerForRequest(
      }
    }
  
@@ -19996,7 +20120,7 @@
    // Check declarative net request API rulesets.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
        ->ruleset_manager()
-@@ -2790,10 +2881,15 @@ bool WebRequestEventRouter::HasSecurityInfoListenerForRequest(
+@@ -2790,10 +2883,15 @@ bool WebRequestEventRouter::HasSecurityInfoListenerForRequest(
  
    int extra_info_spec = 0;
    for (const char* name : kWebRequestEvents) {
@@ -20013,7 +20137,7 @@
    }
  
    // SecurityInfo is not supported in declarative requests.
-@@ -2814,6 +2910,12 @@ bool WebRequestEventRouter::HasAnyExtraHeadersListener(
+@@ -2814,6 +2912,12 @@ bool WebRequestEventRouter::HasAnyExtraHeadersListener(
      return true;
    }
  
@@ -20026,7 +20150,7 @@
    // The RulesMonitorService instance is shared between the regular and
    // the OTR BrowserContext, so it doesn't matter which one we use.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
-@@ -2834,6 +2936,11 @@ bool WebRequestEventRouter::HasAnySecurityInfoListener(
+@@ -2834,6 +2938,11 @@ bool WebRequestEventRouter::HasAnySecurityInfoListener(
      return true;
    }
  
@@ -20038,7 +20162,7 @@
    // SecurityInfo is not supported in declarative requests.
    return false;
  }
-@@ -3028,6 +3135,28 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
+@@ -3028,6 +3137,28 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
    return blocked_request;
  }
  
@@ -20067,7 +20191,7 @@
  bool WebRequestEventRouter::IsPageLoad(const WebRequestInfo& request) const {
    return request.web_request_type == WebRequestResourceType::MAIN_FRAME;
  }
-@@ -3303,13 +3432,21 @@ int WebRequestEventRouter::ExecuteDeltas(
+@@ -3303,13 +3434,21 @@ int WebRequestEventRouter::ExecuteDeltas(
      helpers::MergeOnBeforeRequestResponses(
          *request, blocked_request.response_deltas, blocked_request.new_url,
          &extension_id, &ignored_actions);
@@ -20094,7 +20218,7 @@
    } else if (blocked_request.event == EventTypes::kOnHeadersReceived) {
      CHECK(!blocked_request.callback.is_null());
      helpers::MergeOnHeadersReceivedResponses(
-@@ -3545,6 +3682,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
+@@ -3545,6 +3684,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
                        0 /* extra_info_spec */);
  }
  

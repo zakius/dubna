@@ -23,6 +23,36 @@ constexpr char kScript[] = R"js(
     return;
   }
 
+  // Firefox gives a page in its DevTools only what a content script gets of
+  // these APIs, and devtools. Null keeps all of an API.
+  const apis = {
+    __proto__: null,
+    devtools: null,
+    extension: ['getURL', 'inIncognitoContext', 'lastError'],
+    i18n: null,
+    menus: ['getTargetElement'],
+    runtime: ['connect', 'getDocumentId', 'getFrameId', 'getManifest', 'getURL',
+              'getVersion', 'id', 'lastError', 'onConnect', 'onMessage',
+              'sendMessage'],
+    storage: null,
+    test: null,
+  };
+  // In a Manifest V2 add-on the two have objects of their own.
+  for (const root of [globalThis.browser ?? chrome, chrome]) {
+    for (const name of Object.getOwnPropertyNames(root)) {
+      const members = apis[name];
+      if (members === undefined) {
+        delete root[name];
+      } else if (members) {
+        for (const member of Object.getOwnPropertyNames(root[name])) {
+          if (!members.includes(member)) {
+            delete root[name][member];
+          }
+        }
+      }
+    }
+  }
+
   // `method` with `adapt` applied to what its callback or promise gets.
   const adaptResult = (method, adapt) => (...args) => {
     if (typeof args.at(-1) !== 'function') {
@@ -33,14 +63,22 @@ constexpr char kScript[] = R"js(
   };
 
   // Firefox's promise is of both of the callback's arguments, also when the
-  // code throws. Chromium's is of the value alone, and rejects.
+  // code throws. Chromium's is of the value alone, and rejects. A value with a
+  // cycle, such as `window`, gets Firefox's error.
   const evaluate = inspectedWindow.eval;
   inspectedWindow.eval = (...args) => {
+    const evaluateWith = callback => evaluate(...args, (value, exception) => {
+      if (exception?.details?.[0] === 'Object reference chain is too long') {
+        exception.details[0] = 'TypeError: cyclic object value';
+      }
+      callback(value, exception);
+    });
     if (typeof args.at(-1) === 'function') {
-      return evaluate(...args);
+      evaluateWith(args.pop());
+      return;
     }
     return new Promise(resolve => {
-      evaluate(...args, (value, exception) => resolve([value, exception]));
+      evaluateWith((value, exception) => resolve([value, exception]));
     });
   };
 
