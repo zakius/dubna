@@ -13777,7 +13777,7 @@
        base::BindOnce(&StorageStorageAreaGetBytesInUseFunction::
 --- a/extensions/browser/api/user_scripts/BUILD.gn
 +++ b/extensions/browser/api/user_scripts/BUILD.gn
-@@ -9,6 +9,9 @@ assert(enable_extensions_core,
+@@ -9,12 +9,18 @@ assert(enable_extensions_core,
  
  source_set("user_scripts") {
    sources = [
@@ -13787,16 +13787,15 @@
      "user_scripts_api.cc",
      "user_scripts_api.h",
    ]
-@@ -20,6 +23,9 @@ source_set("user_scripts") {
  
-   deps = [
-     "//base",
+   public_deps = [
+     "//extensions/browser:browser_sources",
 +
 +    # Firefox add-ons (dubna): firefox_scripting.h.
 +    "//extensions/browser/api/scripting",
-     "//extensions/common",
-     "//extensions/common:extension_features",
-     "//extensions/common:mojom",
+     "//extensions/common/api",
+   ]
+ 
 --- a/extensions/browser/api/user_scripts/user_scripts_api.cc
 +++ b/extensions/browser/api/user_scripts/user_scripts_api.cc
 @@ -16,6 +16,8 @@
@@ -13833,7 +13832,42 @@
    // Custom validation unique to user scripts.
    // `matches` must be specified for newly-registered scripts, despite being
    // an optional argument.
-@@ -419,6 +429,12 @@ ExtensionFunction::ResponseAction UserScriptsGetScriptsFunction::Run() {
+@@ -173,7 +183,9 @@ std::unique_ptr<UserScript> ParseUserScript(
+   }
+ 
+   // `js` must be existent and not empty.
+-  if (!user_script.js || user_script.js.value().empty()) {
++  // Firefox add-ons (dubna): theirs may be empty.
++  if (!user_script.js ||
++      (user_script.js.value().empty() && !IsFirefoxAddOn(extension))) {
+     *error = ErrorUtils::FormatErrorMessageUTF16(
+         kEmptySourceError, UserScript::TrimPrefixFromScriptID(user_script.id));
+     return nullptr;
+@@ -264,6 +276,11 @@ api::user_scripts::RegisteredUserScript CreateRegisteredUserScriptInfo(
+ }  // namespace
+ 
+ ExtensionFunction::ResponseAction UserScriptsRegisterFunction::Run() {
++  // Firefox add-ons (dubna): one call after the other.
++  if (IsFirefoxAddOn(*extension()) && !firefox_turn_.HasCome(*this)) {
++    return RespondLater();
++  }
++
+   std::optional<api::user_scripts::Register::Params> params(
+       api::user_scripts::Register::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
+@@ -384,6 +401,11 @@ void UserScriptsRegisterFunction::OnUserScriptsRegistered(
+ }
+ 
+ ExtensionFunction::ResponseAction UserScriptsGetScriptsFunction::Run() {
++  // Firefox add-ons (dubna): one call after the other.
++  if (IsFirefoxAddOn(*extension()) && !firefox_turn_.HasCome(*this)) {
++    return RespondLater();
++  }
++
+   std::optional<api::user_scripts::GetScripts::Params> params =
+       api::user_scripts::GetScripts::Params::Create(args());
+   EXTENSION_FUNCTION_VALIDATE(params);
+@@ -419,11 +441,22 @@ ExtensionFunction::ResponseAction UserScriptsGetScriptsFunction::Run() {
      registered_user_scripts.push_back(std::move(user_script));
    }
  
@@ -13846,7 +13880,17 @@
    return RespondNow(ArgumentList(
        api::user_scripts::GetScripts::Results::Create(registered_user_scripts)));
  }
-@@ -435,6 +451,15 @@ ExtensionFunction::ResponseAction UserScriptsUnregisterFunction::Run() {
+ 
+ ExtensionFunction::ResponseAction UserScriptsUnregisterFunction::Run() {
++  // Firefox add-ons (dubna): one call after the other.
++  if (IsFirefoxAddOn(*extension()) && !firefox_turn_.HasCome(*this)) {
++    return RespondLater();
++  }
++
+   std::optional<api::user_scripts::Unregister::Params> params(
+       api::user_scripts::Unregister::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
+@@ -435,6 +468,15 @@ ExtensionFunction::ResponseAction UserScriptsUnregisterFunction::Run() {
      ids = filter->ids;
    }
  
@@ -13862,7 +13906,19 @@
    std::string error;
    bool removal_triggered = scripting::RemoveScripts(
        ids, UserScript::Source::kDynamicUserScript, browser_context(),
-@@ -534,6 +559,16 @@ std::unique_ptr<UserScript> UserScriptsUpdateFunction::ApplyUpdate(
+@@ -461,6 +503,11 @@ void UserScriptsUnregisterFunction::OnUserScriptsUnregistered(
+ }
+ 
+ ExtensionFunction::ResponseAction UserScriptsUpdateFunction::Run() {
++  // Firefox add-ons (dubna): one call after the other.
++  if (IsFirefoxAddOn(*extension()) && !firefox_turn_.HasCome(*this)) {
++    return RespondLater();
++  }
++
+   std::optional<api::user_scripts::Update::Params> params(
+       api::user_scripts::Update::Params::Create(args()));
+   EXTENSION_FUNCTION_VALIDATE(params);
+@@ -534,6 +581,20 @@ std::unique_ptr<UserScript> UserScriptsUpdateFunction::ApplyUpdate(
      original_script.exclude_matches = std::move(new_script.exclude_matches);
    }
  
@@ -13874,12 +13930,16 @@
 +    if (new_script.exclude_globs) {
 +      original_script.exclude_globs = std::move(new_script.exclude_globs);
 +    }
++    // A registered script without a source has no `js` here.
++    if (!original_script.js) {
++      original_script.js.emplace();
++    }
 +  }
 +
    if (new_script.js) {
      original_script.js = std::move(new_script.js);
    }
-@@ -644,6 +679,16 @@ ExtensionFunction::ResponseAction UserScriptsConfigureWorldFunction::Run() {
+@@ -644,6 +705,16 @@ ExtensionFunction::ResponseAction UserScriptsConfigureWorldFunction::Run() {
  
    mojom::UserScriptWorldInfoPtr world_info =
        config_manager->GetUserScriptWorldInfo(extension()->id(), world_id);
@@ -13896,7 +13956,7 @@
    bool changed = false;
  
    std::optional<std::string> csp = std::move(params->properties.csp);
-@@ -689,6 +734,18 @@ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
+@@ -689,6 +760,18 @@ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -13915,7 +13975,7 @@
    // Retrieve injection sources in order. Since file sources need to be loaded,
    // we use a nullopt for placeholder in the source list. After files are
    // successfully loaded, they should be converted to js source too.
-@@ -797,6 +854,20 @@ bool UserScriptsExecuteFunction::Execute(
+@@ -797,6 +880,20 @@ bool UserScriptsExecuteFunction::Execute(
  
  void UserScriptsExecuteFunction::OnScriptExecuted(
      std::vector<ScriptExecutor::FrameResult> frame_results) {
@@ -13936,7 +13996,7 @@
    // If only a single frame was included and the injection failed, respond with
    // an error.
    if (frame_results.size() == 1 && !frame_results[0].error.empty()) {
-@@ -850,6 +921,12 @@ UserScriptsGetWorldConfigurationsFunction::Run() {
+@@ -850,6 +947,12 @@ UserScriptsGetWorldConfigurationsFunction::Run() {
      result.push_back(std::move(converted));
    }
  
@@ -13949,6 +14009,56 @@
    return RespondNow(ArgumentList(
        api::user_scripts::GetWorldConfigurations::Results::Create(result)));
  }
+--- a/extensions/browser/api/user_scripts/user_scripts_api.h
++++ b/extensions/browser/api/user_scripts/user_scripts_api.h
+@@ -5,6 +5,7 @@
+ #ifndef EXTENSIONS_BROWSER_API_USER_SCRIPTS_USER_SCRIPTS_API_H_
+ #define EXTENSIONS_BROWSER_API_USER_SCRIPTS_USER_SCRIPTS_API_H_
+ 
++#include "extensions/browser/api/scripting/firefox_scripting.h"
+ #include "extensions/browser/extension_function.h"
+ #include "extensions/browser/extension_function_histogram_value.h"
+ #include "extensions/browser/scripting_utils.h"
+@@ -32,6 +33,9 @@ class UserScriptsRegisterFunction : public ExtensionFunction {
+ 
+   // Called when user scripts have been registered.
+   void OnUserScriptsRegistered(const std::optional<std::string>& error);
++
++  // Firefox add-ons (dubna): one call after the other.
++  firefox_scripting::Turn firefox_turn_;
+ };
+ 
+ class UserScriptsGetScriptsFunction : public ExtensionFunction {
+@@ -48,6 +52,9 @@ class UserScriptsGetScriptsFunction : public ExtensionFunction {
+ 
+  private:
+   ~UserScriptsGetScriptsFunction() override = default;
++
++  // Firefox add-ons (dubna): one call after the other.
++  firefox_scripting::Turn firefox_turn_;
+ };
+ 
+ class UserScriptsUnregisterFunction : public ExtensionFunction {
+@@ -67,6 +74,9 @@ class UserScriptsUnregisterFunction : public ExtensionFunction {
+ 
+   // Called when user scripts have been unregistered..
+   void OnUserScriptsUnregistered(const std::optional<std::string>& error);
++
++  // Firefox add-ons (dubna): one call after the other.
++  firefox_scripting::Turn firefox_turn_;
+ };
+ 
+ class UserScriptsUpdateFunction : public ExtensionFunction {
+@@ -97,6 +107,9 @@ class UserScriptsUpdateFunction : public ExtensionFunction {
+ 
+   // Called when user scripts have been updated..
+   void OnUserScriptsUpdated(const std::optional<std::string>& error);
++
++  // Firefox add-ons (dubna): one call after the other.
++  firefox_scripting::Turn firefox_turn_;
+ };
+ 
+ class UserScriptsExecuteFunction : public ExtensionFunction {
 --- a/extensions/browser/api/web_request/extension_web_request_event_router.h
 +++ b/extensions/browser/api/web_request/extension_web_request_event_router.h
 @@ -8,6 +8,7 @@
@@ -15544,7 +15654,7 @@
          SandboxedUnpackerFailureReason::COULD_NOT_LOCALIZE_EXTENSION,
 --- a/extensions/browser/script_injection_tracker.cc
 +++ b/extensions/browser/script_injection_tracker.cc
-@@ -32,6 +32,8 @@
+@@ -32,14 +32,18 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/content_script_injection_url_getter.h"
  #include "extensions/common/extension.h"
@@ -15553,7 +15663,9 @@
  #include "extensions/common/manifest_handlers/content_scripts_handler.h"
  #include "extensions/common/mojom/match_origin_as_fallback.mojom-shared.h"
  #include "extensions/common/permissions/permissions_data.h"
-@@ -40,6 +42,7 @@
+ #include "extensions/common/trace_util.h"
+ #include "extensions/common/user_script.h"
++#include "extensions/common/user_script_origin.h"
  #include "net/base/net_errors.h"
  #include "services/metrics/public/cpp/metrics_utils.h"
  #include "services/metrics/public/cpp/ukm_builders.h"
@@ -15561,7 +15673,7 @@
  
  #if BUILDFLAG(ENABLE_GUEST_VIEW)
  #include "components/guest_view/browser/guest_view_base.h"
-@@ -310,6 +313,16 @@ bool DoesScriptMatch(const Extension& extension,
+@@ -310,6 +314,16 @@ bool DoesScriptMatch(const Extension& extension,
      return false;
    }
  
@@ -15578,21 +15690,16 @@
    GURL effective_url =
        GetEffectiveDocumentURL(&frame, url, script.match_origin_as_fallback());
    auto* web_contents = content::WebContents::FromRenderFrameHost(&frame);
-@@ -341,6 +354,14 @@ bool DoesScriptMatch(const Extension& extension,
+@@ -341,7 +355,8 @@ bool DoesScriptMatch(const Extension& extension,
      return false;
    }
  
-+  // Firefox add-ons (dubna): an includeGlobs of userScripts matches pages that
-+  // the patterns don't. A glob has no origin to compare, and a page that this
-+  // misses ends the renderer.
-+  if (script_source == UserScript::Source::kDynamicUserScript &&
-+      !script.globs().empty() && IsFirefoxAddOn(extension)) {
-+    return true;
-+  }
-+
-   return script.url_patterns().MatchesSecurityOrigin(effective_url);
+-  return script.url_patterns().MatchesSecurityOrigin(effective_url);
++  // dubna, for every extension: the script's globs count, as in the renderer.
++  return UserScriptMayMatchOrigin(script, effective_url);
  }
  
+ void HandleProgrammaticScriptInjection(
 --- a/extensions/browser/unpacked_installer.cc
 +++ b/extensions/browser/unpacked_installer.cc
 @@ -48,6 +48,7 @@
@@ -15750,6 +15857,17 @@
      "frame_context_data.h",
      "hashed_extension_id.cc",
      "hashed_extension_id.h",
+@@ -557,6 +610,10 @@ static_library("common") {
+     "url_pattern_set.h",
+     "user_script.cc",
+     "user_script.h",
++
++    # dubna, for every extension: where a script's globs may match.
++    "user_script_origin.cc",
++    "user_script_origin.h",
+     "user_scripts_allowed_state.cc",
+     "user_scripts_allowed_state.h",
+     "user_scripts_availability.cc",
 --- a/extensions/common/api/BUILD.gn
 +++ b/extensions/common/api/BUILD.gn
 @@ -42,6 +42,10 @@ generated_json_strings("generated_api_json_strings") {
@@ -16237,6 +16355,21 @@
            }
          }
        }
+--- a/extensions/common/api/messaging/messaging_endpoint.h
++++ b/extensions/common/api/messaging/messaging_endpoint.h
+@@ -64,6 +64,12 @@ struct MessagingEndpoint {
+   // Name of the native application.  It is required for `type` of kNativeApp.
+   // It is not used for other types.
+   std::optional<std::string> native_app_name;
++
++  // Firefox add-ons (dubna): the `worldId` of the user script world that opens
++  // the channel, empty for the default world. Only a Firefox add-on's user
++  // scripts set it. The renderer's word: a page's process can name any world,
++  // so it grants nothing.
++  std::optional<std::string> user_script_world_id;
+ };
+ 
+ namespace debug {
 --- a/extensions/common/api/permissions.json
 +++ b/extensions/common/api/permissions.json
 @@ -22,6 +22,13 @@
@@ -17669,6 +17802,46 @@
  
   private:
    mojo::Receiver<mojom::LocalFrame> local_frame_receiver_;
+--- a/extensions/common/mojom/message_port.mojom
++++ b/extensions/common/mojom/message_port.mojom
+@@ -78,6 +78,8 @@ struct MessagingEndpoint {
+   MessagingEndpointType type;
+   string? extension_id;
+   string? native_app_name;
++  // Firefox add-ons (dubna): messaging_endpoint.h.
++  string? user_script_world_id;
+ };
+ 
+ // Definition of the tab that is being connected.
+--- a/extensions/common/mojom/message_port_mojom_traits.cc
++++ b/extensions/common/mojom/message_port_mojom_traits.cc
+@@ -75,8 +75,10 @@ bool StructTraits<extensions::mojom::MessagingEndpointDataView,
+     Read(extensions::mojom::MessagingEndpointDataView data,
+          extensions::MessagingEndpoint* out) {
+   out->type = data.type();
++  // Firefox add-ons (dubna): ReadUserScriptWorldId().
+   return data.ReadExtensionId(&out->extension_id) &&
+-         data.ReadNativeAppName(&out->native_app_name);
++         data.ReadNativeAppName(&out->native_app_name) &&
++         data.ReadUserScriptWorldId(&out->user_script_world_id);
+ }
+ 
+ }  // namespace mojo
+--- a/extensions/common/mojom/message_port_mojom_traits.h
++++ b/extensions/common/mojom/message_port_mojom_traits.h
+@@ -100,6 +100,12 @@ struct StructTraits<extensions::mojom::MessagingEndpointDataView,
+     return endpoint.extension_id;
+   }
+ 
++  // Firefox add-ons (dubna).
++  static const std::optional<std::string>& user_script_world_id(
++      const extensions::MessagingEndpoint& endpoint) {
++    return endpoint.user_script_world_id;
++  }
++
+   static extensions::MessagingEndpoint::Type type(
+       const extensions::MessagingEndpoint& endpoint) {
+     return endpoint.type;
 --- a/extensions/common/user_script.cc
 +++ b/extensions/common/user_script.cc
 @@ -188,6 +188,9 @@ std::unique_ptr<UserScript> UserScript::CopyMetadataFrom(
@@ -17774,20 +17947,23 @@
      *error = GetEmptyMatchesError(result->id(), definition_index);
      return false;
    }
-@@ -377,6 +380,12 @@ bool ParseFileSources(
+@@ -377,6 +380,15 @@ bool ParseFileSources(
      }
    }
  
 +  // Firefox add-ons (dubna): Firefox loads an add-on whose manifest has a
 +  // content script without files; its matches still count as host permissions.
-+  if (definition_index && IsFirefoxAddOn(*extension)) {
++  // userScripts takes a script without a source too.
++  if (IsFirefoxAddOn(*extension) &&
++      (definition_index ||
++       result->GetSource() == UserScript::Source::kDynamicUserScript)) {
 +    return true;
 +  }
 +
    // The manifest needs to have at least one js or css user script definition.
    if (result->js_scripts().empty() && result->css_scripts().empty()) {
      *error = GetEmptyFilesError(result->id(), definition_index);
-@@ -463,6 +472,11 @@ bool ValidateFileSources(const UserScriptList& scripts,
+@@ -463,6 +475,11 @@ bool ValidateFileSources(const UserScriptList& scripts,
  
      for (const std::unique_ptr<UserScript::Content>& css_script :
           script->css_scripts()) {
@@ -18172,7 +18348,13 @@
  #include "content/public/common/content_constants.h"
  #include "content/public/renderer/render_frame.h"
  #include "content/public/renderer/v8_value_converter.h"
-@@ -27,12 +29,18 @@
+@@ -22,17 +24,24 @@
+ #include "extensions/common/api/messaging/messaging_endpoint.h"
+ #include "extensions/common/api/messaging/port_id.h"
+ #include "extensions/common/features/feature.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_handlers/externally_connectable.h"
+ #include "extensions/common/mojom/context_type.mojom.h"
  #include "extensions/common/mojom/event_dispatcher.mojom.h"
  #include "extensions/common/mojom/message_port.mojom-shared.h"
  #include "extensions/common/utils/extension_utils.h"
@@ -18191,7 +18373,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/native_extension_bindings_system.h"
-@@ -48,6 +56,7 @@
+@@ -48,6 +57,7 @@
  #include "third_party/blink/public/web/web_document.h"
  #include "third_party/blink/public/web/web_local_frame.h"
  #include "third_party/blink/public/web/web_scoped_window_focus_allowed_indicator.h"
@@ -18199,7 +18381,7 @@
  #include "v8/include/cppgc/allocation.h"
  #include "v8/include/v8-context.h"
  #include "v8/include/v8-cppgc.h"
-@@ -107,6 +116,22 @@ class NativeRendererMessagingService::MessagePortScope
+@@ -107,6 +117,22 @@ class NativeRendererMessagingService::MessagePortScope
          /*restrict_to_render_frame=*/GetRestrictToRenderFrame());
    }
  
@@ -18222,7 +18404,7 @@
    void DeliverMessage(extensions::Message message) override {
      auto target_port_id = message_port_dispatchers_.current_context();
      messaging_service_->DeliverMessage(
-@@ -394,6 +419,18 @@ GinPort* NativeRendererMessagingService::Connect(
+@@ -394,6 +420,18 @@ GinPort* NativeRendererMessagingService::Connect(
                                data->next_port_id++, is_opener, format);
    GinPort* port =
        CreatePort(script_context, channel_name, channel_type, port_id);
@@ -18241,7 +18423,7 @@
    scope->BindNewMessagePort(port_id, messsage_port, messsage_port_host);
  
    bindings_system_->GetIPCMessageSender()->SendOpenMessageChannel(
-@@ -418,6 +455,24 @@ v8::Local<v8::Promise> NativeRendererMessagingService::SendOneTimeMessage(
+@@ -418,6 +456,24 @@ v8::Local<v8::Promise> NativeRendererMessagingService::SendOneTimeMessage(
  
    MessagePortScope* scope =
        GetMessagePortScope(script_context->GetRenderFrame());
@@ -18266,7 +18448,7 @@
    bool is_opener = true;
  
    // TODO(crbug.com/40321352): Instead of inferring the
-@@ -533,6 +588,12 @@ void NativeRendererMessagingService::DispatchOnConnectToScriptContext(
+@@ -533,6 +589,12 @@ void NativeRendererMessagingService::DispatchOnConnectToScriptContext(
      return;
    }
  
@@ -18279,7 +18461,7 @@
    // First, determine the event we'll use to connect.
    std::string target_extension_id = script_context->GetExtensionID();
    std::string event_name = messaging_util::GetEventForChannel(
-@@ -674,7 +735,10 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -674,7 +736,10 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
  
    gin::DataObjectBuilder sender_builder(isolate);
    if (info.source_endpoint.extension_id) {
@@ -18291,7 +18473,7 @@
    }
    if (info.source_endpoint.native_app_name) {
      sender_builder.Set("nativeApplication",
-@@ -684,13 +748,22 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -684,13 +749,22 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
      sender_builder.Set("url", info.source_url.spec());
    }
    if (info.source_origin) {
@@ -18316,7 +18498,7 @@
    }
    if (!source.document_lifecycle.empty()) {
      sender_builder.Set("documentLifecycle", source.document_lifecycle);
-@@ -698,9 +771,22 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -698,9 +772,30 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
  
    const Extension* extension = script_context->extension();
    if (extension) {
@@ -18339,10 +18521,18 @@
 +      firefox_schema_view::FilterResults(v8_context, "tabs.get",
 +                                         /*is_event=*/false, tab);
 +      sender_builder.Set("tab", tab[0]);
++    }
++
++    // Firefox add-ons (dubna): empty for the default world, as in Firefox.
++    if (info.source_endpoint.type == MessagingEndpoint::Type::kUserScript &&
++        info.source_endpoint.user_script_world_id &&
++        IsFirefoxAddOn(*extension)) {
++      sender_builder.Set("userScriptWorldId",
++                         *info.source_endpoint.user_script_world_id);
      }
  
      const ExternallyConnectableInfo* externally_connectable =
-@@ -807,6 +893,10 @@ void NativeRendererMessagingService::DispatchOnDisconnectToListeners(
+@@ -807,6 +902,10 @@ void NativeRendererMessagingService::DispatchOnDisconnectToListeners(
      bindings_system_->api_system()->request_handler()->last_error()->SetError(
          v8_context, error_message);
    }
@@ -18353,7 +18543,7 @@
  
    port->DispatchOnDisconnect(v8_context);
    // Note: Arbitrary JS may have run; the context may now be deleted.
-@@ -858,6 +948,8 @@ GinPort* NativeRendererMessagingService::CreatePort(
+@@ -858,6 +957,8 @@ GinPort* NativeRendererMessagingService::CreatePort(
  
    v8::Local<v8::Object> port_object = port->GetWrapper(isolate).ToLocalChecked();
    data->ports[port_id].Reset(isolate, port_object);
@@ -19185,6 +19375,46 @@
      return v8::Undefined(isolate);
    }
  }
+--- a/extensions/renderer/ipc_message_sender.cc
++++ b/extensions/renderer/ipc_message_sender.cc
+@@ -19,6 +19,7 @@
+ #include "extensions/common/api/messaging/signing_certificate.h"
+ #include "extensions/common/constants.h"
+ #include "extensions/common/features/feature.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/mojom/automation_registry.mojom.h"
+ #include "extensions/common/mojom/context_type.mojom.h"
+ #include "extensions/common/mojom/event_router.mojom.h"
+@@ -31,6 +32,7 @@
+ #include "extensions/renderer/dispatcher.h"
+ #include "extensions/renderer/extension_frame_helper.h"
+ #include "extensions/renderer/extensions_renderer_client.h"
++#include "extensions/renderer/isolated_world_manager.h"
+ #include "extensions/renderer/native_extension_bindings_system.h"
+ #include "extensions/renderer/script_context.h"
+ #include "extensions/renderer/service_worker_data.h"
+@@ -41,6 +43,7 @@
+ #include "mojo/public/cpp/bindings/pending_associated_remote.h"
+ #include "third_party/blink/public/mojom/service_worker/service_worker_registration.mojom.h"
+ #include "third_party/blink/public/web/modules/service_worker/web_service_worker_context_proxy.h"
++#include "third_party/blink/public/web/web_local_frame.h"
+ 
+ namespace extensions {
+ 
+@@ -226,6 +229,13 @@ class MainThreadIPCMessageSender : public IPCMessageSender {
+             case mojom::ContextType::kUserScript:
+               info->source_endpoint =
+                   MessagingEndpoint::ForUserScript(extension->id());
++              // Firefox add-ons (dubna): sender.userScriptWorldId.
++              if (IsFirefoxAddOn(*extension)) {
++                info->source_endpoint.user_script_world_id =
++                    IsolatedWorldManager::GetInstance().GetUserScriptWorldId(
++                        script_context->web_frame()->GetScriptContextWorldId(
++                            script_context->v8_context()));
++              }
+               break;
+             case mojom::ContextType::kUnspecified:
+             case mojom::ContextType::kWebPage:
 --- a/extensions/renderer/isolated_world_manager.cc
 +++ b/extensions/renderer/isolated_world_manager.cc
 @@ -10,9 +10,12 @@
@@ -19200,7 +19430,22 @@
  #include "third_party/blink/public/platform/web_isolated_world_info.h"
  #include "third_party/blink/public/platform/web_security_origin.h"
  #include "third_party/blink/public/platform/web_string.h"
-@@ -172,12 +175,27 @@ int IsolatedWorldManager::GetOrCreateIsolatedWorldForHost(
+@@ -128,6 +131,14 @@ bool IsolatedWorldManager::IsMessagingEnabledInUserScriptWorld(
+   return iter != isolated_worlds_.end() && iter->second.enable_messaging;
+ }
+ 
++// Firefox add-ons (dubna).
++std::string IsolatedWorldManager::GetUserScriptWorldId(int blink_world_id) {
++  auto iter = isolated_worlds_.find(blink_world_id);
++  return iter != isolated_worlds_.end()
++             ? iter->second.world_id.value_or(std::string())
++             : std::string();
++}
++
+ int IsolatedWorldManager::GetOrCreateIsolatedWorldForHost(
+     const InjectionHost& injection_host,
+     mojom::ExecutionWorld execution_world,
+@@ -172,12 +183,27 @@ int IsolatedWorldManager::GetOrCreateIsolatedWorldForHost(
    if (execution_world == mojom::ExecutionWorld::kUserScript) {
      PendingWorldInfo* pending_world_info =
          FindPendingWorldInfo(host_id, world_id);
@@ -19228,6 +19473,19 @@
    }
  
    // If we don't have a dedicated user script world, check the injection host's
+--- a/extensions/renderer/isolated_world_manager.h
++++ b/extensions/renderer/isolated_world_manager.h
+@@ -74,6 +74,10 @@ class IsolatedWorldManager {
+   // `host_id`.
+   bool IsMessagingEnabledInUserScriptWorld(int blink_world_id);
+ 
++  // Firefox add-ons (dubna): the extension's ID for the user script world
++  // `blink_world_id`, or an empty one for its default world.
++  std::string GetUserScriptWorldId(int blink_world_id);
++
+   // Returns the id of the isolated world associated with the given
+   // `injection_host`.  If none exists, creates a new world for it associated
+   // with the host's name and CSP.
 --- a/extensions/renderer/native_extension_bindings_system.cc
 +++ b/extensions/renderer/native_extension_bindings_system.cc
 @@ -45,10 +45,20 @@

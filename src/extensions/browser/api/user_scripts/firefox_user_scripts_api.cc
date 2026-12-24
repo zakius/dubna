@@ -64,6 +64,9 @@ base::ListValue ScriptResults(
         values.Set(key, base::Value());
       }
     }
+    if (!values.contains("js")) {
+      values.Set("js", base::ListValue());
+    }
     if (!values.contains("worldId")) {
       values.Set("worldId", "");
     }

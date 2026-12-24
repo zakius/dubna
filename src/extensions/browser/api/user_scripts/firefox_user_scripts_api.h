@@ -39,8 +39,8 @@ bool HasNoFrames(const api::user_scripts::InjectionTarget& target);
 void PrepareScript(api::user_scripts::RegisteredUserScript& script);
 
 // getScripts()'s results for `scripts`, with the values that Firefox gives
-// where a script has none: null, and an empty `worldId`. An add-on may compare
-// them with what it would register.
+// where a script has none: null, and an empty `js` and `worldId`. An add-on may
+// compare them with what it would register.
 base::ListValue ScriptResults(
     const std::vector<api::user_scripts::RegisteredUserScript>& scripts);
 
