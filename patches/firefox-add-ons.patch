@@ -2545,7 +2545,7 @@
    // "title" and "url" properties are considered privileged data and can
    // only be checked if the extension has access to the tab's data.
    // Otherwise, this tab is considered not matched.
-@@ -911,6 +946,19 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+@@ -911,6 +946,20 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
    }
  #endif
  
@@ -2558,6 +2558,7 @@
 +  discarded_ = create_properties.discarded.value_or(false);
 +  title_ = create_properties.title;
 +  cookie_store_id_ = create_properties.cookie_store_id;
++  muted_ = create_properties.muted.value_or(false);
 +  if (discarded_) {
 +    active_ = false;
 +  }
@@ -2565,7 +2566,7 @@
    opener_tab_id_ = create_properties.opener_tab_id;
  
    // TODO(jstritar): Add a constant, chrome.tabs.TAB_ID_ACTIVE, that
-@@ -1148,8 +1196,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+@@ -1148,8 +1197,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
                                            content::WebContents* opener_tab) {
    OpenTabHelper::Params options;
  
@@ -2590,7 +2591,20 @@
    options.index = index_;
    options.split_with_tab_id = split_with_tab_id_;
  
-@@ -1276,6 +1340,11 @@ ExtensionFunction::ResponseAction TabsDuplicateFunction::Run() {
+@@ -1167,6 +1232,12 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+ 
+   content::WebContents* new_contents = result.value();
+ 
++  // Firefox add-ons (dubna): Firefox's muted.
++  if (muted_) {
++    SetTabAudioMuted(new_contents, true, TabMutedReason::kExtension,
++                     extension_id());
++  }
++
+ #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
+   if (extension()) {
+     enterprise_connectors::ExtensionActorTracker::SetActiveActor(
+@@ -1276,6 +1347,11 @@ ExtensionFunction::ResponseAction TabsDuplicateFunction::Run() {
    // for it.
    CHECK(tab_interface);
  
@@ -2602,7 +2616,7 @@
    ::tabs::TabInterface* new_tab =
        tab_list->DuplicateTab(tab_interface->GetHandle());
  
-@@ -1284,6 +1353,11 @@ ExtensionFunction::ResponseAction TabsDuplicateFunction::Run() {
+@@ -1284,6 +1360,11 @@ ExtensionFunction::ResponseAction TabsDuplicateFunction::Run() {
          tabs_constants::kCannotDuplicateTab, base::NumberToString(tab_id))));
    }
  
@@ -2614,7 +2628,24 @@
    if (!has_callback()) {
      return RespondNow(NoArguments());
    }
-@@ -1526,6 +1600,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1399,10 +1480,14 @@ ExtensionFunction::ResponseAction TabsHighlightFunction::Run() {
+ 
+   tab_list->HighlightTabs(active_tab->GetHandle(), tabs);
+ 
++  // Firefox add-ons (dubna): Firefox's populate. Only their bindings pass it.
++  const WindowController::PopulateTabBehavior populate_tabs =
++      params->highlight_info.populate.value_or(true)
++          ? WindowController::kPopulateTabs
++          : WindowController::kDontPopulateTabs;
+   return RespondNow(
+       WithArguments(window_controller->CreateWindowValueForExtension(
+-          extension(), WindowController::kPopulateTabs,
+-          source_context_type())));
++          extension(), populate_tabs, source_context_type())));
+ }
+ 
+ TabsUpdateFunction::TabsUpdateFunction() = default;
+@@ -1526,6 +1611,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
      }
    }
  
@@ -2631,7 +2662,7 @@
    // TODO(rafaelw): handle setting remaining tab properties:
    // -title
    // -favIconUrl
-@@ -1544,6 +1628,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1544,6 +1639,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
                                    ? contents->GetVisibleURL().spec()
                                    : std::string();
  
@@ -2640,7 +2671,7 @@
      if (!UpdateURL(original_contents, updated_url, tab_id, &error)) {
        return RespondNow(Error(std::move(error)));
      }
-@@ -1756,6 +1842,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
+@@ -1756,6 +1853,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
    // will stay in the omnibox - see https://crbug.com/40693812.
    load_params.transition_type = ui::PAGE_TRANSITION_FROM_API;
  
@@ -2650,7 +2681,7 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1801,6 +1890,27 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
+@@ -1801,6 +1901,27 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
  
    size_t num_tabs = 0;
    std::string error;
@@ -2678,7 +2709,7 @@
    if (params->tab_ids.as_integers) {
      std::vector<int>& tab_ids = *params->tab_ids.as_integers;
      num_tabs = tab_ids.size();
-@@ -2676,6 +2786,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
+@@ -2676,6 +2797,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
    }
    content::WebContents* contents = tab->GetContents();
  
@@ -2694,7 +2725,7 @@
    if (!extension()->permissions_data()->CanCaptureVisiblePage(
            contents->GetLastCommittedURL(),
            sessions::SessionTabHelper::IdForTab(contents).id(), error,
-@@ -2717,6 +2836,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
+@@ -2717,6 +2847,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
        /*new_url=*/std::string(), js_callstack());
  #endif
  
@@ -2718,7 +2749,7 @@
    // NOTE: CaptureAsync() may invoke its callback from a background thread,
    // hence the BindPostTask().
    const CaptureResult capture_result = CaptureAsync(
-@@ -2743,7 +2879,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
+@@ -2743,7 +2890,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
  }
  
  bool TabsCaptureVisibleTabFunction::ShouldSkipQuotaLimiting() const {
@@ -2729,7 +2760,7 @@
  }
  
  void TabsCaptureVisibleTabFunction::OnCaptureSuccess(const SkBitmap& bitmap) {
-@@ -3001,6 +3139,14 @@ ExtensionFunction::ResponseAction TabsSetZoomFunction::Run() {
+@@ -3001,6 +3150,14 @@ ExtensionFunction::ResponseAction TabsSetZoomFunction::Run() {
      return RespondNow(Error(tabs_constants::kCannotZoomDisabledTabError));
    }
  
@@ -2744,7 +2775,7 @@
    return RespondNow(NoArguments());
  }
  
-@@ -3120,13 +3266,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3120,13 +3277,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
    std::optional<tabs::Discard::Params> params =
        tabs::Discard::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
@@ -2778,7 +2809,7 @@
      std::string error;
  
      int tab_index = -1;
-@@ -3177,7 +3342,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3177,7 +3353,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
      return RespondNow(Error(params->tab_id
                                  ? ErrorUtils::FormatErrorMessage(
                                        tabs_constants::kCannotDiscardTab,
@@ -2788,7 +2819,7 @@
                                  : kCannotFindTabToDiscard));
    }
  
-@@ -3186,6 +3352,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3186,6 +3363,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
            contents, extension(), source_context_type(), nullptr, -1))));
  }
  
@@ -2827,7 +2858,7 @@
  static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
  
  class BrowserWindowInterface;
-@@ -132,6 +144,11 @@ class TabsCreateFunction : public ExtensionFunction {
+@@ -132,6 +144,13 @@ class TabsCreateFunction : public ExtensionFunction {
    std::optional<bool> pinned_;
    std::optional<int> index_;
    std::optional<int> split_with_tab_id_;
@@ -2836,10 +2867,12 @@
 +  std::optional<std::string> title_;
 +  // Firefox add-ons (dubna): Firefox's cookieStoreId.
 +  std::optional<std::string> cookie_store_id_;
++  // Firefox add-ons (dubna): Firefox's muted.
++  bool muted_ = false;
  
    // The validated URL to open.
    GURL validated_url_;
-@@ -184,6 +201,9 @@ class TabsUpdateFunction : public ExtensionFunction {
+@@ -184,6 +203,9 @@ class TabsUpdateFunction : public ExtensionFunction {
                              ::tabs::TabInterface& target_tab,
                              std::string& error);
  
@@ -2849,7 +2882,7 @@
    DECLARE_EXTENSION_FUNCTION("tabs.update", TABS_UPDATE)
  };
  class TabsMoveFunction : public ExtensionFunction {
-@@ -430,6 +450,9 @@ class TabsDiscardFunction : public ExtensionFunction {
+@@ -430,6 +452,9 @@ class TabsDiscardFunction : public ExtensionFunction {
  
    // ExtensionFunction:
    ExtensionFunction::ResponseAction Run() override;
@@ -8489,7 +8522,7 @@
          }
        },
        {
-@@ -409,6 +458,31 @@
+@@ -409,6 +458,39 @@
                  "minimum": 0,
                  "optional": true,
                  "description": "The ID of an existing tab to create a split view with. If specified, the split-with tab must meet the following conditions: <ul><li>It must not be an already split tab.</li><li>It must be in the same window as the newly created tab.</li><li>If <var>windowId</var> is specified, it must be the same as the split-with tab's window ID.</li><li>If <var>index</var> is specified, it must be an index adjacent to the split-with tab and will affect the relative positioning of the newly created tab.</li></ul>"
@@ -8510,6 +8543,14 @@
 +                "nodoc": true,
 +                "description": "Firefox's: the title of a discarded tab until it loads."
 +              },
++              // Firefox add-ons (dubna): Firefox's muted.
++              "muted": {
++                "firefox_only": true,
++                "type": "boolean",
++                "optional": true,
++                "nodoc": true,
++                "description": "Firefox's: whether the tab is muted when it opens. Default: false."
++              },
 +              // Firefox add-ons (dubna): Firefox's cookieStoreId
 +              // (firefox_container_tab.h).
 +              "cookieStoreId": {
@@ -8521,7 +8562,7 @@
                }
              }
            }
-@@ -460,6 +534,19 @@
+@@ -460,6 +542,19 @@
              "name": "tabId",
              "minimum": 0,
              "description": "The ID of the tab to duplicate."
@@ -8541,7 +8582,7 @@
            }
          ],
          "returns_async": {
-@@ -580,6 +667,27 @@
+@@ -580,6 +675,27 @@
                  "optional": true,
                  "minimum": 0,
                  "description": "The position of the tabs within their windows."
@@ -8569,7 +8610,22 @@
                }
              }
            }
-@@ -691,6 +799,22 @@
+@@ -612,6 +728,14 @@
+                 "description": "The window that contains the tabs.",
+                 "minimum": -2
+               },
++              // Firefox add-ons (dubna): Firefox's populate.
++              "populate": {
++                "firefox_only": true,
++                "type": "boolean",
++                "optional": true,
++                "nodoc": true,
++                "description": "Firefox's: whether the returned window has its tabs. Default: true."
++              },
+               "tabs": {
+                 "description": "One or more tab indices to highlight.",
+                 "choices": [
+@@ -691,6 +815,22 @@
                  "type": "boolean",
                  "optional": true,
                  "description": "Whether the tab should be discarded automatically by the browser when resources are low."
@@ -8592,7 +8648,7 @@
                }
              }
            }
-@@ -708,6 +832,49 @@
+@@ -708,6 +848,49 @@
            ]
          }
        },
@@ -8642,7 +8698,7 @@
        {
          "name": "move",
          "type": "function",
-@@ -858,6 +1025,54 @@
+@@ -858,6 +1041,54 @@
          ],
          "returns_async": {"name": "callback", "optional": true, "parameters": []}
        },
@@ -8697,7 +8753,7 @@
        {
          "name": "unsplit",
          "type": "function",
-@@ -929,6 +1144,134 @@
+@@ -929,6 +1160,134 @@
            ]
          }
        },
@@ -8832,7 +8888,7 @@
        {
          "name": "executeScript",
          "deprecated": "Replaced by $(ref:scripting.executeScript) in Manifest V3.",
-@@ -1109,10 +1452,14 @@
+@@ -1109,10 +1468,14 @@
          "description": "Discards a tab from memory. Discarded tabs are still visible on the tab strip and are reloaded when activated.",
          "parameters": [
            {
@@ -8849,7 +8905,7 @@
              "description": "The ID of the tab to be discarded. If specified, the tab is discarded unless it is active or already discarded. If omitted, the browser discards the least important tab. This can fail if no discardable tabs exist."
            }
          ],
-@@ -1220,6 +1567,14 @@
+@@ -1220,6 +1583,14 @@
                  "optional": true,
                  "description": "The tab's new pinned state."
                },
@@ -8864,7 +8920,7 @@
                "audible": {
                  "type": "boolean",
                  "optional": true,
-@@ -1254,6 +1609,13 @@
+@@ -1254,6 +1625,13 @@
                  "type": "string",
                  "optional": true,
                  "description": "The tab's new title."
