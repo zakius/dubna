@@ -19,11 +19,14 @@
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/browser/api/declarative_net_request/firefox_resource_types.h"
+#include "extensions/browser/api/declarative_net_request/utils.h"
 #include "extensions/browser/api/web_request/permission_helper.h"
 #include "extensions/browser/api/web_request/web_request_info.h"
 #include "extensions/browser/api/web_request/web_request_permissions.h"
 #include "extensions/browser/extension_api_frame_id_map.h"
 #include "extensions/browser/extension_registry.h"
+#include "extensions/common/api/declarative_net_request.h"
 #include "extensions/common/api/web_request/web_request_resource_type.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_set.h"
@@ -38,6 +41,8 @@
 #include "url/origin.h"
 
 namespace extensions {
+
+namespace dnr_api = api::declarative_net_request;
 
 namespace {
 
@@ -118,10 +123,7 @@ base::DictValue MakeDetails(const WebRequestInfo& info,
                                         .Set("firstParty", base::ListValue())
                                         .Set("thirdParty", base::ListValue()));
   if (info.firefox_type) {
-    details.Set("type",
-                info.firefox_type == WebRequestResourceType::WEBBUNDLE
-                    ? "json"
-                    : WebRequestResourceTypeToString(*info.firefox_type));
+    details.Set("type", dnr_api::ToString(*info.firefox_type));
   }
 
   content::RenderFrameHost* document = DocumentOf(info);
@@ -244,18 +246,55 @@ GURL FirefoxOriginUrl(
   return request.referrer;
 }
 
-std::optional<WebRequestResourceType> FirefoxRequestType(
+std::optional<dnr_api::ResourceType> FirefoxRequestType(
     const network::ResourceRequest& request,
     WebRequestResourceType type) {
-  if (type == WebRequestResourceType::SCRIPT) {
-    if (request.destination == network::mojom::RequestDestination::kJson) {
-      return WebRequestResourceType::WEBBUNDLE;
-    }
-    if (request.destination == network::mojom::RequestDestination::kText) {
-      return WebRequestResourceType::OTHER;
-    }
+  using Destination = network::mojom::RequestDestination;
+  switch (type) {
+    case WebRequestResourceType::SCRIPT:
+      if (request.destination == Destination::kJson) {
+        return dnr_api::ResourceType::kJson;
+      }
+      if (request.destination == Destination::kText) {
+        return dnr_api::ResourceType::kOther;
+      }
+      return std::nullopt;
+    case WebRequestResourceType::STYLESHEET:
+      if (request.destination == Destination::kXslt) {
+        return dnr_api::ResourceType::kXslt;
+      }
+      return std::nullopt;
+    case WebRequestResourceType::PING:
+      // Only the ping of a link has this header, and a page can't add it to a
+      // beacon.
+      if (request.headers.HasHeader("Ping-To")) {
+        return std::nullopt;
+      }
+      return dnr_api::ResourceType::kBeacon;
+    case WebRequestResourceType::OTHER:
+      if (request.destination == Destination::kManifest) {
+        return dnr_api::ResourceType::kWebManifest;
+      }
+      if (request.destination == Destination::kAudioWorklet ||
+          request.destination == Destination::kPaintWorklet) {
+        return dnr_api::ResourceType::kScript;
+      }
+      return std::nullopt;
+    case WebRequestResourceType::WEBBUNDLE:
+      return dnr_api::ResourceType::kOther;
+    default:
+      return std::nullopt;
   }
-  return std::nullopt;
+}
+
+WebRequestResourceType FirefoxFilterType(const WebRequestInfo& info) {
+  if (!info.firefox_type) {
+    return info.web_request_type;
+  }
+  return declarative_net_request::FirefoxTypeBit(*info.firefox_type)
+             ? WebRequestResourceType::WEBBUNDLE
+             : declarative_net_request::GetWebRequestResourceType(
+                   *info.firefox_type);
 }
 
 bool IsFirefoxListenerExtension(content::BrowserContext* context,

@@ -18,7 +18,7 @@
 #include "extensions/browser/api/web_request/firefox_request_details.h"
 #include "extensions/browser/api/web_request/web_request_event_details.h"
 #include "extensions/browser/api/web_request/web_request_info.h"
-#include "extensions/common/api/web_request/web_request_resource_type.h"
+#include "extensions/common/api/declarative_net_request.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
@@ -84,16 +84,6 @@ const WebRequestInfo* Find(const content::BrowserContext* context,
     }
   }
   return nullptr;
-}
-
-// Firefox's name for a request's type. It has none for Chromium's
-// webtransport and webbundle.
-std::string TypeName(WebRequestResourceType type) {
-  if (type == WebRequestResourceType::WEB_TRANSPORT ||
-      type == WebRequestResourceType::WEBBUNDLE) {
-    return "other";
-  }
-  return WebRequestResourceTypeToString(type);
 }
 
 }  // namespace
@@ -229,11 +219,10 @@ FirefoxProxyRequest GetFirefoxProxyRequest(content::BrowserContext* context,
   // Chromium's own.
   request.details.Remove("frameType");
   request.details.Remove("documentLifecycle");
-  request.details.Set(
-      "type",
-      info->firefox_type == WebRequestResourceType::WEBBUNDLE
-          ? "json"
-          : TypeName(info->firefox_type.value_or(info->web_request_type)));
+  if (info->firefox_type) {
+    request.details.Set(
+        "type", api::declarative_net_request::ToString(*info->firefox_type));
+  }
   request.details.Set("thirdParty", IsFirefoxThirdParty(*info));
   request.details.Set("fromCache", false);
   request.window_id = info->frame_data.window_id;

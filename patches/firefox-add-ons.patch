@@ -13290,6 +13290,29 @@
      "web_contents_helper.cc",
      "web_contents_helper.h",
    ]
+--- a/extensions/browser/api/declarative_net_request/action_tracker.cc
++++ b/extensions/browser/api/declarative_net_request/action_tracker.cc
+@@ -17,6 +17,7 @@
+ #include "extensions/browser/api/declarative_net_request/ruleset_manager.h"
+ #include "extensions/browser/api/declarative_net_request/utils.h"
+ #include "extensions/browser/api/extensions_api_client.h"
++#include "extensions/browser/api/web_request/firefox_request_details.h"
+ #include "extensions/browser/api/web_request/web_request_info.h"
+ #include "extensions/browser/event_router.h"
+ #include "extensions/browser/extension_prefs.h"
+@@ -128,6 +129,12 @@ void ActionTracker::OnRuleMatched(const RequestAction& request_action,
+ 
+   dnr_api::RequestDetails request_details = CreateRequestDetails(request_info);
+   request_details.tab_id = tab_id;
++  // Firefox add-ons (dubna): the type by Firefox's name, as in webRequest.
++  if (request_info.firefox_type &&
++      IsFirefoxListenerExtension(browser_context_,
++                                 request_action.extension_id)) {
++    request_details.type = *request_info.firefox_type;
++  }
+ 
+   DispatchOnRuleMatchedDebugIfNeeded(request_action,
+                                      std::move(request_details));
 --- a/extensions/browser/api/declarative_net_request/declarative_net_request_api.cc
 +++ b/extensions/browser/api/declarative_net_request/declarative_net_request_api.cc
 @@ -15,6 +15,7 @@
@@ -13604,7 +13627,7 @@
  bool FileBackedRulesetSource::SerializeRulesToJSON(
 --- a/extensions/browser/api/declarative_net_request/flat/extension_ruleset.fbs
 +++ b/extensions/browser/api/declarative_net_request/flat/extension_ruleset.fbs
-@@ -119,6 +119,11 @@ table EmbedderConditions {
+@@ -119,6 +119,15 @@ table EmbedderConditions {
    /// rule fails closed instead of exposing header values to extensions without
    /// host permissions.
    requires_host_permissions: bool = true;
@@ -13613,23 +13636,28 @@
 +  /// case, that have no flat::RequestMethod of their own.
 +  other_request_methods_included: [string];
 +  other_request_methods_excluded: [string];
++
++  /// Firefox add-ons (dubna): which of the resource types that only Firefox has
++  /// to include, by FirefoxTypeBit(). 0 for all.
++  firefox_resource_types: ushort;
  }
  
  /// This provides a mapping from an index type to its index within
 --- a/extensions/browser/api/declarative_net_request/flat_ruleset_indexer.cc
 +++ b/extensions/browser/api/declarative_net_request/flat_ruleset_indexer.cc
-@@ -299,7 +299,9 @@ FlatOffset<flatbuffers::Vector<uint8_t>> BuildEmbedderConditionsOffset(
+@@ -299,7 +299,10 @@ FlatOffset<flatbuffers::Vector<uint8_t>> BuildEmbedderConditionsOffset(
        indexed_rule.top_domains.empty() &&
        indexed_rule.excluded_top_domains.empty() &&
        indexed_rule.response_headers.empty() &&
 -      indexed_rule.excluded_response_headers.empty()) {
 +      indexed_rule.excluded_response_headers.empty() &&
 +      indexed_rule.other_request_methods.empty() &&
-+      indexed_rule.excluded_other_request_methods.empty()) {
++      indexed_rule.excluded_other_request_methods.empty() &&
++      !indexed_rule.firefox_resource_types) {
      return FlatOffset<flatbuffers::Vector<uint8_t>>();
    }
  
-@@ -322,13 +324,21 @@ FlatOffset<flatbuffers::Vector<uint8_t>> BuildEmbedderConditionsOffset(
+@@ -322,13 +325,22 @@ FlatOffset<flatbuffers::Vector<uint8_t>> BuildEmbedderConditionsOffset(
      FlatStringListOffset top_domains_excluded_offset =
          BuildVectorOfSharedStrings(&nested_builder,
                                     indexed_rule.excluded_top_domains);
@@ -13648,7 +13676,8 @@
 -        HasConditionRequiringHostPermissions(indexed_rule));
 +        HasConditionRequiringHostPermissions(indexed_rule),
 +        other_request_methods_included_offset,
-+        other_request_methods_excluded_offset);
++        other_request_methods_excluded_offset,
++        indexed_rule.firefox_resource_types);
      nested_builder.Finish(nested_flatbuffer_root_offset,
                            kEmbedderConditionsBufferIdentifier);
    }
@@ -13725,22 +13754,23 @@
    if (include_request_method_mask != flat_rule::RequestMethod_NONE) {
      *request_methods_mask = include_request_method_mask;
    } else if (exclude_request_method_mask != flat_rule::RequestMethod_NONE) {
-@@ -233,7 +259,13 @@ uint16_t GetResourceTypesMask(
+@@ -233,7 +259,14 @@ uint16_t GetResourceTypesMask(
  // included and excluded resource types for |rule| and its associated action
  // type.
  ParseResult ComputeElementTypes(const dnr_api::Rule& rule,
 -                                uint16_t* element_types) {
 +                                uint16_t* element_types,
-+                                bool firefox_add_on) {
++                                bool firefox_add_on,
++                                uint16_t* firefox_types) {
 +  // Firefox add-ons (dubna)
 +  if (firefox_add_on) {
-+    return ComputeFirefoxElementTypes(rule, element_types);
++    return ComputeFirefoxElementTypes(rule, element_types, firefox_types);
 +  }
 +
    uint16_t include_element_type_mask =
        GetResourceTypesMask(rule.condition.resource_types);
    uint16_t exclude_element_type_mask =
-@@ -515,7 +547,8 @@ ParseResult ValidateRegex(
+@@ -515,7 +548,8 @@ ParseResult ValidateRegex(
  
  ParseResult ValidateHeadersForModification(
      const std::vector<dnr_api::ModifyHeaderInfo>& headers,
@@ -13750,7 +13780,7 @@
    if (headers.empty()) {
      return are_request_headers
                 ? ParseResult::ERROR_EMPTY_MODIFY_REQUEST_HEADERS_LIST
-@@ -527,7 +560,8 @@ ParseResult ValidateHeadersForModification(
+@@ -527,7 +561,8 @@ ParseResult ValidateHeadersForModification(
        return ParseResult::ERROR_INVALID_HEADER_TO_MODIFY_NAME;
      }
  
@@ -13760,7 +13790,7 @@
          header_info.operation == dnr_api::HeaderOperation::kAppend) {
        // Check against the allowlist in lowercase since header names will be
        // stored in lowercase in flatbuffers later on.
-@@ -660,7 +694,8 @@ IndexedRule& IndexedRule::operator=(IndexedRule&& other) = default;
+@@ -660,7 +695,8 @@ IndexedRule& IndexedRule::operator=(IndexedRule&& other) = default;
  ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
                                             const GURL& base_url,
                                             RulesetID ruleset_id,
@@ -13770,7 +13800,7 @@
    DCHECK(indexed_rule);
  
    if (parsed_rule.id < kMinValidID) {
-@@ -757,16 +792,18 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
+@@ -757,16 +793,19 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
    indexed_rule->activation_types = GetActivationTypes(parsed_rule);
  
    {
@@ -13789,11 +13819,12 @@
 -    ParseResult result =
 -        ComputeElementTypes(parsed_rule, &indexed_rule->element_types);
 +    ParseResult result = ComputeElementTypes(
-+        parsed_rule, &indexed_rule->element_types, firefox_add_on);
++        parsed_rule, &indexed_rule->element_types, firefox_add_on,
++        &indexed_rule->firefox_resource_types);
      if (result != ParseResult::SUCCESS) {
        return result;
      }
-@@ -823,6 +860,15 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
+@@ -823,6 +862,15 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
      return ParseResult::ERROR_NON_ASCII_EXCLUDED_REQUEST_DOMAIN;
    }
  
@@ -13809,7 +13840,7 @@
    if (!CanonicalizeDomains(std::move(parsed_rule.condition.top_domains),
                             &indexed_rule->top_domains)) {
      return ParseResult::ERROR_NON_ASCII_TOP_DOMAIN;
-@@ -924,7 +970,7 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
+@@ -924,7 +972,7 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
  
        ParseResult result = ValidateHeadersForModification(
            indexed_rule->request_headers_to_modify,
@@ -13818,7 +13849,7 @@
        if (result != ParseResult::SUCCESS) {
          return result;
        }
-@@ -937,7 +983,7 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
+@@ -937,7 +985,7 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
  
        ParseResult result = ValidateHeadersForModification(
            indexed_rule->response_headers_to_modify,
@@ -13839,7 +13870,7 @@
  
    api::declarative_net_request::RuleActionType action_type =
        api::declarative_net_request::RuleActionType::kNone;
-@@ -50,6 +51,10 @@ struct IndexedRule {
+@@ -50,6 +51,13 @@ struct IndexedRule {
    uint8_t options = url_pattern_index::flat::OptionFlag_NONE;
    uint16_t element_types = url_pattern_index::flat::ElementType_NONE;
    uint16_t request_methods = url_pattern_index::flat::RequestMethod_NONE;
@@ -13847,6 +13878,9 @@
 +  // `request_methods`, by name.
 +  std::vector<std::string> other_request_methods;
 +  std::vector<std::string> excluded_other_request_methods;
++  // And the resource types that share a bit of `element_types`
++  // (firefox_resource_types.h).
++  uint16_t firefox_resource_types = 0;
    uint8_t activation_types = url_pattern_index::flat::ActivationType_NONE;
    url_pattern_index::flat::UrlPatternType url_pattern_type =
        url_pattern_index::flat::UrlPatternType_SUBSTRING;
@@ -14028,41 +14062,45 @@
    // string copies. One potential enhancement involves storing a WeakPtr to the
 --- a/extensions/browser/api/declarative_net_request/request_params.cc
 +++ b/extensions/browser/api/declarative_net_request/request_params.cc
-@@ -21,6 +21,7 @@
+@@ -21,6 +21,8 @@
  #include "content/public/browser/render_process_host.h"
  #include "content/public/browser/web_contents.h"
  #include "extensions/browser/api/declarative_net_request/constants.h"
 +#include "extensions/browser/api/declarative_net_request/firefox_request_methods.h"
++#include "extensions/browser/api/declarative_net_request/firefox_resource_types.h"
  #include "extensions/browser/api/declarative_net_request/flat/extension_ruleset_generated.h"
  #include "extensions/browser/api/declarative_net_request/utils.h"
  #include "extensions/browser/api/extensions_api_client.h"
-@@ -151,6 +152,7 @@ bool DoEmbedderConditionsMatch(
+@@ -151,6 +153,8 @@ bool DoEmbedderConditionsMatch(
      int tab_id,
      const std::string& top_level_frame_or_initiator_host,
      scoped_refptr<const net::HttpResponseHeaders> response_headers,
 +    std::optional<std::string_view> other_method,
++    uint16_t firefox_type,
      const flatbuffers::Vector<uint8_t>& conditions_buffer) {
  #if DCHECK_IS_ON()
    // Sanity check that `conditions_buffer` is a valid `flat::EmbedderConditions`
-@@ -173,6 +175,11 @@ bool DoEmbedderConditionsMatch(
+@@ -173,6 +177,12 @@ bool DoEmbedderConditionsMatch(
      return false;
    }
  
 +  // Firefox add-ons (dubna)
-+  if (!DoesOtherMethodMatch(*embedder_conditions, other_method)) {
++  if (!DoesOtherMethodMatch(*embedder_conditions, other_method) ||
++      !DoesFirefoxTypeMatch(*embedder_conditions, firefox_type)) {
 +    return false;
 +  }
 +
    auto matches_tab_ids =
        [tab_id](const flatbuffers::Vector<int32_t>& sorted_tab_ids) {
          DCHECK(std::is_sorted(sorted_tab_ids.begin(), sorted_tab_ids.end()));
-@@ -240,16 +247,18 @@ bool DoEmbedderConditionsMatch(
+@@ -240,16 +250,20 @@ bool DoEmbedderConditionsMatch(
    return true;
  }
  
 -// Initializes the embedder conditions matchers for `params`.
 +// Initializes the embedder conditions matchers for `params`. `other_method` is
-+// the name of a method that is RequestMethod_OTHER_HTTP.
++// the name of a method that is RequestMethod_OTHER_HTTP, and `firefox_type` the
++// FirefoxTypeBit() of the type.
  void InitEmbedderConditionsMatchers(
      RequestParams& params,
      int tab_id,
@@ -14073,24 +14111,25 @@
 -                          std::cref(*params.url), tab_id,
 -                          top_level_frame_or_initiator_host, response_headers);
 +    scoped_refptr<const net::HttpResponseHeaders> response_headers,
-+    std::optional<std::string_view> other_method = std::nullopt) {
++    std::optional<std::string_view> other_method = std::nullopt,
++    uint16_t firefox_type = 0) {
 +  params.embedder_conditions_matcher_with_host_access = base::BindRepeating(
 +      DoEmbedderConditionsMatch, /*has_host_access=*/true,
 +      std::cref(*params.url), tab_id, top_level_frame_or_initiator_host,
-+      response_headers, other_method);
++      response_headers, other_method, firefox_type);
  
    // If restricting response header value matching is disabled, rules which
    // would otherwise require host permissions are matched regardless.
-@@ -260,7 +269,7 @@ void InitEmbedderConditionsMatchers(
+@@ -260,7 +274,7 @@ void InitEmbedderConditionsMatchers(
        DoEmbedderConditionsMatch,
        /*has_host_access=*/!restrict_header_value_matching,
        std::cref(*params.url), tab_id, top_level_frame_or_initiator_host,
 -      std::move(response_headers));
-+      std::move(response_headers), other_method);
++      std::move(response_headers), other_method, firefox_type);
  }
  
  }  // namespace
-@@ -284,6 +293,11 @@ RequestParams::RequestParams(
+@@ -284,6 +298,11 @@ RequestParams::RequestParams(
  
    is_third_party = IsThirdPartyRequest(*url, first_party_origin);
  
@@ -14102,7 +14141,7 @@
    // Determine the top-level frame or initiator host. This is the request host
    // for main-frame requests, the host of the outer-most frame of the request
    // initiator if available, otherwise the host of the request initiator. When
-@@ -309,9 +323,12 @@ RequestParams::RequestParams(
+@@ -309,9 +328,13 @@ RequestParams::RequestParams(
          top_level_frame_or_initiator_origin.host();
    }
  
@@ -14114,11 +14153,12 @@
 +      std::move(response_headers),
 +      method == flat_rule::RequestMethod_OTHER_HTTP
 +          ? std::make_optional<std::string_view>(info.method)
-+          : std::nullopt);
++          : std::nullopt,
++      info.firefox_type ? FirefoxTypeBit(*info.firefox_type) : 0);
  }
  
  RequestParams::RequestParams(
-@@ -362,15 +379,20 @@ RequestParams::RequestParams(
+@@ -362,15 +385,21 @@ RequestParams::RequestParams(
      const api::declarative_net_request::ResourceType request_type,
      const api::declarative_net_request::RequestMethod request_method,
      int tab_id,
@@ -14138,7 +14178,8 @@
 -      std::move(response_headers));
 +      std::move(response_headers),
 +      method == flat_rule::RequestMethod_OTHER_HTTP ? other_method
-+                                                    : std::nullopt);
++                                                    : std::nullopt,
++      FirefoxTypeBit(request_type));
  }
  
  RequestParams::RequestParams() = default;
@@ -16597,6 +16638,25 @@
  
    content::ContentBrowserClient::URLLoaderFactoryType loader_factory_type()
        const {
+--- a/extensions/browser/api/web_request/web_request_proxying_webtransport.cc
++++ b/extensions/browser/api/web_request/web_request_proxying_webtransport.cc
+@@ -17,6 +17,7 @@
+ #include "extensions/browser/browser_context_keyed_api_factory.h"
+ #include "extensions/browser/extension_navigation_ui_data.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "extensions/common/api/declarative_net_request.h"
+ #include "services/network/public/mojom/url_response_head.mojom.h"
+ #include "services/network/public/mojom/web_transport.mojom.h"
+ #include "url/gurl.h"
+@@ -62,6 +63,8 @@ class WebTransportHandshakeProxy : public WebRequestAPI::Proxy,
+         create_callback_(std::move(create_callback)) {
+     DCHECK(handshake_client_);
+     DCHECK(create_callback_);
++    // Firefox add-ons (dubna): firefox_request_details.h.
++    info_.firefox_type = api::declarative_net_request::ResourceType::kOther;
+ 
+     // Listen for the profile's imminent destruction so this proxy can safely
+     // self-destruct before the context pointer goes bad. base::Unretained is
 --- a/extensions/browser/crx_installer.cc
 +++ b/extensions/browser/crx_installer.cc
 @@ -1139,6 +1139,17 @@ void CrxInstaller::ReportSuccessFromUIThread() {
@@ -25998,13 +26058,14 @@
  void WebRequestInfo::AddSslInfo(
 --- a/extensions/browser/api/web_request/web_request_info.h
 +++ b/extensions/browser/api/web_request/web_request_info.h
-@@ -19,11 +19,13 @@
+@@ -19,11 +19,14 @@
  #include "content/public/browser/global_routing_id.h"
  #include "content/public/common/child_process_id.h"
  #include "extensions/browser/api/declarative_net_request/request_action.h"
 +#include "extensions/browser/api/web_request/firefox_proxy_request.h"
  #include "extensions/browser/extension_api_frame_id_map.h"
  #include "extensions/buildflags/buildflags.h"
++#include "extensions/common/api/declarative_net_request.h"
  #include "extensions/common/api/web_request/web_request_resource_type.h"
  #include "ipc/constants.mojom-forward.h"
  #include "net/base/network_anonymization_key.h"
@@ -26012,7 +26073,7 @@
  #include "net/http/http_request_headers.h"
  #include "net/http/http_response_headers.h"
  #include "net/ssl/ssl_info.h"
-@@ -234,6 +236,33 @@ struct WebRequestInfo {
+@@ -234,6 +237,33 @@ struct WebRequestInfo {
  
    // For SecurityInfo object.
    std::optional<net::SSLInfo> ssl_info;
@@ -26040,7 +26101,7 @@
 +  // router. The rest is what they are made of (firefox_request_details.h).
 +  mutable std::optional<base::DictValue> firefox_details;
 +  GURL firefox_origin_url;
-+  std::optional<WebRequestResourceType> firefox_type;
++  std::optional<api::declarative_net_request::ResourceType> firefox_type;
 +  int64_t firefox_request_size = 0;
 +  int64_t firefox_response_size = 0;
  };
@@ -26078,7 +26139,7 @@
  #include "services/metrics/public/cpp/ukm_builders.h"
  #include "services/metrics/public/cpp/ukm_recorder.h"
  #include "services/metrics/public/cpp/ukm_source_id.h"
-@@ -296,7 +304,21 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -296,7 +304,25 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
    info_params.is_document_subresource =
        factory_->loader_factory_type_ ==
        content::ContentBrowserClient::URLLoaderFactoryType::kDocumentSubResource;
@@ -26088,6 +26149,10 @@
 +            : FirefoxOriginUrl(request_for_info,
 +                               factory_->navigation_id_,
 +                               factory_->loader_factory_type_);
++  // Kept too, as an add-on may have removed the header that tells it.
++  const auto firefox_type =
++      info_ ? info_->firefox_type
++            : FirefoxRequestType(request_, info_params.web_request_type);
    info_.emplace(std::move(info_params));
 +  // Firefox add-ons (dubna): firefox_web_request_errors.h.
 +  info_->firefox_streamed_body = HasStreamedBody(request_);
@@ -26096,11 +26161,11 @@
 +                                   request_id_for_network_service_);
 +  // firefox_request_details.h.
 +  info_->firefox_origin_url = std::move(firefox_origin_url);
-+  info_->firefox_type = FirefoxRequestType(request_, info_->web_request_type);
++  info_->firefox_type = firefox_type;
  
    // The value of `has_any_extra_headers_listeners_` is constant for the
    // lifetime of InProgressRequest and determines whether the request is made
-@@ -320,10 +342,36 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -320,10 +346,36 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
                                                &info_.value());
  }
  
@@ -26137,7 +26202,7 @@
    // If the header client will be used, we start the request immediately, and
    // OnBeforeSendHeaders and OnSendHeaders will be handled there. Otherwise,
    // send these events before the request starts.
-@@ -419,10 +467,21 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::FollowRedirect(
+@@ -419,10 +471,21 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::FollowRedirect(
    }
    request_.headers.MergeFrom(headers_update_params.modified_headers);
  
@@ -26159,7 +26224,7 @@
    if (target_loader_.is_bound()) {
      // If header_client_ is used, then we have to call FollowRedirect now as
      // that's what triggers the network service calling back to
-@@ -467,6 +526,9 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnReceiveResponse(
+@@ -467,6 +530,9 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnReceiveResponse(
        perfetto::Flow::ProcessScoped(profile_request_id_,
                                      kWebRequestProxyingURLLoaderFactoryScope));
  
@@ -26169,7 +26234,7 @@
    // A response can only arrive once any forwarded redirect has been followed.
    CHECK(!deferred_redirect_url_);
    CHECK(!has_forwarded_response_);
-@@ -507,6 +569,9 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnReceiveRedirect(
+@@ -507,6 +573,9 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnReceiveRedirect(
        perfetto::Flow::ProcessScoped(profile_request_id_,
                                      kWebRequestProxyingURLLoaderFactoryScope));
  
@@ -26179,7 +26244,7 @@
    // An extension can intercept the headers of a response and issue a redirect
    // to a different URL. In that case `redirect_url_` was set by the proxying
    // extension and passed to the Network Service to synthesize a redirect.
-@@ -573,6 +638,16 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnComplete(
+@@ -573,6 +642,16 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnComplete(
        "error_code", status.error_code, "extended_error_code",
        status.extended_error_code);
  
@@ -26196,7 +26261,7 @@
    if (status.error_code != net::OK) {
      OnNetworkError(status);
      return;
-@@ -611,6 +686,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::HandleAuthRequest(
+@@ -611,6 +690,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::HandleAuthRequest(
      current_response_ = network::mojom::URLResponseHead::New();
      current_response_->headers = response_headers;
    }
@@ -26205,7 +26270,7 @@
    // We first need to simulate |onHeadersReceived| for the response headers
    // which indicated a need to authenticate.
    HandleResponseOrRedirectHeaders(base::BindOnce(
-@@ -742,6 +819,9 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnHeadersReceived(
+@@ -742,6 +823,9 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnHeadersReceived(
    current_response_ = network::mojom::URLResponseHead::New();
    current_response_->headers = std::move(parsed_headers);
    current_response_->remote_endpoint = remote_endpoint;
@@ -26215,7 +26280,7 @@
    HandleResponseOrRedirectHeaders(
        base::BindOnce(&InProgressRequest::ContinueToHandleOverrideHeaders,
                       weak_factory_.GetWeakPtr()));
-@@ -756,6 +836,18 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -756,6 +840,18 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        perfetto::Flow::ProcessScoped(profile_request_id_,
                                      kWebRequestProxyingURLLoaderFactoryScope));
  
@@ -26234,7 +26299,7 @@
    // The extension requested a redirect. Close the connection with the current
    // URLLoader and inform the URLLoaderClient the WebRequest API generated a
    // redirect. To load |redirect_url_|, a new URLLoader will be recreated
-@@ -933,6 +1025,14 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -933,6 +1029,14 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      if (has_any_extra_headers_listeners_ || has_any_security_info_listeners_) {
        options |= network::mojom::kURLLoadOptionUseHeaderClient;
      }
@@ -26249,7 +26314,7 @@
      factory_->target_factory_->CreateLoaderAndStart(
          target_loader_.BindNewPipeAndPassReceiver(
              navigation_response_task_runner_),
-@@ -1114,10 +1214,44 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1114,10 +1218,44 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
    }
  
    auth_credentials_ = std::nullopt;
@@ -26294,7 +26359,7 @@
  void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      ContinueToHandleOverrideHeaders(int error_code) {
    TRACE_EVENT(
-@@ -1335,6 +1469,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1335,6 +1473,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      response_to_forward->cache_storage_side_data_writer =
          std::move(current_response_->cache_storage_side_data_writer);
    }
@@ -26308,7 +26373,7 @@
    target_client_->OnReceiveResponse(std::move(response_to_forward),
                                      std::move(current_body_),
                                      std::move(current_cached_metadata_));
-@@ -1357,6 +1498,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1357,6 +1502,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      return;
    }
  
@@ -26320,7 +26385,7 @@
    info_->AddResponseInfoFromResourceResponse(*current_response_);
  
    if (proxied_client_receiver_.is_bound()) {
-@@ -1394,6 +1540,15 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1394,6 +1544,15 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        request_.url.SchemeIs(url::kUuidInPackageScheme)) {
      DCHECK(info_.has_value());
      bool should_collapse_initiator = false;
@@ -26336,7 +26401,7 @@
      int result = WebRequestEventRouter::Get(factory_->browser_context_)
                       ->OnHeadersReceived(
                           factory_->browser_context_, &info_.value(),
-@@ -1799,6 +1954,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
+@@ -1799,6 +1958,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
    }
  }
  
@@ -26874,15 +26939,14 @@
  bool WebRequestEventRouter::IsPageLoad(const WebRequestInfo& request) const {
    return request.web_request_type == WebRequestResourceType::MAIN_FRAME;
  }
-@@ -3151,9 +3309,13 @@ bool WebRequestEventRouter::ListenerMatchesRequest(
+@@ -3151,9 +3309,12 @@ bool WebRequestEventRouter::ListenerMatchesRequest(
      return false;
    }
  
 +  // Firefox add-ons (dubna): firefox_request_details.h.
 +  const WebRequestResourceType type =
-+      listener.firefox_add_on
-+          ? request.firefox_type.value_or(request.web_request_type)
-+          : request.web_request_type;
++      listener.firefox_add_on ? FirefoxFilterType(request)
++                              : request.web_request_type;
    const std::vector<WebRequestResourceType>& types = listener.filter.types;
 -  if (!types.empty() &&
 -      !std::ranges::contains(types, request.web_request_type)) {
@@ -26890,7 +26954,7 @@
      return false;
    }
  
-@@ -3303,13 +3465,23 @@ int WebRequestEventRouter::ExecuteDeltas(
+@@ -3303,13 +3464,23 @@ int WebRequestEventRouter::ExecuteDeltas(
      helpers::MergeOnBeforeRequestResponses(
          *request, blocked_request.response_deltas, blocked_request.new_url,
          &extension_id, &ignored_actions);
@@ -26919,7 +26983,7 @@
    } else if (blocked_request.event == EventTypes::kOnHeadersReceived) {
      CHECK(!blocked_request.callback.is_null());
      helpers::MergeOnHeadersReceivedResponses(
-@@ -3545,6 +3717,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
+@@ -3545,6 +3716,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
                        0 /* extra_info_spec */);
  }
  
