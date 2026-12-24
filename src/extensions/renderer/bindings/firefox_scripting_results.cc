@@ -72,6 +72,9 @@ v8::Local<v8::Value> ReadError(v8::Local<v8::Context> context,
   v8::Local<v8::Value> value;
   v8::Local<v8::Value> clone = ReadProperty(context, error, "clone");
   if (clone->IsString()) {
+    // Written in the page's process, which isn't trusted. V8 checks such bytes
+    // as it reads them: a page's postMessage() to another process sends the
+    // same.
     value = ReadFirefoxClone(context, gin::V8ToString(isolate, clone));
   } else {
     v8::Local<v8::Value> constructor =
