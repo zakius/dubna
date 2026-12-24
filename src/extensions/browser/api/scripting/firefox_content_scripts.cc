@@ -9,6 +9,7 @@
 
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
+#include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
 #include "base/strings/escape.h"
 #include "base/strings/strcat.h"
@@ -30,6 +31,7 @@
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_cookie_store.h"
 #include "extensions/common/mojom/css_origin.mojom-shared.h"
+#include "extensions/common/firefox_user_scripts.h"
 #include "extensions/common/mojom/execution_world.mojom-shared.h"
 #include "extensions/common/mojom/host_id.mojom.h"
 #include "extensions/common/mojom/match_origin_as_fallback.mojom-shared.h"
@@ -61,10 +63,10 @@ ExtensionUserScriptLoader* GetLoader(content::BrowserContext* context,
 }
 
 // Removes those of `ids` that the loader still has.
-void RemoveScripts(ExtensionUserScriptLoader* loader,
-                   const std::set<std::string>& ids,
-                   ExtensionUserScriptLoader::DynamicScriptsModifiedCallback
-                       callback) {
+void RemoveScripts(
+    ExtensionUserScriptLoader* loader,
+    const std::set<std::string>& ids,
+    ExtensionUserScriptLoader::DynamicScriptsModifiedCallback callback) {
   std::set<std::string> existing =
       loader->GetDynamicScriptIDs(UserScript::Source::kDynamicContentScript);
   std::set<std::string> to_remove;
@@ -102,10 +104,9 @@ class DocumentScripts : public content::DocumentUserData<DocumentScripts> {
       return;
     }
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE,
-        base::BindOnce(&RemoveScriptsOfClosedDocument,
-                       static_cast<void*>(context_.get()), extension_id_,
-                       std::move(ids_)));
+        FROM_HERE, base::BindOnce(&RemoveScriptsOfClosedDocument,
+                                  static_cast<void*>(context_.get()),
+                                  extension_id_, std::move(ids_)));
   }
 
   void Add(const ExtensionId& extension_id, const std::string& id) {
@@ -128,6 +129,38 @@ class DocumentScripts : public content::DocumentUserData<DocumentScripts> {
 };
 
 DOCUMENT_USER_DATA_KEY_IMPL(DocumentScripts);
+
+// Adds the extension's file at `url` to `contents`, unless its name isn't one
+// of `type`'s: Firefox doesn't run a script file whose name isn't a JavaScript
+// one, and register() still resolves. Chromium's manifest content scripts skip
+// such a file too.
+void AddFile(const Extension& extension,
+             const GURL& url,
+             script_parsing::ContentScriptType type,
+             UserScript::ContentList& contents) {
+  // The path without its leading "/".
+  ExtensionResource resource = extension.GetResource(
+      base::UnescapeBinaryURLComponent(std::string(url.path()).substr(1)));
+  std::string type_error;
+  if (type == script_parsing::ContentScriptType::kJs &&
+      !script_parsing::ValidateMimeTypeFromFileExtension(
+          resource.relative_path(), type, &type_error)) {
+    return;
+  }
+  contents.push_back(UserScript::Content::CreateFile(
+      resource.extension_root(), resource.relative_path(), url));
+}
+
+void AddCode(const Extension& extension,
+             std::string code,
+             UserScript::ContentList& contents) {
+  // As the userScripts API does with code.
+  std::unique_ptr<UserScript::Content> content =
+      UserScript::Content::CreateInlineCode(extension.GetResourceURL(
+          base::Uuid::GenerateRandomV4().AsLowercaseString()));
+  content->set_content(std::move(code));
+  contents.push_back(std::move(content));
+}
 
 // Adds the files and the code of a `js` or `css` list to `contents`. As in
 // Firefox, a file's path is relative to `page`, the page that registers the
@@ -170,28 +203,9 @@ bool AddSources(const Extension& extension,
       GURL::Replacements no_query;
       no_query.ClearQuery();
       no_query.ClearRef();
-      url = url.ReplaceComponents(no_query);
-      // The path without its leading "/".
-      ExtensionResource resource = extension.GetResource(
-          base::UnescapeBinaryURLComponent(std::string(url.path()).substr(1)));
-      // Firefox doesn't run a script file whose name isn't a JavaScript
-      // one, and register() still resolves. Chromium's manifest content
-      // scripts skip such a file too.
-      std::string type_error;
-      if (type == script_parsing::ContentScriptType::kJs &&
-          !script_parsing::ValidateMimeTypeFromFileExtension(
-              resource.relative_path(), type, &type_error)) {
-        continue;
-      }
-      contents.push_back(UserScript::Content::CreateFile(
-          resource.extension_root(), resource.relative_path(), url));
+      AddFile(extension, url.ReplaceComponents(no_query), type, contents);
     } else if (code && !code->empty()) {
-      // As the userScripts API does with code.
-      std::unique_ptr<UserScript::Content> content =
-          UserScript::Content::CreateInlineCode(extension.GetResourceURL(
-              base::Uuid::GenerateRandomV4().AsLowercaseString()));
-      content->set_content(*code);
-      contents.push_back(std::move(content));
+      AddCode(extension, *code, contents);
     }
   }
   return true;
@@ -233,8 +247,8 @@ std::vector<std::string> ScriptingScriptIds(content::BrowserContext* context,
           ->user_script_manager()
           ->GetUserScriptLoaderForExtension(extension_id);
   std::vector<std::string> ids;
-  for (const std::string& id : loader->GetDynamicScriptIDs(
-           UserScript::Source::kDynamicContentScript)) {
+  for (const std::string& id :
+       loader->GetDynamicScriptIDs(UserScript::Source::kDynamicContentScript)) {
     if (!IsFirefoxScriptId(id)) {
       ids.push_back(UserScript::TrimPrefixFromScriptID(id));
     }
@@ -299,6 +313,19 @@ ExtensionFunction::ResponseAction ContentScriptsRegisterFunction::Run() {
   script_parsing::ParseGlobs(base::OptionalToPtr(include_globs),
                              base::OptionalToPtr(exclude_globs), script.get());
 
+  if (RegistersUserScript()) {
+    // The sources that come before the script's own (firefox_user_scripts.h).
+    const base::Value* metadata = options.Find("scriptMetadata");
+    AddCode(extension,
+            metadata ? base::WriteJson(*metadata).value_or("null") : "null",
+            script->js_scripts());
+    const GURL api_script = FirefoxUserScriptsApiScript(extension);
+    if (!api_script.is_empty()) {
+      AddFile(extension, api_script, script_parsing::ContentScriptType::kJs,
+              script->js_scripts());
+    }
+  }
+
   // A call without a page (none in Manifest V2) takes files from the root.
   const GURL& page = source_url().is_valid() ? source_url() : extension.url();
   std::string sources_error;
@@ -321,9 +348,9 @@ ExtensionFunction::ResponseAction ContentScriptsRegisterFunction::Run() {
     if (!hosts.ContainsPattern(pattern)) {
       // Firefox's message.
       return RespondNow(
-          Error(base::StrCat({"Permission denied to register a content "
-                              "script for ",
-                              pattern.GetAsString()})));
+          Error(base::StrCat({"Permission denied to register a ",
+                              RegistersUserScript() ? "user" : "content",
+                              " script for ", pattern.GetAsString()})));
     }
   }
 
@@ -347,10 +374,6 @@ ExtensionFunction::ResponseAction ContentScriptsRegisterFunction::Run() {
     script->set_match_origin_as_fallback(
         mojom::MatchOriginAsFallbackBehavior::kMatchForAboutSchemeAndClimbTree);
   }
-  if (!script_parsing::ValidateMatchOriginAsFallback(
-          script->match_origin_as_fallback(), script->url_patterns(), &error)) {
-    return RespondNow(Error(base::UTF16ToUTF8(error)));
-  }
   script->set_run_location(RunLocation(options.FindString("runAt")));
   const std::string* world = options.FindString("world");
   script->set_execution_world(world && *world == "MAIN"
@@ -359,6 +382,10 @@ ExtensionFunction::ResponseAction ContentScriptsRegisterFunction::Run() {
   if (const std::string* css_origin = options.FindString("cssOrigin");
       css_origin && *css_origin == "user") {
     script->set_css_origin(mojom::CSSOrigin::kUser);
+  }
+  if (RegistersUserScript()) {
+    script->set_execution_world(mojom::ExecutionWorld::kUserScript);
+    script->set_world_id(FirefoxUserScriptWorld(id_));
   }
   script->set_incognito_enabled(scripting::ScriptsShouldBeAllowedInIncognito(
       extension.id(), browser_context()));
@@ -391,6 +418,14 @@ ExtensionFunction::ResponseAction ContentScriptsRegisterFunction::Run() {
                      std::move(scripts)),
       base::BindOnce(&ContentScriptsRegisterFunction::OnFilesValidated, this));
   return RespondLater();
+}
+
+bool ContentScriptsRegisterFunction::RegistersUserScript() const {
+  return false;
+}
+
+bool UserScriptsLegacyRegisterFunction::RegistersUserScript() const {
+  return true;
 }
 
 void ContentScriptsRegisterFunction::OnFilesValidated(

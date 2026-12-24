@@ -72,6 +72,9 @@ v8::Local<v8::Value> ReadError(v8::Local<v8::Context> context,
   v8::Local<v8::Value> value;
   v8::Local<v8::Value> clone = ReadProperty(context, error, "clone");
   if (clone->IsString()) {
+    // Written in the page's process, which isn't trusted. V8 checks such bytes
+    // as it reads them: a page's postMessage() to another process sends the
+    // same.
     value = ReadFirefoxClone(context, gin::V8ToString(isolate, clone));
   } else {
     v8::Local<v8::Value> constructor =
@@ -111,7 +114,8 @@ void GiveOutcome(v8::Local<v8::Context> context, v8::Local<v8::Object> result) {
 void GiveFirefoxScriptingResults(v8::Local<v8::Context> context,
                                  std::string_view name,
                                  const v8::LocalVector<v8::Value>& values) {
-  const bool is_execute = name == "scripting.executeScript";
+  const bool is_execute =
+      name == "scripting.executeScript" || name == "userScripts.execute";
   if ((!is_execute && name != "scripting.getRegisteredContentScripts") ||
       values.empty() || values[0].IsEmpty() || !values[0]->IsArray() ||
       !firefox_schema_view::IsFirefoxContext(context)) {

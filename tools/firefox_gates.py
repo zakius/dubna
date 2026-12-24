@@ -75,6 +75,11 @@ UNREAD_KEYS = ('description', 'compiler_options', 'nodoc', 'nocompile', 'manifes
 
 # Feature changes that the delegated check doesn't gate, with what gates each one instead. file: {feature: reason}.
 ALLOWED_CHANGES = {
+    'extensions/common/api/_api_features.json': {
+        'clipboard.setImageData': 'a fix for every extension: not on Android, whose build has no '
+                                  'schema for it, so that reading chrome.clipboard ends the page\'s '
+                                  'process',
+    },
     'chrome/common/extensions/api/_api_features.json': {
         'contextMenus': 'its alias, menus, is a feature of its own, which is Firefox add-ons\'',
     },
@@ -96,6 +101,7 @@ ALLOWED_CHANGES = {
 
         'tabHide': 'only tabs.hide() and tabs.show() need it, which only Firefox add-ons have',
         'scripting': 'the scripting namespace in Manifest V2 is Firefox add-ons\' alone',
+        'tabGroups': 'the tabGroups namespace in Manifest V2 is Firefox add-ons\' alone',
     },
     'extensions/common/api/_manifest_features.json': {
         'background.scripts': 'BackgroundInfo::Parse() drops a Manifest V3 background page '
@@ -104,6 +110,9 @@ ALLOWED_CHANGES = {
                            'unless IsFirefoxAddOn()',
         'page_action': 'HasChromiumPageAction() leaves out a Manifest V3 page_action unless '
                        'IsFirefoxAddOn(), and the pageAction API feature checks it',
+        'user_scripts': 'read only by FirefoxUserScriptsApiScript(), empty unless '
+                        'IsFirefoxAddOn(), and by the userScriptsLegacy API feature, which is '
+                        'Firefox add-ons\' alone',
     },
 }
 

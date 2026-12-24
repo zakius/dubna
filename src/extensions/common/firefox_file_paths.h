@@ -9,6 +9,8 @@
 #include <string_view>
 #include <vector>
 
+#include "extensions/common/user_script.h"
+
 namespace base {
 class FilePath;
 }
@@ -49,6 +51,14 @@ bool FirefoxLoadsWithoutFile(const Extension& extension,
                              const ManifestHandler& handler,
                              std::string* error,
                              std::vector<InstallWarning>* warnings);
+
+// The content scripts of `extension`, a Firefox add-on, without the files that
+// it doesn't have, for the check of the others' content. Adds Chromium's error
+// for each such file to `warnings`. The add-on loads, and the script runs its
+// other files, where Firefox runs none of them.
+UserScriptList FirefoxContentScriptsWithFiles(
+    const Extension& extension,
+    std::vector<InstallWarning>* warnings);
 
 // Removes from `image_paths`, the images that the installer decodes, those
 // that a Firefox add-on at `extension_root` doesn't have or that are empty, as

@@ -164,6 +164,10 @@ base::Value Colors(BrowserWindowInterface* window) {
 // that some add-ons give for a colour they leave alone.
 std::optional<SkColor> ParseColor(const base::Value& value) {
   if (const std::string* css = value.GetIfString()) {
+    // The one CSS name that Chromium's parser lacks.
+    if (base::EqualsCaseInsensitiveASCII(*css, "transparent")) {
+      return SK_ColorTRANSPARENT;
+    }
     SkColor color;
     return content::ParseCssColorString(*css, &color)
                ? std::make_optional(color)
@@ -660,13 +664,21 @@ void ThemeAPI::MakeLook(FirefoxWindowTheme& theme,
                 for (auto& [index, image] : loaded) {
                   images[index] = std::move(image);
                 }
-                // Not a failed read, which the next theme tries again.
-                if (std::ranges::none_of(images, [](const auto& image) {
-                      return image.image.isNull();
-                    })) {
-                  api->read_images_ = {
-                      FirefoxThemeSupplier::ImageValues(details), on_toolbars,
-                      images};
+                // An image that is missing or can't be read is kept as that, or
+                // each change of the theme would read them all again. An SVG or
+                // a gradient may only have been too slow to draw, so the next
+                // theme tries it again.
+                base::ListValue values =
+                    FirefoxThemeSupplier::ImageValues(details);
+                bool retry = false;
+                for (size_t i = 0; i < images.size(); ++i) {
+                  retry |= images[i].image.isNull() &&
+                           (values[i].is_dict() ||
+                            (values[i].is_string() &&
+                             IsSvg(GURL(values[i].GetString()))));
+                }
+                if (!retry) {
+                  api->read_images_ = {std::move(values), on_toolbars, images};
                 }
                 if (!theme) {
                   // Another theme came meanwhile.

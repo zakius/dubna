@@ -19,6 +19,21 @@ namespace extensions {
 
 class Extension;
 
+// The ID of a notification that the add-on gave none: "0", "1" and so on, as
+// Firefox counts them, where Chromium makes a random one.
+std::string NextFirefoxNotificationId(Profile& profile,
+                                      const Extension& extension);
+
+// For create(), whose images load in the renderer first. When the add-on
+// cleared the notification meanwhile, the options in `args`, create()'s
+// arguments, are marked "cleared" (notifications_custom_bindings.js). Such a
+// notification of a Firefox add-on doesn't show: this fires onClosed and
+// returns true.
+bool CloseClearedFirefoxNotification(Profile& profile,
+                                     const Extension& extension,
+                                     const std::string& notification_id,
+                                     const base::ListValue& args);
+
 // For create(), before Chromium's checks. Returns whether `extension` is a
 // Firefox add-on, whose notification needs no icon. For one, it drops the
 // `options` that Chromium would refuse and Firefox ignores.

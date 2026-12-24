@@ -57,6 +57,11 @@ bool HoldBackWhileLoading(content::BrowserContext* context,
 std::optional<std::string> FindContainer(content::BrowserContext* context,
                                          std::string_view store);
 
+// Whether `host` is an enabled Firefox add-on, whose scripts run in the order
+// in which they were added.
+bool RunInAddedOrder(content::BrowserContext* context,
+                     const mojom::HostID& host);
+
 // Sets the function that FindContainer() asks, which needs the browser's
 // containers. The contextualIdentities API sets it with each profile
 // (contextual_identities_api.cc).

@@ -75,6 +75,7 @@ content::DownloadManager* FirefoxDownloadManager(
     partition = containers::PartitionOf(profile, container);
   }
   content::DownloadManager* manager = profile->GetDownloadManager();
+  params.set_fetch_error_body(options.allow_http_errors.value_or(false));
   params.set_partition_data(
       manager->StoragePartitionConfigToSerializedEmbedderDownloadData(
           partition));

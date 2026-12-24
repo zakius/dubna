@@ -17,8 +17,21 @@ using download::DownloadItem;
 
 namespace {
 
-// Firefox names only the side that failed.
+// Firefox names what an HTTP error says. Of other failures it names only the
+// side that failed.
 std::string_view FirefoxError(download::DownloadInterruptReason reason) {
+  switch (reason) {
+    case download::DOWNLOAD_INTERRUPT_REASON_SERVER_BAD_CONTENT:
+      return "SERVER_BAD_CONTENT";
+    case download::DOWNLOAD_INTERRUPT_REASON_SERVER_FAILED:
+      return "SERVER_FAILED";
+    case download::DOWNLOAD_INTERRUPT_REASON_SERVER_FORBIDDEN:
+      return "SERVER_FORBIDDEN";
+    case download::DOWNLOAD_INTERRUPT_REASON_SERVER_UNAUTHORIZED:
+      return "SERVER_UNAUTHORIZED";
+    default:
+      break;
+  }
   std::string name = download::DownloadInterruptReasonToString(reason);
   if (name.starts_with("NETWORK_") || name.starts_with("SERVER_")) {
     return "NETWORK_FAILED";

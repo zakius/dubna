@@ -10,12 +10,14 @@
 #include "third_party/blink/renderer/bindings/core/v8/sanitize_script_errors.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_evaluation_result.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
+#include "third_party/blink/renderer/bindings/core/v8/serialization/serialized_script_value.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_dom_exception.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_initializer.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_script_runner.h"
 #include "third_party/blink/renderer/core/dom/dom_exception.h"
 #include "third_party/blink/renderer/core/script/classic_script.h"
+#include "third_party/blink/renderer/platform/bindings/exception_state.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/wtf/text/base64.h"
@@ -116,6 +118,23 @@ class CloneDelegate : public v8::ValueSerializer::Delegate {
   }
 };
 
+v8::Local<v8::Value> UnclonableOutcome(v8::Isolate* isolate) {
+  return OneProperty(
+      isolate, "error",
+      v8::Object::New(isolate, v8::Null(isolate), nullptr, nullptr, 0));
+}
+
+// RunFirefoxInjection()'s outcome for the last script's `result`.
+v8::Local<v8::Value> ResultOutcome(v8::Isolate* isolate,
+                                   v8::Local<v8::Value> result) {
+  v8::TryCatch try_catch(isolate);
+  SerializedScriptValue::Serialize(isolate, result,
+                                   SerializedScriptValue::SerializeOptions(),
+                                   PassThroughException(isolate));
+  return try_catch.HasCaught() ? UnclonableOutcome(isolate)
+                               : OneProperty(isolate, "result", result);
+}
+
 // RunFirefoxInjection()'s {error: ...} for `error`.
 v8::Local<v8::Value> ErrorOutcome(ScriptState* script_state,
                                   v8::Local<v8::Value> error) {
@@ -139,18 +158,24 @@ v8::Local<v8::Value> ErrorOutcome(ScriptState* script_state,
   serializer.WriteHeader();
   if (!serializer.WriteValue(script_state->GetContext(), error)
            .FromMaybe(false)) {
-    return OneProperty(
-        isolate, "error",
-        v8::Object::New(isolate, v8::Null(isolate), nullptr, nullptr, 0));
+    return UnclonableOutcome(isolate);
   }
   auto [data, size] = serializer.Release();
   // SAFETY: Release() gives a buffer from realloc() that holds `size` bytes.
   auto bytes = UNSAFE_BUFFERS(
       base::HeapArray<uint8_t, base::FreeDeleter>::FromOwningPointer(data,
                                                                      size));
-  return OneProperty(
-      isolate, "error",
-      OneProperty(isolate, "clone", V8String(isolate, Base64Encode(bytes))));
+  v8::Local<v8::Object> outcome =
+      OneProperty(isolate, "clone", V8String(isolate, Base64Encode(bytes)));
+  v8::Local<v8::Context> context = script_state->GetContext();
+  v8::Local<v8::String> message_name = V8AtomicString(isolate, "message");
+  v8::Local<v8::Value> message;
+  if (error->IsNativeError() &&
+      error.As<v8::Object>()->Get(context, message_name).ToLocal(&message) &&
+      message->IsString()) {
+    outcome->CreateDataProperty(context, message_name, message).Check();
+  }
+  return OneProperty(isolate, "error", outcome);
 }
 
 // Turns what the last script's result settles with into its outcome.
@@ -162,10 +187,9 @@ class OutcomeOnSettled final
 
   ScriptValue React(ScriptState* script_state, ScriptValue value) {
     v8::Isolate* isolate = script_state->GetIsolate();
-    return ScriptValue(isolate,
-                       was_fulfilled_
-                           ? OneProperty(isolate, "result", value.V8Value())
-                           : ErrorOutcome(script_state, value.V8Value()));
+    return ScriptValue(
+        isolate, was_fulfilled_ ? ResultOutcome(isolate, value.V8Value())
+                                : ErrorOutcome(script_state, value.V8Value()));
   }
 
  private:

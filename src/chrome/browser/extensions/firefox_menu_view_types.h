@@ -12,6 +12,12 @@ namespace content {
 class WebContents;
 }  // namespace content
 
+namespace ui {
+class SimpleMenuModel;
+}  // namespace ui
+
+class GURL;
+
 namespace extensions {
 
 class MenuItem;
@@ -37,6 +43,14 @@ const char* FirefoxMenuViewType(content::WebContents* web_contents);
 void SetFirefoxMenuViewTypes(
     const std::vector<api::context_menus::ViewType>& view_types,
     MenuItem& item);
+
+// Takes Back, Forward and Reload, and the separator after them, out of the menu
+// of a Firefox add-on's own page in its sidebar, as Firefox hides them there. A
+// website in a sidebar keeps them, which Firefox hides too: without them the
+// user couldn't go back.
+void RemoveFirefoxSidebarNavigation(content::WebContents* web_contents,
+                                    const GURL& page_url,
+                                    ui::SimpleMenuModel& menu_model);
 
 }  // namespace extensions
 

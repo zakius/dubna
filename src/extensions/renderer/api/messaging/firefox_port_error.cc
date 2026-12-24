@@ -38,6 +38,14 @@ constexpr std::string_view kDisconnectedPort =
 constexpr std::string_view kMessageTooBig =
     "Message exceeded maximum allowed size of 64MiB.";
 
+// What one_time_message_handler.cc sends for an error without a message, and
+// MessageFromV8() for an answer that can't be cloned.
+constexpr std::string_view kRejectedWithoutError =
+    "A runtime.onMessage listener's promise rejected without an Error";
+constexpr std::string_view kThrownWithoutError =
+    "Error message from listener couldn't be parsed or was empty.";
+constexpr std::string_view kCouldNotSerialize = "Could not serialize message.";
+
 }  // namespace
 
 void SetFirefoxPortError(ScriptContext* script_context,
@@ -53,9 +61,9 @@ void SetFirefoxPortError(ScriptContext* script_context,
       error != kClosedWhenPageEntersBFCache) {
     value = v8::Exception::Error(gin::StringToV8(isolate, error));
   }
-  std::ignore = port->CreateDataProperty(
-      script_context->v8_context(), gin::StringToSymbol(isolate, "error"),
-      value);
+  std::ignore =
+      port->CreateDataProperty(script_context->v8_context(),
+                               gin::StringToSymbol(isolate, "error"), value);
 }
 
 std::string_view FirefoxPostMessageError(v8::Local<v8::Context> context,
@@ -81,6 +89,27 @@ void SetFirefoxNativeReplyError(v8::Local<v8::Context> context,
       firefox_schema_view::IsFirefoxContext(context)) {
     error = "An unexpected error occurred";
   }
+}
+
+std::string FirefoxListenerError(v8::Local<v8::Context> context,
+                                 const std::string& error) {
+  if (!firefox_schema_view::IsFirefoxContext(context)) {
+    return error;
+  }
+  if (error == kRejectedWithoutError || error == kThrownWithoutError) {
+    return "An unexpected error occurred";
+  }
+  // Firefox ignores such an answer, as if nothing had listened.
+  if (error == kCouldNotSerialize) {
+    return "Could not establish connection. Receiving end does not exist.";
+  }
+  return error;
+}
+
+std::string FirefoxLostAnswerError(v8::Local<v8::Context> context) {
+  return firefox_schema_view::IsFirefoxContext(context)
+             ? "Promised response from onMessage listener went out of scope"
+             : std::string();
 }
 
 }  // namespace extensions

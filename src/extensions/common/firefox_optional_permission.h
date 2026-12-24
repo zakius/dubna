@@ -4,6 +4,8 @@
 #ifndef EXTENSIONS_COMMON_FIREFOX_OPTIONAL_PERMISSION_H_
 #define EXTENSIONS_COMMON_FIREFOX_OPTIONAL_PERMISSION_H_
 
+#include <string_view>
+
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 
 namespace extensions {
@@ -15,6 +17,19 @@ class Extension;
 // with permissions.request().
 bool IsOptionalForFirefoxAddOn(const Extension& extension,
                                mojom::APIPermissionID permission);
+
+// Whether a Manifest V3 Firefox add-on's `key` can't hold the permission, which
+// Firefox takes only in optional_permissions (OptionalOnlyPermission in its
+// manifest schema): userScripts in permissions. The add-on then doesn't have it
+// until the user grants its permissions.request().
+bool IsOptionalOnlyForFirefoxAddOn(const Extension& extension,
+                                   std::string_view key,
+                                   mojom::APIPermissionID permission);
+
+// The warning for such a permission.
+inline constexpr char kFirefoxOptionalOnlyPermission[] =
+    "Permission '*' can only be listed in optional_permissions. This "
+    "permission will be omitted.";
 
 }  // namespace extensions
 

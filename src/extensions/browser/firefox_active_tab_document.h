@@ -17,13 +17,11 @@ class Extension;
 // Firefox add-ons (dubna's webextensions/README.md): the page a Firefox
 // add-on's activeTab was granted on, for the tab url that Firefox's activeTab
 // gives (chrome/browser/extensions/api/tabs/firefox_active_tab_url.h).
-// Firefox drops activeTab at the next navigation. Chromium's grant outlives
-// the page: across same-origin navigations, and after any commit until
-// ActiveTabPermissionGranter::DidFinishNavigation(), while tabs.onUpdated
-// already reports the new page. So the url follows the document, not the
-// grant. Called where ActiveTabPermissionGranter grants; a grant it keeps
-// from an earlier page of the same origin marks no new document, and the url
-// stays hidden there.
+// Firefox drops activeTab at the next navigation, and so does
+// ActiveTabPermissionGranter::DidFinishNavigation() for a Firefox add-on. But
+// that comes after the commit, while tabs.onUpdated already reports the new
+// page. So the url follows the document, not the grant. Called where
+// ActiveTabPermissionGranter grants.
 void RecordFirefoxActiveTabDocument(content::WebContents& contents,
                                     const Extension& extension);
 

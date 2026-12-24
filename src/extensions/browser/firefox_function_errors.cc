@@ -10,6 +10,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "extensions/browser/api/declarative_net_request/constants.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/error_utils.h"
 #include "extensions/common/extension.h"
@@ -24,9 +25,11 @@ namespace {
 // Chromium's texts that aren't in a header this target may include:
 // extensions/browser/api/constants.h, ExtensionTabUtil's, permissions_api.cc's,
 // download_extension_errors.h's, search_api.cc's, tabs_constants.h's,
-// permissions_api_helpers.cc's and management_api_constants.h's.
+// permissions_api_helpers.cc's, management_api_constants.h's, tabs_api.cc's and
+// execute_code_function.cc's.
 constexpr char kTabNotFoundError[] = "No tab with id: *.";
 constexpr char kWindowNotFoundError[] = "No window with id: *.";
+constexpr char kGroupNotFoundError[] = "No group with id: *.";
 constexpr char kUserGestureRequiredError[] =
     "This function must be called during a user gesture";
 constexpr char kDownloadUserGestureError[] = "User gesture required";
@@ -42,8 +45,15 @@ constexpr char kUserCantModifyError[] =
     "Extension * cannot be modified by user.";
 constexpr char kUninstallCanceledError[] =
     "Extension * uninstall canceled by user.";
+constexpr char kInvalidRegexFilterError[] =
+    "Rule with id * specifies an incorrect value for the \"regexFilter\" key.";
 constexpr char kUninstallGestureError[] =
     "chrome.management.uninstall requires a user gesture.";
+constexpr char kFrameNotFoundPrefix[] = "No frame with id ";
+constexpr char kNoCodeOrFileError[] = "No source code or file specified.";
+constexpr char kCodeAndFileError[] =
+    "Code and file should not be specified at the same time in the second "
+    "argument.";
 
 // Firefox's texts.
 constexpr char kFirefoxInvalidTabIdError[] = "Invalid tab ID: *";
@@ -52,6 +62,9 @@ constexpr char kFirefoxMissingHostPermissionError[] =
     "Missing host permission for the tab";
 constexpr char kFirefoxMissingHostPermissionOrFramesError[] =
     "Missing host permission for the tab or frames";
+constexpr char kFirefoxInvalidFrameIdError[] = "Invalid frame IDs: [*].";
+constexpr char kFirefoxCodeOrFileError[] =
+    "* requires either a 'code' or a 'file' property, but not both";
 constexpr char kFirefoxInvalidBadgeColorError[] =
     "Invalid badge * color: \"*\"";
 constexpr char kFirefoxAccessDeniedError[] = "Access denied for URL *";
@@ -93,14 +106,15 @@ const base::DictValue* FindDetails(const base::ListValue* args) {
 }
 
 // Whether the function is executeScript(), insertCSS() or removeCSS() of the
-// tabs or the scripting API.
+// tabs or the scripting API, or execute() of the userScripts API.
 bool IsInjection(std::string_view function_name) {
   return function_name == "tabs.executeScript" ||
          function_name == "tabs.insertCSS" ||
          function_name == "tabs.removeCSS" ||
          function_name == "scripting.executeScript" ||
          function_name == "scripting.insertCSS" ||
-         function_name == "scripting.removeCSS";
+         function_name == "scripting.removeCSS" ||
+         function_name == "userScripts.execute";
 }
 
 // Chromium's texts for a page that `extension` may not script
@@ -226,6 +240,44 @@ std::optional<std::string> ManagementError(std::string_view function_name,
   return std::nullopt;
 }
 
+// The text for what the engine refuses in a rule or a ruleset, after
+// PrepareFirefoxRules()'s checks of the rules.
+std::optional<std::string> DeclarativeNetRequestError(std::string_view error) {
+  namespace dnr = declarative_net_request;
+  if (std::optional<std::string_view> id =
+          FormatArgument(dnr::kErrorDuplicateIDs, error)) {
+    return base::StrCat({"Duplicate rule ID: ", *id});
+  }
+  if (FormatArgument(kInvalidRegexFilterError, error)) {
+    return "regexFilter is not a valid regular expression";
+  }
+  if (std::optional<std::string_view> id =
+          FormatArgument(dnr::kInvalidRulesetIDError, error)) {
+    return base::StrCat({"Invalid ruleset id: \"", *id, "\""});
+  }
+  if (error == dnr::kDynamicRuleCountExceeded) {
+    return "Number of rules in ruleset \"_dynamic\" exceeds "
+           "MAX_NUMBER_OF_DYNAMIC_RULES.";
+  }
+  if (error == dnr::kSessionRuleCountExceeded) {
+    return "Number of rules in ruleset \"_session\" exceeds "
+           "MAX_NUMBER_OF_SESSION_RULES.";
+  }
+  if (error == dnr::kDynamicRegexRuleCountExceeded) {
+    return "Number of regexFilter rules in ruleset \"_dynamic\" exceeds "
+           "MAX_NUMBER_OF_REGEX_RULES.";
+  }
+  if (error == dnr::kSessionRegexRuleCountExceeded) {
+    return "Number of regexFilter rules in ruleset \"_session\" exceeds "
+           "MAX_NUMBER_OF_REGEX_RULES.";
+  }
+  if (error == dnr::kDisabledStaticRuleCountExceeded) {
+    return "Number of individually disabled static rules exceeds "
+           "MAX_NUMBER_OF_DISABLED_STATIC_RULES limit";
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 void SetFirefoxFunctionError(const Extension* extension,
@@ -247,6 +299,11 @@ void SetFirefoxFunctionError(const Extension* extension,
     error = ErrorUtils::FormatErrorMessage(kFirefoxInvalidWindowIdError, *id);
     return;
   }
+  if (FormatArgument(kGroupNotFoundError, error)) {
+    // The same text without its full stop.
+    error.pop_back();
+    return;
+  }
   if (error == kUserGestureRequiredError ||
       error == kDownloadUserGestureError) {
     error = ErrorUtils::FormatErrorMessage(kFirefoxUserInputError, name);
@@ -260,6 +317,11 @@ void SetFirefoxFunctionError(const Extension* extension,
 
   if (base::StartsWith(name, "management.")) {
     error = ManagementError(name, args, error).value_or(error);
+    return;
+  }
+
+  if (base::StartsWith(name, "declarativeNetRequest.")) {
+    error = DeclarativeNetRequestError(error).value_or(error);
     return;
   }
 
@@ -277,6 +339,23 @@ void SetFirefoxFunctionError(const Extension* extension,
 
   if (IsInjection(name) && IsHostPermissionError(*extension, error)) {
     error = MissingHostPermissionError(details);
+    return;
+  }
+
+  // The scripting API's calls have neither error.
+  if (IsInjection(name) &&
+      (error == kNoCodeOrFileError || error == kCodeAndFileError)) {
+    error = ErrorUtils::FormatErrorMessage(kFirefoxCodeOrFileError,
+                                           name.substr(name.find('.') + 1));
+    return;
+  }
+
+  std::optional<int> frame_id =
+      details ? details->FindInt("frameId") : std::nullopt;
+  if (IsInjection(name) && frame_id &&
+      base::StartsWith(error, kFrameNotFoundPrefix)) {
+    error = ErrorUtils::FormatErrorMessage(kFirefoxInvalidFrameIdError,
+                                           base::NumberToString(*frame_id));
     return;
   }
 

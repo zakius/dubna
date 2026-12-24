@@ -5,6 +5,7 @@
 
 #include <stdint.h>
 
+#include <algorithm>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -61,6 +62,17 @@ bool IsSeparator(const base::DictValue& info) {
   return url && *url == bookmarks::kFirefoxSeparatorUrl &&
          *info.FindString("title") ==
              base::UTF16ToUTF8(bookmarks::kFirefoxSeparatorTitle);
+}
+
+// Puts `nodes`, which search() found, in the order in which they were made, as
+// Firefox reads them. Chromium has them in the order of the tree. A newer node
+// has a higher ID.
+void SortByAge(base::ListValue& nodes) {
+  std::ranges::sort(nodes, {}, [](const base::Value& node) {
+    int64_t id = 0;
+    base::StringToInt64(*node.GetDict().FindString("id"), &id);
+    return id;
+  });
 }
 
 // Turns nodes of the bookmarks API into Firefox's: their type, the fixed
@@ -265,6 +277,9 @@ base::ListValue FirefoxBookmarkResults(const Extension* extension,
     if (result.is_dict()) {
       tree.ConvertNode(result.GetDict());
     } else if (is_get_children || function_name == "bookmarks.search") {
+      if (!is_get_children) {
+        SortByAge(result.GetList());
+      }
       tree.ConvertChildren(result.GetList());
     } else if (result.is_list()) {
       for (base::Value& node : result.GetList()) {

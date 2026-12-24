@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <tuple>
+#include <vector>
 
 #include "base/strings/strcat.h"
 #include "extensions/common/extension.h"
@@ -18,8 +20,10 @@
 #include "extensions/common/mojom/context_type.mojom.h"
 #include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/permissions/permissions_data.h"
+#include "extensions/common/permissions/permissions_info.h"
 #include "extensions/common/url_pattern.h"
 #include "extensions/renderer/firefox_browser_object.h"
+#include "extensions/renderer/firefox_user_scripts.h"
 #include "extensions/renderer/script_context.h"
 #include "gin/converter.h"
 #include "v8/include/v8-container.h"
@@ -61,7 +65,8 @@ bool HasAllUrls(const PermissionsData& permissions) {
 // Deletes from `object`, the namespace `api_name`, the functions and objects,
 // such as dns.dohSettings, that the context's add-on lost the permission for:
 // management keeps getSelf(), which needs none. A namespace that went as a
-// whole keeps them, as in Chromium, and they throw when called.
+// whole (DeleteLostFirefoxApis()) keeps them for a page that still holds it, as
+// in Chromium, and they throw when called.
 void DeleteUnavailable(ScriptContext& script_context,
                        v8::Local<v8::Context> context,
                        const std::string& api_name,
@@ -149,6 +154,43 @@ void UpdateFirefoxMembers(
         AddMissing(context, create_api(api_name), browser_api);
         DeleteUnavailable(script_context, context, api_name, browser_api);
       }
+    }
+  }
+}
+
+void DeleteLostFirefoxApis(ScriptContext& script_context,
+                           const std::vector<std::string>& available,
+                           v8::Local<v8::Object> object) {
+  const Extension* extension = script_context.extension();
+  // Content scripts have namespaces that this code adds itself, not by a
+  // feature (AddFirefoxContentScriptApi()).
+  if (!extension || !IsFirefoxAddOn(*extension) ||
+      script_context.context_type() == mojom::ContextType::kContentScript) {
+    return;
+  }
+  v8::Isolate* isolate = script_context.isolate();
+  v8::Local<v8::Context> context = script_context.v8_context();
+  v8::TryCatch try_catch(isolate);
+  v8::Local<v8::Array> names;
+  if (!object->GetOwnPropertyNames(context).ToLocal(&names)) {
+    return;
+  }
+  for (uint32_t i = 0; i < names->Length(); ++i) {
+    v8::Local<v8::Value> name;
+    if (!names->Get(context, i).ToLocal(&name) || !name->IsString()) {
+      continue;
+    }
+    std::string api_name = gin::V8ToString(isolate, name);
+    // The add-on's own properties, and the APIs that need no permission, stay.
+    if (!FeatureProvider::GetAPIFeature(api_name) ||
+        !PermissionsInfo::GetInstance()->GetByName(api_name)) {
+      continue;
+    }
+    if (std::ranges::none_of(available, [&](std::string_view feature) {
+          return FirefoxApiProperty(feature.substr(0, feature.find('.'))) ==
+                 api_name;
+        })) {
+      std::ignore = object->Delete(context, name);
     }
   }
 }

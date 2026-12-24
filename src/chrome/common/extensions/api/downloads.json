@@ -100,6 +100,12 @@
             "firefox_only": true,
             "description": "Firefox's: whether this is a download of the private windows."
           },
+          "allowHttpErrors": {
+            "type": "boolean",
+            "optional": true,
+            "firefox_only": true,
+            "description": "Firefox's: whether to save what the server sends with an HTTP error, where the download would fail."
+          },
           "cookieStoreId": {
             "type": "string",
             "optional": true,
@@ -370,7 +376,15 @@
         "type": "function",
         "parameters": [
           {"type": "integer", "name": "downloadId"}
-        ]
+        ],
+        // Firefox: whether it showed the file.
+        "returns_async": {
+          "firefox_only": true,
+          "parameters": [
+            {"type": "boolean", "name": "success"}
+          ],
+          "name": "callback"
+        }
       },
       {
         "name": "showDefaultFolder",

@@ -21,8 +21,11 @@ namespace extensions {
 //
 //   {"dubna-structured-clone": "<base64>"}
 //
-// whose bytes are what v8::ValueSerializer writes, header included. V8 reads
-// its older versions, since IndexedDB has the same bytes on disk.
+// whose bytes are what v8::ValueSerializer writes, header included, or, for a
+// value with a DOM object such as an ImageData, what Blink's serializer writes,
+// which starts with a version of its own. Both read their older versions, since
+// IndexedDB has the same bytes on disk. A browser from before Blink's bytes
+// can't read such a value: the add-on gets this dictionary.
 //
 // Only an item's whole value is such a dictionary, never a part of it. An
 // add-on's own value that has this key at its top is stored as a clone too,

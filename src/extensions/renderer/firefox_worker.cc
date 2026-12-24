@@ -18,7 +18,8 @@
 
 namespace extensions {
 
-bool IsFirefoxAddOnWorker(v8::Local<v8::Context> context) {
+scoped_refptr<const Extension> FirefoxAddOnOfWorker(
+    v8::Local<v8::Context> context) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   v8::Context::Scope context_scope(context);
   v8::MicrotasksScope microtasks_scope(
@@ -30,15 +31,19 @@ bool IsFirefoxAddOnWorker(v8::Local<v8::Context> context) {
            ->Get(context, gin::StringToSymbol(isolate, "origin"))
            .ToLocal(&origin) ||
       !origin->IsString()) {
-    return false;
+    return nullptr;
   }
   const GURL url(gin::V8ToString(isolate, origin));
   if (!url.SchemeIs(kExtensionScheme)) {
-    return false;
+    return nullptr;
   }
   scoped_refptr<const Extension> extension =
       RendererExtensionRegistry::Get()->GetRefCountedExtensionOrAppByURL(url);
-  return extension && IsFirefoxAddOn(*extension);
+  return extension && IsFirefoxAddOn(*extension) ? extension : nullptr;
+}
+
+bool IsFirefoxAddOnWorker(v8::Local<v8::Context> context) {
+  return !!FirefoxAddOnOfWorker(context);
 }
 
 }  // namespace extensions

@@ -105,19 +105,30 @@ std::optional<std::string> SetFirefoxSuccessorTabId(
     const ExtensionFunction& function,
     ::tabs::TabInterface& tab,
     int successor_tab_id) {
-  ::tabs::TabInterface* successor = nullptr;
-  if (successor_tab_id != -1) {
-    successor = FindTab(function, successor_tab_id);
-    if (!successor) {
-      return "Invalid successorTabId";
-    }
-    if (successor->GetBrowserWindowInterface() !=
-        tab.GetBrowserWindowInterface()) {
-      return "Successor tab must be in the same window as the tab being "
-             "updated";
-    }
+  if (std::optional<std::string> error =
+          FirefoxSuccessorTabIdError(function, tab, successor_tab_id)) {
+    return error;
   }
-  FirefoxTabSuccessors::Get().SetSuccessor(tab, successor);
+  FirefoxTabSuccessors::Get().SetSuccessor(tab,
+                                           FindTab(function, successor_tab_id));
+  return std::nullopt;
+}
+
+std::optional<std::string> FirefoxSuccessorTabIdError(
+    const ExtensionFunction& function,
+    ::tabs::TabInterface& tab,
+    int successor_tab_id) {
+  if (successor_tab_id == -1) {
+    return std::nullopt;
+  }
+  ::tabs::TabInterface* const successor = FindTab(function, successor_tab_id);
+  if (!successor) {
+    return "Invalid successorTabId";
+  }
+  if (successor->GetBrowserWindowInterface() !=
+      tab.GetBrowserWindowInterface()) {
+    return "Successor tab must be in the same window as the tab being updated";
+  }
   return std::nullopt;
 }
 

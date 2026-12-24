@@ -31,13 +31,13 @@ class ExtensionHost;
 // own pages aren't (extension_view_host_factory.cc).
 
 // Whether `host`, a Firefox add-on's, shows a page that isn't the add-on's own,
-// or is about to load one first.
+// or is about to load one first. So does a host whose page is already gone.
 bool ShowsFirefoxWebPage(const ExtensionHost& host);
 
 // Whether the page of `host` may navigate to another site. As in Firefox, the
 // add-on's own page may in the sidebar, but not in a popup. From then on, all
-// of the above holds for the sidebar too. Which sidebar navigations open a tab
-// instead: chrome/browser/extensions/firefox_sidebar_navigation_throttle.h.
+// of the above holds for the sidebar too. Which links open a tab instead, in
+// both: chrome/browser/extensions/firefox_sidebar_navigation_throttle.h.
 bool MayGoToFirefoxWebPage(const ExtensionHost& host);
 
 // Tells the renderer that the web page `navigation` commits is a Firefox

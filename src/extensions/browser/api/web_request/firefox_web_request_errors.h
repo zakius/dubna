@@ -41,8 +41,9 @@ void SetFirefoxWebRequestErrors(bool has_streamed_body,
 
 // Notes in `request` that `extension_id` redirects it before it is sent. A
 // Firefox add-on can't do that to a streamed body: as in Firefox, the request
-// then fails once it has the new URL (IsFirefoxRedirectRefused()).
-void NoteFirefoxRedirect(const PermissionHelper* permission_helper,
+// then fails once it has the new URL (IsFirefoxRedirectRefused()). Returns
+// whether the extension is a Firefox add-on.
+bool NoteFirefoxRedirect(const PermissionHelper* permission_helper,
                          const ExtensionId& extension_id,
                          const WebRequestInfo& request);
 

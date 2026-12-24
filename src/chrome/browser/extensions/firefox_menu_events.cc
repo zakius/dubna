@@ -12,6 +12,10 @@
 #include <utility>
 #include <vector>
 
+#include "base/functional/bind.h"
+#include "base/functional/callback.h"
+#include "base/memory/weak_ptr.h"
+#include "base/no_destructor.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
@@ -74,6 +78,25 @@ void Dispatch(content::BrowserContext* context,
       extension_id, std::make_unique<Event>(
                         events::FOR_TEST, event_name,
                         base::MakeRefCounted<EventArgs>(std::move(args))));
+}
+
+// The onHidden events that wait for a click, by add-on (FirefoxMenuClick).
+std::map<ExtensionId, std::vector<base::OnceClosure>>& WaitingOnHidden() {
+  static base::NoDestructor<
+      std::map<ExtensionId, std::vector<base::OnceClosure>>>
+      waiting;
+  return *waiting;
+}
+
+void SendOnHidden(base::WeakPtr<content::BrowserContext> context,
+                  const ExtensionId& extension_id) {
+  // A menu destroyed with its profile has no one to tell.
+  ExtensionsBrowserClient* client = ExtensionsBrowserClient::Get();
+  if (!context || !client || !client->IsValidContext(context.get())) {
+    return;
+  }
+  Dispatch(context.get(), extension_id,
+           api::context_menus::OnHidden::kEventName, base::ListValue());
 }
 
 // Firefox's canAccessContext(): a menu in a private window is only for the
@@ -503,14 +526,43 @@ void FirefoxMenuState::Close() {
   }
   std::set<ExtensionId> to = std::move(shown_to);
   shown_to.clear();
-  // A menu destroyed with its profile has no one to tell.
+  // A menu destroyed after its profile has no one to tell.
   ExtensionsBrowserClient* client = ExtensionsBrowserClient::Get();
-  if (!client || !client->IsValidContext(browser_context.get())) {
+  if (!client || !client->IsValidContext(browser_context)) {
     return;
   }
   for (const ExtensionId& extension_id : to) {
-    Dispatch(browser_context, extension_id,
-             api::context_menus::OnHidden::kEventName, base::ListValue());
+    base::OnceClosure send = base::BindOnce(
+        &SendOnHidden, browser_context->GetWeakPtr(), extension_id);
+    auto waiting = WaitingOnHidden().find(extension_id);
+    if (waiting != WaitingOnHidden().end()) {
+      waiting->second.push_back(std::move(send));
+    } else {
+      std::move(send).Run();
+    }
+  }
+}
+
+// static
+std::unique_ptr<FirefoxMenuClick> FirefoxMenuClick::MaybeCreate(
+    const Extension& extension) {
+  return IsFirefoxAddOn(extension)
+             ? std::make_unique<FirefoxMenuClick>(extension.id())
+             : nullptr;
+}
+
+FirefoxMenuClick::FirefoxMenuClick(const ExtensionId& extension_id)
+    : extension_id_(extension_id) {
+  WaitingOnHidden().try_emplace(extension_id_);
+}
+
+FirefoxMenuClick::~FirefoxMenuClick() {
+  // Empty when another click of the add-on took them.
+  auto waiting = WaitingOnHidden().extract(extension_id_);
+  if (waiting) {
+    for (base::OnceClosure& send : waiting.mapped()) {
+      std::move(send).Run();
+    }
   }
 }
 

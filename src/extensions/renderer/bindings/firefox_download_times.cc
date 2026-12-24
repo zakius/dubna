@@ -31,29 +31,6 @@ namespace {
 constexpr auto kTimes = base::MakeFixedFlatSet<std::string_view>(
     {"endedAfter", "endedBefore", "startedAfter", "startedBefore"});
 
-// The Date of the string `text`: milliseconds, or an ISO string with a date
-// at least. Empty when it is neither.
-v8::Local<v8::Date> ParseTime(v8::Local<v8::Context> context,
-                              const std::string& text) {
-  v8::Local<v8::Value> date;
-  int64_t milliseconds = 0;
-  if (std::ranges::all_of(text, base::IsAsciiDigit<char>) &&
-      base::StringToInt64(text, &milliseconds)) {
-    if (!v8::Date::New(context, static_cast<double>(milliseconds))
-             .ToLocal(&date)) {
-      return v8::Local<v8::Date>();
-    }
-  } else if (text.empty() || !base::IsAsciiDigit(text[0]) ||
-             !base::MatchPattern(text, "*-*-*") ||
-             !v8::Date::Parse(
-                  context, gin::StringToV8(v8::Isolate::GetCurrent(), text))
-                  .ToLocal(&date) ||
-             !date->IsDate()) {
-    return v8::Local<v8::Date>();
-  }
-  return date.As<v8::Date>();
-}
-
 // Firefox's text for a string that is no time (Schemas.sys.mjs, for the type
 // DownloadTime of downloads.json).
 std::string TimeError(v8::Local<v8::Context> context,
@@ -74,6 +51,27 @@ std::string TimeError(v8::Local<v8::Context> context,
 }
 
 }  // namespace
+
+v8::Local<v8::Date> ParseFirefoxTime(v8::Local<v8::Context> context,
+                                     const std::string& text) {
+  v8::Local<v8::Value> date;
+  int64_t milliseconds = 0;
+  if (std::ranges::all_of(text, base::IsAsciiDigit<char>) &&
+      base::StringToInt64(text, &milliseconds)) {
+    if (!v8::Date::New(context, static_cast<double>(milliseconds))
+             .ToLocal(&date)) {
+      return v8::Local<v8::Date>();
+    }
+  } else if (text.empty() || !base::IsAsciiDigit(text[0]) ||
+             !base::MatchPattern(text, "*-*-*") ||
+             !v8::Date::Parse(context,
+                              gin::StringToV8(v8::Isolate::GetCurrent(), text))
+                  .ToLocal(&date) ||
+             !date->IsDate()) {
+    return v8::Local<v8::Date>();
+  }
+  return date.As<v8::Date>();
+}
 
 std::string NormalizeFirefoxDownloadTimes(
     v8::Local<v8::Context> context,
@@ -116,7 +114,7 @@ std::string NormalizeFirefoxDownloadTimes(
       has_time = true;
       v8::Local<v8::Date> date;
       if (value->IsString()) {
-        date = ParseTime(context, gin::V8ToString(isolate, value));
+        date = ParseFirefoxTime(context, gin::V8ToString(isolate, value));
         if (date.IsEmpty()) {
           return TimeError(context, field, method, value);
         }

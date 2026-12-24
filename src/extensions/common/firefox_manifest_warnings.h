@@ -16,17 +16,19 @@ struct InstallWarning;
 // adds to `warnings`, in Firefox's words:
 //
 // - Each property that Firefox's schema doesn't know in background,
-//   browser_action (Manifest V2) or action (Manifest V3), page_action, each
-//   entry of commands, and browser_specific_settings' gecko and
-//   gecko_android. Chromium ignores those properties quietly.
+//   browser_action (Manifest V2) or action (Manifest V3), page_action, theme,
+//   each entry of commands, of content_scripts and of web_accessible_resources,
+//   and browser_specific_settings' gecko and gecko_android. Chromium ignores
+//   those properties quietly.
 // - A background without scripts, a page or a service worker, or with an empty
 //   list of scripts. The add-on loads without a background.
 // - A name longer than Firefox's 75 characters, which LoadFirefoxName()
 //   (firefox_version.h) cuts.
 // - A version that isn't Firefox's simple format of one to four numbers
 //   (AddFirefoxVersionWarning()), which loads all the same.
-// - browser_action or applications in Manifest V3, or action in Manifest V2,
-//   which Firefox ignores: Firefox's warning replaces Chromium's.
+// - browser_action, applications or user_scripts in Manifest V3, or action,
+//   host_permissions or optional_host_permissions in Manifest V2, which Firefox
+//   ignores: Firefox's warning replaces Chromium's.
 //
 // Takes away Chromium's warning on Linux that chrome_settings_overrides isn't
 // for this platform, when the add-on only brings a search engine with it, which

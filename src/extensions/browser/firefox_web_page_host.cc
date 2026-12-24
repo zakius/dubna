@@ -24,6 +24,12 @@ bool ShowsFirefoxWebPage(const ExtensionHost& host) {
   if (!extension || !IsFirefoxAddOn(*extension)) {
     return false;
   }
+  // The host is going away: its page, while it closes, still asks for its title
+  // in the media controls. It can't be told whose page that is, so it gets
+  // nothing of the add-on's.
+  if (!host.host_contents()) {
+    return true;
+  }
   // The origin, not the URL: a site's page can be a blob: one too. A sandboxed
   // page, the add-on's or a site's, has the origin it comes from as precursor.
   url::SchemeHostPort page = host.host_contents()

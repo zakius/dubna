@@ -10,20 +10,14 @@
 
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
-#include "base/values.h"
-#include "extensions/renderer/bindings/api_binding_types.h"
-#include "extensions/renderer/bindings/api_request_handler.h"
-#include "extensions/renderer/bindings/api_signature.h"
+#include "extensions/renderer/bindings/firefox_refused_call.h"
 #include "extensions/renderer/bindings/firefox_schema_view.h"
-#include "gin/arguments.h"
 #include "gin/converter.h"
 #include "v8/include/v8-context.h"
 #include "v8/include/v8-exception.h"
-#include "v8/include/v8-function.h"
 #include "v8/include/v8-isolate.h"
 #include "v8/include/v8-object.h"
 #include "v8/include/v8-primitive.h"
-#include "v8/include/v8-promise.h"
 #include "v8/include/v8-value.h"
 
 namespace extensions {
@@ -92,24 +86,11 @@ bool RefuseFirefoxActionTabId(v8::Local<v8::Context> context,
     return false;
   }
 
-  bool has_callback = !arguments.empty() && arguments.back()->IsFunction();
-  binding::AsyncResponseType async_type = binding::AsyncResponseType::kNone;
-  if (signature.returns_async()) {
-    async_type = signature.returns_async()->GetAsyncResponseType(has_callback);
-  }
-  v8::Local<v8::Function> callback;
-  if (async_type == binding::AsyncResponseType::kCallback) {
-    callback = arguments.back().As<v8::Function>();
-  }
-  APIRequestHandler::RequestDetails request = request_handler.AddPendingRequest(
-      context, async_type, callback, binding::ResultModifierFunction());
-  request_handler.CompleteRequest(
-      request.request_id, base::ListValue(),
-      base::StrCat({"Invalid tab ID: ",
-                    base::NumberToString(static_cast<int64_t>(id))}));
-  if (!request.promise.IsEmpty()) {
-    call.Return(request.promise);
-  }
+  RefuseFirefoxCall(
+      context, signature, arguments,
+      base::StrCat(
+          {"Invalid tab ID: ", base::NumberToString(static_cast<int64_t>(id))}),
+      request_handler, call);
   return true;
 }
 

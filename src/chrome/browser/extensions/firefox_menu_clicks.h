@@ -53,12 +53,15 @@ void AddFirefoxClickData(const Extension* extension,
                          int event_flags,
                          base::DictValue& properties);
 
-// Whether onClicked gets no tab argument for a click without a tab, where
-// Chromium gives an empty object: a click on a Firefox add-on's item in a
-// bookmark's menu (firefox_bookmark_menus.h), whose listener gets an
-// undefined tab, as in Firefox. `properties` is onClicked's info, with the
-// bookmarkId that AddFirefoxClickData() set.
+// Whether onClicked gets no tab argument, so that its listener gets an
+// undefined tab, as in Firefox: a click on a Firefox add-on's item in a
+// bookmark's menu (firefox_bookmark_menus.h), where Chromium gives an empty
+// object, or in the menu of a page in a sidebar or a popup, which Chromium
+// gives as if it were a tab. `frame` is the page's, null in a menu that isn't a
+// page's, and `properties` is onClicked's info, with the bookmarkId that
+// AddFirefoxClickData() set.
 bool FirefoxClickWithoutTab(const Extension* extension,
+                            content::RenderFrameHost* frame,
                             const base::DictValue& properties);
 
 }  // namespace extensions

@@ -17,6 +17,10 @@
 // first: the timer stands for Firefox's idle, and runs them on a page stopped
 // before its load event, which never dispatches one. Other extensions keep
 // Chromium's timing.
+//
+// A child frame whose page is slow to come holds an empty document meanwhile.
+// Firefox takes that as loaded, and scripting.executeScript() runs there.
+// Chromium waits, since that document never reaches DOMContentLoaded.
 
 #include "content/public/renderer/render_frame.h"
 #include "extensions/common/extension.h"
@@ -27,6 +31,8 @@
 #include "extensions/renderer/script_injection.h"
 #include "extensions/renderer/script_injection_manager.h"
 #include "extensions/renderer/scripts_run_info.h"
+#include "third_party/blink/public/web/web_document_loader.h"
+#include "third_party/blink/public/web/web_local_frame.h"
 
 namespace extensions {
 
@@ -47,6 +53,16 @@ bool ScriptInjectionManager::SetFirefoxIdleBeforeLoad(bool before_load) {
   bool was_before_load = firefox_idle_before_load_;
   firefox_idle_before_load_ = before_load;
   return was_before_load;
+}
+
+// static
+bool ScriptInjectionManager::IsFirefoxFrameWithoutPage(
+    content::RenderFrame& frame,
+    const ScriptInjection& injection) {
+  blink::WebLocalFrame* web_frame = frame.GetWebFrame();
+  return !web_frame->IsOutermostMainFrame() &&
+         !web_frame->GetDocumentLoader()->HasLoadedNonInitialEmptyDocument() &&
+         IsFirefoxAddOnInjection(injection);
 }
 
 bool ScriptInjectionManager::WaitsForFirefoxLoadEvent(

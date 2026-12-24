@@ -291,6 +291,22 @@ void HideFirefoxOnlyMembers(v8::Local<v8::Context> context,
   HideEnums(context, schema, object);
 }
 
+void AddFirefoxContentScriptApi(v8::Local<v8::Context> context,
+                                std::string_view name,
+                                v8::Local<v8::Object> api) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  for (const char* root : {"browser", "chrome"}) {
+    v8::Local<v8::Value> object;
+    if (context->Global()
+            ->Get(context, gin::StringToSymbol(isolate, root))
+            .ToLocal(&object) &&
+        object->IsObject()) {
+      std::ignore = object.As<v8::Object>()->CreateDataProperty(
+          context, gin::StringToSymbol(isolate, name), api);
+    }
+  }
+}
+
 void RemoveFirefoxOnlyResults(v8::Local<v8::Context> context,
                               std::string_view name,
                               bool is_event,
@@ -312,9 +328,9 @@ void RemoveFirefoxOnlyResults(v8::Local<v8::Context> context,
       continue;
     }
     const base::ListValue* parameters =
-        is_event ? member.GetDict().FindList("parameters")
-                 : member.GetDict().FindListByDottedPath(
-                       "returns_async.parameters");
+        is_event
+            ? member.GetDict().FindList("parameters")
+            : member.GetDict().FindListByDottedPath("returns_async.parameters");
     if (!parameters) {
       return;
     }

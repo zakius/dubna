@@ -29,6 +29,11 @@ std::string_view GeckoId(const base::DictValue& manifest);
 ExtensionId ExtensionIdFromManifest(const base::DictValue& manifest,
                                     const base::FilePath& path);
 
+// The Firefox add-on's `manifest` as runtime.getManifest() gives it in Firefox:
+// with browser_specific_settings, when that has gecko, also as the older
+// applications, which Manifest V3 has no key for.
+base::DictValue FirefoxRuntimeManifest(const base::DictValue& manifest);
+
 // An add-on is installed from the folder `path` as `installed_id`. When that
 // is the folder's ID, as for an add-on installed unpacked before its ID came
 // from its Gecko ID, the add-on keeps it, and its storage, whenever it loads

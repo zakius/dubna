@@ -59,6 +59,10 @@ bool IsFocused(BrowserWindowInterface& window) {
   if (GetLastActiveBrowserWindowInterfaceWithAnyProfile() != &window) {
     return false;
   }
+  // A window that was just minimized may stay active for a moment too.
+  if (window.GetWindow()->IsMinimized()) {
+    return false;
+  }
 #endif  // !BUILDFLAG(IS_ANDROID)
   if (window.GetWindow()->IsActive()) {
     return true;

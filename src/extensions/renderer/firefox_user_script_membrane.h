@@ -1,0 +1,46 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#ifndef EXTENSIONS_RENDERER_FIREFOX_USER_SCRIPT_MEMBRANE_H_
+#define EXTENSIONS_RENDERER_FIREFOX_USER_SCRIPT_MEMBRANE_H_
+
+#include <string_view>
+
+#include "v8/include/v8-forward.h"
+#include "v8/include/v8-local-handle.h"
+
+namespace extensions {
+
+// Firefox add-ons (dubna's webextensions/README.md): what a Manifest V2 user
+// script and its add-on's api_script pass each other, as Firefox's
+// child/ext-userScripts-content.js has it.
+//
+// The api_script runs in the content scripts' world, with their extension APIs,
+// and the user script in a world of its own, with none. An object of one world
+// must never reach the other as it is: a script could take the other world's
+// Function from its constructor and run code there. Firefox's compartments see
+// to that with Xray wrappers. Here every value that crosses goes through this
+// file, which gives the other world its own object instead.
+//
+// To the api_script:
+// - a function, a class's DOM object, a Proxy and the user script's global
+//   become a view: a Proxy whose traps act on the original in its own world;
+// - an array, a plain object, a Date, a Map and the like become a copy;
+// - a DOM node, the window and a promise become the api_script's world's own.
+//
+// To the user script, as in Firefox: only primitives, DOM nodes, the window and
+// what came from the user script, whose view or copy turns back into the
+// original. defineGlobals() and export() make the user script's own functions,
+// objects and arrays that stand for the api_script's.
+
+// The object that the onBeforeScript listeners in `api`, the content scripts'
+// context, get for the user script of the context `user`: {metadata,
+// defineGlobals, export, global}. `metadata` is the registered scriptMetadata,
+// as JSON.
+v8::Local<v8::Object> CreateFirefoxUserScriptObject(v8::Local<v8::Context> api,
+                                                    v8::Local<v8::Context> user,
+                                                    std::string_view metadata);
+
+}  // namespace extensions
+
+#endif  // EXTENSIONS_RENDERER_FIREFOX_USER_SCRIPT_MEMBRANE_H_

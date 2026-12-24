@@ -110,7 +110,7 @@ FirefoxBrowserSettingEvents::FirefoxBrowserSettingEvents(Profile* profile)
     }
     for (const std::string& pref : names) {
       registrar_.Add(
-          pref, base::BindRepeating(&FirefoxBrowserSettingEvents::OnPrefChanged,
+          pref, base::BindRepeating(&FirefoxBrowserSettingEvents::Fire,
                                     base::Unretained(this), key));
     }
   }
@@ -132,7 +132,7 @@ std::vector<std::string> FirefoxBrowserSettingEvents::EventNames() {
   return names;
 }
 
-void FirefoxBrowserSettingEvents::OnPrefChanged(const std::string& key) {
+void FirefoxBrowserSettingEvents::Fire(const std::string& key) {
   if (!pending_.insert(key).second) {
     return;
   }

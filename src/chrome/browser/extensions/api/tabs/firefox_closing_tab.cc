@@ -18,7 +18,7 @@ void FirefoxClosingTab::Observe(tabs::TabInterface& tab) {
       &FirefoxClosingTab::WillDetach, base::Unretained(this)));
 }
 
-FirefoxTabStatus::Audience FirefoxClosingTab::PinnedAudience() const {
+FirefoxTabStatus::Audience FirefoxClosingTab::UpdateAudience() const {
   if (closing_) {
     return FirefoxTabStatus::Audience::kOtherExtensions;
   }

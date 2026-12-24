@@ -4,6 +4,7 @@
 #include "extensions/renderer/bindings/firefox_storage_clone.h"
 
 #include <stdint.h>
+#include <stdlib.h>
 
 #include <cmath>
 #include <string>
@@ -12,14 +13,19 @@
 #include <vector>
 
 #include "base/base64.h"
+#include "base/check.h"
 #include "base/compiler_specific.h"
 #include "base/containers/heap_array.h"
 #include "base/containers/span.h"
+#include "base/containers/to_vector.h"
 #include "base/memory/free_deleter.h"
 #include "base/strings/string_util.h"
+#include "base/unguessable_token.h"
 #include "extensions/common/firefox_storage_clone.h"
 #include "extensions/renderer/bindings/firefox_schema_view.h"
 #include "gin/converter.h"
+#include "third_party/blink/public/common/messaging/cloneable_message.h"
+#include "third_party/blink/public/web/web_serialized_script_value.h"
 #include "v8/include/v8-container.h"
 #include "v8/include/v8-context.h"
 #include "v8/include/v8-exception.h"
@@ -37,10 +43,19 @@ namespace {
 // (v8_value_converter_impl.cc). JSON files and IPC take about twice that.
 constexpr int kMaxJsonLevels = 100;
 
+// From malloc(), as V8 gives them, so that a large value isn't copied once
+// more.
 using CloneBytes = base::HeapArray<uint8_t, base::FreeDeleter>;
 
+// SAFETY: every caller's `data` is a buffer from malloc() that holds `size`
+// bytes.
+CloneBytes TakeBytes(uint8_t* data, size_t size) {
+  return UNSAFE_BUFFERS(CloneBytes::FromOwningPointer(data, size));
+}
+
 // Without a delegate, V8 takes a DOM object for a plain one and writes {}.
-// The default WriteHostObject() refuses it.
+// The default WriteHostObject() refuses it, and Blink's serializer gets the
+// value then.
 class CloneDelegate : public v8::ValueSerializer::Delegate {
  public:
   void ThrowDataCloneError(v8::Local<v8::String> message) override {
@@ -53,6 +68,28 @@ class CloneDelegate : public v8::ValueSerializer::Delegate {
   }
 };
 
+// `value` as Blink writes it, with DOM objects such as an ImageData, or nullopt
+// if it can't be cloned or its data isn't in the bytes, as a Blob's isn't.
+std::optional<CloneBytes> SerializeWithDomObjects(v8::Isolate* isolate,
+                                                  v8::Local<v8::Value> value) {
+  blink::WebSerializedScriptValue serialized =
+      blink::WebSerializedScriptValue::Serialize(isolate, value);
+  if (!serialized.IsValid()) {
+    return std::nullopt;
+  }
+  blink::CloneableMessage message =
+      serialized.GetCloneableMessage(base::UnguessableToken::Create());
+  if (!message.blobs.empty() || !message.file_system_access_tokens.empty()) {
+    return std::nullopt;
+  }
+  const size_t size = message.encoded_message.size();
+  auto* data = static_cast<uint8_t*>(malloc(size));
+  CHECK(data);
+  CloneBytes bytes = TakeBytes(data, size);
+  bytes.copy_from(message.encoded_message);
+  return bytes;
+}
+
 std::optional<CloneBytes> Serialize(v8::Local<v8::Context> context,
                                     v8::Local<v8::Value> value) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
@@ -61,11 +98,28 @@ std::optional<CloneBytes> Serialize(v8::Local<v8::Context> context,
   v8::ValueSerializer serializer(isolate, &delegate);
   serializer.WriteHeader();
   if (!serializer.WriteValue(context, value).FromMaybe(false)) {
-    return std::nullopt;
+    try_catch.Reset();
+    return SerializeWithDomObjects(isolate, value);
   }
   auto [data, size] = serializer.Release();
-  // SAFETY: Release() gives a buffer from realloc() that holds `size` bytes.
-  return UNSAFE_BUFFERS(CloneBytes::FromOwningPointer(data, size));
+  return TakeBytes(data, size);
+}
+
+// The value in `bytes` that SerializeWithDomObjects() gave, or an empty handle.
+v8::Local<v8::Value> DeserializeWithDomObjects(
+    v8::Isolate* isolate,
+    base::span<const uint8_t> bytes) {
+  blink::CloneableMessage message;
+  message.owned_encoded_message = base::ToVector(bytes);
+  message.encoded_message = message.owned_encoded_message;
+  message.sender_agent_cluster_id = base::UnguessableToken::Create();
+  blink::WebSerializedScriptValue serialized =
+      blink::WebSerializedScriptValue::CreateFromCloneableMessage(
+          std::move(message));
+  if (!serialized.IsValid()) {
+    return v8::Local<v8::Value>();
+  }
+  return serialized.Deserialize(isolate).value_or(v8::Local<v8::Value>());
 }
 
 // The value in `bytes`, or an empty handle if they hold none.
@@ -77,7 +131,9 @@ v8::Local<v8::Value> Deserialize(v8::Local<v8::Context> context,
   v8::Local<v8::Value> value;
   if (!deserializer.ReadHeader(context).FromMaybe(false) ||
       !deserializer.ReadValue(context).ToLocal(&value)) {
-    return v8::Local<v8::Value>();
+    // Blink's bytes start with a version of its own, which V8 doesn't read.
+    try_catch.Reset();
+    return DeserializeWithDomObjects(isolate, bytes);
   }
   return value;
 }
@@ -233,6 +289,21 @@ v8::Local<v8::Value> ReadFirefoxClone(v8::Local<v8::Context> context,
                                       std::string_view base64) {
   std::optional<std::vector<uint8_t>> bytes = base::Base64Decode(base64);
   return bytes ? Deserialize(context, *bytes) : v8::Local<v8::Value>();
+}
+
+v8::Local<v8::Value> CloneFirefoxValue(v8::Local<v8::Context> from,
+                                       v8::Local<v8::Value> value,
+                                       v8::Local<v8::Context> to) {
+  std::optional<CloneBytes> bytes;
+  {
+    v8::Context::Scope from_scope(from);
+    bytes = Serialize(from, value);
+  }
+  if (!bytes) {
+    return v8::Local<v8::Value>();
+  }
+  v8::Context::Scope to_scope(to);
+  return Deserialize(to, *bytes);
 }
 
 void RestoreFirefoxStorageClones(v8::Local<v8::Context> context,

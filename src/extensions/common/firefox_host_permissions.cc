@@ -6,10 +6,14 @@
 #include <string_view>
 #include <utility>
 
+#include "base/strings/strcat.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/manifest_constants.h"
+#include "extensions/common/url_pattern.h"
+#include "extensions/common/url_pattern_set.h"
 
 namespace extensions {
 
@@ -30,6 +34,16 @@ bool IsPermissionName(std::string_view value) {
     }
   }
   return true;
+}
+
+bool HasPatternContaining(const URLPatternSet& patterns,
+                          const URLPattern& wanted) {
+  for (const URLPattern& pattern : patterns) {
+    if (pattern.Contains(wanted)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace
@@ -58,6 +72,35 @@ std::vector<std::string> TakeFirefoxHostPatterns(
 bool IsQuietFirefoxHostPattern(const Extension& extension,
                                std::string_view pattern) {
   return IsFirefoxAddOn(extension) && pattern.starts_with("about:");
+}
+
+std::optional<std::string> FirefoxHostPermissionWarning(
+    const Extension& extension,
+    std::string_view key,
+    size_t index,
+    std::string_view pattern) {
+  if (!IsFirefoxAddOn(extension) || !IsPermissionName(pattern) ||
+      (key != manifest_keys::kHostPermissions &&
+       key != manifest_keys::kOptionalHostPermissions)) {
+    return std::nullopt;
+  }
+  // The choices of MatchPattern in Firefox's manifest.json, as its
+  // Schemas.sys.mjs lists them.
+  return base::StrCat(
+      {"Reading manifest: Warning processing ", key, ": Error processing ", key,
+       ".", base::NumberToString(index), ": Value \"", pattern,
+       "\" must either: be one of [\"<all_urls>\"], must either [match the "
+       "pattern "
+       R"(/^(https?|wss?|file|ftp|\*):\/\/(\*|\*\.[^*/]+|[^*/]+)\/.*$/, or )"
+       R"(match the pattern /^file:\/\/\/.*$/], or match the pattern )"
+       R"(/^resource:\/\/(\*|\*\.[^*/]+|[^*/]+)\/.*$|^about:/)"});
+}
+
+bool MatchesAllWebUrls(const URLPatternSet& patterns) {
+  return HasPatternContaining(
+             patterns, URLPattern(URLPattern::SCHEME_HTTP, "http://*/*")) &&
+         HasPatternContaining(
+             patterns, URLPattern(URLPattern::SCHEME_HTTPS, "https://*/*"));
 }
 
 }  // namespace extensions

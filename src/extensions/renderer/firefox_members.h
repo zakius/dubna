@@ -6,6 +6,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "base/functional/function_ref.h"
 #include "v8/include/v8-forward.h"
@@ -43,6 +44,16 @@ void UpdateFirefoxMembers(
     ScriptContext& script_context,
     v8::Local<v8::Object> apis,
     base::FunctionRef<v8::Local<v8::Object>(const std::string&)> create_api);
+
+// Firefox add-ons: Firefox takes a whole namespace, such as bookmarks, from an
+// open page once its permission is gone, so that `if (browser.bookmarks)` is
+// false; Chromium leaves one there whose calls fail. Deletes from `object`, the
+// global browser or chrome of a Firefox add-on's `script_context`, the
+// namespaces named after a permission that `available`, the names of the API
+// features the context has, doesn't hold.
+void DeleteLostFirefoxApis(ScriptContext& script_context,
+                           const std::vector<std::string>& available,
+                           v8::Local<v8::Object> object);
 
 }  // namespace extensions
 

@@ -1,0 +1,73 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+// Firefox add-ons (dubna's webextensions/README.md): Firefox's Manifest V2
+// userScripts.register(), for add-ons with the user_scripts key. An add-on sees
+// this namespace as userScripts, a name that Chromium's schema of the Manifest
+// V3 API has (firefox_user_scripts.h). The browser answers register() with the
+// script's ID (firefox_content_scripts.cc), which the custom binding
+// (user_scripts_legacy_custom_bindings.js) turns into an object with
+// unregister().
+[
+  {
+    "namespace": "userScriptsLegacy",
+    "description": "Firefox's Manifest V2 userScripts API: user scripts registered at run time.",
+    "compiler_options": {
+      "implemented_in": "extensions/browser/api/scripting/firefox_content_scripts.h"
+    },
+    "types": [
+      {
+        "id": "ExtensionFileOrCode",
+        "type": "object",
+        "description": "A file of the add-on, relative to the page that registers it, or code.",
+        "properties": {
+          "file": {"type": "string", "optional": true},
+          "code": {"type": "string", "optional": true}
+        }
+      },
+      {
+        "id": "UserScriptOptions",
+        "type": "object",
+        "description": "The user script to register, as Firefox takes it.",
+        "properties": {
+          "js": {"type": "array", "minItems": 1, "items": {"$ref": "ExtensionFileOrCode"}},
+          "scriptMetadata": {"type": "any", "optional": true, "preserveNull": true, "description": "What the add-on's api_script gets with the script."},
+          "matches": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+          "excludeMatches": {"type": "array", "optional": true, "minItems": 1, "items": {"type": "string"}},
+          "includeGlobs": {"type": "array", "optional": true, "items": {"type": "string"}},
+          "excludeGlobs": {"type": "array", "optional": true, "items": {"type": "string"}},
+          "allFrames": {"type": "boolean", "optional": true},
+          "matchAboutBlank": {"type": "boolean", "optional": true},
+          "runAt": {"$ref": "extensionTypes.RunAt", "optional": true},
+          "cookieStoreId": {
+            "choices": [
+              {"type": "array", "minItems": 1, "items": {"type": "string"}},
+              {"type": "string"}
+            ],
+            "optional": true
+          }
+        }
+      }
+    ],
+    "functions": [
+      {
+        "name": "register",
+        "type": "function",
+        "description": "Registers a user script until unregister(), or until the page that registered it closes.",
+        "parameters": [
+          {"name": "userScriptOptions", "$ref": "UserScriptOptions"}
+        ],
+        "returns_async": {
+          "name": "callback",
+          "parameters": [
+            {
+              "name": "registeredUserScript",
+              "type": "any",
+              "description": "An object whose unregister() removes the script."
+            }
+          ]
+        }
+      }
+    ]
+  }
+]

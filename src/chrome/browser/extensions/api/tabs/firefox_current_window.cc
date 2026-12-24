@@ -7,6 +7,8 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+#include "extensions/browser/extension_function.h"
+#include "extensions/browser/extension_function_dispatcher.h"
 #include "extensions/browser/extension_util.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/mojom/event_dispatcher.mojom.h"
@@ -44,6 +46,38 @@ mojom::EventFilteringInfoPtr FirefoxCurrentWindowInfo(
         return false;
       });
   return info;
+}
+
+std::optional<std::string> FirefoxLastFocusedWindowError(
+    const ExtensionFunction& function,
+    bool or_own_window) {
+  if (!function.extension() || !IsFirefoxAddOn(*function.extension()) ||
+      function.include_incognito_information()) {
+    return std::nullopt;
+  }
+  if (or_own_window && function.dispatcher() &&
+      function.dispatcher()->GetExtensionWindowController()) {
+    return std::nullopt;
+  }
+  Profile* const profile =
+      Profile::FromBrowserContext(function.browser_context());
+  bool is_hidden = false;
+  ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+      [&](BrowserWindowInterface* browser) {
+        // As in Firefox, neither a DevTools window nor another profile's.
+        WindowController* window =
+            BrowserExtensionWindowController::From(browser);
+        if (!window ||
+            !window->IsVisibleToTabsAPIForExtension(
+                function.extension(), /*include_dev_tools_windows=*/false) ||
+            !profile->IsSameOrParent(browser->GetProfile())) {
+          return true;
+        }
+        is_hidden = browser->GetProfile() != profile;
+        return false;
+      });
+  return is_hidden ? std::make_optional<std::string>("Invalid window")
+                   : std::nullopt;
 }
 
 }  // namespace extensions
