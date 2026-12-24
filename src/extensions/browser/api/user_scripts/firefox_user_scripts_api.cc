@@ -81,4 +81,20 @@ void RemoveUnknownIds(const ExtensionUserScriptLoader& loader,
   });
 }
 
+base::ListValue WorldResults(
+    const std::vector<api::user_scripts::WorldProperties>& worlds) {
+  base::ListValue results =
+      api::user_scripts::GetWorldConfigurations::Results::Create(worlds);
+  for (base::Value& world : results[0].GetList()) {
+    base::DictValue& values = world.GetDict();
+    if (!values.contains("worldId")) {
+      values.Set("worldId", "");
+    }
+    if (!values.contains("csp")) {
+      values.Set("csp", base::Value());
+    }
+  }
+  return results;
+}
+
 }  // namespace extensions::firefox_user_scripts_api

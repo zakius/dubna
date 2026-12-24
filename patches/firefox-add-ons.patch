@@ -13779,7 +13779,24 @@
    if (new_script.js) {
      original_script.js = std::move(new_script.js);
    }
-@@ -689,6 +724,18 @@ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
+@@ -644,6 +679,16 @@ ExtensionFunction::ResponseAction UserScriptsConfigureWorldFunction::Run() {
+ 
+   mojom::UserScriptWorldInfoPtr world_info =
+       config_manager->GetUserScriptWorldInfo(extension()->id(), world_id);
++
++  // Firefox add-ons (dubna): a call replaces the whole configuration, and what
++  // it leaves out gets its default again.
++  if (IsFirefoxAddOn(*extension())) {
++    world_info->csp = std::move(params->properties.csp);
++    world_info->enable_messaging = params->properties.messaging.value_or(false);
++    config_manager->SetUserScriptWorldInfo(*extension(), std::move(world_info));
++    return RespondNow(NoArguments());
++  }
++
+   bool changed = false;
+ 
+   std::optional<std::string> csp = std::move(params->properties.csp);
+@@ -689,6 +734,18 @@ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -13798,7 +13815,7 @@
    // Retrieve injection sources in order. Since file sources need to be loaded,
    // we use a nullopt for placeholder in the source list. After files are
    // successfully loaded, they should be converted to js source too.
-@@ -797,6 +844,20 @@ bool UserScriptsExecuteFunction::Execute(
+@@ -797,6 +854,20 @@ bool UserScriptsExecuteFunction::Execute(
  
  void UserScriptsExecuteFunction::OnScriptExecuted(
      std::vector<ScriptExecutor::FrameResult> frame_results) {
@@ -13819,6 +13836,19 @@
    // If only a single frame was included and the injection failed, respond with
    // an error.
    if (frame_results.size() == 1 && !frame_results[0].error.empty()) {
+@@ -850,6 +921,12 @@ UserScriptsGetWorldConfigurationsFunction::Run() {
+     result.push_back(std::move(converted));
+   }
+ 
++  // Firefox add-ons (dubna): the values that Firefox gives too.
++  if (IsFirefoxAddOn(*extension())) {
++    return RespondNow(
++        ArgumentList(firefox_user_scripts_api::WorldResults(result)));
++  }
++
+   return RespondNow(ArgumentList(
+       api::user_scripts::GetWorldConfigurations::Results::Create(result)));
+ }
 --- a/extensions/browser/api/web_request/extension_web_request_event_router.h
 +++ b/extensions/browser/api/web_request/extension_web_request_event_router.h
 @@ -8,6 +8,7 @@
@@ -18966,6 +18996,49 @@
      return v8::Undefined(isolate);
    }
  }
+--- a/extensions/renderer/isolated_world_manager.cc
++++ b/extensions/renderer/isolated_world_manager.cc
+@@ -10,9 +10,12 @@
+ 
+ #include "base/check.h"
+ #include "base/no_destructor.h"
++#include "extensions/common/extension.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/mojom/execution_world.mojom.h"
+ #include "extensions/renderer/extensions_renderer_client.h"
+ #include "extensions/renderer/injection_host.h"
++#include "extensions/renderer/renderer_extension_registry.h"
+ #include "third_party/blink/public/platform/web_isolated_world_info.h"
+ #include "third_party/blink/public/platform/web_security_origin.h"
+ #include "third_party/blink/public/platform/web_string.h"
+@@ -172,12 +175,27 @@ int IsolatedWorldManager::GetOrCreateIsolatedWorldForHost(
+   if (execution_world == mojom::ExecutionWorld::kUserScript) {
+     PendingWorldInfo* pending_world_info =
+         FindPendingWorldInfo(host_id, world_id);
++    // Firefox add-ons (dubna): a world that the add-on didn't configure takes
++    // the default world's configuration, and one without a CSP takes the
++    // default world's CSP.
++    const Extension* extension =
++        RendererExtensionRegistry::Get()->GetByID(host_id);
++    PendingWorldInfo* default_world_info =
++        extension && IsFirefoxAddOn(*extension)
++            ? FindPendingWorldInfo(host_id, std::nullopt)
++            : nullptr;
++    if (!pending_world_info) {
++      pending_world_info = default_world_info;
++    }
+     if (pending_world_info) {
+       world_info->enable_messaging = pending_world_info->enable_messaging;
+       if (pending_world_info->csp) {
+         csp = &(*pending_world_info->csp);
+       }
+     }
++    if (!csp && default_world_info && default_world_info->csp) {
++      csp = &(*default_world_info->csp);
++    }
+   }
+ 
+   // If we don't have a dedicated user script world, check the injection host's
 --- a/extensions/renderer/native_extension_bindings_system.cc
 +++ b/extensions/renderer/native_extension_bindings_system.cc
 @@ -45,10 +45,20 @@

@@ -49,6 +49,11 @@ base::ListValue ScriptResults(
 void RemoveUnknownIds(const ExtensionUserScriptLoader& loader,
                       std::vector<std::string>& ids);
 
+// getWorldConfigurations()'s results for `worlds`, with an empty `worldId` for
+// the default world and a null `csp` for a world without one, as in Firefox.
+base::ListValue WorldResults(
+    const std::vector<api::user_scripts::WorldProperties>& worlds);
+
 }  // namespace extensions::firefox_user_scripts_api
 
 #endif  // EXTENSIONS_BROWSER_API_USER_SCRIPTS_FIREFOX_USER_SCRIPTS_API_H_
