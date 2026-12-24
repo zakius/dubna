@@ -12307,7 +12307,15 @@
      "runtime_api_delegate.cc",
 --- a/extensions/browser/api/runtime/runtime_api.cc
 +++ b/extensions/browser/api/runtime/runtime_api.cc
-@@ -278,6 +278,7 @@ void RuntimeAPI::RegisterPrefs(PrefRegistrySimple* registry) {
+@@ -52,6 +52,7 @@
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_handlers/background_info.h"
+ #include "extensions/common/manifest_handlers/shared_module_info.h"
+ #include "extensions/common/mojom/view_type.mojom.h"
+@@ -278,6 +279,7 @@ void RuntimeAPI::RegisterPrefs(PrefRegistrySimple* registry) {
    registry->RegisterBooleanPref(kPrefLastRestartWasDueToDelayedRestartApi,
                                  false);
    registry->RegisterDoublePref(kPrefLastRestartAfterDelayTime, 0.0);
@@ -12315,7 +12323,52 @@
  }
  
  template <>
-@@ -1224,12 +1225,15 @@ RuntimeGetContextsFunction::GetFrameContexts() {
+@@ -687,6 +689,8 @@ void RuntimeEventRouter::DispatchOnInstalledEvent(
+   } else {
+     info.Set(kInstallReason, kInstallReasonInstall);
+   }
++  // Firefox add-ons (dubna): firefox_runtime_api.h.
++  AddFirefoxInstallDetails(*context, extension_id, info);
+   event_args->data.Append(std::move(info));
+   EventRouter* event_router = EventRouter::Get(context);
+   DCHECK(event_router);
+@@ -972,6 +976,11 @@ void RuntimeAPI::MaybeDispatchInstallOrUpdateLoadedEvent(
+ 
+ ExtensionFunction::ResponseAction RuntimeGetBackgroundPageFunction::Run() {
+   if (!BackgroundInfo::HasBackgroundPage(extension())) {
++    // Firefox add-ons (dubna): Firefox gives null, which the renderer returns
++    // when it finds no background page.
++    if (IsFirefoxAddOn(*extension())) {
++      return RespondNow(NoArguments());
++    }
+     return RespondNow(Error(kNoBackgroundPageError));
+   }
+   ExtensionHost* host = ProcessManager::Get(browser_context())
+@@ -1002,6 +1011,11 @@ void RuntimeGetBackgroundPageFunction::OnPageLoaded(
+ }
+ 
+ ExtensionFunction::ResponseAction RuntimeOpenOptionsPageFunction::Run() {
++  // Firefox add-ons (dubna): firefox_runtime_api.h.
++  if (std::string error = FirefoxOptionsPageError(*extension());
++      !error.empty()) {
++    return RespondNow(Error(std::move(error)));
++  }
+   RuntimeAPI* api = RuntimeAPI::GetFactoryInstance()->Get(browser_context());
+   api->OpenOptionsPage(
+       extension(), browser_context(),
+@@ -1022,6 +1036,11 @@ ExtensionFunction::ResponseAction RuntimeSetUninstallURLFunction::Run() {
+   std::optional<api::runtime::SetUninstallURL::Params> params =
+       api::runtime::SetUninstallURL::Params::Create(args());
+   EXTENSION_FUNCTION_VALIDATE(params);
++  // Firefox add-ons (dubna): firefox_runtime_api.h.
++  if (std::string error = FirefoxUninstallUrlError(*extension(), params->url);
++      !error.empty()) {
++    return RespondNow(Error(std::move(error)));
++  }
+   if (!params->url.empty() && !GURL(params->url).SchemeIsHTTPOrHTTPS()) {
+     return RespondNow(Error(kInvalidUrlError, params->url));
+   }
+@@ -1224,12 +1243,15 @@ RuntimeGetContextsFunction::GetFrameContexts() {
        case mojom::ViewType::kAppWindow:
        case mojom::ViewType::kBackgroundContents:
        case mojom::ViewType::kComponent:
@@ -16932,7 +16985,12 @@
  }
 --- a/extensions/renderer/api/runtime_hooks_delegate.cc
 +++ b/extensions/renderer/api/runtime_hooks_delegate.cc
-@@ -28,10 +28,12 @@
+@@ -24,14 +24,17 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_features.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_handlers/externally_connectable.h"
  #include "extensions/common/manifest_handlers/web_accessible_resources_info.h"
  #include "extensions/common/mojom/message_port.mojom-shared.h"
@@ -16945,7 +17003,26 @@
  #include "extensions/renderer/bindings/js_runner.h"
  #include "extensions/renderer/extension_frame_helper.h"
  #include "extensions/renderer/get_script_context.h"
-@@ -438,6 +440,18 @@ RequestResult RuntimeHooksDelegate::HandleRequest(
+@@ -400,6 +403,18 @@ RequestResult RuntimeHooksDelegate::GetURL(
+     GURL::Replacements replacements;
+     replacements.SetHostStr(extension->guid());
+     url = url.ReplaceComponents(replacements);
++  } else if (IsFirefoxAddOn(*extension)) {
++    // Firefox add-ons (dubna): Firefox appends the path as it is, so "../" and
++    // characters outside ASCII stay, and returns a URL of the add-on's own.
++    std::string firefox_url = extension->url().spec();
++    if (path.starts_with(firefox_url)) {
++      firefox_url = path;
++    } else {
++      firefox_url += path.starts_with('/') ? path.substr(1) : path;
++    }
++    RequestResult firefox_result(RequestResult::HANDLED);
++    firefox_result.return_value = gin::StringToV8(isolate, firefox_url);
++    return firefox_result;
+   }
+ 
+   RequestResult result(RequestResult::HANDLED);
+@@ -438,6 +453,18 @@ RequestResult RuntimeHooksDelegate::HandleRequest(
  
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
  
