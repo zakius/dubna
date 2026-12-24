@@ -18269,7 +18269,17 @@
      TryToInject(std::move(injection), run_location, &scripts_run_info);
    }
  
-@@ -465,6 +504,10 @@ void ScriptInjectionManager::HandleExecuteCode(
+@@ -454,6 +493,9 @@ void ScriptInjectionManager::HandleExecuteCode(
+       break;
+   }
+ 
++  // Firefox add-ons (dubna): firefox_open_pages.cc.
++  CountFirefoxInsertedCss(*params);
++
+   mojom::RunLocation run_at = params->run_at;
+   auto injection = std::make_unique<ScriptInjection>(
+       std::make_unique<ProgrammaticScriptInjector>(std::move(params),
+@@ -465,6 +507,10 @@ void ScriptInjectionManager::HandleExecuteCode(
    mojom::RunLocation run_location = iter == frame_statuses_.end()
                                          ? mojom::RunLocation::kUndefined
                                          : iter->second;
@@ -18282,7 +18292,22 @@
    TryToInject(std::move(injection), run_location, &scripts_run_info);
 --- a/extensions/renderer/script_injection_manager.h
 +++ b/extensions/renderer/script_injection_manager.h
-@@ -119,6 +119,44 @@ class ScriptInjectionManager : public UserScriptSetManager::Observer {
+@@ -10,12 +10,14 @@
+ #include <map>
+ #include <set>
+ #include <string>
++#include <utility>
+ #include <vector>
+ 
+ #include "base/functional/callback.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/scoped_observation.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/mojom/css_origin.mojom-shared.h"
+ #include "extensions/common/mojom/frame.mojom.h"
+ #include "extensions/common/mojom/host_id.mojom-forward.h"
+ #include "extensions/common/mojom/run_location.mojom-shared.h"
+@@ -119,6 +121,48 @@ class ScriptInjectionManager : public UserScriptSetManager::Observer {
                     mojom::RunLocation run_location,
                     ScriptsRunInfo* scripts_run_info);
  
@@ -18310,17 +18335,21 @@
 +
 +  // Firefox add-ons (dubna): an add-on's manifest content scripts run in the
 +  // pages that are open when it starts, and its content scripts' style sheets
-+  // go when it stops (firefox_open_pages.cc).
++  // and those that it inserted go when it stops (firefox_open_pages.cc).
 +  void RunFirefoxScriptsInOpenPages(const mojom::HostID& host_id);
 +  ScriptInjectionVector GetFirefoxManifestInjections(
 +      const mojom::HostID& host_id,
 +      content::RenderFrame* frame,
 +      mojom::RunLocation run_location);
++  void CountFirefoxInsertedCss(const mojom::ExecuteCodeParams& params);
 +  void RemoveFirefoxStyleSheets(const ExtensionId& extension_id);
 +  // The Firefox add-ons whose scripts this process has.
 +  struct FirefoxContentScripts {
 +    bool ran_in_open_pages = false;
 +    std::set<GURL> style_sheets;
++    // How often insertCSS() of the tabs or the scripting API inserted a style
++    // sheet, by its origin and its injection key.
++    std::map<std::pair<mojom::CSSOrigin, std::string>, int> inserted_css;
 +  };
 +  std::map<ExtensionId, FirefoxContentScripts> firefox_content_scripts_;
 +

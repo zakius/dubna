@@ -19,7 +19,8 @@
 // Firefox. Their isolated world is a new one: Dispatcher::UnloadExtension()
 // forgets the old world and invalidates its extension APIs. The old style
 // sheets have to go, or a page would keep them beside the new ones, and
-// Firefox removes them when an add-on stops for any reason.
+// Firefox removes them when an add-on stops for any reason, those of its
+// insertCSS() calls too.
 
 #include "extensions/renderer/firefox_open_pages.h"
 
@@ -30,6 +31,9 @@
 #include "content/public/renderer/render_frame.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/mojom/code_injection.mojom.h"
+#include "extensions/common/mojom/css_origin.mojom-shared.h"
+#include "extensions/common/mojom/frame.mojom.h"
 #include "extensions/common/mojom/host_id.mojom.h"
 #include "extensions/common/mojom/run_location.mojom-shared.h"
 #include "extensions/common/user_script.h"
@@ -42,6 +46,7 @@
 #include "extensions/renderer/user_script_set_manager.h"
 #include "third_party/blink/public/common/tokens/tokens.h"
 #include "third_party/blink/public/platform/web_string.h"
+#include "third_party/blink/public/web/web_css_origin.h"
 #include "third_party/blink/public/web/web_local_frame.h"
 #include "url/gurl.h"
 
@@ -150,6 +155,23 @@ ScriptInjectionManager::GetFirefoxManifestInjections(
   return injections;
 }
 
+void ScriptInjectionManager::CountFirefoxInsertedCss(
+    const mojom::ExecuteCodeParams& params) {
+  if (!params.injection->is_css() || !IsFirefoxAddOnHost(*params.host_id)) {
+    return;
+  }
+  const mojom::CSSInjection& css = *params.injection->get_css();
+  if (css.operation != mojom::CSSInjection::Operation::kAdd) {
+    return;
+  }
+  for (const mojom::CSSSourcePtr& source : css.sources) {
+    if (source->key) {
+      ++firefox_content_scripts_[params.host_id->id]
+            .inserted_css[{css.css_origin, *source->key}];
+    }
+  }
+}
+
 void ScriptInjectionManager::RemoveFirefoxStyleSheets(
     const ExtensionId& extension_id) {
   auto scripts = firefox_content_scripts_.find(extension_id);
@@ -160,6 +182,16 @@ void ScriptInjectionManager::RemoveFirefoxStyleSheets(
     blink::WebDocument document = frame->GetWebFrame()->GetDocument();
     for (const GURL& url : scripts->second.style_sheets) {
       document.RemoveInsertedStyleSheet(StyleSheetKey(url));
+    }
+    // Each call removes one copy, and a document has at most `count`.
+    for (const auto& [css, count] : scripts->second.inserted_css) {
+      for (int i = 0; i < count; ++i) {
+        document.RemoveInsertedStyleSheet(
+            blink::WebString::FromUtf8(css.second),
+            css.first == mojom::CSSOrigin::kUser
+                ? blink::WebCssOrigin::kUser
+                : blink::WebCssOrigin::kAuthor);
+      }
     }
   }
   firefox_content_scripts_.erase(scripts);
