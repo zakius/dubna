@@ -12036,7 +12036,7 @@
      // a bool to indicate whether the operation completed successfully.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -133,6 +133,15 @@ source_set("browser_sources") {
+@@ -133,6 +133,17 @@ source_set("browser_sources") {
      "api/declarative_net_request/file_backed_ruleset_source.h",
      "api/declarative_net_request/file_sequence_helper.cc",
      "api/declarative_net_request/file_sequence_helper.h",
@@ -12049,10 +12049,12 @@
 +    "api/declarative_net_request/firefox_host_headers.h",
 +    "api/declarative_net_request/firefox_request_methods.cc",
 +    "api/declarative_net_request/firefox_request_methods.h",
++    "api/declarative_net_request/firefox_resource_types.cc",
++    "api/declarative_net_request/firefox_resource_types.h",
      "api/declarative_net_request/flat_ruleset_indexer.cc",
      "api/declarative_net_request/flat_ruleset_indexer.h",
      "api/declarative_net_request/global_rules_tracker.cc",
-@@ -179,6 +188,10 @@ source_set("browser_sources") {
+@@ -179,6 +190,10 @@ source_set("browser_sources") {
      "api/declarative_webrequest/webrequest_rules_registry.h",
      "api/execute_code_function.cc",
      "api/execute_code_function.h",
@@ -12063,7 +12065,7 @@
      "api/web_accessible_resources/web_accessible_resources_router.cc",
      "api/web_accessible_resources/web_accessible_resources_router.h",
      "api/web_contents_capture_client.cc",
-@@ -303,6 +316,49 @@ source_set("browser_sources") {
+@@ -303,6 +318,49 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -12113,7 +12115,7 @@
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
-@@ -702,6 +758,7 @@ source_set("browser_sources") {
+@@ -702,6 +760,7 @@ source_set("browser_sources") {
      "//ui/color",
      "//ui/display",
      "//ui/menus",
@@ -12930,13 +12932,36 @@
    declarative_net_request::CompositeMatcher* matcher =
        rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
            extension_id());
+--- a/extensions/browser/api/declarative_net_request/extension_url_pattern_index_matcher.cc
++++ b/extensions/browser/api/declarative_net_request/extension_url_pattern_index_matcher.cc
+@@ -194,7 +194,8 @@ const flat_rule::UrlRule* ExtensionUrlPatternIndexMatcher::GetMatchingRule(
+   const bool kDisableGenericRules = false;
+ 
+   return matchers[index].FindMatch(
+-      *params.url, params.first_party_origin, params.element_type,
++      *params.url, params.first_party_origin,
++      params.ElementTypeFor(firefox_add_on()),
+       flat_rule::ActivationType_NONE, params.method, params.is_third_party,
+       kDisableGenericRules, params.GetEmbedderConditionsMatcher(extension_id()),
+       strategy, disabled_rule_ids_);
+@@ -214,7 +215,8 @@ ExtensionUrlPatternIndexMatcher::GetAllMatchingRules(
+   const bool kDisableGenericRules = false;
+ 
+   return matchers[index].FindAllMatches(
+-      *params.url, params.first_party_origin, params.element_type,
++      *params.url, params.first_party_origin,
++      params.ElementTypeFor(firefox_add_on()),
+       flat_rule::ActivationType_NONE, params.method, params.is_third_party,
+       kDisableGenericRules, params.GetEmbedderConditionsMatcher(extension_id()),
+       disabled_rule_ids_);
 --- a/extensions/browser/api/declarative_net_request/file_backed_ruleset_source.cc
 +++ b/extensions/browser/api/declarative_net_request/file_backed_ruleset_source.cc
-@@ -28,12 +28,15 @@
+@@ -28,12 +28,16 @@
  #include "base/values.h"
  #include "content/public/browser/browser_context.h"
  #include "extensions/browser/api/declarative_net_request/constants.h"
 +#include "extensions/browser/api/declarative_net_request/firefox_request_methods.h"
++#include "extensions/browser/api/declarative_net_request/firefox_resource_types.h"
  #include "extensions/browser/api/declarative_net_request/parse_info.h"
  #include "extensions/browser/api/declarative_net_request/utils.h"
 +#include "extensions/browser/extension_registry.h"
@@ -12948,7 +12973,7 @@
  #include "extensions/common/install_warning.h"
  #include "tools/json_schema_compiler/util.h"
  
-@@ -101,7 +104,8 @@ ReadJSONRulesResult ParseRulesFromJSON(const RulesetID& ruleset_id,
+@@ -101,7 +105,8 @@ ReadJSONRulesResult ParseRulesFromJSON(const RulesetID& ruleset_id,
                                         const base::FilePath& json_path,
                                         const base::Value& rules,
                                         size_t rule_limit,
@@ -12958,10 +12983,14 @@
    ReadJSONRulesResult result;
  
    if (!rules.is_list()) {
-@@ -131,6 +135,14 @@ ReadJSONRulesResult ParseRulesFromJSON(const RulesetID& ruleset_id,
+@@ -131,6 +136,18 @@ ReadJSONRulesResult ParseRulesFromJSON(const RulesetID& ruleset_id,
  
    for (size_t i = 0; i < rules_list.size(); i++) {
      auto parsed_rule = dnr_api::Rule::FromValue(rules_list[i]);
++    // Firefox add-ons (dubna): only they may name Firefox's resource types.
++    if (!firefox_add_on && !is_dynamic_ruleset) {
++      KeepChromiumTypes(parsed_rule);
++    }
 +    // Firefox add-ons (dubna): only they may name any method. Dynamic rules
 +    // were checked when the extension added them.
 +    if (parsed_rule.has_value() && !is_dynamic_ruleset) {
@@ -12973,7 +13002,7 @@
      if (parsed_rule.has_value()) {
        if (result.rules.size() == rule_limit) {
          result.rule_parse_warnings.push_back(
-@@ -256,11 +268,13 @@ std::vector<FileBackedRulesetSource> FileBackedRulesetSource::CreateStatic(
+@@ -256,11 +273,13 @@ std::vector<FileBackedRulesetSource> FileBackedRulesetSource::CreateStatic(
  FileBackedRulesetSource FileBackedRulesetSource::CreateStatic(
      const Extension& extension,
      const DNRManifestData::RulesetInfo& info) {
@@ -12988,7 +13017,7 @@
  }
  
  // static
-@@ -271,11 +285,16 @@ FileBackedRulesetSource FileBackedRulesetSource::CreateDynamic(
+@@ -271,11 +290,16 @@ FileBackedRulesetSource FileBackedRulesetSource::CreateDynamic(
        context->GetPath()
            .AppendASCII(kDynamicRulesetDirectory)
            .AppendASCII(extension_id);
@@ -13006,7 +13035,7 @@
  }
  
  // static
-@@ -304,9 +323,11 @@ FileBackedRulesetSource& FileBackedRulesetSource::operator=(
+@@ -304,9 +328,11 @@ FileBackedRulesetSource& FileBackedRulesetSource::operator=(
      FileBackedRulesetSource&&) = default;
  
  FileBackedRulesetSource FileBackedRulesetSource::Clone() const {
@@ -13019,7 +13048,7 @@
  }
  
  IndexAndPersistJSONRulesetResult
-@@ -395,7 +416,8 @@ ReadJSONRulesResult FileBackedRulesetSource::ReadJSONRules() const {
+@@ -395,7 +421,8 @@ ReadJSONRulesResult FileBackedRulesetSource::ReadJSONRules() const {
    }
  
    return ParseRulesFromJSON(id(), json_path(), *value_with_error,
@@ -13081,15 +13110,16 @@
    }
 --- a/extensions/browser/api/declarative_net_request/indexed_rule.cc
 +++ b/extensions/browser/api/declarative_net_request/indexed_rule.cc
-@@ -17,6 +17,7 @@
+@@ -17,6 +17,8 @@
  #include "base/types/optional_util.h"
  #include "components/url_pattern_index/url_pattern_index.h"
  #include "extensions/browser/api/declarative_net_request/constants.h"
 +#include "extensions/browser/api/declarative_net_request/firefox_excluded_domains.h"
++#include "extensions/browser/api/declarative_net_request/firefox_resource_types.h"
  #include "extensions/browser/api/declarative_net_request/utils.h"
  #include "extensions/common/api/declarative_net_request.h"
  #include "extensions/common/extension_features.h"
-@@ -177,13 +178,24 @@ uint8_t GetActivationTypes(const dnr_api::Rule& parsed_rule) {
+@@ -177,13 +179,24 @@ uint8_t GetActivationTypes(const dnr_api::Rule& parsed_rule) {
  // Returns a bitmask of flat_rule::RequestMethod corresponding to passed
  // `request_methods`.
  uint16_t GetRequestMethodsMask(
@@ -13116,7 +13146,7 @@
      mask |= GetRequestMethod(request_method);
    }
    return mask;
-@@ -192,16 +204,29 @@ uint16_t GetRequestMethodsMask(
+@@ -192,16 +205,29 @@ uint16_t GetRequestMethodsMask(
  // Computes the bitmask of flat_rule::RequestMethod taking into consideration
  // the included and excluded request methods for `rule`.
  ParseResult ComputeRequestMethods(const dnr_api::Rule& rule,
@@ -13151,28 +13181,22 @@
    if (include_request_method_mask != flat_rule::RequestMethod_NONE) {
      *request_methods_mask = include_request_method_mask;
    } else if (exclude_request_method_mask != flat_rule::RequestMethod_NONE) {
-@@ -233,7 +258,8 @@ uint16_t GetResourceTypesMask(
+@@ -233,7 +259,13 @@ uint16_t GetResourceTypesMask(
  // included and excluded resource types for |rule| and its associated action
  // type.
  ParseResult ComputeElementTypes(const dnr_api::Rule& rule,
 -                                uint16_t* element_types) {
 +                                uint16_t* element_types,
 +                                bool firefox_add_on) {
++  // Firefox add-ons (dubna)
++  if (firefox_add_on) {
++    return ComputeFirefoxElementTypes(rule, element_types);
++  }
++
    uint16_t include_element_type_mask =
        GetResourceTypesMask(rule.condition.resource_types);
    uint16_t exclude_element_type_mask =
-@@ -265,6 +291,10 @@ ParseResult ComputeElementTypes(const dnr_api::Rule& rule,
-     *element_types = include_element_type_mask;
-   } else if (exclude_element_type_mask != flat_rule::ElementType_NONE) {
-     *element_types = flat_rule::ElementType_ANY & ~exclude_element_type_mask;
-+  } else if (firefox_add_on && rule.condition.excluded_resource_types) {
-+    // Firefox add-ons (dubna): an empty list excludes nothing, not even
-+    // main_frame, which a rule without a list doesn't match.
-+    *element_types = flat_rule::ElementType_ANY;
-   } else {
-     *element_types = url_pattern_index::kDefaultFlatElementTypesMask;
-   }
-@@ -515,7 +545,8 @@ ParseResult ValidateRegex(
+@@ -515,7 +547,8 @@ ParseResult ValidateRegex(
  
  ParseResult ValidateHeadersForModification(
      const std::vector<dnr_api::ModifyHeaderInfo>& headers,
@@ -13182,7 +13206,7 @@
    if (headers.empty()) {
      return are_request_headers
                 ? ParseResult::ERROR_EMPTY_MODIFY_REQUEST_HEADERS_LIST
-@@ -527,7 +558,8 @@ ParseResult ValidateHeadersForModification(
+@@ -527,7 +560,8 @@ ParseResult ValidateHeadersForModification(
        return ParseResult::ERROR_INVALID_HEADER_TO_MODIFY_NAME;
      }
  
@@ -13192,7 +13216,7 @@
          header_info.operation == dnr_api::HeaderOperation::kAppend) {
        // Check against the allowlist in lowercase since header names will be
        // stored in lowercase in flatbuffers later on.
-@@ -660,7 +692,8 @@ IndexedRule& IndexedRule::operator=(IndexedRule&& other) = default;
+@@ -660,7 +694,8 @@ IndexedRule& IndexedRule::operator=(IndexedRule&& other) = default;
  ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
                                             const GURL& base_url,
                                             RulesetID ruleset_id,
@@ -13202,7 +13226,7 @@
    DCHECK(indexed_rule);
  
    if (parsed_rule.id < kMinValidID) {
-@@ -757,16 +790,18 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
+@@ -757,16 +792,18 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
    indexed_rule->activation_types = GetActivationTypes(parsed_rule);
  
    {
@@ -13225,7 +13249,7 @@
      if (result != ParseResult::SUCCESS) {
        return result;
      }
-@@ -823,6 +858,15 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
+@@ -823,6 +860,15 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
      return ParseResult::ERROR_NON_ASCII_EXCLUDED_REQUEST_DOMAIN;
    }
  
@@ -13241,7 +13265,7 @@
    if (!CanonicalizeDomains(std::move(parsed_rule.condition.top_domains),
                             &indexed_rule->top_domains)) {
      return ParseResult::ERROR_NON_ASCII_TOP_DOMAIN;
-@@ -924,7 +968,7 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
+@@ -924,7 +970,7 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
  
        ParseResult result = ValidateHeadersForModification(
            indexed_rule->request_headers_to_modify,
@@ -13250,7 +13274,7 @@
        if (result != ParseResult::SUCCESS) {
          return result;
        }
-@@ -937,7 +981,7 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
+@@ -937,7 +983,7 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
  
        ParseResult result = ValidateHeadersForModification(
            indexed_rule->response_headers_to_modify,
@@ -13316,7 +13340,24 @@
  
  namespace extensions::declarative_net_request {
  namespace flat_rule = url_pattern_index::flat;
-@@ -186,6 +187,11 @@ std::optional<RequestAction> RegexRulesMatcher::GetActionIgnoringAncestors(
+@@ -38,12 +39,13 @@ bool IsExtraHeadersMatcherInternal(
+ // Helper to check if the `rule` metadata matches the given request `params`.
+ bool DoesRuleMetadataMatchRequest(const flat_rule::UrlRule& rule,
+                                   const RequestParams& params,
+-                                  const ExtensionId& extension_id) {
++                                  const ExtensionId& extension_id,
++                                  bool firefox_add_on) {
+   // Evaluates `element_type`, `method`, `is_third_party` and embedder
+   // conditions.
+   if (!url_pattern_index::DoesRuleFlagsMatch(
+-          rule, params.element_type, flat_rule::ActivationType_NONE,
+-          params.method, params.is_third_party,
++          rule, params.ElementTypeFor(firefox_add_on),
++          flat_rule::ActivationType_NONE, params.method, params.is_third_party,
+           params.GetEmbedderConditionsMatcher(extension_id))) {
+     return false;
+   }
+@@ -186,6 +188,11 @@ std::optional<RequestAction> RegexRulesMatcher::GetActionIgnoringAncestors(
                                           : CreateActionFromInfo(params, *info);
  }
  
@@ -13328,18 +13369,23 @@
  RegexRulesMatcher::MatchHelper::MatchHelper(
      const raw_ptr<const RegexRulesList> regex_list,
      const RegexRulesMatcher* parent_matcher,
-@@ -243,6 +249,10 @@ RegexRulesMatcher::MatchHelper::GetPotentialMatches(
+@@ -243,8 +250,13 @@ RegexRulesMatcher::MatchHelper::GetPotentialMatches(
      CHECK(it != re2_id_to_rules_map_.end());
  
      const flat::RegexRule* rule = it->second;
+-    if (!DoesRuleMetadataMatchRequest(*rule->url_rule(), params,
+-                                      extension_id)) {
 +    if (regex_match_key_.first->disabled_rule_ids_.contains(
 +            rule->url_rule()->id())) {
 +      continue;
 +    }
-     if (!DoesRuleMetadataMatchRequest(*rule->url_rule(), params,
-                                       extension_id)) {
++    if (!DoesRuleMetadataMatchRequest(
++            *rule->url_rule(), params, extension_id,
++            regex_match_key_.first->firefox_add_on())) {
        continue;
-@@ -373,9 +383,15 @@ RegexRulesMatcher::CreateRegexSubstitutionRedirectAction(
+     }
+ 
+@@ -373,9 +385,15 @@ RegexRulesMatcher::CreateRegexSubstitutionRedirectAction(
    // necessary. Not capturing the strings should allow re2 to perform
    // additional optimizations during the matching stage.
    std::string redirect_str = params.url->spec();
@@ -13357,7 +13403,7 @@
    if (!success) {
      // This should generally not happen since we had already checked for a
      // match and during indexing, had verified that the substitution pattern
-@@ -397,6 +413,13 @@ RegexRulesMatcher::CreateRegexSubstitutionRedirectAction(
+@@ -397,6 +415,13 @@ RegexRulesMatcher::CreateRegexSubstitutionRedirectAction(
      return std::nullopt;
    }
  
@@ -13500,7 +13546,19 @@
  }
  
  }  // namespace
-@@ -309,9 +318,12 @@ RequestParams::RequestParams(
+@@ -284,6 +293,11 @@ RequestParams::RequestParams(
+ 
+   is_third_party = IsThirdPartyRequest(*url, first_party_origin);
+ 
++  // Firefox add-ons (dubna)
++  if (info.firefox_type) {
++    firefox_element_type = GetElementType(*info.firefox_type);
++  }
++
+   // Determine the top-level frame or initiator host. This is the request host
+   // for main-frame requests, the host of the outer-most frame of the request
+   // initiator if available, otherwise the host of the request initiator. When
+@@ -309,9 +323,12 @@ RequestParams::RequestParams(
          top_level_frame_or_initiator_origin.host();
    }
  
@@ -13516,7 +13574,7 @@
  }
  
  RequestParams::RequestParams(
-@@ -362,7 +374,8 @@ RequestParams::RequestParams(
+@@ -362,15 +379,20 @@ RequestParams::RequestParams(
      const api::declarative_net_request::ResourceType request_type,
      const api::declarative_net_request::RequestMethod request_method,
      int tab_id,
@@ -13525,8 +13583,11 @@
 +    std::optional<std::string_view> other_method)
      : url(&url),
        first_party_origin(initiator),
-       element_type(GetElementType(request_type)),
-@@ -370,7 +383,9 @@ RequestParams::RequestParams(
+-      element_type(GetElementType(request_type)),
++      // Firefox add-ons (dubna): they may test Firefox's types too.
++      element_type(GetElementType(GetWebRequestResourceType(request_type))),
++      firefox_element_type(GetElementType(request_type)),
+       is_third_party(IsThirdPartyRequest(url, first_party_origin)),
        method(GetRequestMethod(url.SchemeIsHTTPOrHTTPS(), request_method)) {
    InitEmbedderConditionsMatchers(
        *this, tab_id, top_origin.opaque() ? initiator.host() : top_origin.host(),
@@ -13559,6 +13620,21 @@
    RequestParams();
    RequestParams(const RequestParams&) = delete;
    RequestParams& operator=(const RequestParams&) = delete;
+@@ -54,6 +58,14 @@ struct RequestParams {
+   url::Origin first_party_origin;
+   url_pattern_index::flat::ElementType element_type =
+       url_pattern_index::flat::ElementType_OTHER;
++  // Firefox add-ons (dubna): the type for their rules, if it is another one:
++  // Chromium calls a JSON module a script.
++  std::optional<url_pattern_index::flat::ElementType> firefox_element_type;
++  url_pattern_index::flat::ElementType ElementTypeFor(
++      bool firefox_add_on) const {
++    return firefox_add_on ? firefox_element_type.value_or(element_type)
++                          : element_type;
++  }
+   bool is_third_party = false;
+ 
+   // The HTTP method used for the request.
 --- a/extensions/browser/api/declarative_net_request/rules_monitor_service.cc
 +++ b/extensions/browser/api/declarative_net_request/rules_monitor_service.cc
 @@ -54,6 +54,7 @@
@@ -13860,17 +13936,59 @@
  }  // namespace extensions::declarative_net_request
 --- a/extensions/browser/api/declarative_net_request/utils.cc
 +++ b/extensions/browser/api/declarative_net_request/utils.cc
-@@ -54,7 +54,9 @@ namespace flat_rule = url_pattern_index::flat;
+@@ -28,6 +28,7 @@
+ #include "content/public/browser/browser_thread.h"
+ #include "extensions/browser/api/declarative_net_request/composite_matcher.h"
+ #include "extensions/browser/api/declarative_net_request/constants.h"
++#include "extensions/browser/api/declarative_net_request/firefox_resource_types.h"
+ #include "extensions/browser/api/declarative_net_request/flat/extension_ruleset_generated.h"
+ #include "extensions/browser/api/declarative_net_request/ruleset_matcher.h"
+ #include "extensions/browser/api/web_request/web_request_info.h"
+@@ -54,7 +55,9 @@ namespace flat_rule = url_pattern_index::flat;
  // url_pattern_index.fbs. Whenever an extension with an indexed ruleset format
  // version different from the one currently used by Chrome is loaded, the
  // extension ruleset will be reindexed.
 -constexpr int kIndexedRulesetFormatVersion = 37;
 +// Firefox add-ons (dubna): plus 1000 each time that dubna indexes rules in
 +// another way, so that every installed extension's rulesets are indexed again.
-+constexpr int kIndexedRulesetFormatVersion = 37 + 2000;
++constexpr int kIndexedRulesetFormatVersion = 37 + 3000;
  
  // This static assert is meant to catch cases where
  // url_pattern_index::kUrlPatternIndexFormatVersion is incremented without
+@@ -282,6 +285,16 @@ WebRequestResourceType GetWebRequestResourceType(
+       return WebRequestResourceType::WEB_TRANSPORT;
+     case dnr_api::ResourceType::kWebbundle:
+       return WebRequestResourceType::WEBBUNDLE;
++    // Firefox add-ons (dubna)
++    case dnr_api::ResourceType::kBeacon:
++    case dnr_api::ResourceType::kImageset:
++    case dnr_api::ResourceType::kJson:
++    case dnr_api::ResourceType::kObjectSubrequest:
++    case dnr_api::ResourceType::kSpeculative:
++    case dnr_api::ResourceType::kWebManifest:
++    case dnr_api::ResourceType::kXmlDtd:
++    case dnr_api::ResourceType::kXslt:
++      return ChromiumTypeOf(resource_type);
+     case dnr_api::ResourceType::kNone:
+       NOTREACHED();
+   }
+@@ -831,6 +844,16 @@ flat_rule::ElementType GetElementType(dnr_api::ResourceType resource_type) {
+       return flat_rule::ElementType_WEBBUNDLE;
+     case dnr_api::ResourceType::kOther:
+       return flat_rule::ElementType_OTHER;
++    // Firefox add-ons (dubna)
++    case dnr_api::ResourceType::kBeacon:
++    case dnr_api::ResourceType::kImageset:
++    case dnr_api::ResourceType::kJson:
++    case dnr_api::ResourceType::kObjectSubrequest:
++    case dnr_api::ResourceType::kSpeculative:
++    case dnr_api::ResourceType::kWebManifest:
++    case dnr_api::ResourceType::kXmlDtd:
++    case dnr_api::ResourceType::kXslt:
++      return FirefoxElementType(resource_type);
+   }
+   NOTREACHED();
+ }
 --- a/extensions/browser/api/dns/BUILD.gn
 +++ b/extensions/browser/api/dns/BUILD.gn
 @@ -11,6 +11,9 @@ source_set("dns") {

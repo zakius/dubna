@@ -72,9 +72,6 @@ void AddFirefoxEnums(
   }
 
   // What Firefox's schemas have and this browser's lack.
-  // declarativeNetRequest.ResourceType isn't here: rules can't name Firefox's
-  // other types in this browser, and add-ons pass all of the object's values as
-  // a rule's resourceTypes.
   if (api_name == "bookmarks") {
     AddEnum(context, object, "BookmarkTreeNodeType",
             {"bookmark", "folder", "separator"});
