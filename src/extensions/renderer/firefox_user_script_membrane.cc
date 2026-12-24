@@ -3,6 +3,7 @@
 
 #include "extensions/renderer/firefox_user_script_membrane.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -15,6 +16,7 @@
 #include "extensions/renderer/get_script_context.h"
 #include "gin/converter.h"
 #include "third_party/blink/public/mojom/devtools/console_message.mojom.h"
+#include "third_party/blink/public/web/web_blob.h"
 #include "third_party/blink/public/web/web_node.h"
 #include "v8/include/v8-container.h"
 #include "v8/include/v8-context.h"
@@ -315,6 +317,17 @@ void CallView(const CallInfo& info) {
 
 // The views' Proxy traps, whose first argument is the Proxy's target.
 
+// Whether the target has `key` as a property that can't go, as a constructor
+// has "prototype". A Proxy has to report such a property as what it is.
+bool IsFixed(const CallInfo& info, v8::Local<v8::Value> key) {
+  v8::Local<v8::Context> context =
+      v8::Isolate::GetCurrent()->GetCurrentContext();
+  v8::Local<v8::Object> target = info[0].As<v8::Object>();
+  return target->HasOwnProperty(context, key.As<v8::Name>()).FromMaybe(false) &&
+         (target->GetPropertyAttributes(context, key).FromMaybe(v8::None) &
+          v8::DontDelete);
+}
+
 Link ViewLink(const CallInfo& info) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   v8::Local<v8::Context> context = isolate->GetCurrentContext();
@@ -350,11 +363,15 @@ void HasTrap(const CallInfo& info) {
   if (InUserWorld(view.worlds, [&] {
         return view.original->Has(view.worlds.user, info[1]).To(&has);
       })) {
-    info.GetReturnValue().Set(has);
+    info.GetReturnValue().Set(has || IsFixed(info, info[1]));
   }
 }
 
 void DeletePropertyTrap(const CallInfo& info) {
+  if (IsFixed(info, info[1])) {
+    info.GetReturnValue().Set(false);
+    return;
+  }
   Link view = ViewLink(info);
   bool deleted = false;
   if (InUserWorld(view.worlds, [&] {
@@ -381,6 +398,11 @@ void OwnKeysTrap(const CallInfo& info) {
         }
         return true;
       })) {
+    // A bound function is a constructor without a prototype.
+    v8::Local<v8::Value> prototype = gin::StringToSymbol(isolate, "prototype");
+    if (IsFixed(info, prototype) && !std::ranges::contains(names, prototype)) {
+      names.push_back(prototype);
+    }
     info.GetReturnValue().Set(
         v8::Array::New(isolate, names.data(), names.size()));
   }
@@ -390,14 +412,23 @@ void GetOwnPropertyDescriptorTrap(const CallInfo& info) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   Link view = ViewLink(info);
   v8::Local<v8::Value> source;
-  if (!InUserWorld(view.worlds,
-                   [&] {
-                     return view.original
-                         ->GetOwnPropertyDescriptor(view.worlds.user,
-                                                    info[1].As<v8::Name>())
-                         .ToLocal(&source);
-                   }) ||
-      !source->IsObject()) {
+  if (!InUserWorld(view.worlds, [&] {
+        return view.original
+            ->GetOwnPropertyDescriptor(view.worlds.user, info[1].As<v8::Name>())
+            .ToLocal(&source);
+      })) {
+    return;
+  }
+  const bool fixed = IsFixed(info, info[1]);
+  if (!source->IsObject()) {
+    v8::Local<v8::Value> own;
+    if (fixed &&
+        info[0]
+            .As<v8::Object>()
+            ->GetOwnPropertyDescriptor(view.worlds.api, info[1].As<v8::Name>())
+            .ToLocal(&own)) {
+      info.GetReturnValue().Set(own);
+    }
     return;
   }
   v8::Local<v8::Object> descriptor = v8::Object::New(isolate);
@@ -413,10 +444,18 @@ void GetOwnPropertyDescriptorTrap(const CallInfo& info) {
                                                    ToApi(view.worlds, field));
     }
   }
-  // A Proxy may not call a property fixed that its target doesn't have.
-  std::ignore = descriptor->CreateDataProperty(
-      view.worlds.api, gin::StringToSymbol(isolate, "configurable"),
-      v8::True(isolate));
+  // A Proxy may not call a property fixed that its target doesn't have, and has
+  // to describe one that is fixed there as the target's.
+  auto set = [&](const char* name, bool value) {
+    std::ignore = descriptor->CreateDataProperty(
+        view.worlds.api, gin::StringToSymbol(isolate, name),
+        v8::Boolean::New(isolate, value));
+  };
+  set("configurable", !fixed);
+  if (fixed) {
+    set("writable", true);
+    set("enumerable", false);
+  }
   info.GetReturnValue().Set(descriptor);
 }
 
@@ -598,6 +637,15 @@ class Copier {
         !node.IsNull()) {
       v8::Context::Scope scope(worlds_.api);
       return node.ToV8Value(isolate);
+    }
+    // A Blob or a File, which the browser's own functions take as it is only.
+    if (blink::WebBlob blob = blink::WebBlob::FromV8Value(isolate, value);
+        !blob.IsNull()) {
+      v8::Context::Scope scope(worlds_.api);
+      v8::Local<v8::Value> same = blob.ToV8Value(isolate);
+      SetPrivateObject(worlds_.api, same.As<v8::Object>(), kLinkKey,
+                       LinkValue(worlds_, value));
+      return same;
     }
     if (value->IsPromise()) {
       return PromiseToApi(worlds_, value.As<v8::Promise>());
@@ -795,10 +843,12 @@ void ExportProperties(const Worlds& worlds,
 // Makes the user script's value for the api_script's `value`, as Firefox's
 // export() does: a function that calls the api_script's, an object whose
 // properties are exported when they are read, or an array. An empty handle,
-// with `error` set, if `value` is or has in an array something else.
+// with `error` set, if `value` is or has in an array something else, such as
+// arrays `levels` deep: an array may be in itself.
 v8::MaybeLocal<v8::Value> Export(const Worlds& worlds,
                                  v8::Local<v8::Value> value,
-                                 std::string* error) {
+                                 std::string* error,
+                                 int levels = kCopyLevels) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   v8::Local<v8::Value> accessible;
   if (ToUser(worlds, value).ToLocal(&accessible)) {
@@ -816,7 +866,7 @@ v8::MaybeLocal<v8::Value> Export(const Worlds& worlds,
     ExportProperties(worlds, source, object);
     return object;
   }
-  if (!source->IsArray()) {
+  if (!source->IsArray() || levels == 0) {
     *error =
         base::StrCat({class_name, " cannot be exported to the userScript"});
     return v8::MaybeLocal<v8::Value>();
@@ -835,7 +885,7 @@ v8::MaybeLocal<v8::Value> Export(const Worlds& worlds,
       continue;
     }
     v8::Local<v8::Value> user_item;
-    if (!Export(worlds, item, error).ToLocal(&user_item)) {
+    if (!Export(worlds, item, error, levels - 1).ToLocal(&user_item)) {
       *error = base::StrCat({"Error accessing disallowed element at index \"",
                              gin::V8ToString(isolate, name), "\""});
       return v8::MaybeLocal<v8::Value>();
@@ -929,12 +979,6 @@ v8::Local<v8::Object> CreateFirefoxUserScriptObject(v8::Local<v8::Context> api,
     v8::Context::Scope scope(user);
     worlds.anchor = v8::Object::New(isolate);
   }
-  // Blink gives the worlds of one extension the same security token, and V8
-  // then shows a script the functions of the other world that are on the call
-  // stack (Function.prototype.caller, Error.prepareStackTrace). With a token of
-  // its own, the user script sees none, and Blink still checks its access to
-  // other frames by their origin and world.
-  user->UseDefaultSecurityToken();
   v8::Context::Scope scope(api);
   v8::Local<v8::Object> script = v8::Object::New(isolate);
   SetPrivateObject(user, worlds.anchor, kApiKey, script);

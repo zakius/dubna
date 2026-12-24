@@ -17165,15 +17165,16 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +619,16 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
+@@ -598,6 +619,17 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
 +  // Firefox add-ons (dubna): menus.getTargetElement in content scripts
 +  // (firefox_menu_target_element.h).
 +  AddFirefoxContentScriptMenus(context);
-+  // Firefox add-ons (dubna): userScripts.onBeforeScript in content scripts
-+  // (firefox_user_scripts.h).
++  // Firefox add-ons (dubna): user scripts apart from the add-on's other worlds,
++  // and userScripts.onBeforeScript in content scripts (firefox_user_scripts.h).
++  SeparateFirefoxUserScripts(context);
 +  AddFirefoxUserScriptsEvent(context);
 +  // Firefox add-ons (dubna): Gecko's global dump() (firefox_dump.h).
 +  AddFirefoxDump(context);
@@ -17182,7 +17183,7 @@
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -612,6 +643,10 @@ void NativeExtensionBindingsSystem::WillReleaseScriptContext(
+@@ -612,6 +644,10 @@ void NativeExtensionBindingsSystem::WillReleaseScriptContext(
  
  void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      ScriptContext* context) {
@@ -17193,7 +17194,7 @@
    v8::Isolate* isolate = context->isolate();
    v8::HandleScope handle_scope(isolate);
    v8::Local<v8::Context> v8_context = context->v8_context();
-@@ -663,8 +698,11 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -663,8 +699,11 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
         set_accessor_on_browser](std::string_view accessor_name) {
          v8::Local<v8::String> api_name =
              gin::StringToSymbol(isolate, accessor_name);
@@ -17206,7 +17207,7 @@
          if (!chrome_success.IsJust() || !chrome_success.FromJust()) {
            return false;
          }
-@@ -678,7 +716,7 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -678,7 +717,7 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
              return false;
            }
            v8::Maybe<bool> browser_success = (*browser)->SetLazyDataProperty(
@@ -17215,7 +17216,7 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +838,26 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -800,6 +839,26 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      }
    }
  
@@ -17242,7 +17243,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1040,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
+@@ -982,6 +1041,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -17262,7 +17263,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1102,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
+@@ -1031,11 +1103,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  

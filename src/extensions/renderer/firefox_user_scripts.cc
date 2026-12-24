@@ -107,14 +107,19 @@ void DispatchBeforeScript(blink::WebLocalFrame* frame,
   v8::HandleScope handle_scope(isolate);
   v8::Local<v8::Context> api =
       frame->GetScriptContextFromWorldId(isolate, api_world);
+  v8::Local<v8::Context> user =
+      frame->GetScriptContextFromWorldId(isolate, user_world);
+  if (api.IsEmpty() || user.IsEmpty()) {
+    return;
+  }
   v8::Context::Scope context_scope(api);
   v8::MicrotasksScope microtasks(api, v8::MicrotasksScope::kRunMicrotasks);
   v8::Local<v8::Array> listeners = Listeners(api)->AsArray();
   if (listeners->Length() == 0) {
     return;
   }
-  v8::Local<v8::Value> script = CreateFirefoxUserScriptObject(
-      api, frame->GetScriptContextFromWorldId(isolate, user_world), metadata);
+  v8::Local<v8::Value> script =
+      CreateFirefoxUserScriptObject(api, user, metadata);
   for (uint32_t i = 0; i < listeners->Length(); ++i) {
     // The console gets what a listener throws, and the user script still runs,
     // as in Firefox.
@@ -156,7 +161,12 @@ bool PrepareFirefoxUserScript(blink::WebLocalFrame* frame,
   const blink::LocalFrameToken token = frame->GetLocalFrameToken();
   v8::Isolate* isolate = frame->GetAgentGroupScheduler()->Isolate();
   v8::HandleScope handle_scope(isolate);
-  if (TakeFirstRun(frame->GetScriptContextFromWorldId(isolate, api_world))) {
+  v8::Local<v8::Context> api =
+      frame->GetScriptContextFromWorldId(isolate, api_world);
+  if (api.IsEmpty()) {
+    return false;
+  }
+  if (TakeFirstRun(api)) {
     frame->ExecuteScriptInIsolatedWorld(
         api_world, prelude[1], blink::BackForwardCacheAware::kPossiblyDisallow);
     if (!blink::WebLocalFrame::FromFrameToken(token)) {
@@ -165,6 +175,17 @@ bool PrepareFirefoxUserScript(blink::WebLocalFrame* frame,
   }
   DispatchBeforeScript(frame, api_world, user_world, metadata);
   return blink::WebLocalFrame::FromFrameToken(token) != nullptr;
+}
+
+void SeparateFirefoxUserScripts(ScriptContext* script_context) {
+  const Extension* extension = script_context->extension();
+  if (IsFirefoxUserScriptContext(*script_context) ||
+      (script_context->context_type() == mojom::ContextType::kContentScript &&
+       extension && extension->manifest_version() == 2 &&
+       IsFirefoxAddOn(*extension) &&
+       extension->manifest()->FindKey("user_scripts"))) {
+    script_context->v8_context()->UseDefaultSecurityToken();
+  }
 }
 
 void AddFirefoxUserScriptsEvent(ScriptContext* script_context) {
