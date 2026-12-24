@@ -16871,7 +16871,15 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/native_extension_bindings_system.h"
-@@ -107,6 +115,22 @@ class NativeRendererMessagingService::MessagePortScope
+@@ -48,6 +56,7 @@
+ #include "third_party/blink/public/web/web_document.h"
+ #include "third_party/blink/public/web/web_local_frame.h"
+ #include "third_party/blink/public/web/web_scoped_window_focus_allowed_indicator.h"
++#include "url/url_constants.h"
+ #include "v8/include/cppgc/allocation.h"
+ #include "v8/include/v8-context.h"
+ #include "v8/include/v8-cppgc.h"
+@@ -107,6 +116,22 @@ class NativeRendererMessagingService::MessagePortScope
          /*restrict_to_render_frame=*/GetRestrictToRenderFrame());
    }
  
@@ -16894,7 +16902,7 @@
    void DeliverMessage(extensions::Message message) override {
      auto target_port_id = message_port_dispatchers_.current_context();
      messaging_service_->DeliverMessage(
-@@ -394,6 +418,18 @@ GinPort* NativeRendererMessagingService::Connect(
+@@ -394,6 +419,18 @@ GinPort* NativeRendererMessagingService::Connect(
                                data->next_port_id++, is_opener, format);
    GinPort* port =
        CreatePort(script_context, channel_name, channel_type, port_id);
@@ -16913,7 +16921,7 @@
    scope->BindNewMessagePort(port_id, messsage_port, messsage_port_host);
  
    bindings_system_->GetIPCMessageSender()->SendOpenMessageChannel(
-@@ -418,6 +454,24 @@ v8::Local<v8::Promise> NativeRendererMessagingService::SendOneTimeMessage(
+@@ -418,6 +455,24 @@ v8::Local<v8::Promise> NativeRendererMessagingService::SendOneTimeMessage(
  
    MessagePortScope* scope =
        GetMessagePortScope(script_context->GetRenderFrame());
@@ -16938,7 +16946,7 @@
    bool is_opener = true;
  
    // TODO(crbug.com/40321352): Instead of inferring the
-@@ -533,6 +587,12 @@ void NativeRendererMessagingService::DispatchOnConnectToScriptContext(
+@@ -533,6 +588,12 @@ void NativeRendererMessagingService::DispatchOnConnectToScriptContext(
      return;
    }
  
@@ -16951,7 +16959,7 @@
    // First, determine the event we'll use to connect.
    std::string target_extension_id = script_context->GetExtensionID();
    std::string event_name = messaging_util::GetEventForChannel(
-@@ -674,7 +734,10 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -674,7 +735,10 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
  
    gin::DataObjectBuilder sender_builder(isolate);
    if (info.source_endpoint.extension_id) {
@@ -16963,7 +16971,21 @@
    }
    if (info.source_endpoint.native_app_name) {
      sender_builder.Set("nativeApplication",
-@@ -690,7 +753,9 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -684,13 +748,22 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+     sender_builder.Set("url", info.source_url.spec());
+   }
+   if (info.source_origin) {
+-    sender_builder.Set("origin", info.source_origin->Serialize());
++    // Firefox add-ons (dubna): Firefox gives a file: page's origin as "null",
++    // which Chromium serializes as "file://".
++    const bool is_firefox_file =
++        info.source_origin->scheme() == url::kFileScheme &&
++        firefox_schema_view::IsFirefoxContext(v8_context);
++    sender_builder.Set("origin", is_firefox_file
++                                     ? "null"
++                                     : info.source_origin->Serialize());
+   }
+   if (source.frame_id >= 0) {
      sender_builder.Set("frameId", source.frame_id);
    }
    if (!source.document_id.empty()) {
@@ -16974,7 +16996,7 @@
    }
    if (!source.document_lifecycle.empty()) {
      sender_builder.Set("documentLifecycle", source.document_lifecycle);
-@@ -699,8 +764,15 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -699,8 +772,15 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
    const Extension* extension = script_context->extension();
    if (extension) {
      if (!source.tab.empty() && !extension->is_platform_app()) {
@@ -16992,7 +17014,7 @@
      }
  
      const ExternallyConnectableInfo* externally_connectable =
-@@ -807,6 +879,10 @@ void NativeRendererMessagingService::DispatchOnDisconnectToListeners(
+@@ -807,6 +887,10 @@ void NativeRendererMessagingService::DispatchOnDisconnectToListeners(
      bindings_system_->api_system()->request_handler()->last_error()->SetError(
          v8_context, error_message);
    }
@@ -17003,7 +17025,7 @@
  
    port->DispatchOnDisconnect(v8_context);
    // Note: Arbitrary JS may have run; the context may now be deleted.
-@@ -858,6 +934,8 @@ GinPort* NativeRendererMessagingService::CreatePort(
+@@ -858,6 +942,8 @@ GinPort* NativeRendererMessagingService::CreatePort(
  
    v8::Local<v8::Object> port_object = port->GetWrapper(isolate).ToLocalChecked();
    data->ports[port_id].Reset(isolate, port_object);
@@ -21753,7 +21775,28 @@
  #include "extensions/browser/message_service_api.h"
  #include "extensions/browser/message_tracker.h"
  #include "extensions/browser/pref_names.h"
-@@ -1337,6 +1338,16 @@
+@@ -62,6 +63,7 @@
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handlers/background_info.h"
+ #include "extensions/common/manifest_handlers/externally_connectable.h"
+@@ -651,6 +653,12 @@ void MessageService::OpenChannelToExtension(
+           source_render_frame_host->GetGlobalId());
+     }
+ #endif
++    // Firefox add-ons (dubna): as in Firefox, sender.documentId of a document
++    // outside tabs too, as in a sidebar or a background page.
++    if (source_render_frame_host && IsFirefoxAddOn(*target_extension)) {
++      source_frame.document_id =
++          ExtensionApiFrameIdMap::GetDocumentId(source_render_frame_host);
++    }
+   }
+ 
+   std::unique_ptr<OpenChannelParams> params =
+@@ -1337,6 +1345,16 @@ bool MessageService::MaybeAddPendingLazyContextOpenChannelTask(
    if (!IncognitoInfo::IsSplitMode(extension))
      context = ExtensionsBrowserClient::Get()->GetOriginalContext(context);
  
