@@ -5,6 +5,7 @@
 #define EXTENSIONS_RENDERER_FIREFOX_VIEWS_H_
 
 #include <limits>
+#include <vector>
 
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_id.h"
@@ -13,6 +14,10 @@
 #include "extensions/renderer/bindings/firefox_schema_view.h"
 #include "extensions/renderer/renderer_extension_registry.h"
 #include "v8/include/v8-forward.h"
+
+namespace content {
+class RenderFrame;
+}  // namespace content
 
 namespace extensions {
 
@@ -50,6 +55,20 @@ inline bool MatchesViewType(mojom::ViewType type,
   }
   return type == filter;
 }
+
+// The place of a new page among the pages of getViews(), which Firefox lists in
+// the order in which they opened. Chromium's order is random.
+int NextFirefoxViewOrder();
+
+// Whether `context` is of a popup or sidebar in a private window
+// (extensions/browser/firefox_private_page.h).
+bool IsFirefoxPrivatePage(v8::Local<v8::Context> context);
+
+// Makes `views`, the pages that getViews() found for `context`, Firefox's list,
+// when that is a Firefox add-on's: a private page and a normal one don't see
+// each other, and the pages are in Firefox's order.
+void ArrangeFirefoxViews(v8::Local<v8::Context> context,
+                         std::vector<content::RenderFrame*>& views);
 
 }  // namespace extensions
 

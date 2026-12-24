@@ -25,8 +25,10 @@
 #include "extensions/browser/api/cookies/cookies_api_delegate.h"
 #include "extensions/browser/api/cookies/firefox_cookies.h"
 #include "extensions/browser/api/extensions_api_client.h"
+#include "extensions/browser/extension_function.h"
 #include "extensions/browser/extensions_browser_client.h"
 #include "extensions/browser/firefox_content_script_stores.h"
+#include "extensions/browser/firefox_private_page.h"
 #include "extensions/common/error_utils.h"
 #include "extensions/common/event_args.h"
 #include "extensions/common/extension.h"
@@ -106,22 +108,25 @@ bool PrivateWindowsDisabled(content::BrowserContext* context) {
 
 }  // namespace
 
-network::mojom::CookieManager* ParseStore(content::BrowserContext* context,
-                                          bool include_incognito,
+network::mojom::CookieManager* ParseStore(ExtensionFunction& function,
                                           bool refuse_unknown,
                                           std::string& store_id,
                                           std::string& error) {
+  content::BrowserContext* context = function.browser_context();
   ExtensionsBrowserClient* client = ExtensionsBrowserClient::Get();
   if (store_id.empty()) {
-    store_id = context->IsOffTheRecord() ? kFirefoxPrivateCookieStore
-                                         : kFirefoxDefaultCookieStore;
+    store_id = context->IsOffTheRecord() ||
+                       IsFirefoxPrivatePage(function.render_frame_host())
+                   ? kFirefoxPrivateCookieStore
+                   : kFirefoxDefaultCookieStore;
   }
   content::BrowserContext* original = client->GetOriginalContext(context);
   content::StoragePartition* partition = nullptr;
   if (store_id == kFirefoxDefaultCookieStore) {
     partition = original->GetDefaultStoragePartition();
   } else if (store_id == kFirefoxPrivateCookieStore) {
-    if (!context->IsOffTheRecord() && !include_incognito) {
+    if (!context->IsOffTheRecord() &&
+        !function.include_incognito_information()) {
       error = kPrivateStoreError;
       return nullptr;
     }
@@ -176,11 +181,10 @@ std::vector<api::cookies::CookieStore> GetAll(content::BrowserContext* context,
           !contents) {
         continue;
       }
-      std::string id =
-          StoreIdOf(contents->GetBrowserContext(),
-                    contents->GetSiteInstance()
-                        ->GetSecurityPrincipal()
-                        .GetStoragePartitionConfig());
+      std::string id = StoreIdOf(contents->GetBrowserContext(),
+                                 contents->GetSiteInstance()
+                                     ->GetSecurityPrincipal()
+                                     .GetStoragePartitionConfig());
       api::cookies::CookieStore* store = nullptr;
       for (api::cookies::CookieStore& listed : stores) {
         if (listed.id == id) {
@@ -292,8 +296,8 @@ void ContainerListeners::Listen(content::StoragePartition* partition) {
   if (!manager) {
     return;
   }
-  auto listener = std::make_unique<Listener>(config.partition_name(),
-                                             on_change_);
+  auto listener =
+      std::make_unique<Listener>(config.partition_name(), on_change_);
   manager->AddGlobalChangeListener(
       listener->receiver().BindNewPipeAndPassRemote());
   listener->receiver().set_disconnect_handler(
