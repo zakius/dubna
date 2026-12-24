@@ -64,6 +64,18 @@ class ReleaseNotesTest(unittest.TestCase):
         for left_out in ('Feature A', 'README', 'CI'):
             self.assertNotIn(left_out, text)
 
+    def test_pull_request(self):
+        """The commits of a merged pull request, without the merge itself."""
+        self.commit('src/a.cc', 'Feature A')
+        self.git('tag', 'v1')
+        self.git('checkout', '-q', '-b', 'feature')
+        self.commit('src/b.cc', 'Feature B')
+        self.git('checkout', '-q', '-')
+        self.git('merge', '-q', '--no-ff', '-m', 'Merge pull request #1', 'feature')
+        text = notes(self.repo, SKIP, limit=20)
+        self.assertIn('Feature B', text)
+        self.assertNotIn('Merge pull request', text)
+
     def test_rebuild(self):
         self.commit('src/a.cc', 'Feature A')
         self.git('tag', 'v1')
