@@ -5,6 +5,7 @@
 
 #include <stdint.h>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -26,6 +27,7 @@
 #include "extensions/browser/api/web_request/extension_web_request_event_router.h"
 #include "extensions/browser/api/web_request/permission_helper.h"
 #include "extensions/browser/api/web_request/web_request_api_constants.h"
+#include "extensions/browser/api/web_request/web_request_api_helpers.h"
 #include "extensions/browser/api/web_request/web_request_info.h"
 #include "extensions/browser/api/web_request/web_request_permissions.h"
 #include "extensions/browser/extension_registry.h"
@@ -43,7 +45,10 @@
 #include "net/cert/x509_util.h"
 #include "net/ssl/ssl_connection_status_flags.h"
 #include "net/ssl/ssl_info.h"
+#include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/mojom/network_context.mojom.h"
+#include "services/network/public/mojom/url_loader_factory.mojom.h"
+#include "services/network/public/mojom/url_response_head.mojom.h"
 #include "third_party/boringssl/src/include/openssl/bytestring.h"
 #include "third_party/boringssl/src/include/openssl/mem.h"
 #include "third_party/boringssl/src/include/openssl/pool.h"
@@ -418,6 +423,54 @@ bool MayAskFirefoxSecurityInfo(content::BrowserContext* context,
   return extension && IsFirefoxAddOn(*extension);
 }
 
+bool WebRequestEventRouter::HasSecurityInfoOptionListener(
+    content::BrowserContext* browser_context) {
+  for (content::BrowserContext* context :
+       {browser_context, GetCrossBrowserContext(browser_context)}) {
+    const auto data = data_.find(GetBrowserContextID(context));
+    if (data == data_.end()) {
+      continue;
+    }
+    for (const ListenerMap* map :
+         {&data->second.active_listeners, &data->second.inactive_listeners}) {
+      for (const auto& [event_name, listeners] : *map) {
+        if (std::ranges::any_of(listeners, [](const auto& listener) {
+              return listener->extra_info_spec &
+                     extension_web_request_api_helpers::ExtraInfoSpec::
+                         SECURITY_INFO;
+            })) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+void TakeFirefoxSecurityInfo(content::BrowserContext* context,
+                             const network::ResourceRequest& request,
+                             uint32_t options,
+                             network::mojom::URLResponseHead& response,
+                             WebRequestInfo& info) {
+  if (!response.ssl_info) {
+    return;
+  }
+  if (WebRequestEventRouter::Get(context)->HasSecurityInfoListenerForRequest(
+          context, &info)) {
+    info.AddSslInfo(response.ssl_info);
+  }
+  // PopulateOptions() and BuildResponseHead() in the network service.
+  const bool client_has_it =
+      (options & network::mojom::kURLLoadOptionSendSSLInfoWithResponse) ||
+      request.devtools_request_id ||
+      ((options &
+        network::mojom::kURLLoadOptionSendSSLInfoForCertificateError) &&
+       net::IsCertStatusError(response.cert_status));
+  if (!client_has_it) {
+    response.ssl_info.reset();
+  }
+}
+
 ExtensionFunction::ResponseAction WebRequestGetSecurityInfoFunction::Run() {
   EXTENSION_FUNCTION_VALIDATE(extension() && IsFirefoxAddOn(*extension()));
   std::optional<api::web_request::GetSecurityInfo::Params> params =
@@ -432,7 +485,7 @@ ExtensionFunction::ResponseAction WebRequestGetSecurityInfoFunction::Run() {
   }
   const WebRequestEventRouter::FirefoxHeldResponse held =
       WebRequestEventRouter::Get(browser_context())
-          ->GetFirefoxHeldResponse(request_id);
+          ->GetFirefoxHeldResponse(request_id, extension_id());
   if (!held.request || !MaySeeRequest(*held.request, held.browser_context,
                                       *extension(), browser_context())) {
     return RespondNow(NoArguments());

@@ -11400,23 +11400,27 @@
  class WebRequestRulesRegistry;
  class WebRequestEventDetails;
  struct WebRequestInfo;
-@@ -319,6 +321,15 @@ class WebRequestEventRouter : public KeyedService,
+@@ -319,6 +321,19 @@ class WebRequestEventRouter : public KeyedService,
                             int worker_thread_id,
                             int64_t service_worker_version_id);
  
 +  // Firefox add-ons (dubna): the request `request_id` and its BrowserContext,
-+  // while blocking onHeadersReceived listeners hold it, or else nulls
-+  // (firefox_security_info.h).
++  // while blocking onHeadersReceived listeners hold it, if one of them is the
++  // add-on `extension_id`'s, or else nulls (firefox_security_info.h).
 +  struct FirefoxHeldResponse {
 +    raw_ptr<const WebRequestInfo> request = nullptr;
 +    raw_ptr<content::BrowserContext> browser_context = nullptr;
 +  };
-+  FirefoxHeldResponse GetFirefoxHeldResponse(uint64_t request_id);
++  FirefoxHeldResponse GetFirefoxHeldResponse(uint64_t request_id,
++                                             const ExtensionId& extension_id);
++  // Whether a listener has Chromium's "securityInfo" option, which only the
++  // header client serves (firefox_security_info.h).
++  bool HasSecurityInfoOptionListener(content::BrowserContext* browser_context);
 +
    // Adds a listener to the given event. `event_name` specifies the event being
    // listened to. `sub_event_name` is an internal event uniquely generated in
    // the extension process to correspond to the given filter and
-@@ -479,6 +490,8 @@ class WebRequestEventRouter : public KeyedService,
+@@ -479,6 +494,8 @@ class WebRequestEventRouter : public KeyedService,
    }
  
    friend class WebRequestAPI;
@@ -11425,7 +11429,7 @@
  
    struct EventListener {
      struct ID {
-@@ -522,7 +535,9 @@ class WebRequestEventRouter : public KeyedService,
+@@ -522,7 +539,9 @@ class WebRequestEventRouter : public KeyedService,
  
      bool HasSecurityInfo() const {
        using extension_web_request_api_helpers::ExtraInfoSpec;
@@ -11436,7 +11440,7 @@
      }
  
      bool IsBlocking() const {
-@@ -536,6 +551,8 @@ class WebRequestEventRouter : public KeyedService,
+@@ -536,6 +555,8 @@ class WebRequestEventRouter : public KeyedService,
      events::HistogramValue histogram_value = events::UNKNOWN;
      RequestFilter filter;
      int extra_info_spec = 0;
@@ -11445,7 +11449,7 @@
      absl::flat_hash_set<uint64_t> blocked_requests;
    };
  
-@@ -946,6 +963,13 @@ class WebRequestEventRouter : public KeyedService,
+@@ -946,6 +967,13 @@ class WebRequestEventRouter : public KeyedService,
                              uint64_t request_id,
                              RequestStage request_stage);
  
@@ -11459,7 +11463,7 @@
    // Sets the flag that `event_type` has been signaled for `request_id`.
    // Returns the value of the flag before setting it.
    bool GetAndSetSignaled(content::BrowserContext* browser_context,
-@@ -1049,6 +1073,9 @@ class WebRequestEventRouter : public KeyedService,
+@@ -1049,6 +1077,9 @@ class WebRequestEventRouter : public KeyedService,
    mojo::AssociatedReceiverSet<mojom::WebRequestHost, content::ChildProcessId>
        receivers_;
  
@@ -11617,17 +11621,21 @@
  
      void ContinueToBeforeSendHeaders(State state_on_error, int error_code);
      void ContinueToBeforeSendHeadersWithOk();
-@@ -323,6 +331,9 @@ class WebRequestProxyingURLLoaderFactory
+@@ -323,6 +331,13 @@ class WebRequestProxyingURLLoaderFactory
      // called at most once. It is added to debug crbug.com/463388771.
      bool has_forwarded_response_ = false;
  
++    // Firefox add-ons (dubna): whether the loader sends the connection's
++    // security with the response (firefox_security_info.h).
++    bool firefox_ssl_info_in_response_ = false;
++
 +    // Firefox add-ons (dubna): null until an add-on filters the response.
 +    std::unique_ptr<FirefoxResponseFilters> firefox_response_filters_;
 +
      // A task runner that should be used for the request's Mojo receivers when
      // non-null. Non-null for non-CORS-preflight requests created on navigation
      // factories or on document subresource factories whose creator opted in to
-@@ -408,6 +419,10 @@ class WebRequestProxyingURLLoaderFactory
+@@ -408,6 +423,10 @@ class WebRequestProxyingURLLoaderFactory
        int32_t request_id,
        WebRequestAPI::AuthRequestCallback callback) override;
    void OnDNRExtensionUnloaded(const Extension* extension) override;
@@ -18948,17 +18956,18 @@
  }  // namespace extensions
 --- a/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.cc
 +++ b/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.cc
-@@ -38,6 +38,9 @@
+@@ -38,6 +38,10 @@
  #include "content/public/common/child_process_id_util.h"
  #include "content/public/common/url_utils.h"
  #include "extensions/browser/api/web_request/extension_web_request_event_router.h"
 +#include "extensions/browser/api/web_request/firefox_proxy_info.h"
 +#include "extensions/browser/api/web_request/firefox_response_filters.h"
++#include "extensions/browser/api/web_request/firefox_security_info.h"
 +#include "extensions/browser/api/web_request/firefox_web_request_errors.h"
  #include "extensions/browser/api/web_request/permission_helper.h"
  #include "extensions/browser/api/web_request/web_request_api.h"
  #include "extensions/browser/extension_navigation_ui_data.h"
-@@ -297,6 +300,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -297,6 +301,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        factory_->loader_factory_type_ ==
        content::ContentBrowserClient::URLLoaderFactoryType::kDocumentSubResource;
    info_.emplace(std::move(info_params));
@@ -18970,7 +18979,7 @@
  
    // The value of `has_any_extra_headers_listeners_` is constant for the
    // lifetime of InProgressRequest and determines whether the request is made
-@@ -320,10 +328,36 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -320,10 +329,36 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
                                                &info_.value());
  }
  
@@ -19007,7 +19016,7 @@
    // If the header client will be used, we start the request immediately, and
    // OnBeforeSendHeaders and OnSendHeaders will be handled there. Otherwise,
    // send these events before the request starts.
-@@ -419,10 +453,21 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::FollowRedirect(
+@@ -419,10 +454,21 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::FollowRedirect(
    }
    request_.headers.MergeFrom(headers_update_params.modified_headers);
  
@@ -19029,7 +19038,7 @@
    if (target_loader_.is_bound()) {
      // If header_client_ is used, then we have to call FollowRedirect now as
      // that's what triggers the network service calling back to
-@@ -573,6 +618,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnComplete(
+@@ -573,6 +619,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnComplete(
        "error_code", status.error_code, "extended_error_code",
        status.extended_error_code);
  
@@ -19043,7 +19052,7 @@
    if (status.error_code != net::OK) {
      OnNetworkError(status);
      return;
-@@ -611,6 +663,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::HandleAuthRequest(
+@@ -611,6 +664,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::HandleAuthRequest(
      current_response_ = network::mojom::URLResponseHead::New();
      current_response_->headers = response_headers;
    }
@@ -19052,7 +19061,22 @@
    // We first need to simulate |onHeadersReceived| for the response headers
    // which indicated a need to authenticate.
    HandleResponseOrRedirectHeaders(base::BindOnce(
-@@ -1335,6 +1389,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -933,6 +988,14 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+     if (has_any_extra_headers_listeners_ || has_any_security_info_listeners_) {
+       options |= network::mojom::kURLLoadOptionUseHeaderClient;
+     }
++    // Firefox add-ons (dubna): theirs don't need it (firefox_security_info.h).
++    firefox_ssl_info_in_response_ =
++        !has_any_extra_headers_listeners_ && has_any_security_info_listeners_ &&
++        !WebRequestEventRouter::Get(factory_->browser_context_)
++             ->HasSecurityInfoOptionListener(factory_->browser_context_);
++    if (firefox_ssl_info_in_response_) {
++      options = options_ | network::mojom::kURLLoadOptionSendSSLInfoWithResponse;
++    }
+     factory_->target_factory_->CreateLoaderAndStart(
+         target_loader_.BindNewPipeAndPassReceiver(
+             navigation_response_task_runner_),
+@@ -1335,6 +1398,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      response_to_forward->cache_storage_side_data_writer =
          std::move(current_response_->cache_storage_side_data_writer);
    }
@@ -19066,7 +19090,7 @@
    target_client_->OnReceiveResponse(std::move(response_to_forward),
                                      std::move(current_body_),
                                      std::move(current_cached_metadata_));
-@@ -1357,6 +1418,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1357,6 +1427,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      return;
    }
  
@@ -19078,16 +19102,21 @@
    info_->AddResponseInfoFromResourceResponse(*current_response_);
  
    if (proxied_client_receiver_.is_bound()) {
-@@ -1394,6 +1460,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1394,6 +1469,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        request_.url.SchemeIs(url::kUuidInPackageScheme)) {
      DCHECK(info_.has_value());
      bool should_collapse_initiator = false;
 +    // Firefox add-ons (dubna): proxyInfo (firefox_proxy_info.h).
 +    SetFirefoxProxy(*current_response_, *info_);
++    // firefox_security_info.h.
++    if (firefox_ssl_info_in_response_) {
++      TakeFirefoxSecurityInfo(factory_->browser_context_, request_, options_,
++                              *current_response_, *info_);
++    }
      int result = WebRequestEventRouter::Get(factory_->browser_context_)
                       ->OnHeadersReceived(
                           factory_->browser_context_, &info_.value(),
-@@ -1799,6 +1867,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
+@@ -1799,6 +1881,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
    }
  }
  
@@ -19373,16 +19402,27 @@
    // SecurityInfo is not supported in declarative requests.
    return false;
  }
-@@ -3028,6 +3066,17 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
+@@ -3028,6 +3066,28 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
    return blocked_request;
  }
  
 +// Firefox add-ons (dubna): firefox_security_info.h.
 +WebRequestEventRouter::FirefoxHeldResponse
-+WebRequestEventRouter::GetFirefoxHeldResponse(uint64_t request_id) {
++WebRequestEventRouter::GetFirefoxHeldResponse(uint64_t request_id,
++                                              const ExtensionId& extension_id) {
 +  const BlockedRequest* blocked_request =
 +      GetBlockedRequestForEvent(request_id, keys::kOnHeadersReceivedEvent);
 +  if (!blocked_request) {
++    return {};
++  }
++  int extra_info_spec = 0;
++  const RawListeners listeners = GetMatchingListeners(
++      blocked_request->browser_context, keys::kOnHeadersReceivedEvent,
++      blocked_request->request, &extra_info_spec);
++  if (std::ranges::none_of(listeners, [&](const EventListener* listener) {
++        return listener->firefox_security_info &&
++               listener->id.extension_id == extension_id;
++      })) {
 +    return {};
 +  }
 +  return {blocked_request->request, blocked_request->browser_context};
@@ -19391,7 +19431,7 @@
  bool WebRequestEventRouter::IsPageLoad(const WebRequestInfo& request) const {
    return request.web_request_type == WebRequestResourceType::MAIN_FRAME;
  }
-@@ -3303,6 +3352,11 @@ int WebRequestEventRouter::ExecuteDeltas(
+@@ -3303,6 +3363,11 @@ int WebRequestEventRouter::ExecuteDeltas(
      helpers::MergeOnBeforeRequestResponses(
          *request, blocked_request.response_deltas, blocked_request.new_url,
          &extension_id, &ignored_actions);
@@ -19403,7 +19443,7 @@
    } else if (blocked_request.event == EventTypes::kOnBeforeSendHeaders) {
      CHECK(!blocked_request.before_send_headers_callback.is_null());
      helpers::MergeOnBeforeSendHeadersResponses(
-@@ -3545,6 +3599,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
+@@ -3545,6 +3610,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
                        0 /* extra_info_spec */);
  }
  
