@@ -16828,13 +16828,16 @@
  
  #if BUILDFLAG(ENABLE_EXTENSIONS)
    module_system->RegisterNativeHandler(
-@@ -195,6 +204,9 @@ void CoreExtensionsRendererAPIProvider::PopulateSourceMap(
+@@ -195,6 +204,12 @@ void CoreExtensionsRendererAPIProvider::PopulateSourceMap(
         IDR_EXTENSIONS_RENDERER_GENERATED_FILE_ENTRY_BINDING_UTIL_JS},
        {"fileSystem",
         IDR_EXTENSIONS_RENDERER_GENERATED_FILE_SYSTEM_CUSTOM_BINDINGS_JS},
 +      // Firefox add-ons (dubna): webRequest.filterResponseData().
 +      {"firefoxStreamFilter",
 +       IDR_EXTENSIONS_RENDERER_GENERATED_FIREFOX_STREAM_FILTER_JS},
++      // Firefox add-ons (dubna): webRequest's listeners.
++      {"firefoxWebRequest",
++       IDR_EXTENSIONS_RENDERER_GENERATED_FIREFOX_WEB_REQUEST_JS},
  
  #if BUILDFLAG(ENABLE_GUEST_VIEW)
        {"guestView", IDR_EXTENSIONS_RENDERER_GENERATED_GUEST_VIEW_GUEST_VIEW_JS},
@@ -17230,6 +17233,23 @@
  };
  
  }  // namespace extensions
+--- a/extensions/renderer/api/web_request_natives.h
++++ b/extensions/renderer/api/web_request_natives.h
+@@ -49,6 +49,14 @@ class WebRequestNatives : public ObjectBackedNativeHandler {
+   void IsPerContextEventDispatchEnabled(
+       const v8::FunctionCallbackInfo<v8::Value>& args);
+ 
++  // Firefox add-ons (dubna): firefox_web_request.js.
++  void IsFirefoxAddOn(const v8::FunctionCallbackInfo<v8::Value>& args);
++
++  // LacksFirefoxBlockingPermission(eventName): whether a blocking listener of
++  // the event is an error in Firefox.
++  void LacksFirefoxBlockingPermission(
++      const v8::FunctionCallbackInfo<v8::Value>& args);
++
+   // TrackListener(eventName, id, filter, webViewInstanceId, isBlocking,
+   // isAsyncBlocking): records a per-context listener's matching data under
+   // `id`, parsing its `webRequest.RequestFilter`. A listener whose filter
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
 @@ -24,6 +24,14 @@
@@ -18095,7 +18115,7 @@
        content::RenderFrame::FromWebFrame(frame),
 --- a/extensions/renderer/resources/BUILD.gn
 +++ b/extensions/renderer/resources/BUILD.gn
-@@ -88,6 +88,12 @@ generate_grd("build_grdp") {
+@@ -88,6 +88,15 @@ generate_grd("build_grdp") {
      "uncaught_exception_handler.js",
      "utils.js",
      "web_request_event.js",
@@ -18105,6 +18125,9 @@
 +
 +    # Firefox add-ons (dubna): webRequest.filterResponseData().
 +    "firefox_stream_filter.js",
++
++    # Firefox add-ons (dubna): webRequest's listeners.
++    "firefox_web_request.js",
    ]
  
    if (is_chromeos) {
@@ -18372,7 +18395,80 @@
  }
 --- a/extensions/renderer/resources/web_request_event.js
 +++ b/extensions/renderer/resources/web_request_event.js
-@@ -569,13 +569,25 @@ function WebRequestEvent() {
+@@ -15,6 +15,10 @@ const isServiceWorkerContext =
+     requireNative('service_worker_natives').IsServiceWorkerContext();
+ const usePerContextEventDispatch =
+     webRequestNatives.IsPerContextEventDispatchEnabled();
++// Firefox add-ons (dubna): undefined for any other extension.
++const firefoxWebRequest = webRequestNatives.IsFirefoxAddOn() ?
++    require('firefoxWebRequest') :
++    undefined;
+ 
+ // Returns an ID that is either globally unique (in this process) or unique
+ // within this given context. Note that we use separate prefixes ('g' and 's')
+@@ -176,6 +180,10 @@ function maybeReportEventHandlingDone(dispatch) {
+ // one; may send the completion signal.
+ function decrementBlockCount(dispatch, response, extraInfoSpec) {
+   try {
++    // Firefox add-ons (dubna): upgradeToSecure.
++    if (firefoxWebRequest) {
++      response = firefoxWebRequest.convertResponse(response, dispatch.url);
++    }
+     if (response !== undefined && response !== null) {
+       // TODO(crbug.com/494684626): Drop the subEventName parameter with the
+       // legacy per-listener path. Until then, pass `eventName` for both.
+@@ -264,6 +272,7 @@ function createEventDispatchHandler(eventName) {
+       __proto__: null,
+       eventName: eventName,
+       requestId: details.requestId,
++      url: details.url,
+       instanceId: payload.instanceId,
+       blockCount: 0,
+       allListenersNotified: false,
+@@ -278,6 +287,12 @@ function createEventDispatchHandler(eventName) {
+       if (!listener) {
+         continue;
+       }
++      // Firefox add-ons (dubna): the filter's parts that Chromium lacks.
++      if (firefoxWebRequest &&
++          !firefoxWebRequest.matchesFilter(
++              listener.firefoxFilter, details, payload.windowId)) {
++        continue;
++      }
+       let filteredDetails = getFilteredDetails(details, listener);
+ 
+       if (listener.isBlocking) {
+@@ -457,8 +472,18 @@ WebRequestEventImpl.prototype.addListener = function(
+ // browser under the parent event and records it locally for dispatch matching.
+ WebRequestEventImpl.prototype.addListenerContextDispatch_ = function(
+     cb, opt_filter, opt_extraInfo) {
+-  bindingUtil.validateCustomSignature(
+-      this.eventName, $Array.slice(arguments, 1));
++  // Firefox add-ons (dubna): their filters and options in Chromium's terms.
++  const args = $Array.slice(arguments, 1);
++  const firefoxFilter =
++      firefoxWebRequest && $Object.assign({}, opt_filter);
++  if (firefoxWebRequest && args.length > 0) {
++    args[0] = opt_filter = firefoxWebRequest.convertFilter(opt_filter);
++    if (args.length > 1) {
++      args[1] = opt_extraInfo =
++          firefoxWebRequest.convertExtraInfo(this.eventName, opt_extraInfo);
++    }
++  }
++  bindingUtil.validateCustomSignature(this.eventName, args);
+ 
+   const parentEvent = getOrCreateParentEvent(this.eventName);
+   const listener = {
+@@ -476,6 +501,8 @@ WebRequestEventImpl.prototype.addListenerContextDispatch_ = function(
+     droppedKeys: computeDroppedKeys(opt_extraInfo),
+     hasExtraHeaders: hasExtraInfo(opt_extraInfo, 'extraHeaders'),
+     hasSecurityInfoRawDer: hasExtraInfo(opt_extraInfo, 'securityInfoRawDer'),
++    // Firefox add-ons (dubna): what matchesFilter() checks.
++    firefoxFilter: firefoxFilter,
+     // Dispatches that still await this listener's asynchronous response.
+     blockedDispatches: [],
+   };
+@@ -569,13 +596,25 @@ function WebRequestEvent() {
    }
  }
  
@@ -21294,23 +21390,81 @@
  interface ProxyResolverRequestClient {
 --- a/extensions/renderer/api/web_request_natives.cc
 +++ b/extensions/renderer/api/web_request_natives.cc
-@@ -19,6 +19,7 @@
+@@ -19,7 +19,10 @@
  #include "extensions/common/api/web_request/web_request_resource_type.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
 +#include "extensions/common/firefox_add_on.h"
  #include "extensions/common/manifest.h"
++#include "extensions/common/mojom/api_permission_id.mojom-shared.h"
++#include "extensions/common/permissions/permissions_data.h"
  #include "extensions/renderer/api/web_request_event_handling_tracker.h"
  #include "extensions/renderer/native_extension_bindings_system.h"
-@@ -109,6 +110,8 @@
+ #include "extensions/renderer/script_context.h"
+@@ -84,6 +87,14 @@ void WebRequestNatives::AddRoutes() {
+       "IsPerContextEventDispatchEnabled",
+       base::BindRepeating(&WebRequestNatives::IsPerContextEventDispatchEnabled,
+                           base::Unretained(this)));
++  // Firefox add-ons (dubna): firefox_web_request.js.
++  RouteHandlerFunction("IsFirefoxAddOn",
++                       base::BindRepeating(&WebRequestNatives::IsFirefoxAddOn,
++                                           base::Unretained(this)));
++  RouteHandlerFunction(
++      "LacksFirefoxBlockingPermission",
++      base::BindRepeating(&WebRequestNatives::LacksFirefoxBlockingPermission,
++                          base::Unretained(this)));
+   RouteHandlerFunction("TrackListener",
+                        base::BindRepeating(&WebRequestNatives::TrackListener,
+                                            base::Unretained(this)));
+@@ -109,6 +120,8 @@ void WebRequestNatives::AllowAsyncResponsesForAllEvents(
        extension && extension->manifest_version() >= 3 &&
        Manifest::IsPolicyLocation(extension->location());
    always_allowed_async_handlers |= IsBundledUBlock(extension);
 +  // Firefox add-ons (dubna): a blocking listener may answer with a promise.
-+  always_allowed_async_handlers |= extension && IsFirefoxAddOn(*extension);
++  always_allowed_async_handlers |= extension && extensions::IsFirefoxAddOn(*extension);
  
    args.GetReturnValue().Set(always_allowed_async_handlers);
  }
+@@ -126,6 +139,39 @@ void WebRequestNatives::IsPerContextEventDispatchEnabled(
+       extensions_features::kWebRequestPerContextEventDispatch));
+ }
+ 
++// Firefox add-ons (dubna): firefox_web_request.js.
++void WebRequestNatives::IsFirefoxAddOn(
++    const v8::FunctionCallbackInfo<v8::Value>& args) {
++  CHECK_EQ(0, args.Length());
++  const Extension* extension = context()->extension();
++  args.GetReturnValue().Set(extension &&
++                            extensions::IsFirefoxAddOn(*extension));
++}
++
++void WebRequestNatives::LacksFirefoxBlockingPermission(
++    const v8::FunctionCallbackInfo<v8::Value>& args) {
++  CHECK_EQ(1, args.Length());
++  CHECK(args[0]->IsString());  // eventName
++
++  const Extension* extension = context()->extension();
++  // Chromium gives webRequestBlocking to no Manifest V3 add-on. An error here
++  // would end the script of one that asked for it as Firefox wants.
++  if (!extension || !extensions::IsFirefoxAddOn(*extension) ||
++      extension->manifest_version() >= 3) {
++    args.GetReturnValue().Set(false);
++    return;
++  }
++  const PermissionsData* permissions = extension->permissions_data();
++  const std::string event_name(
++      *v8::String::Utf8Value(args.GetIsolate(), args[0]));
++  args.GetReturnValue().Set(
++      !permissions->HasAPIPermission(
++          mojom::APIPermissionID::kWebRequestBlocking) &&
++      !(event_name == "webRequest.onAuthRequired" &&
++        permissions->HasAPIPermission(
++            mojom::APIPermissionID::kWebRequestAuthProvider)));
++}
++
+ void WebRequestNatives::TrackListener(
+     const v8::FunctionCallbackInfo<v8::Value>& args) {
+   CHECK_EQ(6, args.Length());
 --- a/extensions/browser/api/web_request/web_request_event_details.cc
 +++ b/extensions/browser/api/web_request/web_request_event_details.cc
 @@ -22,6 +22,10 @@
