@@ -2564,7 +2564,18 @@
  }
  
  ExtensionFunction::ResponseAction
-@@ -911,6 +930,10 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::RestoreLocalSession(
+@@ -740,6 +759,10 @@ SessionsRestoreFunction::RestoreMostRecentlyClosed(
+ #else
+     // Other platforms store everything in TabRestoreService, so if there are no
+     // entries there is nothing to restore.
++    if (extension() && IsFirefoxAddOn(*extension())) {
++      return RespondNow(Error("Could not restore object using sessionId *.",
++                              "undefined"));
++    }
+     return RespondNow(Error(kNoRecentlyClosedSessionsError));
+ #endif
+   }
+@@ -911,6 +934,10 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::RestoreLocalSession(
  #else
      // Other platforms store everything in TabRestoreService, so if there are no
      // entries there is nothing matching that session id.
@@ -2575,7 +2586,7 @@
      return RespondNow(Error(kInvalidSessionIdError, session_id.ToString()));
  #endif
    }
-@@ -935,6 +958,10 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::RestoreLocalSession(
+@@ -935,6 +962,10 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::RestoreLocalSession(
            context, SessionID::FromSerializedValue(session_id.id()),
            ui::mojom::WindowOpenDisposition::kUnknown);
    if (!restored_tabs.has_value()) {
@@ -2586,7 +2597,7 @@
      return RespondNow(Error(kInvalidSessionIdError, session_id.ToString()));
    }
    if (restored_tabs->empty()) {
-@@ -1049,6 +1076,9 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::Run() {
+@@ -1049,6 +1080,9 @@ ExtensionFunction::ResponseAction SessionsRestoreFunction::Run() {
  
    std::unique_ptr<SessionId> session_id(SessionId::Parse(*params->session_id));
    if (!session_id) {

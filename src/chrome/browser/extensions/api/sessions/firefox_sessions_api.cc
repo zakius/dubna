@@ -40,6 +40,9 @@ content::WebContents* FindTab(const ExtensionFunction& function,
                         function.include_incognito_information(),
                         /*window_out=*/nullptr, &contents,
                         /*index_out=*/nullptr, &error);
+  if (!contents) {
+    error = base::StrCat({"Invalid tab ID: ", base::NumberToString(tab_id)});
+  }
   return contents;
 }
 
@@ -51,6 +54,8 @@ BrowserWindowInterface* FindWindow(ExtensionFunction& function,
   if (!windows_util::GetControllerFromWindowID(
           &function, window_id, WindowController::kNoWindowFilter, &controller,
           &error)) {
+    error =
+        base::StrCat({"Invalid window ID: ", base::NumberToString(window_id)});
     return nullptr;
   }
   return controller->GetBrowserWindowInterface();
