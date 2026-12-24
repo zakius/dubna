@@ -17,7 +17,14 @@ class TabInterface;
 
 namespace extensions {
 
-// Firefox add-ons (dubna's webextensions/README.md): the error of a
+// Firefox add-ons (dubna's webextensions/README.md): `url` of tabs.create(),
+// tabs.update() or windows.create(). Firefox resolves a relative one against
+// the calling page, Chromium against the add-on's root. For any other extension
+// it is `url` itself.
+std::string ResolveFirefoxTabUrl(const ExtensionFunction& function,
+                                 std::string url);
+
+// The error of a
 // tabs.update() whose URL, openerTabId or successorTabId is wrong. The function
 // asks before it changes anything: Chromium looks at these only after it has
 // switched to the tab, so a rejected call would still move the user there.

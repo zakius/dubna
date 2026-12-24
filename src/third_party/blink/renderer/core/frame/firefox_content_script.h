@@ -38,7 +38,7 @@ v8::Local<v8::Value> RunFirefoxContentScript(ScriptState* script_state,
 //   run, and the console doesn't get the error.
 // - {error: {name: "<name>", message: "<message>"}}, if that is a DOMException,
 //   which V8 alone can't clone.
-// - {error: {}}, if it can't be cloned.
+// - {error: {}}, if that or the result can't be cloned.
 //
 // Chromium drops what a script throws. This goes to the browser the way a
 // result does, and firefox_scripting.h (//extensions/browser/api/scripting) and

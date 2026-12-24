@@ -8,12 +8,27 @@
 #include "chrome/browser/extensions/extension_tab_util.h"
 #include "components/tabs/public/tab_interface.h"
 #include "extensions/browser/extension_function.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/firefox_add_on.h"
+#include "url/gurl.h"
+#include "url/origin.h"
 
 #if !BUILDFLAG(IS_ANDROID)
 #include "chrome/browser/extensions/api/tabs/firefox_tab_succession.h"
 #endif
 
 namespace extensions {
+
+std::string ResolveFirefoxTabUrl(const ExtensionFunction& function,
+                                 std::string url) {
+  const Extension* const extension = function.extension();
+  if (!extension || !IsFirefoxAddOn(*extension) || GURL(url).is_valid() ||
+      !extension->origin().IsSameOriginWith(function.source_url())) {
+    return url;
+  }
+  const GURL resolved = function.source_url().Resolve(url);
+  return resolved.is_valid() ? resolved.spec() : url;
+}
 
 std::optional<std::string> FirefoxTabUpdateError(
     const ExtensionFunction& function,

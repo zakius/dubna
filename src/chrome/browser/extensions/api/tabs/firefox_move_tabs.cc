@@ -24,9 +24,11 @@
 #if !BUILDFLAG(IS_ANDROID)
 #include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
+#include "chrome/browser/ui/tabs/tab_group_model.h"
 #include "chrome/browser/ui/tabs/tab_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/saved_tab_groups/public/tab_group_sync_service.h"
+#include "components/tabs/public/tab_group.h"
 #include "ui/gfx/range/range.h"
 #endif
 
@@ -180,9 +182,9 @@ std::optional<std::vector<int>> MoveTabsAsFirefox(
         together.back() == tab_id ? *moved_to : *moved_to + 1;
     for (int id : together) {
       // The other tab of a split view is in the answer if the call names it.
-      if (std::erase(to_move, id) || id == tab_id) {
-        moved.push_back(id);
-      }
+      // A tab that the call names twice is there twice, as in Firefox.
+      const size_t named = std::erase(to_move, id) + (id == tab_id ? 1 : 0);
+      moved.insert(moved.end(), named, id);
     }
   }
   return moved;
@@ -313,6 +315,16 @@ int MoveFirefoxTabToWindow(BrowserWindowInterface& target,
   index = FirefoxInsertionIndex(new_strip, index);
 
   if (const std::optional<split_tabs::SplitTabId> split = tab.GetSplit()) {
+    const std::vector<::tabs::TabInterface*> together = FirefoxTabsTogether(
+        *TabListInterface::From(tab.GetBrowserWindowInterface()), tab);
+    if (const std::optional<tab_groups::TabGroupId> old_group = tab.GetGroup();
+        old_group &&
+        old_strip.group_model()->GetTabGroup(*old_group)->tab_count() == 2) {
+      // DetachSplitTabForInsertion() would leave the group empty, which
+      // crashes TabStripModel: Chromium moves such a group as a whole.
+      const int start = old_strip.GetIndexOfTab(together[0]);
+      old_strip.RemoveFromGroup({start, start + 1});
+    }
     std::unique_ptr<DetachedTabCollection> detached =
         old_strip.DetachSplitTabForInsertion(*split);
     if (!new_strip.empty()) {

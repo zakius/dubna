@@ -3090,7 +3090,16 @@
    // "title" and "url" properties are considered privileged data and can
    // only be checked if the extension has access to the tab's data.
    // Otherwise, this tab is considered not matched.
-@@ -911,6 +957,20 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+@@ -894,6 +940,8 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+ 
+   validated_url_ = chrome::ChromeUINewTabURLAsGURL();
+   if (original_url_) {
++    // Firefox add-ons (dubna): firefox_tab_update.h.
++    original_url_ = ResolveFirefoxTabUrl(*this, std::move(*original_url_));
+     base::expected<GURL, std::string> maybe_url =
+         ExtensionTabUtil::PrepareURLForNavigation(*original_url_, extension(),
+                                                   browser_context());
+@@ -911,6 +959,20 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
    }
  #endif
  
@@ -3111,7 +3120,7 @@
    opener_tab_id_ = create_properties.opener_tab_id;
  
    // TODO(jstritar): Add a constant, chrome.tabs.TAB_ID_ACTIVE, that
-@@ -1148,8 +1208,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+@@ -1148,8 +1210,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
                                            content::WebContents* opener_tab) {
    OpenTabHelper::Params options;
  
@@ -3136,7 +3145,7 @@
    options.index = index_;
    options.split_with_tab_id = split_with_tab_id_;
  
-@@ -1167,6 +1243,12 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+@@ -1167,6 +1245,12 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
  
    content::WebContents* new_contents = result.value();
  
@@ -3149,7 +3158,7 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1276,8 +1358,12 @@ ExtensionFunction::ResponseAction TabsDuplicateFunction::Run() {
+@@ -1276,8 +1360,12 @@ ExtensionFunction::ResponseAction TabsDuplicateFunction::Run() {
    // for it.
    CHECK(tab_interface);
  
@@ -3163,7 +3172,7 @@
  
    if (!new_tab) {
      return RespondNow(Error(ErrorUtils::FormatErrorMessage(
-@@ -1399,10 +1485,14 @@ ExtensionFunction::ResponseAction TabsHighlightFunction::Run() {
+@@ -1399,10 +1487,14 @@ ExtensionFunction::ResponseAction TabsHighlightFunction::Run() {
  
    tab_list->HighlightTabs(active_tab->GetHandle(), tabs);
  
@@ -3180,12 +3189,15 @@
  }
  
  TabsUpdateFunction::TabsUpdateFunction() = default;
-@@ -1449,6 +1539,14 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1449,6 +1541,17 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
    TabListInterface* tab_list =
        TabListInterface::From(window->GetBrowserWindowInterface());
    CHECK(tab_list);
 +  // Firefox add-ons (dubna): firefox_tab_update.h.
 +  if (extension() && IsFirefoxAddOn(*extension())) {
++    if (std::optional<std::string>& url = params->update_properties.url) {
++      url = ResolveFirefoxTabUrl(*this, std::move(*url));
++    }
 +    if (std::optional<std::string> update_error =
 +            FirefoxTabUpdateError(*this, *tab_list->GetTab(tab_index),
 +                                  params->update_properties)) {
@@ -3195,7 +3207,7 @@
    if (!UpdateActiveTab(*params, *window->profile(),
                         *window->GetBrowserWindowInterface(), *tab_list,
                         tab_index, error)) {
-@@ -1470,6 +1568,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1470,6 +1573,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
          kCannotUpdateMuteCaptured, base::NumberToString(tab_id))));
    }
  
@@ -3212,7 +3224,7 @@
    if (params->update_properties.opener_tab_id) {
      int opener_id = *params->update_properties.opener_tab_id;
      content::WebContents* opener_contents = nullptr;
-@@ -1526,6 +1634,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1526,6 +1639,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
      }
    }
  
@@ -3229,7 +3241,7 @@
    // TODO(rafaelw): handle setting remaining tab properties:
    // -title
    // -favIconUrl
-@@ -1544,6 +1662,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1544,6 +1667,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
                                    ? contents->GetVisibleURL().spec()
                                    : std::string();
  
@@ -3238,7 +3250,7 @@
      if (!UpdateURL(original_contents, updated_url, tab_id, &error)) {
        return RespondNow(Error(std::move(error)));
      }
-@@ -1683,6 +1803,14 @@ bool TabsUpdateFunction::UpdateHighlightedTab(
+@@ -1683,6 +1808,14 @@ bool TabsUpdateFunction::UpdateHighlightedTab(
      }
    }
  
@@ -3253,7 +3265,7 @@
    if (selected_tabs.empty()) {
      // We don't allow no tabs to be selected.
      error = kCannotUnhighlightAllTabsError;
-@@ -1694,7 +1822,8 @@ bool TabsUpdateFunction::UpdateHighlightedTab(
+@@ -1694,7 +1827,8 @@ bool TabsUpdateFunction::UpdateHighlightedTab(
    // tab in the selection.
    ::tabs::TabInterface* active_tab = tab_list.GetActiveTab();
    ::tabs::TabHandle tab_to_activate = active_tab->GetHandle();
@@ -3263,7 +3275,7 @@
      tab_to_activate = target_tab.GetHandle();
    } else if (!selected_tabs.contains(tab_to_activate)) {
      tab_to_activate = *selected_tabs.begin();
-@@ -1756,6 +1885,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
+@@ -1756,6 +1890,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
    // will stay in the omnibox - see https://crbug.com/40693812.
    load_params.transition_type = ui::PAGE_TRANSITION_FROM_API;
  
@@ -3273,7 +3285,7 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1801,6 +1933,42 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
+@@ -1801,6 +1938,42 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
  
    size_t num_tabs = 0;
    std::string error;
@@ -3316,7 +3328,7 @@
    if (params->tab_ids.as_integers) {
      std::vector<int>& tab_ids = *params->tab_ids.as_integers;
      num_tabs = tab_ids.size();
-@@ -1969,7 +2137,12 @@ bool TabsMoveFunction::MoveTab(int tab_id,
+@@ -1969,7 +2142,12 @@ bool TabsMoveFunction::MoveTab(int tab_id,
    CHECK(tab);
  
    if (*new_index != tab_index) {
@@ -3330,7 +3342,7 @@
      // The actual new index may be different from requested one if the
      // requested index was invalid.
      *new_index = source_tab_list->GetIndexOfTab(tab->GetHandle());
-@@ -2254,6 +2427,16 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
+@@ -2254,6 +2432,16 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
      }
    }
  
@@ -3347,7 +3359,7 @@
    // Move all tabs to the target browser, appending to the end each time. Only
    // tabs that are not already in the target browser are moved.
    for (size_t i = 0; i < tab_ids.size(); ++i) {
-@@ -2312,6 +2495,10 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
+@@ -2312,6 +2500,10 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
      return RespondNow(
          Error(ExtensionTabUtil::kTabStripDoesNotSupportTabGroupsError));
    }
@@ -3358,7 +3370,7 @@
    group_id = ExtensionTabUtil::GetGroupId(*final_group);
    CHECK_GT(group_id, 0, base::NotFatalUntil::M161);
  
-@@ -2676,6 +2863,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
+@@ -2676,6 +2868,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
    }
    content::WebContents* contents = tab->GetContents();
  
@@ -3374,7 +3386,7 @@
    if (!extension()->permissions_data()->CanCaptureVisiblePage(
            contents->GetLastCommittedURL(),
            sessions::SessionTabHelper::IdForTab(contents).id(), error,
-@@ -2717,6 +2913,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
+@@ -2717,6 +2918,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
        /*new_url=*/std::string(), js_callstack());
  #endif
  
@@ -3398,7 +3410,7 @@
    // NOTE: CaptureAsync() may invoke its callback from a background thread,
    // hence the BindPostTask().
    const CaptureResult capture_result = CaptureAsync(
-@@ -2743,7 +2956,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
+@@ -2743,7 +2961,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
  }
  
  bool TabsCaptureVisibleTabFunction::ShouldSkipQuotaLimiting() const {
@@ -3409,7 +3421,7 @@
  }
  
  void TabsCaptureVisibleTabFunction::OnCaptureSuccess(const SkBitmap& bitmap) {
-@@ -3001,6 +3216,14 @@ ExtensionFunction::ResponseAction TabsSetZoomFunction::Run() {
+@@ -3001,6 +3221,14 @@ ExtensionFunction::ResponseAction TabsSetZoomFunction::Run() {
      return RespondNow(Error(tabs_constants::kCannotZoomDisabledTabError));
    }
  
@@ -3424,7 +3436,7 @@
    return RespondNow(NoArguments());
  }
  
-@@ -3120,13 +3343,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3120,13 +3348,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
    std::optional<tabs::Discard::Params> params =
        tabs::Discard::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
@@ -3458,7 +3470,7 @@
      std::string error;
  
      int tab_index = -1;
-@@ -3177,7 +3419,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3177,7 +3424,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
      return RespondNow(Error(params->tab_id
                                  ? ErrorUtils::FormatErrorMessage(
                                        tabs_constants::kCannotDiscardTab,
@@ -3468,7 +3480,7 @@
                                  : kCannotFindTabToDiscard));
    }
  
-@@ -3186,6 +3429,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3186,6 +3434,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
            contents, extension(), source_context_type(), nullptr, -1))));
  }
  
@@ -3479,7 +3491,7 @@
  TabsDiscardFunction::TabsDiscardFunction() = default;
  TabsDiscardFunction::~TabsDiscardFunction() = default;
  
-@@ -3203,6 +3450,12 @@ ExtensionFunction::ResponseAction TabsGoForwardFunction::Run() {
+@@ -3203,6 +3455,12 @@ ExtensionFunction::ResponseAction TabsGoForwardFunction::Run() {
    }
  
    content::NavigationController& controller = web_contents->GetController();
@@ -3492,7 +3504,7 @@
    if (!controller.CanGoForward()) {
      return RespondNow(Error(tabs_constants::kNotFoundNextPageError));
    }
-@@ -3232,6 +3485,12 @@ ExtensionFunction::ResponseAction TabsGoBackFunction::Run() {
+@@ -3232,6 +3490,12 @@ ExtensionFunction::ResponseAction TabsGoBackFunction::Run() {
    }
  
    content::NavigationController& controller = web_contents->GetController();
@@ -4147,19 +4159,28 @@
    CHECK(tab_list);
 --- a/chrome/browser/extensions/api/tabs/windows_api.cc
 +++ b/chrome/browser/extensions/api/tabs/windows_api.cc
-@@ -19,6 +19,11 @@
+@@ -19,6 +19,12 @@
  #include "base/types/expected.h"
  #include "base/types/optional_util.h"
  #include "chrome/browser/devtools/devtools_window.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_container_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_current_window.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_moved_tab_window.h"
++#include "chrome/browser/extensions/api/tabs/firefox_tab_update.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_window_activation.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_window_options.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/api/tabs/tabs_util.h"
  #include "chrome/browser/extensions/api/tabs/windows_util.h"
-@@ -430,6 +435,12 @@ ExtensionFunction::ResponseAction WindowsGetCurrentFunction::Run() {
+@@ -39,6 +45,7 @@
+ #include "components/sessions/core/session_id.h"
+ #include "content/public/browser/navigation_handle.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
+ #include "extensions/common/permissions/permissions_data.h"
+ #include "ui/base/base_window.h"
+@@ -430,6 +437,12 @@ ExtensionFunction::ResponseAction WindowsGetCurrentFunction::Run() {
        windows::GetCurrent::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
  
@@ -4172,7 +4193,7 @@
    ApiParameterExtractor<windows::GetCurrent::Params> extractor(params);
    WindowController* window_controller = nullptr;
    std::string error;
-@@ -452,6 +463,12 @@ ExtensionFunction::ResponseAction WindowsGetLastFocusedFunction::Run() {
+@@ -452,6 +465,12 @@ ExtensionFunction::ResponseAction WindowsGetLastFocusedFunction::Run() {
        windows::GetLastFocused::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
  
@@ -4185,7 +4206,16 @@
    ApiParameterExtractor<windows::GetLastFocused::Params> extractor(params);
  
    BrowserWindowInterface* last_focused_browser = nullptr;
-@@ -546,6 +563,13 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -527,6 +546,8 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+ 
+     // Second, resolve, validate and convert them to GURLs.
+     for (auto& url_string : url_strings) {
++      // Firefox add-ons (dubna): firefox_tab_update.h.
++      url_string = ResolveFirefoxTabUrl(*this, std::move(url_string));
+       auto url = ExtensionTabUtil::PrepareURLForNavigation(
+           url_string, extension(), browser_context());
+       if (!url.has_value()) {
+@@ -546,6 +567,13 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
    }
  #endif
  
@@ -4199,7 +4229,7 @@
    // Decide whether we are opening a normal window or an incognito window.
    Profile* calling_profile = Profile::FromBrowserContext(browser_context());
    windows_util::IncognitoResult incognito_result =
-@@ -564,6 +588,13 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -564,6 +592,13 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
            ? calling_profile->GetPrimaryOTRProfile(/*create_if_needed=*/true)
            : calling_profile;
  
@@ -4213,7 +4243,7 @@
    if (!IsValidStateForWindowsCreateFunction(
            base::OptionalToPtr(create_data_))) {
      return RespondNow(Error(tabs_constants::kInvalidWindowStateError));
-@@ -584,12 +615,33 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -584,12 +619,33 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
        return RespondNow(Error(std::move(error)));
      }
  
@@ -4247,7 +4277,7 @@
    }
  
    if (is_locked_fullscreen) {
-@@ -702,11 +754,19 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -702,11 +758,19 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
    }
  
  #if !BUILDFLAG(IS_ANDROID)
@@ -4267,9 +4297,19 @@
    return RespondNow(std::move(response));
  #else
  
-@@ -827,10 +887,16 @@ ExtensionFunction::ResponseValue WindowsCreateFunction::OnBrowserWindowCreated(
+@@ -826,11 +890,26 @@ ExtensionFunction::ResponseValue WindowsCreateFunction::OnBrowserWindowCreated(
+     bool is_first_nav = true;
      for (const GURL& url : urls_) {
        NavigateParams navigate_params = create_nav_params(url, is_first_nav);
++      // Firefox add-ons (dubna): Firefox opens the tabs after the first in the
++      // background, so tabs.onActivated comes only for the first.
++      if (!is_first_nav && extension() && IsFirefoxAddOn(*extension())) {
++        navigate_params.disposition =
++            ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
++        navigate_params.tabstrip_index =
++            TabListInterface::From(new_window)->GetTabCount();
++        navigate_params.tabstrip_add_types |= AddTabTypes::ADD_FORCE_INDEX;
++      }
        is_first_nav = false;
 -      Navigate(&navigate_params);
 +      // Firefox add-ons (dubna): in cookieStoreId's container
@@ -4285,7 +4325,7 @@
    TabListInterface* tab_list = TabListInterface::From(new_window);
    CHECK(tab_list);
  
-@@ -1075,6 +1141,13 @@ ExtensionFunction::ResponseAction WindowsUpdateFunction::Run() {
+@@ -1075,6 +1154,13 @@ ExtensionFunction::ResponseAction WindowsUpdateFunction::Run() {
    const bool set_window_bounds =
        UpdateWindowBoundsFromParams(*params, window_bounds);
  
@@ -4299,7 +4339,7 @@
    if (set_window_bounds && !WindowBoundsIntersectDisplays(window_bounds)) {
      return RespondNow(Error(tabs_constants::kInvalidWindowBoundsError));
    }
-@@ -1153,6 +1226,10 @@ ExtensionFunction::ResponseAction WindowsUpdateFunction::Run() {
+@@ -1153,6 +1239,10 @@ ExtensionFunction::ResponseAction WindowsUpdateFunction::Run() {
      return RespondNow(Error(ExtensionTabUtil::kNoCurrentWindowError));
    }
  
@@ -10489,6 +10529,31 @@
      "custom_menu_commands.h",
      "google_accounts_private_api_extension.cc",
      "google_accounts_private_api_extension.h",
+--- a/chrome/renderer/chrome_content_settings_agent_delegate.cc
++++ b/chrome/renderer/chrome_content_settings_agent_delegate.cc
+@@ -21,6 +21,7 @@
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/mojom/context_type.mojom.h"
+ #include "extensions/common/permissions/api_permission.h"
+ #include "extensions/common/permissions/permissions_data.h"
+@@ -126,7 +127,13 @@ bool ChromeContentSettingsAgentDelegate::AllowWriteToClipboard() {
+   extensions::ScriptContext* current_context =
+       extension_dispatcher_->script_context_set().GetCurrent();
+   if (current_context) {
+-    if (current_context->effective_context_type() ==
++    // Firefox add-ons (dubna): in Firefox a page of the add-on needs the
++    // clipboardWrite permission for it, or a user's click.
++    const extensions::Extension* extension = current_context->extension();
++    const bool is_firefox_add_on =
++        extension && extensions::IsFirefoxAddOn(*extension);
++    if (!is_firefox_add_on &&
++        current_context->effective_context_type() ==
+             extensions::mojom::ContextType::kPrivilegedExtension &&
+         !current_context->IsForServiceWorker()) {
+       return true;
 --- a/chrome/renderer/extensions/api/chrome_extensions_renderer_api_provider.cc
 +++ b/chrome/renderer/extensions/api/chrome_extensions_renderer_api_provider.cc
 @@ -140,6 +140,20 @@ void ChromeExtensionsRendererAPIProvider::PopulateSourceMap(
@@ -13155,20 +13220,21 @@
    }
  
    executor->ExecuteScript(
-@@ -182,6 +188,12 @@ ExtensionFunction::ResponseAction ExecuteCodeFunction::Run() {
+@@ -170,6 +176,13 @@ ExtensionFunction::ResponseAction ExecuteCodeFunction::Run() {
+     return RespondNow(Error(kCSSOriginForNonCSSError));
    }
  
-   DCHECK(details_->file);
 +  // Firefox add-ons (dubna): see firefox_execute_code.h.
-+  if (extension() && IsFirefoxAddOn(*extension())) {
++  if (details_->file && extension() && IsFirefoxAddOn(*extension())) {
 +    if (auto file_error = ResolveFirefoxCodeFile(*this, *details_->file)) {
 +      return RespondNow(Error(std::move(*file_error)));
 +    }
 +  }
-   if (!LoadFile(*details_->file, &error))
++
+   std::string error;
+   if (!CanExecuteScriptOnPage(&error))
      return RespondNow(Error(std::move(error)));
- 
-@@ -225,6 +237,11 @@ void ExecuteCodeFunction::OnExecuteCodeFinished(
+@@ -225,6 +238,11 @@ void ExecuteCodeFunction::OnExecuteCodeFinished(
      std::vector<ScriptExecutor::FrameResult> results) {
    DCHECK(!results.empty());
  
@@ -13180,7 +13246,7 @@
    auto root_frame_result = std::ranges::find(
        results, root_frame_id_, &ScriptExecutor::FrameResult::frame_id);
  
-@@ -255,6 +272,14 @@ void ExecuteCodeFunction::OnExecuteCodeFinished(
+@@ -255,6 +273,14 @@ void ExecuteCodeFunction::OnExecuteCodeFinished(
      return;
    }
  
@@ -17747,13 +17813,23 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/permissions_parser.h"
  #include "extensions/common/mojom/host_id.mojom.h"
-@@ -89,9 +92,14 @@ std::unique_ptr<UserScript> CreateUserScript(
+@@ -89,9 +92,24 @@ std::unique_ptr<UserScript> CreateUserScript(
    serialized_script.exclude_globs = std::move(content_script.exclude_globs);
    serialized_script.run_at = content_script.run_at;
  
 +  // Firefox add-ons (dubna): Firefox's css_origin.
 +  serialized_script.css_origin =
 +      FirefoxContentScriptCssOrigin(*extension, definition_index);
++
++  // Firefox add-ons (dubna): Firefox has no user script world in the manifest.
++  if (IsFirefoxAddOn(*extension) &&
++      content_script.world ==
++          api::extension_types::ExecutionWorld::kUserScript) {
++    *error = base::ASCIIToUTF16(base::StringPrintf(
++        "'content_scripts[%d]': 'world' can't be 'USER_SCRIPT'.",
++        definition_index));
++    return nullptr;
++  }
 +
    // Parse execution world. This should only be possible for MV3.
 +  // Firefox add-ons (dubna): or for a Firefox add-on, as in Firefox.
@@ -17763,7 +17839,7 @@
        serialized_script.world = content_script.world;
      } else {
        extension->AddInstallWarning(
-@@ -255,6 +263,13 @@ bool ContentScriptsHandler::Validate(
+@@ -255,6 +273,13 @@ bool ContentScriptsHandler::Validate(
      const Extension& extension,
      std::string* error,
      std::vector<InstallWarning>* warnings) const {
@@ -19989,7 +20065,15 @@
    // with the host's name and CSP.
 --- a/extensions/renderer/native_extension_bindings_system.cc
 +++ b/extensions/renderer/native_extension_bindings_system.cc
-@@ -45,10 +45,20 @@
+@@ -27,6 +27,7 @@
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/extension_id.h"
+ #include "extensions/common/features/feature_provider.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handlers/content_capabilities_handler.h"
+ #include "extensions/common/manifest_handlers/devtools_page_handler.h"
+@@ -45,10 +46,20 @@
  #include "extensions/renderer/bindings/api_binding_hooks.h"
  #include "extensions/renderer/bindings/api_binding_js_util.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -20010,7 +20094,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
-@@ -248,6 +258,10 @@ const base::DictValue& GetAPISchema(const std::string& api_name) {
+@@ -248,6 +259,10 @@ const base::DictValue& GetAPISchema(const std::string& api_name) {
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
@@ -20021,7 +20105,7 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +274,9 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
+@@ -260,6 +275,9 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
@@ -20031,7 +20115,7 @@
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +567,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
+@@ -550,7 +568,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -20045,7 +20129,7 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +620,20 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
+@@ -598,6 +621,20 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
@@ -20066,7 +20150,7 @@
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -612,6 +648,10 @@ void NativeExtensionBindingsSystem::WillReleaseScriptContext(
+@@ -612,6 +649,10 @@ void NativeExtensionBindingsSystem::WillReleaseScriptContext(
  
  void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      ScriptContext* context) {
@@ -20077,7 +20161,18 @@
    v8::Isolate* isolate = context->isolate();
    v8::HandleScope handle_scope(isolate);
    v8::Local<v8::Context> v8_context = context->v8_context();
-@@ -663,8 +703,11 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -645,7 +686,9 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+   const Extension* extension = context->extension();
+   // Create `browser` accessor if this is an extension script context.
+   if (extension && extension->is_extension()) {
+-    set_accessor_on_browser = true;
++    // Firefox add-ons (dubna): a sandboxed page has no API, so no `browser`, by
++    // which add-ons tell. Chromium gives it an empty one.
++    set_accessor_on_browser = !is_webpage || !IsFirefoxAddOn(*extension);
+   } else if (is_webpage &&
+              (CanWebpageContextConnectExternally(context) ||
+               base::FeatureList::IsEnabled(
+@@ -663,8 +706,11 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
         set_accessor_on_browser](std::string_view accessor_name) {
          v8::Local<v8::String> api_name =
              gin::StringToSymbol(isolate, accessor_name);
@@ -20090,7 +20185,7 @@
          if (!chrome_success.IsJust() || !chrome_success.FromJust()) {
            return false;
          }
-@@ -678,7 +721,7 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -678,7 +724,7 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
              return false;
            }
            v8::Maybe<bool> browser_success = (*browser)->SetLazyDataProperty(
@@ -20099,7 +20194,7 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +843,26 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -800,6 +846,26 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      }
    }
  
@@ -20126,7 +20221,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1045,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
+@@ -982,6 +1048,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -20146,7 +20241,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1107,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
+@@ -1031,11 +1110,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -20175,18 +20270,23 @@
        apis->CreateDataProperty(context, api_name, root_binding);
 --- a/extensions/renderer/programmatic_script_injector.cc
 +++ b/extensions/renderer/programmatic_script_injector.cc
-@@ -15,6 +15,7 @@
+@@ -15,6 +15,8 @@
  #include "extensions/common/mojom/host_id.mojom.h"
  #include "extensions/common/permissions/api_permission.h"
  #include "extensions/common/permissions/permissions_data.h"
++#include "extensions/renderer/firefox_open_pages.h"
 +#include "extensions/renderer/firefox_top_level_about_blank.h"
  #include "extensions/renderer/injection_host.h"
  #include "extensions/renderer/renderer_extension_registry.h"
  #include "extensions/renderer/script_context.h"
-@@ -116,6 +117,13 @@ PermissionsData::PageAccess ProgrammaticScriptInjector::CanExecuteOnFrame(
+@@ -116,11 +118,22 @@ PermissionsData::PageAccess ProgrammaticScriptInjector::CanExecuteOnFrame(
    }
    DCHECK_EQ(injection_host->id().type, mojom::HostID::HostType::kExtensions);
  
+-  return injection_host->CanExecuteOnFrame(
+-      effective_document_url,
+-      content::RenderFrame::FromWebFrame(frame),
+-      tab_id,
 +  // Firefox add-ons (dubna): firefox_top_level_about_blank.h.
 +  if (MayScriptFirefoxTopLevelAboutBlank(
 +          injection_host->id().id, frame,
@@ -20194,9 +20294,18 @@
 +    return PermissionsData::PageAccess::kAllowed;
 +  }
 +
-   return injection_host->CanExecuteOnFrame(
-       effective_document_url,
-       content::RenderFrame::FromWebFrame(frame),
++  // Firefox add-ons (dubna): Firefox refuses a script at once where Chromium
++  // waits for the user to allow the site.
++  const PermissionsData::PageAccess access = injection_host->CanExecuteOnFrame(
++      effective_document_url, content::RenderFrame::FromWebFrame(frame), tab_id,
+       true /* is_declarative */);
++  return access == PermissionsData::PageAccess::kWithheld &&
++                 IsFirefoxAddOnHost(injection_host->id())
++             ? PermissionsData::PageAccess::kDenied
++             : access;
+ }
+ 
+ std::vector<blink::WebScriptSource> ProgrammaticScriptInjector::GetJsSources(
 --- a/extensions/renderer/resources/BUILD.gn
 +++ b/extensions/renderer/resources/BUILD.gn
 @@ -88,6 +88,15 @@ generate_grd("build_grdp") {
@@ -20628,7 +20737,21 @@
        RequestPermissionFromBrowser(std::move(async_updated_callback));
        return InjectionResult::kWaiting;  // Wait around for permission.
      case PermissionsData::PageAccess::kAllowed:
-@@ -305,7 +318,10 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
+@@ -250,6 +263,13 @@ ScriptInjection::InjectionResult ScriptInjection::Inject(
+     return InjectionResult::kFinished;
+   }
+ 
++  // Firefox add-ons (dubna): Firefox applies a script's style sheets before
++  // its code runs.
++  if (should_inject_or_remove_css && IsFirefoxAddOnHost(host_id())) {
++    InjectOrRemoveCss(&(scripts_run_info->injected_stylesheets[host_id().id]),
++                      &(scripts_run_info->num_css));
++    should_inject_or_remove_css = false;
++  }
+   if (should_inject_js)
+     InjectJs(&(scripts_run_info->executing_scripts[host_id().id]),
+              &(scripts_run_info->num_js));
+@@ -305,7 +325,10 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
  
    // We limit the number of user script worlds that may be active on a given
    // document. Check if this is within bounds.
@@ -20640,7 +20763,7 @@
      const std::set<std::optional<std::string>>* active_user_script_worlds =
          frame_helper->GetActiveUserScriptWorlds(host_string_id);
  
-@@ -360,6 +376,37 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
+@@ -360,6 +383,37 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
                        ChromeTrackEvent::kChromeExtensionScriptInjection,
                        ScriptInjectionForTracing(execution_world, world_id));
  
@@ -22983,7 +23106,14 @@
  #include "chrome/renderer/process_state.h"
  #include "chrome/renderer/supervised_user/supervised_user_error_page_controller_delegate_impl.h"
  #include "chrome/renderer/tab_context_decryption_token_extension.h"
-@@ -229,6 +230,8 @@
+@@ -223,12 +224,15 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/context_data.h"
+ #include "extensions/common/extension_urls.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_handlers/back_forward_cache_info.h"
+ #include "extensions/common/manifest_handlers/csp_info.h"
+ #include "extensions/common/manifest_handlers/web_accessible_resources_info.h"
  #include "extensions/common/switches.h"
  #include "extensions/renderer/api/core_extensions_renderer_api_provider.h"
  #include "extensions/renderer/dispatcher.h"
@@ -22992,7 +23122,7 @@
  #include "extensions/renderer/renderer_extension_registry.h"
  #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom.h"
  #include "third_party/blink/public/web/web_settings.h"
-@@ -657,6 +660,9 @@ void ChromeContentRendererClient::RenderFrameCreated(
+@@ -657,6 +661,9 @@ void ChromeContentRendererClient::RenderFrameCreated(
  
    new prerender::NoStatePrefetchRenderFrameObserver(render_frame);
  
@@ -23002,7 +23132,7 @@
    auto content_settings_delegate =
        std::make_unique<ChromeContentSettingsAgentDelegate>(render_frame);
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
-@@ -1662,6 +1668,16 @@ void ChromeContentRendererClient::WillDestroyServiceWorkerContextOnWorkerThread(
+@@ -1662,6 +1669,16 @@ void ChromeContentRendererClient::WillDestroyServiceWorkerContextOnWorkerThread(
  #endif
  }
  
@@ -23019,6 +23149,23 @@
  // If we're in an extension, there is no need disabling multiple routes as
  // chrome.system.network.getNetworkInterfaces provides the same
  // information. Also, the enforcement of sending and binding UDP is already done
+@@ -1775,6 +1792,16 @@ void ChromeContentRendererClient::AppendContentSecurityPolicy(
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): in a blob: page of the add-on, 'self' would match
++  // no file of the add-on, as a blob: URL has no host.
++  std::string firefox_csp;
++  if (gurl.SchemeIsBlob() && extensions::IsFirefoxAddOn(*extension)) {
++    firefox_csp = std::string(*default_csp);
++    base::ReplaceSubstringsAfterOffset(&firefox_csp, 0, "'self'",
++                                       extension->origin().Serialize());
++    default_csp = firefox_csp;
++  }
++
+   csp->push_back({blink::WebString::FromUtf8(*default_csp),
+                   network::mojom::ContentSecurityPolicyType::kEnforce,
+                   network::mojom::ContentSecurityPolicySource::kHTTP});
 --- a/chrome/renderer/chrome_content_renderer_client.h
 +++ b/chrome/renderer/chrome_content_renderer_client.h
 @@ -208,6 +208,9 @@ class ChromeContentRendererClient
