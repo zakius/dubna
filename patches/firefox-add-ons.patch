@@ -14949,13 +14949,14 @@
    // `parse_error` and returns nullptr.
 --- a/extensions/browser/api/storage/BUILD.gn
 +++ b/extensions/browser/api/storage/BUILD.gn
-@@ -28,6 +28,13 @@ source_set("storage") {
+@@ -28,6 +28,14 @@ source_set("storage") {
    sources = [
      "backend_task_runner.cc",
      "backend_task_runner.h",
 +
-+    # Firefox add-ons (dubna): Firefox's quota errors, and its sizes in
-+    # storage.local and storage.session.
++    # Firefox add-ons (dubna): Firefox's quota errors, its sizes in
++    # storage.local and storage.session, and the Blobs in their values.
++    "firefox_storage_blobs.cc",
 +    "firefox_storage_errors.cc",
 +    "firefox_storage_errors.h",
 +    "firefox_storage_size.cc",
@@ -14963,6 +14964,21 @@
      "local_value_store_cache.cc",
      "local_value_store_cache.h",
      "session_storage_manager.cc",
+@@ -64,6 +72,14 @@ source_set("storage") {
+     "//extensions/common/api",
+   ]
+ 
++  # Firefox add-ons (dubna): firefox_storage_blobs.cc.
++  deps += [
++    "//mojo/public/cpp/bindings",
++    "//mojo/public/cpp/system",
++    "//net",
++    "//third_party/blink/public/mojom:mojom_platform",
++  ]
++
+   # dubna: what uBlock Origin reads of browser traffic.
+   deps += [ "//extensions/browser/api/storage/ublock" ]
+ }
 --- a/extensions/browser/api/storage/session_storage_manager.cc
 +++ b/extensions/browser/api/storage/session_storage_manager.cc
 @@ -8,9 +8,12 @@
@@ -15090,6 +15106,28 @@
    frontend->GetBytesInUse(
        extension(), storage_area(), keys,
        base::BindOnce(&StorageStorageAreaGetBytesInUseFunction::
+--- a/extensions/browser/api/storage/storage_api.h
++++ b/extensions/browser/api/storage/storage_api.h
+@@ -26,6 +26,9 @@ class SettingsFunction : public ExtensionFunction {
+   // ExtensionFunction:
+   bool ShouldSkipQuotaLimiting() const override;
+   bool PreRunValidation(std::string* error) override;
++  // Firefox add-ons (dubna): reads the Blobs of a set() first, while the
++  // add-on's later calls on the area wait (firefox_storage_blobs.cc).
++  ResponseAction RunWithValidation() override;
+ 
+   // Returns whether the caller's context has access to the storage or not.
+   bool IsAccessToStorageAllowed(StorageAreaNamespace storage_area_);
+@@ -35,6 +38,9 @@ class SettingsFunction : public ExtensionFunction {
+   void OnWriteOperationFinished(StorageFrontend::ResultStatus status);
+ 
+  private:
++  // Firefox add-ons (dubna): firefox_storage_blobs.cc.
++  void RunAfterFirefoxBlobs(std::string error);
++
+   // The Storage Area the call was for. For example: kLocal if the API call was
+   // chrome.storage.local, kSync if the API call was chrome.storage.sync, etc.
+   StorageAreaNamespace storage_area_ = StorageAreaNamespace::kInvalid;
 --- a/extensions/browser/api/user_scripts/BUILD.gn
 +++ b/extensions/browser/api/user_scripts/BUILD.gn
 @@ -9,12 +9,18 @@ assert(enable_extensions_core,
@@ -16243,6 +16281,18 @@
    if (bad_message_) {
      response = ResponseType::kBadMessage;
      LOG(ERROR) << "Bad extension message " << name_;
+--- a/extensions/browser/extension_function.h
++++ b/extensions/browser/extension_function.h
+@@ -254,7 +254,8 @@ class ExtensionFunction : public base::RefCountedThreadSafe<
+ 
+   // Runs the extension function if PreRunValidation() succeeds. This should be
+   // called at most once over the lifetime of an ExtensionFunction.
+-  ResponseAction RunWithValidation();
++  // Firefox add-ons (dubna): virtual for SettingsFunction (storage_api.h).
++  virtual ResponseAction RunWithValidation();
+ 
+   // Runs the function and returns the action to take when the caller is ready
+   // to respond. Callers can expect this is called at most once for the lifetime
 --- a/extensions/browser/extension_host.cc
 +++ b/extensions/browser/extension_host.cc
 @@ -33,13 +33,17 @@

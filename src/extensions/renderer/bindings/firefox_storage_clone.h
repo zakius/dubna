@@ -6,8 +6,10 @@
 
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include "base/values.h"
+#include "third_party/blink/public/mojom/blob/serialized_blob.mojom-forward.h"
 #include "v8/include/v8-forward.h"
 #include "v8/include/v8-local-handle.h"
 
@@ -20,11 +22,18 @@ namespace extensions {
 // session do. sync and managed keep JSON, in Firefox too.
 bool KeepsFirefoxStorageClones(std::string_view area);
 
+// The Blobs and Files in values, by their uuid. As long as it exists, the
+// browser knows each Blob in it by that uuid.
+using FirefoxStorageBlobs = std::vector<blink::mojom::SerializedBlobPtr>;
+
 // What to store for `value`, or nullopt if it can't be cloned: a function, a
-// symbol, a DOM object, or an object with one of these in it. Reads the
-// value's properties, whose getters may run the add-on's script.
+// symbol, a DOM object such as an element, or an object with one of these in
+// it. Reads the value's properties, whose getters may run the add-on's script.
+// Adds the Blobs and Files in the value to `blobs`: their content isn't in what
+// this returns, and the browser reads it.
 std::optional<base::Value> ToFirefoxStorageValue(v8::Local<v8::Context> context,
-                                                 v8::Local<v8::Value> value);
+                                                 v8::Local<v8::Value> value,
+                                                 FirefoxStorageBlobs& blobs);
 
 // The value in `base64`, what V8's serializer wrote, or an empty handle if it
 // holds none.
@@ -32,15 +41,19 @@ v8::Local<v8::Value> ReadFirefoxClone(v8::Local<v8::Context> context,
                                       std::string_view base64);
 
 // The structured clone of `value`, an object of the context `from`, as an
-// object of the context `to`, or an empty handle if it can't be cloned.
+// object of the context `to`, or an empty handle if it can't be cloned or has
+// a Blob in it.
 v8::Local<v8::Value> CloneFirefoxValue(v8::Local<v8::Context> from,
                                        v8::Local<v8::Value> value,
                                        v8::Local<v8::Context> to);
 
 // Replaces each property of `items`, an object as the bindings made it from
-// what the browser sent, that is a stored clone with the value it holds.
+// what the browser sent, that is a stored clone with the value it holds. A
+// clone that didn't come from the browser, a default of get(), has its Blobs in
+// `blobs`.
 void RestoreFirefoxStorageClones(v8::Local<v8::Context> context,
-                                 v8::Local<v8::Object> items);
+                                 v8::Local<v8::Object> items,
+                                 FirefoxStorageBlobs blobs);
 
 // Does so for each oldValue and newValue in the arguments `args` of the event
 // `event_name`, if it is the onChanged of storage or of an area that keeps

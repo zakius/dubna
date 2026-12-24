@@ -31,6 +31,11 @@ size_t StringSize(std::string_view text) {
   return kWord + base::bits::AlignUp(bytes, kWord);
 }
 
+// The bytes in `base64`, which has three in four characters.
+size_t Base64Size(std::string_view base64) {
+  return base::bits::AlignUp(base64.size() / 4 * 3, kWord);
+}
+
 // A property key that is an array index, such as "4", is written as a
 // number, in one word.
 size_t KeySize(std::string_view key) {
@@ -78,8 +83,17 @@ size_t FirefoxStorageItemSize(std::string_view key, const base::Value& value) {
   // A structured clone starts with a header word.
   const size_t size = base::UTF8ToUTF16(key).size() + kWord;
   if (const std::string* clone = FindFirefoxStorageClone(value)) {
-    // base64 has three bytes in four characters.
-    return size + base::bits::AlignUp(clone->size() / 4 * 3, kWord);
+    size_t clone_size = size + Base64Size(*clone);
+    if (const base::ListValue* blobs =
+            value.GetDict().FindList(kFirefoxStorageBlobsKey)) {
+      for (const base::Value& blob : *blobs) {
+        const std::string* data =
+            blob.is_dict() ? blob.GetDict().FindString(kFirefoxStorageBlobData)
+                           : nullptr;
+        clone_size += data ? Base64Size(*data) : 0;
+      }
+    }
+    return clone_size;
   }
   return size + ValueSize(value);
 }

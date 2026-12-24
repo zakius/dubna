@@ -6,7 +6,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -20,14 +22,21 @@
 #include "base/memory/free_deleter.h"
 #include "base/strings/string_util.h"
 #include "base/unguessable_token.h"
+#include "base/values.h"
 #include "extensions/common/firefox_storage_clone.h"
 #include "extensions/renderer/bindings/firefox_schema_view.h"
 #include "gin/converter.h"
+#include "gin/dictionary.h"
+#include "mojo/public/cpp/bindings/remote.h"
 #include "third_party/blink/public/common/messaging/cloneable_message.h"
+#include "third_party/blink/public/mojom/blob/blob.mojom.h"
+#include "third_party/blink/public/mojom/blob/serialized_blob.mojom.h"
 #include "third_party/blink/public/web/web_serialized_script_value.h"
+#include "v8/include/v8-array-buffer.h"
 #include "v8/include/v8-container.h"
 #include "v8/include/v8-context.h"
 #include "v8/include/v8-exception.h"
+#include "v8/include/v8-function.h"
 #include "v8/include/v8-isolate.h"
 #include "v8/include/v8-microtask-queue.h"
 #include "v8/include/v8-object.h"
@@ -51,6 +60,12 @@ CloneBytes TakeBytes(uint8_t* data, size_t size) {
   return UNSAFE_BUFFERS(CloneBytes::FromOwningPointer(data, size));
 }
 
+struct Clone {
+  CloneBytes bytes;
+  // The Blobs and Files that `bytes` name, each by its index here.
+  FirefoxStorageBlobs blobs;
+};
+
 // Without a delegate, V8 takes a DOM object for a plain one and writes {}.
 // The default WriteHostObject() refuses it, and Blink's serializer gets the
 // value then.
@@ -67,9 +82,9 @@ class CloneDelegate : public v8::ValueSerializer::Delegate {
 };
 
 // `value` as Blink writes it, with DOM objects such as an ImageData, or nullopt
-// if it can't be cloned or its data isn't in the bytes, as a Blob's isn't.
-std::optional<CloneBytes> SerializeWithDomObjects(v8::Isolate* isolate,
-                                                  v8::Local<v8::Value> value) {
+// if it can't be cloned.
+std::optional<Clone> SerializeWithDomObjects(v8::Isolate* isolate,
+                                             v8::Local<v8::Value> value) {
   blink::WebSerializedScriptValue serialized =
       blink::WebSerializedScriptValue::Serialize(isolate, value);
   if (!serialized.IsValid()) {
@@ -77,17 +92,17 @@ std::optional<CloneBytes> SerializeWithDomObjects(v8::Isolate* isolate,
   }
   blink::CloneableMessage message =
       serialized.GetCloneableMessage(base::UnguessableToken::Create());
-  if (!message.blobs.empty() || !message.file_system_access_tokens.empty()) {
+  if (!message.file_system_access_tokens.empty()) {
     return std::nullopt;
   }
   const size_t size = message.encoded_message.size();
   CloneBytes bytes = TakeBytes(static_cast<uint8_t*>(malloc(size)), size);
   bytes.copy_from(message.encoded_message);
-  return bytes;
+  return Clone{std::move(bytes), std::move(message.blobs)};
 }
 
-std::optional<CloneBytes> Serialize(v8::Local<v8::Context> context,
-                                    v8::Local<v8::Value> value) {
+std::optional<Clone> Serialize(v8::Local<v8::Context> context,
+                               v8::Local<v8::Value> value) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   v8::TryCatch try_catch(isolate);
   CloneDelegate delegate;
@@ -98,16 +113,18 @@ std::optional<CloneBytes> Serialize(v8::Local<v8::Context> context,
     return SerializeWithDomObjects(isolate, value);
   }
   auto [data, size] = serializer.Release();
-  return TakeBytes(data, size);
+  return Clone{TakeBytes(data, size), {}};
 }
 
-// The value in `bytes` that SerializeWithDomObjects() gave, or an empty handle.
-v8::Local<v8::Value> DeserializeWithDomObjects(
-    v8::Isolate* isolate,
-    base::span<const uint8_t> bytes) {
+// The value in `bytes` that SerializeWithDomObjects() gave, with its `blobs`,
+// or an empty handle.
+v8::Local<v8::Value> DeserializeWithDomObjects(v8::Isolate* isolate,
+                                               base::span<const uint8_t> bytes,
+                                               FirefoxStorageBlobs blobs) {
   blink::CloneableMessage message;
   message.owned_encoded_message = base::ToVector(bytes);
   message.encoded_message = message.owned_encoded_message;
+  message.blobs = std::move(blobs);
   message.sender_agent_cluster_id = base::UnguessableToken::Create();
   blink::WebSerializedScriptValue serialized =
       blink::WebSerializedScriptValue::CreateFromCloneableMessage(
@@ -118,9 +135,11 @@ v8::Local<v8::Value> DeserializeWithDomObjects(
   return serialized.Deserialize(isolate).value_or(v8::Local<v8::Value>());
 }
 
-// The value in `bytes`, or an empty handle if they hold none.
+// The value in `bytes`, which name `blobs`, or an empty handle if they hold
+// none.
 v8::Local<v8::Value> Deserialize(v8::Local<v8::Context> context,
-                                 base::span<const uint8_t> bytes) {
+                                 base::span<const uint8_t> bytes,
+                                 FirefoxStorageBlobs blobs) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   v8::TryCatch try_catch(isolate);
   v8::ValueDeserializer deserializer(isolate, bytes.data(), bytes.size());
@@ -129,9 +148,83 @@ v8::Local<v8::Value> Deserialize(v8::Local<v8::Context> context,
       !deserializer.ReadValue(context).ToLocal(&value)) {
     // Blink's bytes start with a version of its own, which V8 doesn't read.
     try_catch.Reset();
-    return DeserializeWithDomObjects(isolate, bytes);
+    return DeserializeWithDomObjects(isolate, bytes, std::move(blobs));
   }
   return value;
+}
+
+// A new Blob with `data`, or null if the add-on's script broke the page's Blob.
+blink::mojom::SerializedBlobPtr MakeBlob(v8::Local<v8::Context> context,
+                                         const std::string& type,
+                                         base::span<const uint8_t> data) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  v8::Local<v8::Value> constructor;
+  if (!context->Global()
+           ->Get(context, gin::StringToSymbol(isolate, "Blob"))
+           .ToLocal(&constructor) ||
+      !constructor->IsFunction()) {
+    return nullptr;
+  }
+  v8::Local<v8::ArrayBuffer> buffer =
+      v8::ArrayBuffer::New(isolate, data.size());
+  // SAFETY: V8 gives the start and the length of the buffer it made.
+  UNSAFE_BUFFERS(
+      base::span(static_cast<uint8_t*>(buffer->Data()), buffer->ByteLength()))
+      .copy_from(data);
+  v8::Local<v8::Value> part = buffer;
+  gin::Dictionary options = gin::Dictionary::CreateEmpty(isolate);
+  options.Set("type", type);
+  v8::Local<v8::Value> args[] = {v8::Array::New(isolate, &part, 1),
+                                 gin::ConvertToV8(isolate, options)};
+  v8::Local<v8::Object> object;
+  if (!constructor.As<v8::Function>()
+           ->NewInstance(context, std::size(args), args)
+           .ToLocal(&object)) {
+    return nullptr;
+  }
+  std::optional<Clone> clone = SerializeWithDomObjects(isolate, object);
+  return clone && clone->blobs.size() == 1 ? std::move(clone->blobs[0])
+                                           : nullptr;
+}
+
+// The Blobs of `stored`, a stored clone: new ones with the content that the
+// browser gives, or those of `live` that it names. nullopt if one has neither.
+std::optional<FirefoxStorageBlobs> RestoreBlobs(v8::Local<v8::Context> context,
+                                                v8::Local<v8::Object> stored,
+                                                FirefoxStorageBlobs& live) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  FirefoxStorageBlobs blobs;
+  v8::LocalVector<v8::Object> entries(isolate);
+  if (!gin::Dictionary(isolate, stored)
+           .Get(kFirefoxStorageBlobsKey, &entries)) {
+    return blobs;
+  }
+  for (v8::Local<v8::Object> object : entries) {
+    gin::Dictionary entry(isolate, object);
+    std::string type;
+    std::string base64;
+    std::string uuid;
+    blink::mojom::SerializedBlobPtr blob;
+    if (entry.Get(kFirefoxStorageBlobType, &type) &&
+        entry.Get(kFirefoxStorageBlobData, &base64)) {
+      if (std::optional<std::vector<uint8_t>> data =
+              base::Base64Decode(base64)) {
+        blob = MakeBlob(context, type, *data);
+      }
+    } else if (entry.Get(kFirefoxStorageBlobUuid, &uuid)) {
+      auto found = std::ranges::find_if(live, [&uuid](const auto& candidate) {
+        return candidate && candidate->uuid == uuid;
+      });
+      if (found != live.end()) {
+        blob = std::move(*found);
+      }
+    }
+    if (!blob) {
+      return std::nullopt;
+    }
+    blobs.push_back(std::move(blob));
+  }
+  return blobs;
 }
 
 // `text` in UTF-8, or nullopt if it has half of a surrogate pair, which UTF-8
@@ -248,7 +341,8 @@ bool KeepsFirefoxStorageClones(std::string_view area) {
 }
 
 std::optional<base::Value> ToFirefoxStorageValue(v8::Local<v8::Context> context,
-                                                 v8::Local<v8::Value> value) {
+                                                 v8::Local<v8::Value> value,
+                                                 FirefoxStorageBlobs& blobs) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   v8::HandleScope handle_scope(isolate);
   v8::Context::Scope context_scope(context);
@@ -261,14 +355,31 @@ std::optional<base::Value> ToFirefoxStorageValue(v8::Local<v8::Context> context,
       return json;
     }
   }
-  std::optional<CloneBytes> bytes = Serialize(context, value);
-  if (!bytes) {
+  std::optional<Clone> serialized = Serialize(context, value);
+  if (!serialized) {
     return std::nullopt;
+  }
+  base::DictValue stored;
+  if (!serialized->blobs.empty()) {
+    base::ListValue entries;
+    for (blink::mojom::SerializedBlobPtr& blob : serialized->blobs) {
+      // The answer also says that the browser has got the Blob.
+      mojo::Remote<blink::mojom::Blob> remote(std::move(blob->blob));
+      remote->GetInternalUUID(&blob->uuid);
+      blob->blob = remote.Unbind();
+      entries.Append(base::DictValue()
+                         .Set(kFirefoxStorageBlobType, blob->content_type)
+                         .Set(kFirefoxStorageBlobUuid, blob->uuid));
+      blobs.push_back(std::move(blob));
+    }
+    stored.Set(kFirefoxStorageCloneKey, base::Base64Encode(serialized->bytes));
+    stored.Set(kFirefoxStorageBlobsKey, std::move(entries));
+    return base::Value(std::move(stored));
   }
   // Whether JSON can hold the value is asked of its clone: the serializer has
   // read the getters and taken a class's instances for plain objects. What
   // can't be read back, as V8 leaves a WebAssembly.Module, isn't cloned.
-  v8::Local<v8::Value> clone = Deserialize(context, *bytes);
+  v8::Local<v8::Value> clone = Deserialize(context, serialized->bytes, {});
   if (clone.IsEmpty()) {
     return std::nullopt;
   }
@@ -276,34 +387,34 @@ std::optional<base::Value> ToFirefoxStorageValue(v8::Local<v8::Context> context,
       json && !FindFirefoxStorageClone(*json)) {
     return json;
   }
-  base::DictValue stored;
-  stored.Set(kFirefoxStorageCloneKey, base::Base64Encode(*bytes));
+  stored.Set(kFirefoxStorageCloneKey, base::Base64Encode(serialized->bytes));
   return base::Value(std::move(stored));
 }
 
 v8::Local<v8::Value> ReadFirefoxClone(v8::Local<v8::Context> context,
                                       std::string_view base64) {
   std::optional<std::vector<uint8_t>> bytes = base::Base64Decode(base64);
-  return bytes ? Deserialize(context, *bytes) : v8::Local<v8::Value>();
+  return bytes ? Deserialize(context, *bytes, {}) : v8::Local<v8::Value>();
 }
 
 v8::Local<v8::Value> CloneFirefoxValue(v8::Local<v8::Context> from,
                                        v8::Local<v8::Value> value,
                                        v8::Local<v8::Context> to) {
-  std::optional<CloneBytes> bytes;
+  std::optional<Clone> clone;
   {
     v8::Context::Scope from_scope(from);
-    bytes = Serialize(from, value);
+    clone = Serialize(from, value);
   }
-  if (!bytes) {
+  if (!clone || !clone->blobs.empty()) {
     return v8::Local<v8::Value>();
   }
   v8::Context::Scope to_scope(to);
-  return Deserialize(to, *bytes);
+  return Deserialize(to, clone->bytes, {});
 }
 
 void RestoreFirefoxStorageClones(v8::Local<v8::Context> context,
-                                 v8::Local<v8::Object> items) {
+                                 v8::Local<v8::Object> items,
+                                 FirefoxStorageBlobs blobs) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   v8::HandleScope handle_scope(isolate);
   v8::Context::Scope context_scope(context);
@@ -330,10 +441,17 @@ void RestoreFirefoxStorageClones(v8::Local<v8::Context> context,
         !base64->IsString()) {
       continue;
     }
-    v8::Local<v8::Value> value =
-        ReadFirefoxClone(context, gin::V8ToString(isolate, base64));
+    std::optional<std::vector<uint8_t>> bytes =
+        base::Base64Decode(gin::V8ToString(isolate, base64));
+    std::optional<FirefoxStorageBlobs> item_blobs =
+        RestoreBlobs(context, item.As<v8::Object>(), blobs);
     // Only damaged data, or that of a later V8, has no value. It stays as it
     // is.
+    if (!bytes || !item_blobs) {
+      continue;
+    }
+    v8::Local<v8::Value> value =
+        Deserialize(context, *bytes, *std::move(item_blobs));
     if (!value.IsEmpty()) {
       std::ignore = items->Set(context, name, value);
     }
@@ -378,7 +496,7 @@ void RestoreFirefoxStorageChanges(v8::Local<v8::Context> context,
     v8::Local<v8::Value> change;
     if (names->Get(context, i).ToLocal(&name) &&
         changes->Get(context, name).ToLocal(&change) && change->IsObject()) {
-      RestoreFirefoxStorageClones(context, change.As<v8::Object>());
+      RestoreFirefoxStorageClones(context, change.As<v8::Object>(), {});
     }
   }
 }
