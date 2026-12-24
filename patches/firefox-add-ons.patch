@@ -10069,7 +10069,18 @@
      // a bool to indicate whether the operation completed successfully.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -303,6 +303,43 @@ source_set("browser_sources") {
+@@ -133,6 +133,10 @@ source_set("browser_sources") {
+     "api/declarative_net_request/file_backed_ruleset_source.h",
+     "api/declarative_net_request/file_sequence_helper.cc",
+     "api/declarative_net_request/file_sequence_helper.h",
++
++    # Firefox add-ons (dubna): the Host headers their rules may set.
++    "api/declarative_net_request/firefox_host_headers.cc",
++    "api/declarative_net_request/firefox_host_headers.h",
+     "api/declarative_net_request/flat_ruleset_indexer.cc",
+     "api/declarative_net_request/flat_ruleset_indexer.h",
+     "api/declarative_net_request/global_rules_tracker.cc",
+@@ -303,6 +307,43 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -10113,7 +10124,7 @@
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
-@@ -702,6 +739,7 @@ source_set("browser_sources") {
+@@ -702,6 +743,7 @@ source_set("browser_sources") {
      "//ui/color",
      "//ui/display",
      "//ui/menus",
@@ -10682,28 +10693,40 @@
      base::expected<net::CookiePartitionKey::SerializedCookiePartitionKey,
 --- a/extensions/browser/api/declarative_net_request/BUILD.gn
 +++ b/extensions/browser/api/declarative_net_request/BUILD.gn
-@@ -10,6 +10,10 @@ source_set("declarative_net_request") {
+@@ -10,6 +10,13 @@ source_set("declarative_net_request") {
    sources = [
      "declarative_net_request_api.cc",
      "declarative_net_request_api.h",
 +
-+    # Firefox add-ons (dubna): Firefox's testMatchOutcome().
++    # Firefox add-ons (dubna): Firefox's testMatchOutcome() and its checks of
++    # rules.
 +    "firefox_match_outcome.cc",
 +    "firefox_match_outcome.h",
++    "firefox_rules.cc",
++    "firefox_rules.h",
      "web_contents_helper.cc",
      "web_contents_helper.h",
    ]
 --- a/extensions/browser/api/declarative_net_request/declarative_net_request_api.cc
 +++ b/extensions/browser/api/declarative_net_request/declarative_net_request_api.cc
-@@ -23,6 +23,7 @@
+@@ -15,6 +15,7 @@
+ 
+ #include "base/functional/bind.h"
+ #include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
+ #include "base/time/time.h"
+ #include "content/public/browser/browser_task_traits.h"
+ #include "content/public/browser/browser_thread.h"
+@@ -23,6 +24,8 @@
  #include "extensions/browser/api/declarative_net_request/composite_matcher.h"
  #include "extensions/browser/api/declarative_net_request/constants.h"
  #include "extensions/browser/api/declarative_net_request/file_backed_ruleset_source.h"
 +#include "extensions/browser/api/declarative_net_request/firefox_match_outcome.h"
++#include "extensions/browser/api/declarative_net_request/firefox_rules.h"
  #include "extensions/browser/api/declarative_net_request/prefs_helper.h"
  #include "extensions/browser/api/declarative_net_request/request_action.h"
  #include "extensions/browser/api/declarative_net_request/request_params.h"
-@@ -44,6 +45,7 @@
+@@ -44,6 +47,7 @@
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension_features.h"
  #include "extensions/common/extension_id.h"
@@ -10711,16 +10734,112 @@
  
  namespace extensions {
  
-@@ -821,6 +823,17 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -150,6 +154,15 @@ DeclarativeNetRequestUpdateDynamicRulesFunction::Run() {
    DCHECK(rules_monitor_service);
    DCHECK(extension());
  
++  // Firefox add-ons (dubna)
++  if (IsFirefoxAddOn(*extension())) {
++    if (std::optional<std::string> error =
++            declarative_net_request::PrepareFirefoxRules(
++                rules_to_add, /*session_rules=*/false)) {
++      return RespondNow(Error(std::move(*error)));
++    }
++  }
++
+   auto callback = base::BindOnce(
+       &DeclarativeNetRequestUpdateDynamicRulesFunction::OnDynamicRulesUpdated,
+       this);
+@@ -256,6 +269,16 @@ DeclarativeNetRequestUpdateSessionRulesFunction::Run() {
+   auto* rules_monitor_service =
+       declarative_net_request::RulesMonitorService::Get(browser_context());
+   DCHECK(rules_monitor_service);
++
++  // Firefox add-ons (dubna)
++  if (IsFirefoxAddOn(*extension())) {
++    if (std::optional<std::string> error =
++            declarative_net_request::PrepareFirefoxRules(
++                rules_to_add, /*session_rules=*/true)) {
++      return RespondNow(Error(std::move(*error)));
++    }
++  }
++
+   rules_monitor_service->UpdateSessionRules(
+       *extension(), std::move(rule_ids_to_remove), std::move(rules_to_add),
+       base::BindOnce(&DeclarativeNetRequestUpdateSessionRulesFunction::
+@@ -393,6 +416,11 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
+       declarative_net_request::RulesMonitorService::Get(browser_context());
+   DCHECK(rules_monitor_service);
+ 
++  // Firefox add-ons (dubna)
++  if (declarative_net_request::RunsAfterFirefoxRulesetsLoad(this)) {
++    return RespondLater();
++  }
++
+   std::vector<std::string> public_ids;
+   declarative_net_request::CompositeMatcher* matcher =
+       rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
+@@ -407,6 +435,14 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
+       DCHECK(!id.empty());
+       return id[0] == declarative_net_request::kReservedRulesetIDPrefix;
+     });
++    // Firefox add-ons (dubna): in the manifest's order.
++    if (IsFirefoxAddOn(*extension())) {
++      std::ranges::sort(public_ids, {}, [this](const std::string& id) {
++        return declarative_net_request::DNRManifestData::
++            FindRulesetByManifestID(*extension(), id)
++                ->id;
++      });
++    }
+   }
+ 
+   return RespondNow(
+@@ -677,8 +713,12 @@ DeclarativeNetRequestIsRegexSupportedFunction::Run() {
+                  declarative_net_request::CreateRE2Options(is_case_sensitive,
+                                                            require_capturing));
+ 
++  // Firefox add-ons (dubna): PrepareFirefoxRules() refuses such a regexFilter.
++  const bool refused = IsFirefoxAddOn(*extension()) &&
++                       !base::IsStringASCII(params->regex_options.regex);
++
+   dnr_api::IsRegexSupportedResult result;
+-  if (regex.ok()) {
++  if (regex.ok() && !refused) {
+     result.is_supported = true;
+   } else {
+     result.is_supported = false;
+@@ -702,6 +742,11 @@ DeclarativeNetRequestGetAvailableStaticRuleCountFunction::Run() {
+       declarative_net_request::RulesMonitorService::Get(browser_context());
+   DCHECK(rules_monitor_service);
+ 
++  // Firefox add-ons (dubna)
++  if (declarative_net_request::RunsAfterFirefoxRulesetsLoad(this)) {
++    return RespondLater();
++  }
++
+   declarative_net_request::CompositeMatcher* composite_matcher =
+       rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
+           extension_id());
+@@ -821,6 +866,27 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+   DCHECK(rules_monitor_service);
+   DCHECK(extension());
+ 
++  // Firefox add-ons (dubna)
++  if (declarative_net_request::RunsAfterFirefoxRulesetsLoad(this)) {
++    return RespondLater();
++  }
++  if (std::optional<std::string> error =
++          declarative_net_request::FirefoxTestPermissionError(*extension())) {
++    return RespondNow(Error(std::move(*error)));
++  }
++
 +  // Firefox add-ons (dubna): Firefox's matches, of all extensions if asked.
 +  // It doesn't match response headers here.
 +  if (IsFirefoxAddOn(*extension()) && !params->request.response_headers) {
 +    return RespondNow(ArgumentList(dnr_api::TestMatchOutcome::Results::Create(
 +        declarative_net_request::FirefoxMatchOutcome(
-+            browser_context(), *extension(), url, initiator, tab_id,
++            browser_context(), *extension(), url,
++            GURL(params->request.initiator.value_or(std::string())), tab_id,
 +            params->request.type, request_params,
 +            params->options &&
 +                params->options->include_other_extensions.value_or(false)))));
@@ -10729,6 +10848,504 @@
    declarative_net_request::CompositeMatcher* matcher =
        rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
            extension_id());
+--- a/extensions/browser/api/declarative_net_request/file_backed_ruleset_source.cc
++++ b/extensions/browser/api/declarative_net_request/file_backed_ruleset_source.cc
+@@ -30,10 +30,12 @@
+ #include "extensions/browser/api/declarative_net_request/constants.h"
+ #include "extensions/browser/api/declarative_net_request/parse_info.h"
+ #include "extensions/browser/api/declarative_net_request/utils.h"
++#include "extensions/browser/extension_registry.h"
+ #include "extensions/common/api/declarative_net_request.h"
+ #include "extensions/common/api/declarative_net_request/dnr_manifest_data.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/file_util.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/install_warning.h"
+ #include "tools/json_schema_compiler/util.h"
+ 
+@@ -256,11 +258,13 @@ std::vector<FileBackedRulesetSource> FileBackedRulesetSource::CreateStatic(
+ FileBackedRulesetSource FileBackedRulesetSource::CreateStatic(
+     const Extension& extension,
+     const DNRManifestData::RulesetInfo& info) {
+-  return FileBackedRulesetSource(
++  FileBackedRulesetSource source(
+       extension.path().Append(info.relative_path),
+       extension.path().Append(
+           file_util::GetIndexedRulesetRelativePath(info.id.value())),
+       info.id, GetMaximumRulesPerRuleset(), extension.id(), info.enabled);
++  source.set_firefox_add_on(IsFirefoxAddOn(extension));
++  return source;
+ }
+ 
+ // static
+@@ -271,11 +275,16 @@ FileBackedRulesetSource FileBackedRulesetSource::CreateDynamic(
+       context->GetPath()
+           .AppendASCII(kDynamicRulesetDirectory)
+           .AppendASCII(extension_id);
+-  return FileBackedRulesetSource(
++  FileBackedRulesetSource source(
+       dynamic_ruleset_directory.AppendASCII(kDynamicRulesJSONFilename),
+       dynamic_ruleset_directory.AppendASCII(kDynamicIndexedRulesFilename),
+       kDynamicRulesetID, GetDynamicRuleLimit(), extension_id,
+       true /* enabled_by_default */);
++  const Extension* extension =
++      ExtensionRegistry::Get(context)->enabled_extensions().GetByID(
++          extension_id);
++  source.set_firefox_add_on(extension && IsFirefoxAddOn(*extension));
++  return source;
+ }
+ 
+ // static
+@@ -304,9 +313,11 @@ FileBackedRulesetSource& FileBackedRulesetSource::operator=(
+     FileBackedRulesetSource&&) = default;
+ 
+ FileBackedRulesetSource FileBackedRulesetSource::Clone() const {
+-  return FileBackedRulesetSource(json_path_, indexed_path_, id(),
++  FileBackedRulesetSource source(json_path_, indexed_path_, id(),
+                                  rule_count_limit(), extension_id(),
+                                  enabled_by_default());
++  source.set_firefox_add_on(firefox_add_on());
++  return source;
+ }
+ 
+ IndexAndPersistJSONRulesetResult
+--- a/extensions/browser/api/declarative_net_request/indexed_rule.cc
++++ b/extensions/browser/api/declarative_net_request/indexed_rule.cc
+@@ -233,7 +233,8 @@ uint16_t GetResourceTypesMask(
+ // included and excluded resource types for |rule| and its associated action
+ // type.
+ ParseResult ComputeElementTypes(const dnr_api::Rule& rule,
+-                                uint16_t* element_types) {
++                                uint16_t* element_types,
++                                bool firefox_add_on) {
+   uint16_t include_element_type_mask =
+       GetResourceTypesMask(rule.condition.resource_types);
+   uint16_t exclude_element_type_mask =
+@@ -265,6 +266,10 @@ ParseResult ComputeElementTypes(const dnr_api::Rule& rule,
+     *element_types = include_element_type_mask;
+   } else if (exclude_element_type_mask != flat_rule::ElementType_NONE) {
+     *element_types = flat_rule::ElementType_ANY & ~exclude_element_type_mask;
++  } else if (firefox_add_on && rule.condition.excluded_resource_types) {
++    // Firefox add-ons (dubna): an empty list excludes nothing, not even
++    // main_frame, which a rule without a list doesn't match.
++    *element_types = flat_rule::ElementType_ANY;
+   } else {
+     *element_types = url_pattern_index::kDefaultFlatElementTypesMask;
+   }
+@@ -515,7 +520,8 @@ ParseResult ValidateRegex(
+ 
+ ParseResult ValidateHeadersForModification(
+     const std::vector<dnr_api::ModifyHeaderInfo>& headers,
+-    bool are_request_headers) {
++    bool are_request_headers,
++    bool firefox_add_on) {
+   if (headers.empty()) {
+     return are_request_headers
+                ? ParseResult::ERROR_EMPTY_MODIFY_REQUEST_HEADERS_LIST
+@@ -527,7 +533,8 @@ ParseResult ValidateHeadersForModification(
+       return ParseResult::ERROR_INVALID_HEADER_TO_MODIFY_NAME;
+     }
+ 
+-    if (are_request_headers &&
++    // Firefox add-ons (dubna): they may append to any header.
++    if (are_request_headers && !firefox_add_on &&
+         header_info.operation == dnr_api::HeaderOperation::kAppend) {
+       // Check against the allowlist in lowercase since header names will be
+       // stored in lowercase in flatbuffers later on.
+@@ -660,7 +667,8 @@ IndexedRule& IndexedRule::operator=(IndexedRule&& other) = default;
+ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
+                                            const GURL& base_url,
+                                            RulesetID ruleset_id,
+-                                           IndexedRule* indexed_rule) {
++                                           IndexedRule* indexed_rule,
++                                           bool firefox_add_on) {
+   DCHECK(indexed_rule);
+ 
+   if (parsed_rule.id < kMinValidID) {
+@@ -765,8 +773,8 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
+   }
+ 
+   {
+-    ParseResult result =
+-        ComputeElementTypes(parsed_rule, &indexed_rule->element_types);
++    ParseResult result = ComputeElementTypes(
++        parsed_rule, &indexed_rule->element_types, firefox_add_on);
+     if (result != ParseResult::SUCCESS) {
+       return result;
+     }
+@@ -924,7 +932,7 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
+ 
+       ParseResult result = ValidateHeadersForModification(
+           indexed_rule->request_headers_to_modify,
+-          /*are_request_headers=*/true);
++          /*are_request_headers=*/true, firefox_add_on);
+       if (result != ParseResult::SUCCESS) {
+         return result;
+       }
+@@ -937,7 +945,7 @@ ParseResult IndexedRule::CreateIndexedRule(dnr_api::Rule parsed_rule,
+ 
+       ParseResult result = ValidateHeadersForModification(
+           indexed_rule->response_headers_to_modify,
+-          /*are_request_headers=*/false);
++          /*are_request_headers=*/false, firefox_add_on);
+       if (result != ParseResult::SUCCESS) {
+         return result;
+       }
+--- a/extensions/browser/api/declarative_net_request/indexed_rule.h
++++ b/extensions/browser/api/declarative_net_request/indexed_rule.h
+@@ -38,7 +38,8 @@ struct IndexedRule {
+       extensions::api::declarative_net_request::Rule parsed_rule,
+       const GURL& base_url,
+       RulesetID ruleset_id,
+-      IndexedRule* indexed_rule);
++      IndexedRule* indexed_rule,
++      bool firefox_add_on = false);
+ 
+   api::declarative_net_request::RuleActionType action_type =
+       api::declarative_net_request::RuleActionType::kNone;
+--- a/extensions/browser/api/declarative_net_request/install_index_helper.cc
++++ b/extensions/browser/api/declarative_net_request/install_index_helper.cc
+@@ -22,6 +22,7 @@
+ #include "extensions/browser/ruleset_parse_result.h"
+ #include "extensions/common/api/declarative_net_request.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest.h"
+ 
+ namespace extensions::declarative_net_request {
+@@ -225,8 +226,12 @@ RulesetParseResult InstallIndexHelper::IndexAndPersistRulesOnInstall(
+     const Extension& extension) {
+   auto ruleset_filter = declarative_net_request::FileBackedRulesetSource::
+       RulesetFilter::kIncludeAll;
++  // Firefox add-ons (dubna): an invalid rule is only left out, with a warning.
+   auto parse_flags =
+-      declarative_net_request::RulesetSource::kRaiseErrorOnInvalidRules |
++      (IsFirefoxAddOn(extension)
++           ? declarative_net_request::RulesetSource::kRaiseWarningOnInvalidRules
++           : declarative_net_request::RulesetSource::
++                 kRaiseErrorOnInvalidRules) |
+       declarative_net_request::RulesetSource::kRaiseWarningOnLargeRegexRules;
+ 
+   std::vector<FileBackedRulesetSource> sources =
+--- a/extensions/browser/api/declarative_net_request/regex_rules_matcher.cc
++++ b/extensions/browser/api/declarative_net_request/regex_rules_matcher.cc
+@@ -15,6 +15,7 @@
+ #include "extensions/browser/api/declarative_net_request/request_action.h"
+ #include "extensions/browser/api/declarative_net_request/request_params.h"
+ #include "extensions/browser/api/declarative_net_request/utils.h"
++#include "extensions/common/constants.h"
+ 
+ namespace extensions::declarative_net_request {
+ namespace flat_rule = url_pattern_index::flat;
+@@ -373,9 +374,15 @@ RegexRulesMatcher::CreateRegexSubstitutionRedirectAction(
+   // necessary. Not capturing the strings should allow re2 to perform
+   // additional optimizations during the matching stage.
+   std::string redirect_str = params.url->spec();
++  // Firefox add-ons (dubna): the substitution is the whole new URL, not what
++  // the matched part of the old one becomes.
+   bool success =
+-      RE2::Replace(&redirect_str, *info.regex,
+-                   info.regex_rule->regex_substitution()->string_view());
++      firefox_add_on()
++          ? RE2::Extract(params.url->spec(), *info.regex,
++                         info.regex_rule->regex_substitution()->string_view(),
++                         &redirect_str)
++          : RE2::Replace(&redirect_str, *info.regex,
++                         info.regex_rule->regex_substitution()->string_view());
+   if (!success) {
+     // This should generally not happen since we had already checked for a
+     // match and during indexing, had verified that the substitution pattern
+@@ -397,6 +404,13 @@ RegexRulesMatcher::CreateRegexSubstitutionRedirectAction(
+     return std::nullopt;
+   }
+ 
++  // Firefox add-ons (dubna): a rule that makes a URL no page may load, such as
++  // a data: URL, doesn't match, where the request would fail.
++  if (firefox_add_on() && !redirect_url.SchemeIsHTTPOrHTTPS() &&
++      !redirect_url.SchemeIs(kExtensionScheme)) {
++    return std::nullopt;
++  }
++
+   return CreateRedirectAction(params, *info.regex_rule->url_rule(),
+                               std::move(redirect_url));
+ }
+--- a/extensions/browser/api/declarative_net_request/request_action.cc
++++ b/extensions/browser/api/declarative_net_request/request_action.cc
+@@ -77,13 +77,17 @@ RequestAction RequestAction::Clone() const {
+ RequestAction::RequestAction(const RequestAction&) = default;
+ 
+ bool operator<(const RequestAction& lhs, const RequestAction& rhs) {
++  // Firefox add-ons (dubna)
++  if (lhs.firefox_add_on && rhs.firefox_add_on) {
++    return std::tie(lhs.index_priority, rhs.ruleset_id, rhs.rule_id) <
++           std::tie(rhs.index_priority, lhs.ruleset_id, lhs.rule_id);
++  }
+   return std::tie(lhs.index_priority, lhs.ruleset_id, lhs.rule_id) <
+          std::tie(rhs.index_priority, rhs.ruleset_id, rhs.rule_id);
+ }
+ 
+ bool operator>(const RequestAction& lhs, const RequestAction& rhs) {
+-  return std::tie(lhs.index_priority, lhs.ruleset_id, lhs.rule_id) >
+-         std::tie(rhs.index_priority, rhs.ruleset_id, rhs.rule_id);
++  return rhs < lhs;
+ }
+ 
+ std::optional<RequestAction> GetMaxPriorityAction(
+--- a/extensions/browser/api/declarative_net_request/request_action.h
++++ b/extensions/browser/api/declarative_net_request/request_action.h
+@@ -92,6 +92,10 @@ struct RequestAction {
+   // The id of the extension the action is attributed to.
+   ExtensionId extension_id;
+ 
++  // Firefox add-ons (dubna): whether the extension is one. Of its rules with
++  // the same priority, the first one wins, not the last one.
++  bool firefox_add_on = false;
++
+   // Valid iff `type` is `MODIFY_HEADERS`.
+   // TODO(crbug.com/40686893): Constructing these vectors could involve lots of
+   // string copies. One potential enhancement involves storing a WeakPtr to the
+--- a/extensions/browser/api/declarative_net_request/rules_monitor_service.cc
++++ b/extensions/browser/api/declarative_net_request/rules_monitor_service.cc
+@@ -54,6 +54,7 @@
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/permissions/api_permission.h"
+ #include "tools/json_schema_compiler/util.h"
+@@ -122,12 +123,13 @@ bool ShouldReleaseAllocationOnUnload(const ExtensionPrefs* prefs,
+ // corresponding to the given |rules|. On failure, null is returned and |error|
+ // is populated.
+ std::unique_ptr<RulesetMatcher> CreateSessionScopedMatcher(
+-    const ExtensionId& extension_id,
++    const Extension& extension,
+     std::vector<api::declarative_net_request::Rule> rules,
+     std::string* error) {
+   DCHECK(error);
+-  RulesetSource source(kSessionRulesetID, GetSessionRuleLimit(), extension_id,
++  RulesetSource source(kSessionRulesetID, GetSessionRuleLimit(), extension.id(),
+                        /*enabled=*/true);
++  source.set_firefox_add_on(IsFirefoxAddOn(extension));
+ 
+   auto parse_flags = RulesetSource::kRaiseErrorOnInvalidRules |
+                      RulesetSource::kRaiseErrorOnLargeRegexRules;
+@@ -301,6 +303,10 @@ class RulesMonitorService::ApiCallQueue {
+     ExecuteApiCallIfNecessary();
+   }
+ 
++  bool ready_to_execute_api_calls() const {
++    return ready_to_execute_api_calls_;
++  }
++
+   // Executes the api call or queues it for execution if the ApiCallQueue is not
+   // ready or there is an existing api call in progress.
+   // `unbound_api_call` will be invoked when the queue is ready, and is
+@@ -458,6 +464,23 @@ void RulesMonitorService::GetDisabledRuleIds(
+       std::move(callback));
+ }
+ 
++bool RulesMonitorService::RunAfterFirefoxRulesetsLoad(
++    const Extension& extension,
++    base::OnceClosure callback) {
++  if (!IsFirefoxAddOn(extension)) {
++    return false;
++  }
++  ApiCallQueue& queue = update_enabled_rulesets_queue_map_[extension.id()];
++  if (queue.ready_to_execute_api_calls()) {
++    return false;
++  }
++  queue.ExecuteOrQueueApiCall(base::BindOnce([](base::OnceClosure callback) {
++                                std::move(callback).Run();
++                              }),
++                              std::move(callback));
++  return true;
++}
++
+ const base::ListValue& RulesMonitorService::GetSessionRulesValue(
+     const ExtensionId& extension_id) const {
+   static const base::NoDestructor<base::ListValue> empty_rules;
+@@ -780,6 +803,10 @@ void RulesMonitorService::UpdateDynamicRulesInternal(
+   // the usage of `ApiCallQueue`.
+   RuleCounts session_rules_count =
+       GetRuleCounts(extension_id, kSessionRulesetID);
++  // Firefox add-ons (dubna): session rules have a regex limit of their own.
++  if (IsFirefoxAddOn(*extension)) {
++    session_rules_count.regex_rule_count = 0;
++  }
+   RuleCounts available_limit(
+       GetDynamicRuleLimit(), GetUnsafeDynamicRuleLimit(),
+       GetRegexRuleLimit() - session_rules_count.regex_rule_count);
+@@ -829,6 +856,10 @@ void RulesMonitorService::UpdateSessionRulesInternal(
+   {
+     RuleCounts dynamic_rule_count =
+         GetRuleCounts(extension_id, kDynamicRulesetID);
++    // Firefox add-ons (dubna): as in UpdateDynamicRulesInternal().
++    if (IsFirefoxAddOn(*extension)) {
++      dynamic_rule_count.regex_rule_count = 0;
++    }
+     RuleCounts available_limit(
+         GetSessionRuleLimit(), GetUnsafeSessionRuleLimit(),
+         GetRegexRuleLimit() - dynamic_rule_count.regex_rule_count);
+@@ -864,7 +895,7 @@ void RulesMonitorService::UpdateSessionRulesInternal(
+ 
+   std::string error;
+   std::unique_ptr<RulesetMatcher> matcher =
+-      CreateSessionScopedMatcher(extension_id, std::move(new_rules), &error);
++      CreateSessionScopedMatcher(*extension, std::move(new_rules), &error);
+   if (!matcher) {
+     std::move(callback).Run(std::move(error));
+     return;
+@@ -1015,8 +1046,8 @@ void RulesMonitorService::OnInitialRulesetsLoadedFromDisk(
+   if (!session_rules.empty()) {
+     std::string error;
+     std::unique_ptr<RulesetMatcher> session_matcher =
+-        CreateSessionScopedMatcher(load_data.extension_id,
+-                                   std::move(session_rules), &error);
++        CreateSessionScopedMatcher(*extension, std::move(session_rules),
++                                   &error);
+     DCHECK(session_matcher)
+         << "Loading session scoped ruleset failed unexpectedly: " << error;
+     matchers.push_back(std::move(session_matcher));
+--- a/extensions/browser/api/declarative_net_request/rules_monitor_service.h
++++ b/extensions/browser/api/declarative_net_request/rules_monitor_service.h
+@@ -131,6 +131,11 @@ class RulesMonitorService : public BrowserContextKeyedAPI,
+                           RulesetID ruleset_id,
+                           ApiCallbackToGetDisabledRuleIds callback);
+ 
++  // Firefox add-ons (dubna): whether `extension` is one whose rulesets still
++  // load. If so, `callback` runs once they are.
++  bool RunAfterFirefoxRulesetsLoad(const Extension& extension,
++                                   base::OnceClosure callback);
++
+   // Returns the list of session scoped rules for `extension_id` as a
+   // base::ListValue.
+   const base::ListValue& GetSessionRulesValue(
+--- a/extensions/browser/api/declarative_net_request/ruleset_manager.cc
++++ b/extensions/browser/api/declarative_net_request/ruleset_manager.cc
+@@ -24,6 +24,7 @@
+ #include "extensions/browser/api/constants.h"
+ #include "extensions/browser/api/declarative_net_request/composite_matcher.h"
+ #include "extensions/browser/api/declarative_net_request/constants.h"
++#include "extensions/browser/api/declarative_net_request/firefox_host_headers.h"
+ #include "extensions/browser/api/declarative_net_request/request_action.h"
+ #include "extensions/browser/api/declarative_net_request/request_params.h"
+ #include "extensions/browser/api/declarative_net_request/utils.h"
+@@ -463,6 +464,8 @@ std::vector<RequestAction> RulesetManager::GetModifyHeadersActions(
+     const ExtensionRulesetData* ruleset = ruleset_and_access.first;
+     std::vector<RequestAction> actions_for_matcher =
+         ruleset->matcher->GetModifyHeadersActions(params, stage);
++    // Firefox add-ons (dubna)
++    RemoveRefusedHostHeaders(browser_context_, actions_for_matcher);
+ 
+     // Evaluate modifyHeaders rules for this extension if and only if it has
+     // host permissions for the request url and initiator.
+--- a/extensions/browser/api/declarative_net_request/ruleset_matcher.cc
++++ b/extensions/browser/api/declarative_net_request/ruleset_matcher.cc
+@@ -257,6 +257,11 @@ RulesetMatcher::RulesetMatcher(std::string ruleset_data,
+ 
+ RulesetMatcher::~RulesetMatcher() = default;
+ 
++void RulesetMatcher::SetFirefoxAddOn() {
++  url_matcher_.SetFirefoxAddOn();
++  regex_matcher_.SetFirefoxAddOn();
++}
++
+ std::optional<RequestAction> RulesetMatcher::GetAction(
+     const RequestParams& params,
+     RulesetMatchingStage stage) const {
+--- a/extensions/browser/api/declarative_net_request/ruleset_matcher.h
++++ b/extensions/browser/api/declarative_net_request/ruleset_matcher.h
+@@ -48,6 +48,9 @@ class RulesetMatcher {
+ 
+   ~RulesetMatcher();
+ 
++  // Firefox add-ons (dubna): the rules are one's.
++  void SetFirefoxAddOn();
++
+   // Returns an action to be performed on the request. `stage` denotes both the
+   // request stage and which pool of rules are to be matched against the
+   // request.
+--- a/extensions/browser/api/declarative_net_request/ruleset_matcher_base.cc
++++ b/extensions/browser/api/declarative_net_request/ruleset_matcher_base.cc
+@@ -476,8 +476,10 @@ RulesetMatcherBase::GetModifyHeadersActionsFromMetadata(
+ RequestAction RulesetMatcherBase::CreateRequestAction(
+     RequestAction::Type type,
+     const flat_rule::UrlRule& rule) const {
+-  return RequestAction(type, rule.id(), rule.priority(), ruleset_id(),
++  RequestAction action(type, rule.id(), rule.priority(), ruleset_id(),
+                        extension_id());
++  action.firefox_add_on = firefox_add_on_;
++  return action;
+ }
+ 
+ std::optional<RequestAction> RulesetMatcherBase::GetAllowlistedFrameAction(
+--- a/extensions/browser/api/declarative_net_request/ruleset_matcher_base.h
++++ b/extensions/browser/api/declarative_net_request/ruleset_matcher_base.h
+@@ -37,6 +37,10 @@ class RulesetMatcherBase {
+ 
+   virtual ~RulesetMatcherBase();
+ 
++  // Firefox add-ons (dubna): the rules are one's.
++  void SetFirefoxAddOn() { firefox_add_on_ = true; }
++  bool firefox_add_on() const { return firefox_add_on_; }
++
+   // Returns the ruleset's highest priority matching RequestAction for the
+   // given ruleset matching `stage`, or std::nullopt if the ruleset has no
+   // matching rule. Also takes into account any matching allowAllRequests rules
+@@ -153,6 +157,7 @@ class RulesetMatcherBase {
+ 
+   const ExtensionId extension_id_;
+   const RulesetID ruleset_id_;
++  bool firefox_add_on_ = false;
+ 
+   // Stores the IDs for the RenderFrameHosts which are allow-listed due to an
+   // allowAllRequests action and the corresponding highest priority
+--- a/extensions/browser/api/declarative_net_request/ruleset_source.cc
++++ b/extensions/browser/api/declarative_net_request/ruleset_source.cc
+@@ -147,7 +147,7 @@ ParseInfo RulesetSource::IndexRules(
+ 
+       IndexedRule indexed_rule;
+       ParseResult parse_result = IndexedRule::CreateIndexedRule(
+-          std::move(rule), base_url, id(), &indexed_rule);
++          std::move(rule), base_url, id(), &indexed_rule, firefox_add_on_);
+ 
+       if (parse_result == ParseResult::ERROR_REGEX_TOO_LARGE) {
+         if (parse_flags & ParseFlags::kRaiseErrorOnLargeRegexRules) {
+@@ -213,6 +213,9 @@ LoadRulesetResult RulesetSource::CreateVerifiedMatcher(
+ 
+   *matcher =
+       std::make_unique<RulesetMatcher>(std::move(data), id(), extension_id());
++  if (firefox_add_on_) {
++    (*matcher)->SetFirefoxAddOn();
++  }
+   return LoadRulesetResult::kSuccess;
+ }
+ 
+--- a/extensions/browser/api/declarative_net_request/ruleset_source.h
++++ b/extensions/browser/api/declarative_net_request/ruleset_source.h
+@@ -61,6 +61,13 @@ class RulesetSource {
+   // manifest for a static ruleset). Always true for a dynamic ruleset.
+   bool enabled_by_default() const { return enabled_by_default_; }
+ 
++  // Firefox add-ons (dubna): whether the rules are one's, which mean some
++  // things that only Firefox's do.
++  bool firefox_add_on() const { return firefox_add_on_; }
++  void set_firefox_add_on(bool firefox_add_on) {
++    firefox_add_on_ = firefox_add_on;
++  }
++
+   // Indexes the given `rules` in indexed/flatbuffer format.
+   ParseInfo IndexRules(std::vector<api::declarative_net_request::Rule> rules,
+                        uint8_t parse_flags) const;
+@@ -76,6 +83,7 @@ class RulesetSource {
+   size_t rule_count_limit_;
+   ExtensionId extension_id_;
+   bool enabled_by_default_;
++  bool firefox_add_on_ = false;
+ };
+ 
+ }  // namespace extensions::declarative_net_request
 --- a/extensions/browser/api/dns/BUILD.gn
 +++ b/extensions/browser/api/dns/BUILD.gn
 @@ -11,6 +11,9 @@ source_set("dns") {
@@ -12035,6 +12652,20 @@
 +#include "extensions/browser/api/web_request/firefox_security_info.h"  // IWYU pragma: export
 +
  #endif  // EXTENSIONS_BROWSER_API_WEB_REQUEST_WEB_REQUEST_API_H_
+--- a/extensions/browser/api/web_request/web_request_api_helpers.cc
++++ b/extensions/browser/api/web_request/web_request_api_helpers.cc
+@@ -352,7 +352,10 @@ std::string GetDNRNewRequestHeaderValue(net::HttpRequestHeaders* headers,
+   std::optional<std::string> existing_value = headers->GetHeader(header_name);
+   if (existing_value && operation == dnr_api::HeaderOperation::kAppend) {
+     const auto it = dnr::kDNRRequestHeaderAppendAllowList.find(header_name);
+-    CHECK(it != dnr::kDNRRequestHeaderAppendAllowList.end());
++    // Firefox add-ons (dubna): only they append to another header.
++    if (it == dnr::kDNRRequestHeaderAppendAllowList.end()) {
++      return base::StrCat({*existing_value, ", ", header_value});
++    }
+     return base::StrCat({*existing_value, it->second, header_value});
+   }
+ 
 --- a/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h
 +++ b/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h
 @@ -65,6 +65,7 @@ struct URLLoaderCompletionStatus;
@@ -12080,7 +12711,17 @@
      void ContinueToBeforeRedirect(const net::RedirectInfo& redirect_info,
                                    int error_code);
      void HandleResponseOrRedirectHeaders(
-@@ -323,6 +338,13 @@ class WebRequestProxyingURLLoaderFactory
+@@ -271,6 +286,9 @@ class WebRequestProxyingURLLoaderFactory
+     // Not to be confused with `deferred_redirect_url_` below.
+     GURL redirect_url_;
+ 
++    // Firefox add-ons (dubna): how often a rule of theirs redirected.
++    int firefox_rule_redirects_ = 0;
++
+     // The target of a redirect already forwarded to the `target_client_` via
+     // OnReceiveRedirect(), but not yet followed. Must be set for a legitimate
+     // call to `FollowRedirect()`.
+@@ -323,6 +341,13 @@ class WebRequestProxyingURLLoaderFactory
      // called at most once. It is added to debug crbug.com/463388771.
      bool has_forwarded_response_ = false;
  
@@ -12094,7 +12735,7 @@
      // A task runner that should be used for the request's Mojo receivers when
      // non-null. Non-null for non-CORS-preflight requests created on navigation
      // factories or on document subresource factories whose creator opted in to
-@@ -408,6 +430,10 @@ class WebRequestProxyingURLLoaderFactory
+@@ -408,6 +433,10 @@ class WebRequestProxyingURLLoaderFactory
        int32_t request_id,
        WebRequestAPI::AuthRequestCallback callback) override;
    void OnDNRExtensionUnloaded(const Extension* extension) override;
@@ -13409,7 +14050,24 @@
    deps = [
 --- a/extensions/common/api/_api_features.json
 +++ b/extensions/common/api/_api_features.json
-@@ -199,6 +199,12 @@
+@@ -179,12 +179,14 @@
+     "dependencies": ["permission:declarativeNetRequestFeedback", "permission:declarativeNetRequestWithHostAccess"],
+     "location": "unpacked"
+   }],
++  // Firefox add-ons (dubna): the check gives other extensions this function
++  // where "location": "unpacked" did.
+   "declarativeNetRequest.testMatchOutcome": [{
+     "dependencies": ["permission:declarativeNetRequest"],
+-    "location": "unpacked"
++    "requires_delegated_availability_check": true
+   }, {
+     "dependencies": ["permission:declarativeNetRequestWithHostAccess"],
+-    "location": "unpacked"
++    "requires_delegated_availability_check": true
+   }],
+   "declarativeWebRequest": {
+     "dependencies": ["permission:declarativeWebRequest"],
+@@ -199,6 +201,12 @@
      "dependencies": ["permission:dns"],
      "contexts": ["privileged_extension"]
    },
@@ -13422,7 +14080,7 @@
    "dom": {
      "channel": "stable",
      "contexts": ["privileged_extension", "content_script"]
-@@ -695,15 +701,22 @@
+@@ -695,15 +703,22 @@
        "chrome-untrusted://terminal/html/terminal_ssh.html*"
      ]
    }],
@@ -13448,7 +14106,7 @@
      "contexts": [
        "privileged_extension",
        "offscreen_extension",
-@@ -712,6 +725,27 @@
+@@ -712,6 +727,27 @@
      ],
      "disallow_for_service_workers": true,
      "feature_flag": "ApiRuntimeGetDocumentId"
@@ -13476,7 +14134,7 @@
    },
    "runtime.getURL": {
      "contexts": [
-@@ -810,14 +844,29 @@
+@@ -810,14 +846,29 @@
        "chrome-untrusted://terminal/*"
      ]
    }],
@@ -13511,7 +14169,7 @@
    "scripting.globalParams": {
      "channel": "trunk",
      "dependencies": ["permission:scripting"],
-@@ -881,9 +930,15 @@
+@@ -881,9 +932,15 @@
        "content_script"
      ]
    },
@@ -13529,7 +14187,7 @@
    "system.cpu": {
      "dependencies": ["permission:system.cpu"],
      "contexts": ["privileged_extension"]
-@@ -976,6 +1031,12 @@
+@@ -976,6 +1033,12 @@
      "dependencies": ["permission:webRequest"],
      "contexts": ["privileged_extension"]
    },
@@ -19949,9 +20607,19 @@
  }  // namespace extensions
 --- a/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.cc
 +++ b/extensions/browser/api/web_request/web_request_proxying_url_loader_factory.cc
-@@ -38,6 +38,10 @@
+@@ -4,6 +4,7 @@
+ 
+ #include "extensions/browser/api/web_request/web_request_proxying_url_loader_factory.h"
+ 
++#include <algorithm>
+ #include <memory>
+ #include <optional>
+ #include <ostream>
+@@ -37,7 +38,12 @@
+ #include "content/public/browser/storage_partition.h"
  #include "content/public/common/child_process_id_util.h"
  #include "content/public/common/url_utils.h"
++#include "extensions/browser/api/declarative_net_request/request_action.h"
  #include "extensions/browser/api/web_request/extension_web_request_event_router.h"
 +#include "extensions/browser/api/web_request/firefox_proxy_info.h"
 +#include "extensions/browser/api/web_request/firefox_response_filters.h"
@@ -19960,7 +20628,15 @@
  #include "extensions/browser/api/web_request/permission_helper.h"
  #include "extensions/browser/api/web_request/web_request_api.h"
  #include "extensions/browser/extension_navigation_ui_data.h"
-@@ -297,6 +301,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -57,6 +63,7 @@
+ #include "net/http/http_util.h"
+ #include "net/url_request/redirect_info.h"
+ #include "net/url_request/redirect_util.h"
++#include "net/url_request/url_request.h"
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "services/metrics/public/cpp/ukm_recorder.h"
+ #include "services/metrics/public/cpp/ukm_source_id.h"
+@@ -297,6 +304,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        factory_->loader_factory_type_ ==
        content::ContentBrowserClient::URLLoaderFactoryType::kDocumentSubResource;
    info_.emplace(std::move(info_params));
@@ -19972,7 +20648,7 @@
  
    // The value of `has_any_extra_headers_listeners_` is constant for the
    // lifetime of InProgressRequest and determines whether the request is made
-@@ -320,10 +329,36 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -320,10 +332,36 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
                                                &info_.value());
  }
  
@@ -20009,7 +20685,7 @@
    // If the header client will be used, we start the request immediately, and
    // OnBeforeSendHeaders and OnSendHeaders will be handled there. Otherwise,
    // send these events before the request starts.
-@@ -419,10 +454,21 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::FollowRedirect(
+@@ -419,10 +457,21 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::FollowRedirect(
    }
    request_.headers.MergeFrom(headers_update_params.modified_headers);
  
@@ -20031,7 +20707,7 @@
    if (target_loader_.is_bound()) {
      // If header_client_ is used, then we have to call FollowRedirect now as
      // that's what triggers the network service calling back to
-@@ -573,6 +619,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnComplete(
+@@ -573,6 +622,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnComplete(
        "error_code", status.error_code, "extended_error_code",
        status.extended_error_code);
  
@@ -20045,7 +20721,7 @@
    if (status.error_code != net::OK) {
      OnNetworkError(status);
      return;
-@@ -611,6 +664,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::HandleAuthRequest(
+@@ -611,6 +667,8 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::HandleAuthRequest(
      current_response_ = network::mojom::URLResponseHead::New();
      current_response_->headers = response_headers;
    }
@@ -20054,7 +20730,7 @@
    // We first need to simulate |onHeadersReceived| for the response headers
    // which indicated a need to authenticate.
    HandleResponseOrRedirectHeaders(base::BindOnce(
-@@ -742,6 +797,9 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnHeadersReceived(
+@@ -742,6 +800,9 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::OnHeadersReceived(
    current_response_ = network::mojom::URLResponseHead::New();
    current_response_->headers = std::move(parsed_headers);
    current_response_->remote_endpoint = remote_endpoint;
@@ -20064,7 +20740,26 @@
    HandleResponseOrRedirectHeaders(
        base::BindOnce(&InProgressRequest::ContinueToHandleOverrideHeaders,
                       weak_factory_.GetWeakPtr()));
-@@ -933,6 +991,14 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -756,6 +817,18 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+       perfetto::Flow::ProcessScoped(profile_request_id_,
+                                     kWebRequestProxyingURLLoaderFactoryScope));
+ 
++  // Firefox add-ons (dubna): ends a loop in which their rule gives another URL
++  // each time. The network service only counts the redirects of servers.
++  if (info_->dnr_actions &&
++      std::ranges::any_of(
++          *info_->dnr_actions,
++          &declarative_net_request::RequestAction::firefox_add_on) &&
++      ++firefox_rule_redirects_ > net::URLRequest::kMaxRedirects) {
++    OnRequestError(CreateURLLoaderCompletionStatus(net::ERR_TOO_MANY_REDIRECTS),
++                   State::kRejectedByOnBeforeRequest);
++    return;
++  }
++
+   // The extension requested a redirect. Close the connection with the current
+   // URLLoader and inform the URLLoaderClient the WebRequest API generated a
+   // redirect. To load |redirect_url_|, a new URLLoader will be recreated
+@@ -933,6 +1006,14 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      if (has_any_extra_headers_listeners_ || has_any_security_info_listeners_) {
        options |= network::mojom::kURLLoadOptionUseHeaderClient;
      }
@@ -20079,7 +20774,7 @@
      factory_->target_factory_->CreateLoaderAndStart(
          target_loader_.BindNewPipeAndPassReceiver(
              navigation_response_task_runner_),
-@@ -1114,10 +1180,44 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1114,10 +1195,44 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
    }
  
    auth_credentials_ = std::nullopt;
@@ -20124,7 +20819,7 @@
  void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      ContinueToHandleOverrideHeaders(int error_code) {
    TRACE_EVENT(
-@@ -1335,6 +1435,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1335,6 +1450,13 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      response_to_forward->cache_storage_side_data_writer =
          std::move(current_response_->cache_storage_side_data_writer);
    }
@@ -20138,7 +20833,7 @@
    target_client_->OnReceiveResponse(std::move(response_to_forward),
                                      std::move(current_body_),
                                      std::move(current_cached_metadata_));
-@@ -1357,6 +1464,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1357,6 +1479,11 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
      return;
    }
  
@@ -20150,7 +20845,7 @@
    info_->AddResponseInfoFromResourceResponse(*current_response_);
  
    if (proxied_client_receiver_.is_bound()) {
-@@ -1394,6 +1506,15 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
+@@ -1394,6 +1521,15 @@ void WebRequestProxyingURLLoaderFactory::InProgressRequest::
        request_.url.SchemeIs(url::kUuidInPackageScheme)) {
      DCHECK(info_.has_value());
      bool should_collapse_initiator = false;
@@ -20166,7 +20861,7 @@
      int result = WebRequestEventRouter::Get(factory_->browser_context_)
                       ->OnHeadersReceived(
                           factory_->browser_context_, &info_.value(),
-@@ -1799,6 +1920,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
+@@ -1799,6 +1935,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
    }
  }
  
@@ -20386,17 +21081,22 @@
    if (!listeners.empty() && !GetAndSetSignaled(browser_context, request->id,
                                                 EventTypes::kOnBeforeRequest)) {
      std::unique_ptr<WebRequestEventDetails> event_details(
-@@ -1073,6 +1085,9 @@ int WebRequestEventRouter::OnBeforeRequest(
+@@ -1073,6 +1085,14 @@ int WebRequestEventRouter::OnBeforeRequest(
            ClearPendingCallbacks(*request);
            DCHECK_EQ(1u, actions.size());
            DCHECK(action.redirect_url);
-+          // Firefox add-ons (dubna): firefox_web_request_errors.h.
-+          NoteFirefoxRedirect(PermissionHelper::Get(browser_context),
-+                              action.extension_id, *request);
++          // Firefox add-ons (dubna): firefox_web_request_errors.h. A request
++          // redirected twice before it is sent has its events for each URL,
++          // where Chromium leaves them out from the second redirect on.
++          if (NoteFirefoxRedirect(PermissionHelper::Get(browser_context),
++                                  action.extension_id, *request)) {
++            ClearSignaled(browser_context, request->id,
++                          EventTypes::kOnBeforeRedirect);
++          }
            OnDNRActionMatched(browser_context, *request, action);
            *new_url = GetNewUrl(action.extension_id, action.redirect_url.value(),
                                 browser_context);
-@@ -1202,6 +1217,73 @@ void WebRequestEventRouter::OnSendHeaders(
+@@ -1202,6 +1222,73 @@ void WebRequestEventRouter::OnSendHeaders(
    DispatchEvent(browser_context, request, listeners, std::move(event_details));
  }
  
@@ -20470,7 +21170,7 @@
  int WebRequestEventRouter::OnHeadersReceived(
      content::BrowserContext* browser_context,
      WebRequestInfo* request,
-@@ -1237,6 +1319,8 @@ int WebRequestEventRouter::OnHeadersReceived(
+@@ -1237,6 +1324,8 @@ int WebRequestEventRouter::OnHeadersReceived(
          CreateEventDetails(*request, extra_info_spec));
      event_details->SetResponseHeaders(*request, original_response_headers);
      event_details->SetSecurityInfo(*request);
@@ -20479,7 +21179,7 @@
  
      initialize_blocked_requests |= DispatchEvent(
          browser_context, request, listeners, std::move(event_details));
-@@ -2367,6 +2451,9 @@ bool WebRequestEventRouter::AddEventListener(
+@@ -2367,6 +2456,9 @@ bool WebRequestEventRouter::AddEventListener(
    listener->histogram_value = GetEventHistogramValue(event_name);
    listener->filter = std::move(filter);
    listener->extra_info_spec = extra_info_spec;
@@ -20489,7 +21189,7 @@
  
    if (is_lazy) {
      // Replace any inactive listener that already exists for this sub-event
-@@ -2773,6 +2860,12 @@ bool WebRequestEventRouter::HasExtraHeadersListenerForRequest(
+@@ -2773,6 +2865,12 @@ bool WebRequestEventRouter::HasExtraHeadersListenerForRequest(
      }
    }
  
@@ -20502,7 +21202,7 @@
    // Check declarative net request API rulesets.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
        ->ruleset_manager()
-@@ -2790,10 +2883,15 @@ bool WebRequestEventRouter::HasSecurityInfoListenerForRequest(
+@@ -2790,10 +2888,15 @@ bool WebRequestEventRouter::HasSecurityInfoListenerForRequest(
  
    int extra_info_spec = 0;
    for (const char* name : kWebRequestEvents) {
@@ -20519,7 +21219,7 @@
    }
  
    // SecurityInfo is not supported in declarative requests.
-@@ -2814,6 +2912,12 @@ bool WebRequestEventRouter::HasAnyExtraHeadersListener(
+@@ -2814,6 +2917,12 @@ bool WebRequestEventRouter::HasAnyExtraHeadersListener(
      return true;
    }
  
@@ -20532,7 +21232,7 @@
    // The RulesMonitorService instance is shared between the regular and
    // the OTR BrowserContext, so it doesn't matter which one we use.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
-@@ -2834,6 +2938,11 @@ bool WebRequestEventRouter::HasAnySecurityInfoListener(
+@@ -2834,6 +2943,11 @@ bool WebRequestEventRouter::HasAnySecurityInfoListener(
      return true;
    }
  
@@ -20544,7 +21244,7 @@
    // SecurityInfo is not supported in declarative requests.
    return false;
  }
-@@ -3028,6 +3137,28 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
+@@ -3028,6 +3142,28 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
    return blocked_request;
  }
  
@@ -20573,14 +21273,16 @@
  bool WebRequestEventRouter::IsPageLoad(const WebRequestInfo& request) const {
    return request.web_request_type == WebRequestResourceType::MAIN_FRAME;
  }
-@@ -3303,13 +3434,21 @@ int WebRequestEventRouter::ExecuteDeltas(
+@@ -3303,13 +3439,23 @@ int WebRequestEventRouter::ExecuteDeltas(
      helpers::MergeOnBeforeRequestResponses(
          *request, blocked_request.response_deltas, blocked_request.new_url,
          &extension_id, &ignored_actions);
-+    // Firefox add-ons (dubna): firefox_web_request_errors.h.
-+    if (extension_id) {
-+      NoteFirefoxRedirect(PermissionHelper::Get(browser_context), *extension_id,
-+                          *request);
++    // Firefox add-ons (dubna): as in OnBeforeRequest().
++    if (extension_id &&
++        NoteFirefoxRedirect(PermissionHelper::Get(browser_context),
++                            *extension_id, *request)) {
++      ClearSignaled(browser_context, request->id,
++                    EventTypes::kOnBeforeRedirect);
 +    }
    } else if (blocked_request.event == EventTypes::kOnBeforeSendHeaders) {
      CHECK(!blocked_request.before_send_headers_callback.is_null());
@@ -20600,7 +21302,7 @@
    } else if (blocked_request.event == EventTypes::kOnHeadersReceived) {
      CHECK(!blocked_request.callback.is_null());
      helpers::MergeOnHeadersReceivedResponses(
-@@ -3545,6 +3684,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
+@@ -3545,6 +3691,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
                        0 /* extra_info_spec */);
  }
  

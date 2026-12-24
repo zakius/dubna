@@ -12,10 +12,6 @@ namespace content {
 class BrowserContext;
 }  // namespace content
 
-namespace url {
-class Origin;
-}  // namespace url
-
 namespace extensions {
 
 class Extension;
@@ -37,12 +33,15 @@ struct RequestParams;
 // As in Firefox, a rule that blocks or redirects is the only match, and
 // otherwise every allowAllRequests and modifyHeaders rule is one, where
 // Chromium gives either. An extension that may not change the request, by the
-// checks of a real one (RulesetManager), has no match.
+// checks of a real one (RulesetManager), has no match. Neither has a request to
+// a `url` that isn't http(s) or ws(s), or by a page whose requests Firefox
+// shows no add-on, such as one of the browser. `initiator` is empty when the
+// test names none.
 api::declarative_net_request::TestMatchOutcomeResult FirefoxMatchOutcome(
     content::BrowserContext* browser_context,
     const Extension& caller,
     const GURL& url,
-    const url::Origin& initiator,
+    const GURL& initiator,
     int tab_id,
     api::declarative_net_request::ResourceType type,
     const RequestParams& params,

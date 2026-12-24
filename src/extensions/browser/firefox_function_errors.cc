@@ -10,6 +10,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "extensions/browser/api/declarative_net_request/constants.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/error_utils.h"
 #include "extensions/common/extension.h"
@@ -42,6 +43,8 @@ constexpr char kUserCantModifyError[] =
     "Extension * cannot be modified by user.";
 constexpr char kUninstallCanceledError[] =
     "Extension * uninstall canceled by user.";
+constexpr char kInvalidRegexFilterError[] =
+    "Rule with id * specifies an incorrect value for the \"regexFilter\" key.";
 constexpr char kUninstallGestureError[] =
     "chrome.management.uninstall requires a user gesture.";
 
@@ -226,6 +229,44 @@ std::optional<std::string> ManagementError(std::string_view function_name,
   return std::nullopt;
 }
 
+// The text for what the engine refuses in a rule or a ruleset, after
+// PrepareFirefoxRules()'s checks of the rules.
+std::optional<std::string> DeclarativeNetRequestError(std::string_view error) {
+  namespace dnr = declarative_net_request;
+  if (std::optional<std::string_view> id =
+          FormatArgument(dnr::kErrorDuplicateIDs, error)) {
+    return base::StrCat({"Duplicate rule ID: ", *id});
+  }
+  if (FormatArgument(kInvalidRegexFilterError, error)) {
+    return "regexFilter is not a valid regular expression";
+  }
+  if (std::optional<std::string_view> id =
+          FormatArgument(dnr::kInvalidRulesetIDError, error)) {
+    return base::StrCat({"Invalid ruleset id: \"", *id, "\""});
+  }
+  if (error == dnr::kDynamicRuleCountExceeded) {
+    return "Number of rules in ruleset \"_dynamic\" exceeds "
+           "MAX_NUMBER_OF_DYNAMIC_RULES.";
+  }
+  if (error == dnr::kSessionRuleCountExceeded) {
+    return "Number of rules in ruleset \"_session\" exceeds "
+           "MAX_NUMBER_OF_SESSION_RULES.";
+  }
+  if (error == dnr::kDynamicRegexRuleCountExceeded) {
+    return "Number of regexFilter rules in ruleset \"_dynamic\" exceeds "
+           "MAX_NUMBER_OF_REGEX_RULES.";
+  }
+  if (error == dnr::kSessionRegexRuleCountExceeded) {
+    return "Number of regexFilter rules in ruleset \"_session\" exceeds "
+           "MAX_NUMBER_OF_REGEX_RULES.";
+  }
+  if (error == dnr::kDisabledStaticRuleCountExceeded) {
+    return "Number of individually disabled static rules exceeds "
+           "MAX_NUMBER_OF_DISABLED_STATIC_RULES limit";
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 void SetFirefoxFunctionError(const Extension* extension,
@@ -260,6 +301,11 @@ void SetFirefoxFunctionError(const Extension* extension,
 
   if (base::StartsWith(name, "management.")) {
     error = ManagementError(name, args, error).value_or(error);
+    return;
+  }
+
+  if (base::StartsWith(name, "declarativeNetRequest.")) {
+    error = DeclarativeNetRequestError(error).value_or(error);
     return;
   }
 

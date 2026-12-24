@@ -45,6 +45,9 @@ class Extension;
 // - management.get() and setEnabled() with an unknown ID: "No such addon
 //   <id>"; setEnabled() of an add-on that a policy keeps on, and what
 //   uninstallSelf() refuses: ext-management.js's texts.
+// - declarativeNetRequest with an ID used twice, a regexFilter that isn't
+//   valid, an unknown ruleset, or more rules, regexFilter rules or disabled
+//   static rules than it allows: ExtensionDNR.sys.mjs's texts.
 //
 // `function_name` is the function's ("tabs.executeScript"), null in tests,
 // `args` its arguments (null when it has none) and `extension` the caller,

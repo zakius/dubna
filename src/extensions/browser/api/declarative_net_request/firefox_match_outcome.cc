@@ -23,7 +23,6 @@
 #include "extensions/browser/api/web_request/web_request_permissions.h"
 #include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_registry.h"
-#include "extensions/browser/extension_util.h"
 #include "extensions/browser/install_prefs_helper.h"
 #include "extensions/common/api/web_request/web_request_resource_type.h"
 #include "extensions/common/constants.h"
@@ -36,6 +35,7 @@
 #include "url/gurl.h"
 #include "url/origin.h"
 #include "url/scheme_host_port.h"
+#include "url/url_constants.h"
 
 namespace extensions::declarative_net_request {
 
@@ -79,23 +79,41 @@ int Precedence(const RequestAction& action) {
   return action.IsRedirectOrUpgrade() ? 2 : 3;
 }
 
+// Whether an add-on's rules see the requests of a page at `url`: a web page, a
+// file, a data: URL or a page of an extension.
+bool IsTestInitiator(const GURL& url) {
+  return url.SchemeIsHTTPOrHTTPS() || url.SchemeIsWSOrWSS() ||
+         url.SchemeIsFile() || url.SchemeIs(url::kDataScheme) ||
+         url.SchemeIs(kExtensionScheme);
+}
+
 }  // namespace
 
 api::declarative_net_request::TestMatchOutcomeResult FirefoxMatchOutcome(
     content::BrowserContext* browser_context,
     const Extension& caller,
     const GURL& url,
-    const url::Origin& initiator,
+    const GURL& initiator_url,
     int tab_id,
     api::declarative_net_request::ResourceType type,
     const RequestParams& params,
     bool include_other_extensions) {
+  if (!url.SchemeIsHTTPOrHTTPS() && !url.SchemeIsWSOrWSS()) {
+    return {};
+  }
+  if (!initiator_url.is_empty() && !IsTestInitiator(initiator_url)) {
+    return {};
+  }
+
   const RulesetManager& manager =
       *RulesMonitorService::Get(browser_context)->ruleset_manager();
   PermissionHelper* permission_helper = PermissionHelper::Get(browser_context);
   const WebRequestResourceType resource_type = GetWebRequestResourceType(type);
 
   // Empty when the test names no initiator.
+  const url::Origin initiator = initiator_url.is_empty()
+                                    ? url::Origin()
+                                    : url::Origin::Create(initiator_url);
   const url::SchemeHostPort& initiator_tuple =
       initiator.GetTupleOrPrecursorTupleIfOpaque();
 
@@ -110,9 +128,6 @@ api::declarative_net_request::TestMatchOutcomeResult FirefoxMatchOutcome(
     if (resource_type != WebRequestResourceType::MAIN_FRAME &&
         initiator_tuple.scheme() == kExtensionScheme &&
         initiator_tuple.host() != id) {
-      return matches;
-    }
-    if (url.SchemeIsFile() && !util::AllowFileAccess(id, browser_context)) {
       return matches;
     }
     auto get_access = [&](WebRequestPermissions::HostPermissionsCheck check) {

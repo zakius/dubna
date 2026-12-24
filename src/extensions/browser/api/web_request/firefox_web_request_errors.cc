@@ -119,8 +119,7 @@ void SetFirefoxWebRequestErrors(bool has_streamed_body,
     request_body->Set(keys::kRequestBodyErrorKey,
                       "The request body is streamed and cannot be read");
   }
-  if (error && has_response &&
-      *error == net::ErrorToString(net::ERR_FAILED)) {
+  if (error && has_response && *error == net::ErrorToString(net::ERR_FAILED)) {
     details.Set(keys::kErrorKey, "NS_BINDING_ABORTED");
   } else if (error) {
     for (const FirefoxError& firefox_error : kFirefoxErrors) {
@@ -132,13 +131,16 @@ void SetFirefoxWebRequestErrors(bool has_streamed_body,
   }
 }
 
-void NoteFirefoxRedirect(const PermissionHelper* permission_helper,
+bool NoteFirefoxRedirect(const PermissionHelper* permission_helper,
                          const ExtensionId& extension_id,
                          const WebRequestInfo& request) {
-  if (request.firefox_streamed_body &&
-      IsFirefoxAddOnId(permission_helper, extension_id)) {
+  if (!IsFirefoxAddOnId(permission_helper, extension_id)) {
+    return false;
+  }
+  if (request.firefox_streamed_body) {
     request.firefox_redirect_refused = true;
   }
+  return true;
 }
 
 bool IsFirefoxRedirectRefused(const WebRequestInfo& request) {
