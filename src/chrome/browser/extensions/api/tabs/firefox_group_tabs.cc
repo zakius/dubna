@@ -5,10 +5,12 @@
 
 #include <algorithm>
 
+#include "chrome/browser/extensions/api/tabs/firefox_move_tabs.h"
 #include "chrome/browser/extensions/api/tabs/tabs_util.h"
 #include "chrome/browser/extensions/window_controller.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/tab_list/tab_list_interface.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "extensions/browser/extension_function.h"
 #include "ui/gfx/range/range.h"
 
@@ -52,7 +54,10 @@ FirefoxGroupedTabs::FirefoxGroupedTabs(ExtensionFunction& function,
     if (!tab || (!group.is_empty() && tab->GetGroup() == group)) {
       continue;
     }
-    const tabs::TabHandle handle = tab->GetHandle();
+    // A split view joins as one.
+    const std::vector<tabs::TabInterface*> together = FirefoxTabsTogether(
+        *TabListInterface::From(tab->GetBrowserWindowInterface()), *tab);
+    const tabs::TabHandle handle = together[0]->GetHandle();
     if (std::ranges::contains(from_left_, handle) ||
         std::ranges::contains(from_right_, handle)) {
       continue;
@@ -67,7 +72,9 @@ FirefoxGroupedTabs::FirefoxGroupedTabs(ExtensionFunction& function,
     if (!in_window) {
       continue;
     }
-    indices.push_back(index);
+    for (int i = 0; i < static_cast<int>(together.size()); ++i) {
+      indices.push_back(index + i);
+    }
     if (group.is_empty() && !start_) {
       start_ = index;
       if (std::optional<tab_groups::TabGroupId> old_group = tab->GetGroup()) {
@@ -98,20 +105,19 @@ void FirefoxGroupedTabs::Arrange(const tab_groups::TabGroupId& group) {
 
 // The tabs are next to each other in the group.
 void FirefoxGroupedTabs::Order(const std::vector<tabs::TabHandle>& tabs) {
-  int first = tab_list_->GetTabCount();
+  int next = tab_list_->GetTabCount();
   for (const tabs::TabHandle& tab : tabs) {
     const int index = tab_list_->GetIndexOfTab(tab);
-    // A split view keeps its two tabs together.
-    if (index < 0 || tab_list_->GetTab(index)->IsSplit()) {
+    if (index < 0) {
       return;
     }
-    first = std::min(first, index);
+    next = std::min(next, index);
   }
-  for (const tabs::TabHandle& tab : tabs) {
-    if (tab_list_->GetIndexOfTab(tab) != first) {
-      tab_list_->MoveTab(tab, first);
-    }
-    ++first;
+  for (const tabs::TabHandle& handle : tabs) {
+    tabs::TabInterface& tab =
+        *tab_list_->GetTab(tab_list_->GetIndexOfTab(handle));
+    MoveFirefoxTab(*tab_list_, tab, next);
+    next += static_cast<int>(FirefoxTabsTogether(*tab_list_, tab).size());
   }
 }
 

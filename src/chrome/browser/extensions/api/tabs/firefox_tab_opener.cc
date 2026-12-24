@@ -3,6 +3,7 @@
 
 #include "chrome/browser/extensions/api/tabs/firefox_tab_opener.h"
 
+#include "base/types/expected.h"
 #include "chrome/browser/extensions/api/tabs/tabs_event_router.h"
 #include "chrome/browser/extensions/api/tabs/tabs_util.h"
 #include "chrome/browser/extensions/api/tabs/tabs_windows_api.h"
@@ -15,6 +16,39 @@
 
 namespace extensions {
 
+namespace {
+
+// Null for -1.
+base::expected<::tabs::TabInterface*, std::string> FindOpener(
+    const ExtensionFunction& function,
+    ::tabs::TabInterface& tab,
+    int opener_tab_id) {
+  if (opener_tab_id == -1) {
+    return nullptr;
+  }
+  content::WebContents* contents = nullptr;
+  std::string error;
+  if (!tabs_util::GetTabById(opener_tab_id, function.browser_context(),
+                             function.include_incognito_information(),
+                             /*window_out=*/nullptr, &contents,
+                             /*index_out=*/nullptr, &error)) {
+    return base::unexpected(error);
+  }
+  ::tabs::TabInterface* const opener =
+      ::tabs::TabInterface::MaybeGetFromContents(contents);
+  if (opener == &tab) {
+    return base::unexpected("Cannot set a tab's opener to itself.");
+  }
+  if (!opener ||
+      opener->GetBrowserWindowInterface() != tab.GetBrowserWindowInterface()) {
+    return base::unexpected(
+        "Opener tab must be in the same window as the tab being updated");
+  }
+  return opener;
+}
+
+}  // namespace
+
 std::optional<std::string> SetFirefoxOpenerTabId(
     const ExtensionFunction& function,
     ::tabs::TabInterface& tab,
@@ -25,25 +59,11 @@ std::optional<std::string> SetFirefoxOpenerTabId(
   if (!tab_list) {
     return ExtensionTabUtil::kTabStripNotEditableError;
   }
-
-  ::tabs::TabInterface* opener = nullptr;
-  if (opener_tab_id != -1) {
-    content::WebContents* contents = nullptr;
-    std::string error;
-    if (!tabs_util::GetTabById(opener_tab_id, function.browser_context(),
-                               function.include_incognito_information(),
-                               /*window_out=*/nullptr, &contents,
-                               /*index_out=*/nullptr, &error)) {
-      return error;
-    }
-    opener = ::tabs::TabInterface::MaybeGetFromContents(contents);
-    if (opener == &tab) {
-      return "Cannot set a tab's opener to itself.";
-    }
-    if (!opener || opener->GetBrowserWindowInterface() != browser) {
-      return "Opener tab must be in the same window as the tab being updated";
-    }
+  const auto found = FindOpener(function, tab, opener_tab_id);
+  if (!found.has_value()) {
+    return found.error();
   }
+  ::tabs::TabInterface* const opener = *found;
 
   if (tab_list->GetOpenerForTab(tab.GetHandle()) == opener) {
     return std::nullopt;
@@ -56,6 +76,14 @@ std::optional<std::string> SetFirefoxOpenerTabId(
     router->OnFirefoxOpenerChanged(tab);
   }
   return std::nullopt;
+}
+
+std::optional<std::string> FirefoxOpenerTabIdError(
+    const ExtensionFunction& function,
+    ::tabs::TabInterface& tab,
+    int opener_tab_id) {
+  const auto found = FindOpener(function, tab, opener_tab_id);
+  return found.has_value() ? std::nullopt : std::make_optional(found.error());
 }
 
 }  // namespace extensions

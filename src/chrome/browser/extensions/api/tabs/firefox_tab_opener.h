@@ -24,6 +24,13 @@ std::optional<std::string> SetFirefoxOpenerTabId(
     ::tabs::TabInterface& tab,
     int opener_tab_id);
 
+// The error that SetFirefoxOpenerTabId() would return, if any, without a
+// change.
+std::optional<std::string> FirefoxOpenerTabIdError(
+    const ExtensionFunction& function,
+    ::tabs::TabInterface& tab,
+    int opener_tab_id);
+
 }  // namespace extensions
 
 #endif  // CHROME_BROWSER_EXTENSIONS_API_TABS_FIREFOX_TAB_OPENER_H_

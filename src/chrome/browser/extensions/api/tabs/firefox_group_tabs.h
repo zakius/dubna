@@ -52,7 +52,8 @@ class FirefoxGroupedTabs {
   const raw_ref<TabListInterface> tab_list_;
   // The first index of a new group, if one of its tabs is in the window.
   std::optional<int> start_;
-  // The tabs from before the group and the others, in the order of the call.
+  // The tabs from before the group and the others, in the order of the call. A
+  // split view counts once, as its left tab.
   std::vector<tabs::TabHandle> from_left_;
   std::vector<tabs::TabHandle> from_right_;
 };

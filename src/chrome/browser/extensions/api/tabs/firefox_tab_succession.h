@@ -39,6 +39,13 @@ std::optional<std::string> SetFirefoxSuccessorTabId(
     ::tabs::TabInterface& tab,
     int successor_tab_id);
 
+// The error that SetFirefoxSuccessorTabId() would return, if any, without a
+// change.
+std::optional<std::string> FirefoxSuccessorTabIdError(
+    const ExtensionFunction& function,
+    ::tabs::TabInterface& tab,
+    int successor_tab_id);
+
 // tabs.Tab's successorTabId: -1 for none. `tab` may be null.
 int FirefoxSuccessorTabId(const ::tabs::TabInterface* tab);
 

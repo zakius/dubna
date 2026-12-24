@@ -8,6 +8,7 @@
 
 #include "chrome/common/extensions/api/tabs.h"
 
+class BrowserWindowInterface;
 class TabListInterface;
 
 namespace tabs {
@@ -16,15 +17,17 @@ class TabInterface;
 
 namespace extensions {
 
-// Firefox add-ons (dubna's webextensions/README.md): what Firefox's
-// tabs.duplicate() does with the duplicate that Chromium opened in `tab_list`,
-// active and right after its original. A duplicate of a pinned tab isn't
-// pinned, `properties` may give it an index, and with `active: false`
-// `previously_active` becomes the active tab again.
-void PlaceFirefoxDuplicate(
+// Firefox add-ons (dubna's webextensions/README.md): Firefox's
+// tabs.duplicate(). The duplicate opens right after its original or at the
+// index in `properties`, isn't pinned, stays in its original's group, and with
+// `active: false` opens in the background. Chromium's duplicate always opens
+// active, so the user would see it for a moment, and add-ons would get
+// tabs.onActivated twice. Null when Chromium can't
+// duplicate the tab.
+::tabs::TabInterface* DuplicateTabAsFirefox(
+    BrowserWindowInterface& browser,
     TabListInterface& tab_list,
-    ::tabs::TabInterface& duplicate,
-    ::tabs::TabInterface* previously_active,
+    ::tabs::TabInterface& tab,
     const std::optional<api::tabs::Duplicate::Params::DuplicateProperties>&
         properties);
 

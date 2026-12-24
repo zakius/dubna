@@ -677,7 +677,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +203,98 @@ source_set("extensions") {
+@@ -175,11 +203,103 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -761,6 +761,11 @@
 +    "api/tabs/firefox_tab_opener.cc",
 +    "api/tabs/firefox_tab_opener.h",
 +
++    # Firefox add-ons (dubna): what tabs.update() checks before it changes
++    # anything.
++    "api/tabs/firefox_tab_update.cc",
++    "api/tabs/firefox_tab_update.h",
++
 +    # Firefox add-ons (dubna): tabs.onUpdated's status in Firefox.
 +    "api/tabs/firefox_tab_status.cc",
 +    "api/tabs/firefox_tab_status.h",
@@ -776,7 +781,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -190,6 +305,9 @@ source_set("extensions") {
+@@ -190,6 +310,9 @@ source_set("extensions") {
      "api/tabs/windows_event_router.h",
      "api/tabs/windows_util.cc",
      "api/tabs/windows_util.h",
@@ -786,7 +791,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +383,51 @@ source_set("extensions") {
+@@ -265,6 +388,51 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -838,7 +843,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +492,38 @@ source_set("extensions") {
+@@ -329,6 +497,38 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -877,7 +882,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +584,30 @@ source_set("extensions") {
+@@ -389,6 +589,30 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -908,7 +913,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +855,9 @@ source_set("extensions") {
+@@ -636,6 +860,9 @@ source_set("extensions") {
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -918,7 +923,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +880,18 @@ source_set("extensions") {
+@@ -658,6 +885,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -937,7 +942,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +970,44 @@ source_set("extensions") {
+@@ -736,6 +975,44 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -982,7 +987,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +1015,7 @@ source_set("extensions") {
+@@ -743,6 +1020,7 @@ source_set("extensions") {
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -990,7 +995,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1255,9 @@ source_set("extensions") {
+@@ -982,6 +1260,9 @@ source_set("extensions") {
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -1000,7 +1005,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1358,7 @@ source_set("extensions") {
+@@ -1082,6 +1363,7 @@ source_set("extensions") {
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -2474,9 +2479,268 @@
    // Listen to extension load, unloaded notifications.
    base::ScopedObservation<ExtensionRegistry, ExtensionRegistryObserver>
        extension_registry_observation_{this};
+--- a/chrome/browser/extensions/api/tab_groups/BUILD.gn
++++ b/chrome/browser/extensions/api/tab_groups/BUILD.gn
+@@ -8,6 +8,9 @@ assert(enable_extensions_core)
+ 
+ source_set("tab_groups") {
+   sources = [
++    # Firefox add-ons (dubna): the tabGroups events in Firefox.
++    "firefox_tab_group_events.cc",
++    "firefox_tab_group_events.h",
+     "tab_groups_api.cc",
+     "tab_groups_api.h",
+     "tab_groups_event_router.cc",
+--- a/chrome/browser/extensions/api/tab_groups/tab_groups_api.cc
++++ b/chrome/browser/extensions/api/tab_groups/tab_groups_api.cc
+@@ -11,6 +11,7 @@
+ 
+ #include "base/strings/pattern.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "chrome/browser/extensions/api/tabs/firefox_move_tabs.h"
+ #include "chrome/browser/extensions/api/tabs/windows_util.h"
+ #include "chrome/browser/extensions/browser_extension_window_controller.h"
+ #include "chrome/browser/extensions/chrome_extension_function_details.h"
+@@ -32,6 +33,7 @@
+ #include "components/tabs/public/tab_group.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "ui/gfx/range/range.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+@@ -463,6 +465,12 @@ bool TabGroupsMoveFunction::MoveGroup(int group_id,
+     new_index = size_after_group_removed;
+   }
+ 
++  // Firefox add-ons (dubna): firefox_move_tabs.h.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    new_index = FirefoxGroupIndex(*source_tab_list, start_index, tabs.length(),
++                                  new_index);
++  }
++
+   if (new_index == start_index) {
+     return true;
+   }
+@@ -506,6 +514,15 @@ bool TabGroupsMoveFunction::MoveTabGroupBetweenBrowsers(
+     return false;
+   }
+ 
++#if !BUILDFLAG(IS_ANDROID)
++  // Firefox add-ons (dubna): firefox_move_tabs.h.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    MoveFirefoxTabGroupToWindow(*source_browser, *target_browser, group,
++                                new_index);
++    return true;
++  }
++#endif
++
+   // Pausing Saved Tab Groups is handled in TabListBridge on Win/Mac/Linux and
+   // in MultiInstanceManagerApi31 on Android.
+   if (!source_tab_list->MoveTabGroupToWindow(
+--- a/chrome/browser/extensions/api/tab_groups/tab_groups_event_router.cc
++++ b/chrome/browser/extensions/api/tab_groups/tab_groups_event_router.cc
+@@ -9,6 +9,7 @@
+ #include "base/memory/scoped_refptr.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/values.h"
++#include "chrome/browser/extensions/api/tab_groups/firefox_tab_group_events.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -142,20 +143,33 @@ class TabGroupsEventRouter::PlatformDelegate
+   void OnTabGroupChanged(const TabGroupChange& change) override {
+     switch (change.type) {
+       case TabGroupChange::kCreated: {
+-        owner_->DispatchGroupCreated(change.group);
++        // Firefox add-ons (dubna): firefox_tab_group_events.h.
++        const bool from_other_window =
++            change.GetCreateChange()->reason() ==
++            TabGroupChange::TabGroupCreationReason::
++                kInsertedFromAnotherTabstrip;
++        owner_->DispatchGroupCreated(change.group,
++                                     from_other_window
++                                         ? ExceptForFirefoxAddOns()
++                                         : Event::WillDispatchCallback());
+         // Synthesize the initial kVisualsChanged notification while detaching
+         // and reattaching groups.
+         // TODO(crbug.com/398256328): Remove after fixing initial
+         // kVisualsChanged case.
+-        if (change.GetCreateChange()->reason() ==
+-            TabGroupChange::TabGroupCreationReason::
+-                kInsertedFromAnotherTabstrip) {
+-          owner_->DispatchGroupUpdated(change.group);
++        if (from_other_window) {
++          owner_->DispatchGroupUpdated(change.group, ExceptForFirefoxAddOns());
++          owner_->DispatchGroupMoved(change.group, OnlyForFirefoxAddOns());
+         }
+         break;
+       }
+       case TabGroupChange::kClosed: {
+-        owner_->DispatchGroupRemoved(change.group);
++        // Firefox add-ons (dubna): firefox_tab_group_events.h.
++        owner_->DispatchGroupRemoved(
++            change.group,
++            change.GetCloseChange()->reason() ==
++                    TabGroupChange::TabGroupClosureReason::kGroupClosed
++                ? std::make_optional(change.model->closing_all())
++                : std::nullopt);
+         break;
+       }
+       case TabGroupChange::kMoved: {
+@@ -163,7 +177,12 @@ class TabGroupsEventRouter::PlatformDelegate
+         break;
+       }
+       case TabGroupChange::kVisualsChanged: {
+-        owner_->DispatchGroupUpdated(change.group);
++        // Firefox add-ons (dubna): a new group has no `new_visuals`
++        // (firefox_tab_group_events.h).
++        owner_->DispatchGroupUpdated(change.group,
++                                     change.GetVisualsChange()->new_visuals
++                                         ? Event::WillDispatchCallback()
++                                         : ExceptForFirefoxAddOns());
+         break;
+       }
+       case TabGroupChange::kEditorOpened:
+@@ -196,7 +215,9 @@ TabGroupsEventRouter::TabGroupsEventRouter(content::BrowserContext* context)
+ 
+ TabGroupsEventRouter::~TabGroupsEventRouter() = default;
+ 
+-void TabGroupsEventRouter::DispatchGroupCreated(tab_groups::TabGroupId group) {
++void TabGroupsEventRouter::DispatchGroupCreated(
++    tab_groups::TabGroupId group,
++    Event::WillDispatchCallback will_dispatch) {
+   std::optional<api::tab_groups::TabGroup> tab_group =
+       ExtensionTabUtil::CreateTabGroupObject(group);
+   if (!tab_group) {
+@@ -206,10 +227,13 @@ void TabGroupsEventRouter::DispatchGroupCreated(tab_groups::TabGroupId group) {
+   auto event_args = base::MakeRefCounted<EventArgs>(
+       api::tab_groups::OnCreated::Create(*tab_group));
+   DispatchEvent(events::TAB_GROUPS_ON_CREATED,
+-                api::tab_groups::OnCreated::kEventName, std::move(event_args));
++                api::tab_groups::OnCreated::kEventName, std::move(event_args),
++                std::move(will_dispatch));
+ }
+ 
+-void TabGroupsEventRouter::DispatchGroupRemoved(tab_groups::TabGroupId group) {
++void TabGroupsEventRouter::DispatchGroupRemoved(
++    tab_groups::TabGroupId group,
++    std::optional<bool> is_window_closing) {
+   std::optional<api::tab_groups::TabGroup> tab_group =
+       ExtensionTabUtil::CreateTabGroupObject(group);
+   if (!tab_group) {
+@@ -218,11 +242,18 @@ void TabGroupsEventRouter::DispatchGroupRemoved(tab_groups::TabGroupId group) {
+   }
+   auto event_args = base::MakeRefCounted<EventArgs>(
+       api::tab_groups::OnRemoved::Create(*tab_group));
++  Event::WillDispatchCallback will_dispatch =
++      is_window_closing ? WithFirefoxRemoveInfo(event_args->data.Clone(),
++                                                *is_window_closing)
++                        : ExceptForFirefoxAddOns();
+   DispatchEvent(events::TAB_GROUPS_ON_REMOVED,
+-                api::tab_groups::OnRemoved::kEventName, std::move(event_args));
++                api::tab_groups::OnRemoved::kEventName, std::move(event_args),
++                std::move(will_dispatch));
+ }
+ 
+-void TabGroupsEventRouter::DispatchGroupMoved(tab_groups::TabGroupId group) {
++void TabGroupsEventRouter::DispatchGroupMoved(
++    tab_groups::TabGroupId group,
++    Event::WillDispatchCallback will_dispatch) {
+   std::optional<api::tab_groups::TabGroup> tab_group =
+       ExtensionTabUtil::CreateTabGroupObject(group);
+   if (!tab_group) {
+@@ -232,10 +263,13 @@ void TabGroupsEventRouter::DispatchGroupMoved(tab_groups::TabGroupId group) {
+   auto event_args = base::MakeRefCounted<EventArgs>(
+       api::tab_groups::OnMoved::Create(*tab_group));
+   DispatchEvent(events::TAB_GROUPS_ON_MOVED,
+-                api::tab_groups::OnMoved::kEventName, std::move(event_args));
++                api::tab_groups::OnMoved::kEventName, std::move(event_args),
++                std::move(will_dispatch));
+ }
+ 
+-void TabGroupsEventRouter::DispatchGroupUpdated(tab_groups::TabGroupId group) {
++void TabGroupsEventRouter::DispatchGroupUpdated(
++    tab_groups::TabGroupId group,
++    Event::WillDispatchCallback will_dispatch) {
+   std::optional<api::tab_groups::TabGroup> tab_group =
+       ExtensionTabUtil::CreateTabGroupObject(group);
+   if (!tab_group) {
+@@ -245,12 +279,15 @@ void TabGroupsEventRouter::DispatchGroupUpdated(tab_groups::TabGroupId group) {
+   auto event_args = base::MakeRefCounted<EventArgs>(
+       api::tab_groups::OnUpdated::Create(*tab_group));
+   DispatchEvent(events::TAB_GROUPS_ON_UPDATED,
+-                api::tab_groups::OnUpdated::kEventName, std::move(event_args));
++                api::tab_groups::OnUpdated::kEventName, std::move(event_args),
++                std::move(will_dispatch));
+ }
+ 
+ void TabGroupsEventRouter::DispatchEvent(events::HistogramValue histogram_value,
+                                          const std::string& event_name,
+-                                         scoped_refptr<const EventArgs> args) {
++                                         scoped_refptr<const EventArgs> args,
++                                         Event::WillDispatchCallback
++                                             will_dispatch) {
+   // |event_router_| can be null in tests.
+   if (!event_router_) {
+     return;
+@@ -258,6 +295,7 @@ void TabGroupsEventRouter::DispatchEvent(events::HistogramValue histogram_value,
+ 
+   auto event = std::make_unique<Event>(histogram_value, event_name,
+                                        std::move(args), profile_);
++  event->will_dispatch_callback = std::move(will_dispatch);
+   event_router_->BroadcastEvent(std::move(event));
+ }
+ 
+--- a/chrome/browser/extensions/api/tab_groups/tab_groups_event_router.h
++++ b/chrome/browser/extensions/api/tab_groups/tab_groups_event_router.h
+@@ -5,6 +5,7 @@
+ #ifndef CHROME_BROWSER_EXTENSIONS_API_TAB_GROUPS_TAB_GROUPS_EVENT_ROUTER_H_
+ #define CHROME_BROWSER_EXTENSIONS_API_TAB_GROUPS_TAB_GROUPS_EVENT_ROUTER_H_
+ 
++#include <optional>
+ #include <string>
+ #include <vector>
+ 
+@@ -12,6 +13,7 @@
+ #include "base/memory/scoped_refptr.h"
+ #include "components/keyed_service/core/keyed_service.h"
+ #include "components/tab_groups/tab_group_id.h"
++#include "extensions/browser/event_router.h"
+ #include "extensions/browser/extension_event_histogram_value.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/event_args.h"
+@@ -44,14 +46,22 @@ class TabGroupsEventRouter : public KeyedService {
+   class PlatformDelegate;
+ 
+   // Methods called from OnTabGroupChanged.
+-  void DispatchGroupCreated(tab_groups::TabGroupId group);
+-  void DispatchGroupRemoved(tab_groups::TabGroupId group);
+-  void DispatchGroupMoved(tab_groups::TabGroupId group);
+-  void DispatchGroupUpdated(tab_groups::TabGroupId group);
++  // Firefox add-ons (dubna): `will_dispatch` is one of
++  // firefox_tab_group_events.h, and a group without `is_window_closing` moved
++  // to another window.
++  void DispatchGroupCreated(tab_groups::TabGroupId group,
++                            Event::WillDispatchCallback will_dispatch = {});
++  void DispatchGroupRemoved(tab_groups::TabGroupId group,
++                            std::optional<bool> is_window_closing = false);
++  void DispatchGroupMoved(tab_groups::TabGroupId group,
++                          Event::WillDispatchCallback will_dispatch = {});
++  void DispatchGroupUpdated(tab_groups::TabGroupId group,
++                            Event::WillDispatchCallback will_dispatch = {});
+ 
+   void DispatchEvent(events::HistogramValue histogram_value,
+                      const std::string& event_name,
+-                     scoped_refptr<const EventArgs> args);
++                     scoped_refptr<const EventArgs> args,
++                     Event::WillDispatchCallback will_dispatch);
+ 
+   const raw_ptr<Profile> profile_;
+   const raw_ptr<EventRouter> event_router_;
 --- a/chrome/browser/extensions/api/tabs/tabs_api.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
-@@ -19,6 +19,16 @@
+@@ -19,6 +19,17 @@
  #include "base/types/optional_util.h"
  #include "base/unguessable_token.h"
  #include "chrome/browser/devtools/devtools_window.h"
@@ -2490,10 +2754,11 @@
 +#include "chrome/browser/extensions/api/tabs/firefox_tab_discard.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_hidden_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_tab_opener.h"
++#include "chrome/browser/extensions/api/tabs/firefox_tab_update.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/api/tabs/tabs_util.h"
  #include "chrome/browser/extensions/browser_extension_window_controller.h"
-@@ -57,6 +67,7 @@
+@@ -57,6 +68,7 @@
  #include "components/translate/core/browser/language_state.h"
  #include "components/translate/core/common/language_detection_details.h"
  #include "components/zoom/zoom_controller.h"
@@ -2501,7 +2766,7 @@
  #include "content/public/browser/navigation_controller.h"
  #include "content/public/browser/navigation_entry.h"
  #include "content/public/browser/navigation_handle.h"
-@@ -67,6 +78,7 @@
+@@ -67,6 +79,7 @@
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
@@ -2509,7 +2774,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/incognito_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -497,6 +509,11 @@ ExtensionFunction::ResponseAction TabsGetCurrentFunction::Run() {
+@@ -497,6 +510,11 @@ ExtensionFunction::ResponseAction TabsGetCurrentFunction::Run() {
    // a tab, return nothing (making the returned value undefined to the
    // extension), rather than an error.
    content::WebContents* caller_contents = GetSenderWebContents();
@@ -2521,7 +2786,7 @@
    if (caller_contents && ExtensionTabUtil::GetTabId(caller_contents) >= 0) {
      return RespondNow(ArgumentList(tabs::Get::Results::Create(
          CreateTabObjectHelper(caller_contents, extension(),
-@@ -584,8 +601,15 @@ ExtensionFunction::ResponseAction TabsQueryFunction::Run() {
+@@ -584,8 +602,15 @@ ExtensionFunction::ResponseAction TabsQueryFunction::Run() {
      // not grant access to the content of the tabs, only to seeing their URLs
      // and meta data.
      std::string error;
@@ -2539,7 +2804,7 @@
        return RespondNow(Error(std::move(error)));
      }
    }
-@@ -791,6 +815,14 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -791,6 +816,14 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
      return false;
    }
  
@@ -2554,7 +2819,7 @@
  #if BUILDFLAG(ENABLE_EXTENSIONS)
    auto* tab_lifecycle_unit_external =
        resource_coordinator::TabLifecycleUnitExternal::FromWebContents(
-@@ -804,7 +836,8 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -804,7 +837,8 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
      return false;
    }
  
@@ -2564,7 +2829,7 @@
                     tab_lifecycle_unit_external->GetTabState() ==
                         ::mojom::LifecycleUnitState::DISCARDED)) {
      return false;
-@@ -820,6 +853,18 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -820,6 +854,18 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
      return false;
    }
  
@@ -2583,7 +2848,7 @@
    // "title" and "url" properties are considered privileged data and can
    // only be checked if the extension has access to the tab's data.
    // Otherwise, this tab is considered not matched.
-@@ -911,6 +956,20 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+@@ -911,6 +957,20 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
    }
  #endif
  
@@ -2604,7 +2869,7 @@
    opener_tab_id_ = create_properties.opener_tab_id;
  
    // TODO(jstritar): Add a constant, chrome.tabs.TAB_ID_ACTIVE, that
-@@ -1148,8 +1207,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+@@ -1148,8 +1208,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
                                            content::WebContents* opener_tab) {
    OpenTabHelper::Params options;
  
@@ -2629,7 +2894,7 @@
    options.index = index_;
    options.split_with_tab_id = split_with_tab_id_;
  
-@@ -1167,6 +1242,12 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+@@ -1167,6 +1243,12 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
  
    content::WebContents* new_contents = result.value();
  
@@ -2642,31 +2907,21 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1276,6 +1357,11 @@ ExtensionFunction::ResponseAction TabsDuplicateFunction::Run() {
+@@ -1276,8 +1358,12 @@ ExtensionFunction::ResponseAction TabsDuplicateFunction::Run() {
    // for it.
    CHECK(tab_interface);
  
 +  // Firefox add-ons (dubna): firefox_duplicate_tab.h.
-+  const bool is_firefox_add_on = extension() && IsFirefoxAddOn(*extension());
-+  ::tabs::TabInterface* const previously_active =
-+      is_firefox_add_on ? tab_list->GetActiveTab() : nullptr;
-+
    ::tabs::TabInterface* new_tab =
-       tab_list->DuplicateTab(tab_interface->GetHandle());
+-      tab_list->DuplicateTab(tab_interface->GetHandle());
++      extension() && IsFirefoxAddOn(*extension())
++          ? DuplicateTabAsFirefox(*browser, *tab_list, *tab_interface,
++                                  params->duplicate_properties)
++          : tab_list->DuplicateTab(tab_interface->GetHandle());
  
-@@ -1284,6 +1370,11 @@ ExtensionFunction::ResponseAction TabsDuplicateFunction::Run() {
-         tabs_constants::kCannotDuplicateTab, base::NumberToString(tab_id))));
-   }
- 
-+  if (is_firefox_add_on) {
-+    PlaceFirefoxDuplicate(*tab_list, *new_tab, previously_active,
-+                          params->duplicate_properties);
-+  }
-+
-   if (!has_callback()) {
-     return RespondNow(NoArguments());
-   }
-@@ -1399,10 +1490,14 @@ ExtensionFunction::ResponseAction TabsHighlightFunction::Run() {
+   if (!new_tab) {
+     return RespondNow(Error(ErrorUtils::FormatErrorMessage(
+@@ -1399,10 +1485,14 @@ ExtensionFunction::ResponseAction TabsHighlightFunction::Run() {
  
    tab_list->HighlightTabs(active_tab->GetHandle(), tabs);
  
@@ -2683,7 +2938,22 @@
  }
  
  TabsUpdateFunction::TabsUpdateFunction() = default;
-@@ -1470,6 +1565,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1449,6 +1539,14 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+   TabListInterface* tab_list =
+       TabListInterface::From(window->GetBrowserWindowInterface());
+   CHECK(tab_list);
++  // Firefox add-ons (dubna): firefox_tab_update.h.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    if (std::optional<std::string> update_error =
++            FirefoxTabUpdateError(*this, *tab_list->GetTab(tab_index),
++                                  params->update_properties)) {
++      return RespondNow(Error(std::move(*update_error)));
++    }
++  }
+   if (!UpdateActiveTab(*params, *window->profile(),
+                        *window->GetBrowserWindowInterface(), *tab_list,
+                        tab_index, error)) {
+@@ -1470,6 +1568,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
          kCannotUpdateMuteCaptured, base::NumberToString(tab_id))));
    }
  
@@ -2700,7 +2970,7 @@
    if (params->update_properties.opener_tab_id) {
      int opener_id = *params->update_properties.opener_tab_id;
      content::WebContents* opener_contents = nullptr;
-@@ -1526,6 +1631,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1526,6 +1634,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
      }
    }
  
@@ -2717,7 +2987,7 @@
    // TODO(rafaelw): handle setting remaining tab properties:
    // -title
    // -favIconUrl
-@@ -1544,6 +1659,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1544,6 +1662,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
                                    ? contents->GetVisibleURL().spec()
                                    : std::string();
  
@@ -2726,7 +2996,7 @@
      if (!UpdateURL(original_contents, updated_url, tab_id, &error)) {
        return RespondNow(Error(std::move(error)));
      }
-@@ -1683,6 +1800,14 @@ bool TabsUpdateFunction::UpdateHighlightedTab(
+@@ -1683,6 +1803,14 @@ bool TabsUpdateFunction::UpdateHighlightedTab(
      }
    }
  
@@ -2741,7 +3011,7 @@
    if (selected_tabs.empty()) {
      // We don't allow no tabs to be selected.
      error = kCannotUnhighlightAllTabsError;
-@@ -1694,7 +1819,8 @@ bool TabsUpdateFunction::UpdateHighlightedTab(
+@@ -1694,7 +1822,8 @@ bool TabsUpdateFunction::UpdateHighlightedTab(
    // tab in the selection.
    ::tabs::TabInterface* active_tab = tab_list.GetActiveTab();
    ::tabs::TabHandle tab_to_activate = active_tab->GetHandle();
@@ -2751,7 +3021,7 @@
      tab_to_activate = target_tab.GetHandle();
    } else if (!selected_tabs.contains(tab_to_activate)) {
      tab_to_activate = *selected_tabs.begin();
-@@ -1756,6 +1882,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
+@@ -1756,6 +1885,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
    // will stay in the omnibox - see https://crbug.com/40693812.
    load_params.transition_type = ui::PAGE_TRANSITION_FROM_API;
  
@@ -2761,7 +3031,7 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1801,6 +1930,27 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
+@@ -1801,6 +1933,42 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
  
    size_t num_tabs = 0;
    std::string error;
@@ -2779,17 +3049,46 @@
 +        params->tab_ids.as_integers
 +            ? *params->tab_ids.as_integers
 +            : std::vector<int>{*params->tab_ids.as_integer};
-+    if (!MoveTabsAsFirefox(*this, tab_ids, window_id, new_index, move_tab,
-+                           &error)) {
++    const std::optional<std::vector<int>> moved = MoveTabsAsFirefox(
++        *this, tab_ids, window_id, new_index, move_tab, &error);
++    if (!moved) {
 +      return RespondNow(Error(std::move(error)));
 +    }
-+    return RespondNow(WithArguments(std::move(tab_values)));
++    base::ListValue moved_tabs;
++    for (int tab_id : *moved) {
++      WindowController* window = nullptr;
++      content::WebContents* contents = nullptr;
++      int index = -1;
++      if (tabs_util::GetTabById(tab_id, browser_context(),
++                                include_incognito_information(), &window,
++                                &contents, &index, &error)) {
++        moved_tabs.Append(
++            CreateTabObjectHelper(contents, extension(), source_context_type(),
++                                  window->GetBrowserWindowInterface(), index)
++                .ToValue());
++      }
++    }
++    return RespondNow(WithArguments(std::move(moved_tabs)));
 +  }
 +
    if (params->tab_ids.as_integers) {
      std::vector<int>& tab_ids = *params->tab_ids.as_integers;
      num_tabs = tab_ids.size();
-@@ -2254,6 +2404,16 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
+@@ -1969,7 +2137,12 @@ bool TabsMoveFunction::MoveTab(int tab_id,
+   CHECK(tab);
+ 
+   if (*new_index != tab_index) {
+-    source_tab_list->MoveTab(tab->GetHandle(), *new_index);
++    // Firefox add-ons (dubna): firefox_move_tabs.h.
++    if (extension() && IsFirefoxAddOn(*extension())) {
++      MoveFirefoxTab(*source_tab_list, *tab, *new_index);
++    } else {
++      source_tab_list->MoveTab(tab->GetHandle(), *new_index);
++    }
+     // The actual new index may be different from requested one if the
+     // requested index was invalid.
+     *new_index = source_tab_list->GetIndexOfTab(tab->GetHandle());
+@@ -2254,6 +2427,16 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
      }
    }
  
@@ -2806,7 +3105,7 @@
    // Move all tabs to the target browser, appending to the end each time. Only
    // tabs that are not already in the target browser are moved.
    for (size_t i = 0; i < tab_ids.size(); ++i) {
-@@ -2312,6 +2472,10 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
+@@ -2312,6 +2495,10 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
      return RespondNow(
          Error(ExtensionTabUtil::kTabStripDoesNotSupportTabGroupsError));
    }
@@ -2817,7 +3116,7 @@
    group_id = ExtensionTabUtil::GetGroupId(*final_group);
    CHECK_GT(group_id, 0, base::NotFatalUntil::M161);
  
-@@ -2676,6 +2840,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
+@@ -2676,6 +2863,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
    }
    content::WebContents* contents = tab->GetContents();
  
@@ -2833,7 +3132,7 @@
    if (!extension()->permissions_data()->CanCaptureVisiblePage(
            contents->GetLastCommittedURL(),
            sessions::SessionTabHelper::IdForTab(contents).id(), error,
-@@ -2717,6 +2890,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
+@@ -2717,6 +2913,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
        /*new_url=*/std::string(), js_callstack());
  #endif
  
@@ -2857,7 +3156,7 @@
    // NOTE: CaptureAsync() may invoke its callback from a background thread,
    // hence the BindPostTask().
    const CaptureResult capture_result = CaptureAsync(
-@@ -2743,7 +2933,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
+@@ -2743,7 +2956,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
  }
  
  bool TabsCaptureVisibleTabFunction::ShouldSkipQuotaLimiting() const {
@@ -2868,7 +3167,7 @@
  }
  
  void TabsCaptureVisibleTabFunction::OnCaptureSuccess(const SkBitmap& bitmap) {
-@@ -3001,6 +3193,14 @@ ExtensionFunction::ResponseAction TabsSetZoomFunction::Run() {
+@@ -3001,6 +3216,14 @@ ExtensionFunction::ResponseAction TabsSetZoomFunction::Run() {
      return RespondNow(Error(tabs_constants::kCannotZoomDisabledTabError));
    }
  
@@ -2883,7 +3182,7 @@
    return RespondNow(NoArguments());
  }
  
-@@ -3120,13 +3320,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3120,13 +3343,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
    std::optional<tabs::Discard::Params> params =
        tabs::Discard::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
@@ -2917,7 +3216,7 @@
      std::string error;
  
      int tab_index = -1;
-@@ -3177,7 +3396,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3177,7 +3419,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
      return RespondNow(Error(params->tab_id
                                  ? ErrorUtils::FormatErrorMessage(
                                        tabs_constants::kCannotDiscardTab,
@@ -2927,7 +3226,7 @@
                                  : kCannotFindTabToDiscard));
    }
  
-@@ -3186,6 +3406,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3186,6 +3429,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
            contents, extension(), source_context_type(), nullptr, -1))));
  }
  
@@ -2938,7 +3237,7 @@
  TabsDiscardFunction::TabsDiscardFunction() = default;
  TabsDiscardFunction::~TabsDiscardFunction() = default;
  
-@@ -3203,6 +3427,12 @@ ExtensionFunction::ResponseAction TabsGoForwardFunction::Run() {
+@@ -3203,6 +3450,12 @@ ExtensionFunction::ResponseAction TabsGoForwardFunction::Run() {
    }
  
    content::NavigationController& controller = web_contents->GetController();
@@ -2951,7 +3250,7 @@
    if (!controller.CanGoForward()) {
      return RespondNow(Error(tabs_constants::kNotFoundNextPageError));
    }
-@@ -3232,6 +3462,12 @@ ExtensionFunction::ResponseAction TabsGoBackFunction::Run() {
+@@ -3232,6 +3485,12 @@ ExtensionFunction::ResponseAction TabsGoBackFunction::Run() {
    }
  
    content::NavigationController& controller = web_contents->GetController();
@@ -3463,6 +3762,40 @@
    }
  }
  
+--- a/chrome/browser/extensions/api/tabs/tabs_util.cc
++++ b/chrome/browser/extensions/api/tabs/tabs_util.cc
+@@ -10,6 +10,7 @@
+ 
+ #include "base/strings/string_number_conversions.h"
+ #include "chrome/browser/devtools/devtools_window.h"
++#include "chrome/browser/extensions/api/tabs/firefox_move_tabs.h"
+ #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
+ #include "chrome/browser/extensions/window_controller.h"
+@@ -22,6 +23,7 @@
+ #include "extensions/browser/api/constants.h"
+ #include "extensions/browser/extension_function.h"
+ #include "extensions/common/error_utils.h"
++#include "extensions/common/firefox_add_on.h"
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/ui/web_applications/app_browser_controller.h"
+@@ -163,6 +165,15 @@ int MoveTabToWindow(ExtensionFunction* function,
+     target_index = target_tab_list->GetTabCount();
+   }
+ 
++#if !BUILDFLAG(IS_ANDROID)
++  // Firefox add-ons (dubna): firefox_move_tabs.h.
++  if (function->extension() && IsFirefoxAddOn(*function->extension())) {
++    return MoveFirefoxTabToWindow(
++        *target_browser, *::tabs::TabInterface::GetFromContents(web_contents),
++        target_index);
++  }
++#endif
++
+   TabListInterface* tab_list =
+       ExtensionTabUtil::GetEditableTabList(*target_browser);
+   CHECK(tab_list);
 --- a/chrome/browser/extensions/api/tabs/windows_api.cc
 +++ b/chrome/browser/extensions/api/tabs/windows_api.cc
 @@ -19,6 +19,11 @@
