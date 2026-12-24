@@ -26,7 +26,7 @@ file the patch changes, as the series before the patch leaves it.
 3. Permission and manifest features, which can't take the check: each change is in
    ALLOWED_CHANGES below, with what gates it in C++.
 4. Code. Each hunk of the patch that changes code in a Chromium file (C++, JavaScript) must
-   name the gate in its changed lines (GATE), call a function of src/ whose file names it, or
+   name the gate in its changed lines (GATE), call a function of src/ that names it itself, or
    be in webextensions/everyone.json, which says why every extension gets it. An entry there is
    the hunk's file and the hash of its changed lines, which the failure prints; an entry that no
    hunk matches any more fails too, so the list stays exact. `--everyone` prints the entries the
@@ -64,6 +64,12 @@ GATE = re.compile(r'[iI]sFirefoxAddOn|firefoxAddOnEvaluations|IsFirefoxContext|I
 NOT_CODE = re.compile(r'BUILD\.gn$|\.gni$|\.grdp?$|_unittest\.cc$|_browsertest\.cc$|\.json$|'
                       r'\.h$|\.mojom$')
 CALL = re.compile(r'\b([A-Za-z]\w*)\(')
+# A function's definition, from the start of a line (never a call, which is indented) to the
+# closing brace at the start of a line: its head and its body. NAME is not the void of a
+# base::OnceCallback<void()> that it returns.
+NAME = re.compile(r'(?<![<\w])([A-Za-z]\w*)\(')
+FUNCTION = re.compile(r'^(?!namespace\b|class\b|struct\b|enum\b|[\s}#])([^{};]*)\{\n(.*?)^\}',
+                      re.M | re.S)
 
 # Keys that an entry may add to Chromium's own and still give no extension more.
 NARROWING = ('min_manifest_version', 'max_manifest_version', 'default_parent')
@@ -323,23 +329,19 @@ def check(patch_text=None):
 
 
 def gated_helpers():
-    """The names of the functions that src/'s firefox_ files declare or define, in a file (or
-    header and source pair) that names the gate."""
-    names = set()
-    for header in SRC.rglob('firefox_*.h'):
-        pair = header.read_text() + (header.with_suffix('.cc').read_text()
-                                     if header.with_suffix('.cc').exists() else '')
-        if GATE.search(pair):
-            names |= set(re.findall(r'\b([A-Z]\w+)\(', header.read_text()))
-    for source in SRC.rglob('firefox_*.cc'):
-        # Methods of Chromium's classes that src/ defines, such as ContextMenuMatcher's.
-        if GATE.search(source.read_text()):
-            names |= set(re.findall(r'^[\w:<>*& ]*?\b\w+::([A-Z]\w+)\(', source.read_text(),
-                                    re.M))
-    for script in SRC.rglob('firefox_*.js'):
-        if GATE.search(script.read_text()):
-            names |= set(re.findall(r'^function (\w+)\(', script.read_text(), re.M))
-    return names
+    """The names of the functions that src/ defines and that name the gate in their own code. A
+    name that a function without the gate has too, such as Get(), is left out: a call doesn't say
+    which of them it means."""
+    gated, others = set(), set()
+    for source in SRC.rglob('*'):
+        if source.suffix not in ('.cc', '.h', '.js'):
+            continue
+        code = re.sub(r'//.*', '', source.read_text())
+        for head, body in FUNCTION.findall(code):
+            name = NAME.search(head)
+            if name:
+                (gated if GATE.search(body) else others).add(name[1])
+    return gated - others
 
 
 def changed_code(body):

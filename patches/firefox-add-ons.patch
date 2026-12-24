@@ -18899,17 +18899,21 @@
                }
 --- a/extensions/common/api/declarative_net_request/dnr_manifest_handler.cc
 +++ b/extensions/common/api/declarative_net_request/dnr_manifest_handler.cc
-@@ -40,11 +40,17 @@ bool DNRManifestHandler::Parse(Extension* extension, std::u16string* error) {
+@@ -15,6 +15,7 @@
+ #include "extensions/common/api/declarative_net_request/dnr_manifest_data.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension_resource.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handlers/permissions_parser.h"
+ #include "extensions/common/permissions/api_permission.h"
+@@ -40,6 +41,18 @@ bool DNRManifestHandler::Parse(Extension* extension, std::u16string* error) {
        PermissionsParser::HasAPIPermission(
            extension,
            mojom::APIPermissionID::kDeclarativeNetRequestWithHostAccess);
 +  // Firefox add-ons (dubna): as in Firefox, an add-on without the permission
 +  // loads, and its rulesets don't.
-   if (!has_permission) {
--    *error = ErrorUtils::FormatErrorMessageUTF16(
--        errors::kDeclarativeNetRequestPermissionNeeded,
--        dnr_api::ManifestKeys::kDeclarativeNetRequest);
--    return false;
++  if (!has_permission && IsFirefoxAddOn(*extension)) {
 +    extension->AddInstallWarning(InstallWarning(
 +        ErrorUtils::FormatErrorMessage(
 +            errors::kDeclarativeNetRequestPermissionNeeded,
@@ -18918,9 +18922,10 @@
 +    extension->SetManifestData(std::make_unique<DNRManifestData>(
 +        std::vector<DNRManifestData::RulesetInfo>()));
 +    return true;
-   }
- 
-   dnr_api::ManifestKeys manifest_keys;
++  }
+   if (!has_permission) {
+     *error = ErrorUtils::FormatErrorMessageUTF16(
+         errors::kDeclarativeNetRequestPermissionNeeded,
 --- a/extensions/common/api/extension_action/action_info.cc
 +++ b/extensions/common/api/extension_action/action_info.cc
 @@ -14,6 +14,7 @@
@@ -19659,7 +19664,40 @@
      }
    } else if (gzip_permission == extension_l10n_util::GzippedMessagesPermission::
                                      kAllowForTrustedSource ||
-@@ -201,6 +214,10 @@ namespace extension_l10n_util {
+@@ -195,12 +208,43 @@ std::string LocaleForLocalization() {
+   return extension_l10n_util::CurrentLocaleOrDefault();
+ }
+ 
++// Firefox add-ons (dubna): what Firefox localizes and Chromium doesn't:
++// homepage_url, the actions' default_popup, the sidebar's title and page, and
++// the new tab page. For the last three a message that isn't there is no reason
++// to refuse the add-on.
++bool LocalizeFirefoxManifest(const extensions::MessageBundle& messages,
++                             base::DictValue* manifest,
++                             std::string* error) {
++  if (!LocalizeManifestValue(keys::kHomepageURL, messages, manifest, error)) {
++    return false;
++  }
++  for (const char* action_key :
++       {keys::kBrowserAction, keys::kPageAction, keys::kAction}) {
++    if (!LocalizeManifestValue(
++            base::StrCat({action_key, ".", keys::kActionDefaultPopup}),
++            messages, manifest, error)) {
++      return false;
++    }
++  }
++  for (const char* key :
++       {"sidebar_action.default_title", "sidebar_action.default_panel",
++        "chrome_url_overrides.newtab"}) {
++    std::string ignored;
++    LocalizeManifestValue(key, messages, manifest, &ignored);
++  }
++  return true;
++}
++
+ }  // namespace
+ 
+ namespace extension_l10n_util {
  
  GzippedMessagesPermission GetGzippedMessagesPermissionForExtension(
      const extensions::Extension* extension) {
@@ -19670,36 +19708,22 @@
    return extension
               ? GetGzippedMessagesPermissionForLocation(extension->location())
               : GzippedMessagesPermission::kDisallow;
-@@ -271,6 +288,28 @@ bool LocalizeManifest(const extensions::MessageBundle& messages,
-   if (!LocalizeManifestValue(keys::kDescription, messages, manifest, error))
+@@ -410,6 +454,14 @@ bool LocalizeExtension(const base::FilePath& extension_path,
+   if (message_bundle && !LocalizeManifest(*message_bundle, manifest, error))
      return false;
  
-+  // Firefox add-ons (dubna): Firefox localizes homepage_url and the actions'
-+  // default_popup too.
-+  if (!LocalizeManifestValue(keys::kHomepageURL, messages, manifest, error))
++  // Only a Firefox add-on has kFirefoxAddOn (dubna's
++  // firefox_messages_permission.h).
++  if (message_bundle &&
++      gzip_permission == GzippedMessagesPermission::kFirefoxAddOn &&
++      !LocalizeFirefoxManifest(*message_bundle, manifest, error)) {
 +    return false;
-+  for (const char* action_key :
-+       {keys::kBrowserAction, keys::kPageAction, keys::kAction}) {
-+    if (!LocalizeManifestValue(
-+            base::StrCat({action_key, ".", keys::kActionDefaultPopup}),
-+            messages, manifest, error)) {
-+      return false;
-+    }
-+  }
-+  // Firefox add-ons (dubna): and the sidebar's title and page, and the new tab
-+  // page. A message that isn't there is no reason to refuse the extension, in
-+  // Firefox and Chromium.
-+  for (const char* key :
-+       {"sidebar_action.default_title", "sidebar_action.default_panel",
-+        "chrome_url_overrides.newtab"}) {
-+    std::string ignored;
-+    LocalizeManifestValue(key, messages, manifest, &ignored);
 +  }
 +
-   // Returns the key for the "default_title" entry in the given
-   // `action_key`'s manifest entry.
-   auto get_title_key = [](const char* action_key) {
-@@ -527,11 +566,27 @@ extensions::MessageBundle* LoadMessageCatalogs(
+   return true;
+ }
+ 
+@@ -527,11 +579,27 @@ extensions::MessageBundle* LoadMessageCatalogs(
      // Skip all parent locales that are not supplied.
      base::FilePath this_locale_path =
          locale_path.AppendASCII(fallback_locale.ToLegacyICUFormat());
@@ -19727,7 +19751,7 @@
      if (!catalog.has_value()) {
        // If locale is valid, but messages.json is corrupted or missing, return
        // an error.
-@@ -602,7 +657,8 @@ extensions::MessageBundle* LoadComponentMessageCatalogs(
+@@ -602,7 +670,8 @@ extensions::MessageBundle* LoadComponentMessageCatalogs(
  
  bool ValidateExtensionLocales(const base::FilePath& extension_path,
                                const base::DictValue& manifest,
@@ -19737,7 +19761,7 @@
    // TODO(crbug.com/41317803): Continue removing std::string errors and
    // replacing with std::u16string.
    std::string utf8_error;
-@@ -618,9 +674,18 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+@@ -618,9 +687,18 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
  
    std::set<LanguageTag> valid_locales =
        GetValidLocales(locale_path, &utf8_error);
@@ -19756,7 +19780,7 @@
      *error = base::UTF8ToUTF16(utf8_error);
      return false;
    }
-@@ -630,9 +695,17 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+@@ -630,9 +708,17 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
    // Performance thus isn't of utmost importance here, but gathering all errors
    // in all languages at once provides a comprehensive view to extension devs.
    for (const auto& locale : valid_locales) {
@@ -21165,7 +21189,13 @@
    result.return_value = message;
 --- a/extensions/renderer/api/messaging/messaging_util.cc
 +++ b/extensions/renderer/api/messaging/messaging_util.cc
-@@ -23,6 +23,8 @@
+@@ -18,11 +18,14 @@
+ #include "extensions/common/api/messaging/messaging_endpoint.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_features.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_handlers/background_info.h"
  #include "extensions/common/manifest_handlers/message_serialization_info.h"
  #include "extensions/common/mojom/context_type.mojom.h"
  #include "extensions/common/mojom/message_port.mojom.h"
@@ -21174,7 +21204,7 @@
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/script_context.h"
-@@ -364,6 +366,9 @@ MessageOptions ParseMessageOptions(v8::Local<v8::Context> context,
+@@ -364,6 +367,9 @@ MessageOptions ParseMessageOptions(v8::Local<v8::Context> context,
      if (!v8_document_id->IsUndefined()) {
        DCHECK(v8_document_id->IsString());
        options.document_id = gin::V8ToString(isolate, v8_document_id);
@@ -21184,13 +21214,16 @@
      }
    }
  
-@@ -401,6 +406,10 @@ bool GetTargetExtensionId(ScriptContext* script_context,
+@@ -401,6 +407,13 @@ bool GetTargetExtensionId(ScriptContext* script_context,
    } else {
      DCHECK(v8_target_id->IsString());
      target_id = gin::V8ToString(script_context->isolate(), v8_target_id);
-+    // Firefox add-ons (dubna): an add-on is reached by its Gecko ID too.
-+    if (ExtensionId id = ExtensionIdForGeckoId(target_id); !id.empty()) {
-+      target_id = std::move(id);
++    // Firefox add-ons (dubna): they reach an add-on by its Gecko ID too.
++    const Extension* const caller = script_context->extension();
++    if (caller && IsFirefoxAddOn(*caller)) {
++      if (ExtensionId id = ExtensionIdForGeckoId(target_id); !id.empty()) {
++        target_id = std::move(id);
++      }
 +    }
      // NOTE(devlin): JS bindings only validate that the extension id is present,
      // rather than validating its content. This seems better. Let's see how this

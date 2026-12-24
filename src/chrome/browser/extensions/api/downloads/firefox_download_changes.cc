@@ -3,6 +3,7 @@
 
 #include "chrome/browser/extensions/api/downloads/firefox_download_changes.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -14,7 +15,12 @@
 #include "chrome/browser/extensions/api/downloads/firefox_download_state.h"
 #include "chrome/browser/extensions/api/downloads/firefox_remove_file.h"
 #include "components/download/public/common/download_item.h"
+#include "content/public/browser/download_item_utils.h"
+#include "extensions/browser/extension_registry.h"
+#include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/mojom/api_permission_id.mojom-shared.h"
+#include "extensions/common/permissions/permissions_data.h"
 
 namespace extensions {
 
@@ -85,11 +91,30 @@ bool WillDispatchCreated(const base::DictValue& firefox_item,
   return true;
 }
 
+// Whether a Firefox add-on may get the events of `item`. Without one nothing is
+// built or kept for the item: the browser makes one of each download in its
+// history, and a running download changes twice a second.
+bool MayNotifyFirefoxAddOn(const download::DownloadItem& item) {
+  return std::ranges::any_of(
+      ExtensionRegistry::Get(
+          content::DownloadItemUtils::GetBrowserContext(&item))
+          ->enabled_extensions(),
+      [](const auto& extension) {
+        return IsFirefoxAddOn(*extension) &&
+               extension->permissions_data()->HasAPIPermission(
+                   mojom::APIPermissionID::kDownloads);
+      });
+}
+
 }  // namespace
 
 std::vector<base::DictValue> TakeFirefoxDownloadChanges(
     download::DownloadItem& item) {
   std::vector<base::DictValue> events;
+  if (!MayNotifyFirefoxAddOn(item)) {
+    item.RemoveUserData(&kSeenStateKey);
+    return events;
+  }
   base::DictValue current = FirefoxDownloadState(item);
   auto* seen = static_cast<SeenState*>(item.GetUserData(&kSeenStateKey));
   if (!seen) {
@@ -130,6 +155,9 @@ Event::WillDispatchCallback ForFirefoxAddOns(bool firefox_add_ons) {
 Event::WillDispatchCallback FirefoxDownloadCreatedCallback(
     const download::DownloadItem& item,
     const base::DictValue& chromium_item) {
+  if (!MayNotifyFirefoxAddOn(item)) {
+    return Event::WillDispatchCallback();
+  }
   return base::BindRepeating(&WillDispatchCreated,
                              FirefoxDownloadItem(item, chromium_item.Clone()));
 }

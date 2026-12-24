@@ -23,7 +23,8 @@ namespace extensions {
 
 // Firefox's events for what changed in `item` since the last call, in order,
 // each change with both its previous and its current value. None on the first
-// call for an item, which is to be made when the item is created.
+// call for an item, which is to be made when the item is created, nor while no
+// Firefox add-on has the downloads permission.
 std::vector<base::DictValue> TakeFirefoxDownloadChanges(
     download::DownloadItem& item);
 
