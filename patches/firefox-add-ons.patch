@@ -4882,6 +4882,21 @@
    NavigationEntry* entry = contents->GetController().GetPendingEntry();
    GURL pending_url;
    if (entry) {
+@@ -1127,6 +1173,14 @@ base::expected<GURL, std::string> ExtensionTabUtil::PrepareURLForNavigation(
+     content::BrowserContext* browser_context) {
+   GURL url =
+       ExtensionTabUtil::ResolvePossiblyRelativeURL(url_string, extension);
++  // Firefox add-ons (dubna): Firefox's refusal. Chromium opens a data: URL,
++  // and chrome://addons for about:addons.
++  if (extension && IsFirefoxAddOn(*extension) &&
++      (url.SchemeIs(url::kJavaScriptScheme) ||
++       url.SchemeIs(url::kDataScheme) ||
++       (url.SchemeIs(url::kAboutScheme) && !url.IsAboutBlank()))) {
++    return base::unexpected("Illegal URL: " + url_string);
++  }
+   // TODO(crbug.com/385086924): url_formatter::FixupURL transforms a URL
+   // with a 'mailto' scheme into a URL with an HTTP scheme. This is a
+   // mitigation pending a fix for the bug.
 --- a/chrome/browser/extensions/extension_view_host.cc
 +++ b/chrome/browser/extensions/extension_view_host.cc
 @@ -14,6 +14,7 @@
