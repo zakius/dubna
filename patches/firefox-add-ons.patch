@@ -19707,7 +19707,44 @@
      }
      return undefined;
    }
-@@ -1657,7 +1666,8 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+@@ -1158,10 +1167,36 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+       this.userAgentOverrideOwner = null;
+       SDK.NetworkManager.MultitargetNetworkManager.instance().setUserAgentOverride('', null);
+     }
++    const pageOrigin = parseCanonicalURL(target.inspectedURL())?.origin;
++    if (injectedScript && resourceTreeModel && pageOrigin && pageOrigin !== 'null' &&
++        this.registeredExtensions.get(extensionOrigin)?.isFirefoxAddOn) {
++      void this.reloadWithScriptInFrames(
++          resourceTreeModel, Boolean(options.ignoreCache), injectedScript, pageOrigin);
++      return this.status.OK();
++    }
+     resourceTreeModel?.reloadPage(Boolean(options.ignoreCache), injectedScript);
+     return this.status.OK();
+   }
+ 
++  /**
++   * As in Firefox, an add-on's script runs in the frames of the reloaded page too, where Page.reload runs one in the
++   * main frame only. It runs just in documents of the page's origin: the tab may go to a site that is blocked for the
++   * add-on before the script is removed.
++   */
++  private async reloadWithScriptInFrames(
++      resourceTreeModel: SDK.ResourceTreeModel.ResourceTreeModel, ignoreCache: boolean, script: string,
++      pageOrigin: string): Promise<void> {
++    const pageAgent = resourceTreeModel.target().pageAgent();
++    const {identifier} = await pageAgent.invoke_addScriptToEvaluateOnNewDocument(
++        {source: `if (self.origin === ${JSON.stringify(pageOrigin)}) { ${script} }`});
++    const pageChanged = resourceTreeModel.once(SDK.ResourceTreeModel.Events.PrimaryPageChanged);
++    resourceTreeModel.reloadPage(ignoreCache);
++    // The load event of the page before, if it still loads, doesn't count.
++    await pageChanged;
++    await resourceTreeModel.once(SDK.ResourceTreeModel.Events.Load);
++    await pageAgent.invoke_removeScriptToEvaluateOnNewDocument({identifier});
++  }
++
+   private onEvaluateOnInspectedPage(
+       message: Extensions.ExtensionAPI.PrivateAPI.ExtensionServerRequestMessage, port: MessagePort): Record|undefined {
+     if (message.command !== Extensions.ExtensionAPI.PrivateAPI.Commands.EvaluateOnInspectedPage) {
+@@ -1657,7 +1692,8 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
        const extensionOrigin = startPageURL.origin;
        const name = extensionInfo.name || `Extension ${extensionOrigin}`;
        const extensionRegistration =
@@ -19717,7 +19754,7 @@
        if (!extensionRegistration.isAllowedOnTarget(inspectedURL)) {
          this.#pendingExtensions.push(extensionInfo);
          return;
-@@ -1878,6 +1888,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+@@ -1878,6 +1914,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
        return this.status.E_FAILED('Permission denied');
      }
  
@@ -19727,7 +19764,7 @@
      void context
          .evaluate({
            expression,
-@@ -1891,6 +1904,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+@@ -1891,6 +1930,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
          .then(onEvaluate);
  
      function onEvaluate(result: SDK.RuntimeModel.EvaluationResult): void {
