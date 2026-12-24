@@ -3,7 +3,10 @@
 
 #include "extensions/renderer/bindings/firefox_send_message.h"
 
+#include "extensions/common/mojom/context_type.mojom-shared.h"
 #include "extensions/renderer/bindings/firefox_schema_view.h"
+#include "extensions/renderer/get_script_context.h"
+#include "extensions/renderer/script_context.h"
 #include "v8/include/v8-container.h"
 #include "v8/include/v8-context.h"
 #include "v8/include/v8-exception.h"
@@ -51,6 +54,13 @@ std::string TakeFirefoxSendMessageArguments(
   }
 
   if (size == 0) {
+    // In a user script the call throws, as Chromium's does without arguments.
+    if (const ScriptContext* script_context =
+            GetScriptContextFromV8Context(context);
+        script_context &&
+        script_context->context_type() == mojom::ContextType::kUserScript) {
+      return std::string();
+    }
     return "runtime.sendMessage's message argument is missing";
   }
   if (size == 1 || (size == 2 && CanBeOptions(context, arguments[1]))) {

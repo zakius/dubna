@@ -16117,7 +16117,44 @@
  #include "extensions/browser/renderer_startup_helper.h"
  #include "extensions/browser/script_injection_tracker.h"
  #include "extensions/common/mojom/run_location.mojom-shared.h"
-@@ -641,6 +642,19 @@ UserScriptLoader::SendUpdateResult UserScriptLoader::SendUpdate(
+@@ -245,6 +246,10 @@ void UserScriptLoader::AddScripts(UserScriptList scripts,
+   for (std::unique_ptr<UserScript>& user_script : scripts) {
+     const std::string& id = user_script->id();
+     removed_script_ids_.erase(id);
++    // Firefox add-ons (dubna): see StartLoad().
++    if (!added_scripts_map_.contains(id)) {
++      added_script_order_.push_back(id);
++    }
+     added_scripts_map_.try_emplace(id, std::move(user_script));
+   }
+ 
+@@ -266,6 +271,8 @@ void UserScriptLoader::RemoveScripts(const std::set<std::string>& script_ids,
+     // a) added to |added_scripts_map_| or b) being loaded or has done loading
+     // through |loaded_scripts_|. This would reduce sending redundant IPC.
+     added_scripts_map_.erase(id);
++    // Firefox add-ons (dubna): see StartLoad().
++    std::erase(added_script_order_, id);
+   }
+ 
+   AttemptLoad(std::move(callback));
+@@ -361,6 +368,16 @@ void UserScriptLoader::StartLoad() {
+ 
+   std::set<std::string> added_script_ids;
+   scripts_to_load.reserve(scripts_to_load.size() + added_scripts_map_.size());
++  // Firefox add-ons (dubna): Firefox runs an add-on's scripts in the order in
++  // which it registered them, not in that of their IDs.
++  if (firefox_content_scripts::RunInAddedOrder(browser_context_, host_id())) {
++    for (const std::string& id : added_script_order_) {
++      added_script_ids.insert(id);
++      scripts_to_load.push_back(
++          std::move(added_scripts_map_.extract(id).mapped()));
++    }
++  }
++  added_script_order_.clear();
+   for (auto& id_and_script : added_scripts_map_) {
+     std::unique_ptr<UserScript>& script = id_and_script.second;
+     added_script_ids.insert(script->id());
+@@ -641,6 +658,19 @@ UserScriptLoader::SendUpdateResult UserScriptLoader::SendUpdate(
    }
  #endif
  
@@ -16137,6 +16174,19 @@
    if (!use_custom_region) {
      region_for_process = shared_memory.Duplicate();
    }
+--- a/extensions/browser/user_script_loader.h
++++ b/extensions/browser/user_script_loader.h
+@@ -195,6 +195,10 @@ class UserScriptLoader : public content::RenderProcessHostCreationObserver {
+   // removed since the last script load. These maps are keyed by script ids.
+   // Note that we only need a script's id for removal.
+   std::map<std::string, std::unique_ptr<UserScript>> added_scripts_map_;
++
++  // Firefox add-ons (dubna): the IDs in `added_scripts_map_`, in the order in
++  // which they were added.
++  std::vector<std::string> added_script_order_;
+   std::set<std::string> removed_script_ids_;
+ 
+   // If the initial set of hosts has finished loading.
 --- a/extensions/browser/zipfile_installer.cc
 +++ b/extensions/browser/zipfile_installer.cc
 @@ -192,7 +192,15 @@ void ZipFileInstaller::ManifestRead(
@@ -19983,7 +20033,7 @@
  void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      ScriptContext* context) {
 +  // Firefox add-ons (dubna): firefox_user_scripts.h.
-+  if (IsFirefoxUserScriptContext(*context)) {
++  if (IsFirefoxUserScriptWithoutApi(*context)) {
 +    return;
 +  }
    v8::Isolate* isolate = context->isolate();
@@ -20507,7 +20557,7 @@
  utils.expose(WebRequestEvent, WebRequestEventImpl, {
 --- a/extensions/renderer/script_injection.cc
 +++ b/extensions/renderer/script_injection.cc
-@@ -22,12 +22,16 @@
+@@ -22,12 +22,17 @@
  #include "content/public/renderer/render_frame.h"
  #include "content/public/renderer/render_thread.h"
  #include "extensions/common/extension_features.h"
@@ -20518,24 +20568,41 @@
  #include "extensions/renderer/dom_activity_logger.h"
  #include "extensions/renderer/extension_frame_helper.h"
  #include "extensions/renderer/extensions_renderer_client.h"
++#include "extensions/renderer/firefox_open_pages.h"
 +#include "extensions/renderer/firefox_user_scripts.h"
  #include "extensions/renderer/isolated_world_manager.h"
 +#include "extensions/renderer/renderer_extension_registry.h"
  #include "extensions/renderer/scripts_run_info.h"
  #include "extensions/renderer/trace_util.h"
  #include "third_party/blink/public/platform/web_isolated_world_info.h"
-@@ -305,7 +309,9 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
+@@ -176,6 +181,14 @@ ScriptInjection::InjectionResult ScriptInjection::TryToInject(
+       NotifyWillNotInject(ScriptInjector::InjectFailureReason::kNotAllowed);
+       return InjectionResult::kFinished;  // We're done.
+     case PermissionsData::PageAccess::kWithheld:
++      // Firefox add-ons (dubna): Firefox refuses executeScript() on a page that
++      // the user withholds from the add-on, and doesn't wait for a click.
++      if (injector_->script_type() ==
++              mojom::InjectionType::kProgrammaticScript &&
++          IsFirefoxAddOnHost(host_id())) {
++        NotifyWillNotInject(ScriptInjector::InjectFailureReason::kNotAllowed);
++        return InjectionResult::kFinished;
++      }
+       RequestPermissionFromBrowser(std::move(async_updated_callback));
+       return InjectionResult::kWaiting;  // Wait around for permission.
+     case PermissionsData::PageAccess::kAllowed:
+@@ -305,7 +318,10 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
  
    // We limit the number of user script worlds that may be active on a given
    // document. Check if this is within bounds.
 -  if (execution_world == mojom::ExecutionWorld::kUserScript) {
-+  // Firefox add-ons (dubna): a Manifest V2 user script always has its own.
++  // Firefox add-ons (dubna): as in Firefox, each script gets the world it asks
++  // for. Past the limit, scripts would share the default world.
 +  if (execution_world == mojom::ExecutionWorld::kUserScript &&
-+      !IsFirefoxUserScriptWorld(world_id)) {
++      !IsFirefoxAddOnHost(host_id())) {
      const std::set<std::optional<std::string>>* active_user_script_worlds =
          frame_helper->GetActiveUserScriptWorlds(host_string_id);
  
-@@ -360,6 +366,37 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
+@@ -360,6 +376,37 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
                        ChromeTrackEvent::kChromeExtensionScriptInjection,
                        ScriptInjectionForTracing(execution_world, world_id));
  
@@ -20880,16 +20947,17 @@
      arguments->Return(promise);
 --- a/extensions/renderer/user_script_injector.cc
 +++ b/extensions/renderer/user_script_injector.cc
-@@ -18,6 +18,8 @@
+@@ -18,6 +18,9 @@
  #include "extensions/common/permissions/permissions_data.h"
  #include "extensions/grit/extensions_renderer_generated_resources.h"
  #include "extensions/renderer/extension_frame_helper.h"
 +#include "extensions/renderer/firefox_open_pages.h"
 +#include "extensions/renderer/firefox_top_level_about_blank.h"
++#include "extensions/renderer/firefox_user_scripts.h"
  #include "extensions/renderer/injection_host.h"
  #include "extensions/renderer/script_context.h"
  #include "extensions/renderer/scripts_run_info.h"
-@@ -177,7 +179,8 @@ blink::mojom::PromiseResultOption UserScriptInjector::ShouldWaitForPromise()
+@@ -177,7 +180,8 @@ blink::mojom::PromiseResultOption UserScriptInjector::ShouldWaitForPromise()
  }
  
  mojom::CSSOrigin UserScriptInjector::GetCssOrigin() const {
@@ -20899,10 +20967,15 @@
  }
  
  mojom::CSSInjection::Operation UserScriptInjector::GetCSSInjectionOperation()
-@@ -243,6 +246,11 @@ PermissionsData::PageAccess UserScriptInjector::CanExecuteOnFrame(
+@@ -243,6 +247,16 @@ PermissionsData::PageAccess UserScriptInjector::CanExecuteOnFrame(
    }
  #endif
  
++  // Firefox add-ons (dubna): firefox_user_scripts.h.
++  if (LostFirefoxUserScriptsPermission(*script_)) {
++    return PermissionsData::PageAccess::kDenied;
++  }
++
 +  // Firefox add-ons (dubna): firefox_top_level_about_blank.h.
 +  if (MayRunFirefoxContentScriptInTopLevelAboutBlank(*script_, web_frame)) {
 +    return PermissionsData::PageAccess::kAllowed;
@@ -20911,7 +20984,7 @@
    GURL effective_document_url =
        ScriptContext::GetEffectiveDocumentURLForInjection(
            web_frame, web_frame->GetDocument().Url(),
-@@ -272,6 +280,12 @@ std::vector<blink::WebScriptSource> UserScriptInjector::GetJsSources(
+@@ -272,6 +286,12 @@ std::vector<blink::WebScriptSource> UserScriptInjector::GetJsSources(
    // user scripts.
    if (script_->emulate_greasemonkey())
      sources.push_back(GetGreasemonkeyApi().GetSource());
@@ -20924,7 +20997,7 @@
    for (const std::unique_ptr<UserScript::Content>& file : js_scripts) {
      const GURL& script_url = file->url();
      // Check if the script is already injected.
-@@ -313,8 +327,10 @@ std::vector<ScriptInjector::CSSSource> UserScriptInjector::GetCssSources(
+@@ -313,8 +333,10 @@ std::vector<ScriptInjector::CSSSource> UserScriptInjector::GetCssSources(
        continue;
      }
  
@@ -24789,7 +24862,20 @@
    // A different receiver may reply so don't close the channel.
    CloseReceiverMessagePortOrChannel(script_context, port_id,
                                      /*close_channel=*/false,
-@@ -863,6 +873,8 @@ bool OneTimeMessageHandler::DisconnectOpener(ScriptContext* script_context,
+@@ -692,7 +702,11 @@ bool OneTimeMessageHandler::DeliverMessageToReceiver(
+     // check the results of the listeners to determine if a listener indicated
+     // it intended to respond asynchronously.
+     if (port.event_name == messaging_util::kOnMessageEvent ||
+-        port.event_name == messaging_util::kOnMessageExternalEvent) {
++        port.event_name == messaging_util::kOnMessageExternalEvent ||
++        // Firefox add-ons (dubna): theirs may return a promise too, and the
++        // sender gets an answer when none of them will.
++        (port.event_name == messaging_util::kOnUserScriptMessageEvent &&
++         firefox_schema_view::IsFirefoxContext(context))) {
+       auto listener_throws_error_callback =
+           CreateListenerErrorCallback(target_port_id);
+       CallbackID listener_throws_error_callback_id = CallbackID::Create();
+@@ -863,6 +877,8 @@ bool OneTimeMessageHandler::DisconnectOpener(ScriptContext* script_context,
    } else if (opener.async_type == binding::AsyncResponseType::kCallback) {
      error = "The message port closed before a response was received.";
    }
@@ -24798,7 +24884,7 @@
  
    bindings_system_->api_system()->request_handler()->CompleteRequest(
        opener.request_id, v8::LocalVector<v8::Value>(v8::Isolate::GetCurrent()),
-@@ -881,8 +893,10 @@ void OneTimeMessageHandler::CloseReceiverMessagePortOrChannel(
+@@ -881,8 +897,10 @@ void OneTimeMessageHandler::CloseReceiverMessagePortOrChannel(
  
    // If there was an error send it back to the message sender.
    if (close_channel && error) {
@@ -24811,7 +24897,7 @@
      return;
    }
  
-@@ -1092,7 +1106,11 @@ std::optional<std::string> OneTimeMessageHandler::GetErrorMessageFromValue(
+@@ -1092,7 +1110,11 @@ std::optional<std::string> OneTimeMessageHandler::GetErrorMessageFromValue(
      v8::Isolate* isolate,
      v8::Local<v8::Context> context,
      v8::Local<v8::Value> possible_error_value) {

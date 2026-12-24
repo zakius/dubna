@@ -18,6 +18,7 @@ class WebLocalFrame;
 namespace extensions {
 
 class ScriptContext;
+class UserScript;
 
 // Firefox add-ons (dubna's webextensions/README.md): Firefox's Manifest V2 user
 // scripts in a page (extensions/common/firefox_user_scripts.h). Before a
@@ -50,9 +51,18 @@ void SeparateFirefoxUserScripts(ScriptContext* script_context);
 // api_script. As in Firefox, their userScripts has nothing else.
 void AddFirefoxUserScriptsEvent(ScriptContext* script_context);
 
-// Whether `script_context` is a user script's world, which gets neither browser
-// nor chrome.
+// Whether `script_context` is the world of a Manifest V2 user script.
 bool IsFirefoxUserScriptContext(const ScriptContext& script_context);
+
+// Whether `script_context` is a user script's world that gets neither browser
+// nor chrome: each one of Manifest V2, and in Manifest V3 one whose messaging
+// userScripts.configureWorld() didn't turn on.
+bool IsFirefoxUserScriptWithoutApi(ScriptContext& script_context);
+
+// Whether `script` is one that a Firefox add-on registered with Manifest V3's
+// userScripts.register() before it lost the userScripts permission. As in
+// Firefox, it stays registered and doesn't run without the permission.
+bool LostFirefoxUserScriptsPermission(const UserScript& script);
 
 // The name that an add-on sees the API `api_name` by.
 std::string_view FirefoxApiProperty(std::string_view api_name);

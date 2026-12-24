@@ -10,7 +10,11 @@
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/firefox_user_scripts.h"
+#include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 #include "extensions/common/mojom/context_type.mojom.h"
+#include "extensions/common/mojom/host_id.mojom.h"
+#include "extensions/common/permissions/permissions_data.h"
+#include "extensions/common/user_script.h"
 #include "extensions/renderer/firefox_add_on_bindings.h"
 #include "extensions/renderer/firefox_user_script_membrane.h"
 #include "extensions/renderer/renderer_extension_registry.h"
@@ -229,6 +233,28 @@ bool IsFirefoxUserScriptContext(const ScriptContext& script_context) {
   return script_context.context_type() == mojom::ContextType::kUserScript &&
          extension && extension->manifest_version() == 2 &&
          IsFirefoxAddOn(*extension);
+}
+
+bool IsFirefoxUserScriptWithoutApi(ScriptContext& script_context) {
+  if (IsFirefoxUserScriptContext(script_context)) {
+    return true;
+  }
+  const Extension* extension = script_context.extension();
+  return script_context.context_type() == mojom::ContextType::kUserScript &&
+         extension && IsFirefoxAddOn(*extension) &&
+         !script_context.GetAvailability("runtime.sendMessage").is_available();
+}
+
+bool LostFirefoxUserScriptsPermission(const UserScript& script) {
+  if (script.GetSource() != UserScript::Source::kDynamicUserScript ||
+      script.host_id().type != mojom::HostID::HostType::kExtensions) {
+    return false;
+  }
+  const Extension* extension =
+      RendererExtensionRegistry::Get()->GetByID(script.host_id().id);
+  return extension && IsFirefoxAddOn(*extension) &&
+         !extension->permissions_data()->HasAPIPermission(
+             mojom::APIPermissionID::kUserScripts);
 }
 
 std::string_view FirefoxApiProperty(std::string_view api_name) {
