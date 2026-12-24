@@ -510,7 +510,17 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_handlers/devtools_page_handler.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -2952,7 +2954,8 @@ void DevToolsUIBindings::OnPermissionDialogResult(
+@@ -917,6 +919,9 @@ DevToolsUIBindings::DevToolsUIBindings(content::WebContents* web_contents)
+   if (auto* registry = extensions::ExtensionRegistry::Get(profile_)) {
+     extension_registry_observation_.Observe(registry);
+   }
++  if (auto* permissions = extensions::PermissionsManager::Get(profile_)) {
++    permissions_observation_.Observe(permissions);
++  }
+ #endif
+   can_access_aida_ = IsAnyAidaPoweredFeatureEnabled();
+   is_local_frontend_ =
+@@ -2952,7 +2957,8 @@ void DevToolsUIBindings::OnPermissionDialogResult(
    std::move(callback).Run(result == permissions::PermissionAction::GRANTED);
  }
  
@@ -520,7 +530,7 @@
    // Remote frontends are untrusted: do not expose the installed extension
    // inventory/policies or grant extension origins to their process.
    if (!is_local_frontend_) {
-@@ -2972,10 +2975,19 @@ void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
+@@ -2972,10 +2978,25 @@ void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
  
    for (const scoped_refptr<const extensions::Extension>& extension :
         registry->enabled_extensions()) {
@@ -537,10 +547,16 @@
 +        !extensions::util::IsIncognitoEnabled(extension.get(), profile_)) {
 +      continue;
 +    }
++    // Firefox add-ons can have devtools as an optional permission.
++    if (extensions::IsFirefoxAddOn(*extension) &&
++        !extension->permissions_data()->HasAPIPermission(
++            extensions::mojom::APIPermissionID::kDevtools)) {
++      continue;
++    }
      GURL url =
          extensions::chrome_manifest_urls::GetDevToolsPage(extension.get());
      const bool is_extension_url = url.SchemeIs(extensions::kExtensionScheme) &&
-@@ -3015,6 +3027,9 @@ void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
+@@ -3015,6 +3036,9 @@ void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
          base::DictValue()
              .Set("runtimeAllowedHosts", std::move(runtime_allowed_hosts))
              .Set("runtimeBlockedHosts", std::move(runtime_blocked_hosts)));
@@ -550,7 +566,7 @@
      results.Append(std::move(extension_info));
      devtools_extension_ids_.insert(extension->id());
    }
-@@ -3068,6 +3083,16 @@ void DevToolsUIBindings::OnTemplateURLServiceShuttingDown() {
+@@ -3068,10 +3092,26 @@ void DevToolsUIBindings::OnTemplateURLServiceShuttingDown() {
  }
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
@@ -567,7 +583,59 @@
  void DevToolsUIBindings::OnExtensionUnloaded(
      content::BrowserContext* browser_context,
      const extensions::Extension* extension,
-@@ -3366,6 +3391,9 @@ void DevToolsUIBindings::ReadyToCommitNavigation(
+     extensions::UnloadedExtensionReason reason) {
++  // As in Firefox, DevTools stays open without the add-on. After an update it
++  // joins again, in OnExtensionReady().
++  if (extensions::IsFirefoxAddOn(*extension)) {
++    RemoveFirefoxAddOnFromClient(*extension);
++    return;
++  }
+   // If an extension that had devtools bindings was unloaded, we just close the
+   // devtools window.
+   // This is important, because extensions might be reloaded with different
+@@ -3089,6 +3129,41 @@ void DevToolsUIBindings::OnExtensionUnloaded(
+ void DevToolsUIBindings::OnShutdown(extensions::ExtensionRegistry* registry) {
+   extension_registry_observation_.Reset();
+ }
++
++void DevToolsUIBindings::OnExtensionPermissionsUpdated(
++    const extensions::Extension& extension,
++    const extensions::PermissionSet& permissions,
++    extensions::PermissionsManager::UpdateReason reason) {
++  if (!extensions::IsFirefoxAddOn(extension) ||
++      !permissions.HasAPIPermission(
++          extensions::mojom::APIPermissionID::kDevtools)) {
++    return;
++  }
++  if (reason == extensions::PermissionsManager::UpdateReason::kAdded) {
++    OnExtensionReady(profile_, &extension);
++  } else if (reason == extensions::PermissionsManager::UpdateReason::kRemoved) {
++    RemoveFirefoxAddOnFromClient(extension);
++  }
++}
++
++void DevToolsUIBindings::OnPermissionsManagerShutdown() {
++  permissions_observation_.Reset();
++}
++
++void DevToolsUIBindings::RemoveFirefoxAddOnFromClient(
++    const extensions::Extension& extension) {
++  if (devtools_extension_ids_.erase(extension.id()) == 0) {
++    return;
++  }
++  extensions_api_.erase(extension.url().spec());
++  // The frontend buffers what addExtensions gives it until it is ready, so a
++  // removal that goes the same way can't come before its addition.
++  CallClientMethod("DevToolsAPI", "addExtensions",
++                   base::Value(base::ListValue().Append(
++                       base::DictValue()
++                           .Set("startPage", extension.url().spec())
++                           .Set("isRemovedFirefoxAddOn", true))));
++}
+ #endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+ 
+ void DevToolsUIBindings::RegisterExtensionsAPI(const std::string& origin,
+@@ -3366,6 +3441,9 @@ void DevToolsUIBindings::ReadyToCommitNavigation(
    std::string script = base::StringPrintf(
        "%s(\"%s\")", it->second.c_str(),
        base::Uuid::GenerateRandomV4().AsLowercaseString().c_str());
@@ -579,7 +647,23 @@
  
 --- a/chrome/browser/devtools/devtools_ui_bindings.h
 +++ b/chrome/browser/devtools/devtools_ui_bindings.h
-@@ -475,7 +475,8 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
+@@ -43,6 +43,7 @@
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_registry_observer.h"
++#include "extensions/browser/permissions_manager.h"
+ #include "extensions/common/extension_id.h"
+ #endif
+ 
+@@ -84,6 +85,7 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
+ #endif
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+                            public extensions::ExtensionRegistryObserver,
++                           public extensions::PermissionsManager::Observer,
+ #endif
+                            public DevToolsFileHelper::Delegate {
+   friend class DevToolsUIBindingsDispatchHttpRequestTest;
+@@ -475,7 +477,8 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
        std::unique_ptr<DevToolsHttpServiceHandler::Result> result);
  
    // Extensions support.
@@ -589,7 +673,7 @@
    void UpdateOriginsForbiddenForExtensions();
  
    // TemplateURLServiceObserver:
-@@ -484,6 +485,8 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
+@@ -484,10 +487,22 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
    // extensions::ExtensionRegistryObserver:
@@ -598,6 +682,30 @@
    void OnExtensionUnloaded(content::BrowserContext* browser_context,
                             const extensions::Extension* extension,
                             extensions::UnloadedExtensionReason reason) override;
+   void OnShutdown(extensions::ExtensionRegistry* registry) override;
++
++  // extensions::PermissionsManager::Observer:
++  void OnExtensionPermissionsUpdated(
++      const extensions::Extension& extension,
++      const extensions::PermissionSet& permissions,
++      extensions::PermissionsManager::UpdateReason reason) override;
++  void OnPermissionsManagerShutdown() override;
++
++  // Takes a Firefox add-on's pages, panels and sidebars out of the frontend.
++  void RemoveFirefoxAddOnFromClient(const extensions::Extension& extension);
+ #endif
+ 
+   static bool GetFeatureStateForDevTools(const base::Feature& feature,
+@@ -539,6 +554,9 @@ class DevToolsUIBindings : public DevToolsEmbedderMessageDispatcher::Delegate,
+   base::ScopedObservation<extensions::ExtensionRegistry,
+                           extensions::ExtensionRegistryObserver>
+       extension_registry_observation_{this};
++  base::ScopedObservation<extensions::PermissionsManager,
++                          extensions::PermissionsManager::Observer>
++      permissions_observation_{this};
+   std::set<extensions::ExtensionId> devtools_extension_ids_;
+ #endif
+ 
 --- a/chrome/browser/download/bubble/download_bubble_ui_controller.cc
 +++ b/chrome/browser/download/bubble/download_bubble_ui_controller.cc
 @@ -385,6 +385,11 @@ void DownloadBubbleUIController::RetryDownload(
@@ -14956,13 +15064,15 @@
  
 --- a/extensions/browser/api/permissions/permissions_api_helpers.cc
 +++ b/extensions/browser/api/permissions/permissions_api_helpers.cc
-@@ -127,7 +127,9 @@ bool UnpackAPIPermissions(const std::vector<std::string>& permissions_input,
+@@ -127,7 +127,11 @@ bool UnpackAPIPermissions(const std::vector<std::string>& permissions_input,
      // Permissions that don't support being optional are filtered out during
      // manifest parsing, so between that and filtering out APIs that aren't in
      // the optional set, all of these should support being optional.
 -    DCHECK(api_permission->info()->supports_optional());
-+    // Firefox add-ons (dubna): proxy can be (firefox_optional_permission.h).
++    // Firefox add-ons (dubna): devtools and proxy can be
++    // (firefox_optional_permission.h).
 +    DCHECK(api_permission->info()->supports_optional() ||
++           api_permission->id() == mojom::APIPermissionID::kDevtools ||
 +           api_permission->id() == mojom::APIPermissionID::kProxy);
  
      result->optional_apis.insert(api_permission->Clone());
@@ -19568,6 +19678,28 @@
    bool has_default_locale_message_file = false;
  
    bool gzipped_messages_allowed =
+--- a/extensions/common/manifest_handlers/devtools_page_handler.cc
++++ b/extensions/common/manifest_handlers/devtools_page_handler.cc
+@@ -15,6 +15,7 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/file_util.h"
++#include "extensions/common/firefox_optional_permission.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "extensions/common/manifest_handlers/manifest_url_handlers.h"
+@@ -56,6 +57,11 @@ bool DevToolsPageHandler::Parse(Extension* extension, std::u16string* error) {
+   }
+   manifest_url->url_ = std::move(url);
+   extension->SetManifestData(keys::kDevToolsPage, std::move(manifest_url));
++  // Firefox add-ons (dubna): not for one that asks for devtools later
++  // (firefox_optional_permission.h).
++  if (AsksForDevToolsLater(*extension)) {
++    return true;
++  }
+   PermissionsParser::AddAPIPermission(extension,
+                                       mojom::APIPermissionID::kDevtools);
+   return true;
 --- a/extensions/common/manifest_handlers/extension_action_handler.cc
 +++ b/extensions/common/manifest_handlers/extension_action_handler.cc
 @@ -13,6 +13,8 @@
@@ -19751,7 +19883,17 @@
      // Sneaky check for "experimental", which we always allow for extensions
      // installed from the Webstore. This way we can allowlist extensions to
      // have access to experimental in just the store, and not have to push a
-@@ -285,6 +327,12 @@ bool ParseHelper(Extension* extension,
+@@ -281,10 +323,22 @@ bool ParseHelper(Extension* extension,
+     api_permissions->erase(*iter);
+   }
+ 
++  // Firefox add-ons (dubna): devtools can be optional
++  // (firefox_optional_permission.h).
++  if (TakeOptionalDevTools(*extension, key, &host_data)) {
++    api_permissions->insert(APIPermissionID::kDevtools);
++  }
++
+   if (extension->manifest_version() < 3) {
      ParseHostPermissions(extension, key, host_data, *api_permissions,
                           host_permissions);
    } else {
@@ -19764,18 +19906,18 @@
      // Iterate through unhandled permissions (in |host_data|) and add an install
      // warning for each.
      for (const auto& permission_str : host_data) {
-@@ -308,6 +356,10 @@ void RemoveNonAllowedOptionalPermissions(
+@@ -308,6 +362,10 @@ void RemoveNonAllowedOptionalPermissions(
      if (api_permission->info()->supports_optional()) {
        continue;
      }
-+    // Firefox add-ons (dubna): proxy can be optional.
++    // Firefox add-ons (dubna): devtools and proxy can be optional.
 +    if (IsOptionalForFirefoxAddOn(*extension, api_permission->id())) {
 +      continue;
 +    }
      // A permission that doesn't support being optional was listed in optional
      // permissions. Add a warning, and slate it for removal from the set.
      install_warnings.emplace_back(
-@@ -463,6 +515,11 @@ bool PermissionsParser::Parse(Extension* extension, std::u16string* error) {
+@@ -463,6 +521,11 @@ bool PermissionsParser::Parse(Extension* extension, std::u16string* error) {
        extension, initial_required_permissions_->host_permissions,
        &initial_optional_permissions_->host_permissions);
  
@@ -24648,11 +24790,12 @@
    }
 --- a/third_party/devtools-frontend/src/front_end/core/host/InspectorFrontendHostAPI.ts
 +++ b/third_party/devtools-frontend/src/front_end/core/host/InspectorFrontendHostAPI.ts
-@@ -515,6 +515,7 @@ export interface ExtensionDescriptor {
+@@ -515,6 +515,8 @@ export interface ExtensionDescriptor {
    exposeExperimentalAPIs: boolean;
    hostsPolicy?: ExtensionHostsPolicy;
    allowFileAccess?: boolean;
 +  isFirefoxAddOn?: boolean;
++  isRemovedFirefoxAddOn?: boolean;
  }
  export interface ExtensionHostsPolicy {
    runtimeAllowedHosts: string[];
@@ -24687,16 +24830,20 @@
  
 --- a/third_party/devtools-frontend/src/front_end/panels/common/ExtensionServer.ts
 +++ b/third_party/devtools-frontend/src/front_end/panels/common/ExtensionServer.ts
-@@ -91,7 +91,7 @@ export class HostsPolicy {
+@@ -90,8 +90,11 @@ export class HostsPolicy {
+ }
  
  class RegisteredExtension {
++  // Its panels and sidebars, by their IDs in clientObjects.
++  readonly views = new Map<string, UI.View.SimpleView>();
++
    constructor(readonly origin: string, readonly name: string, readonly hostsPolicy: HostsPolicy,
 -              readonly allowFileAccess: boolean) {
 +              readonly allowFileAccess: boolean, readonly isFirefoxAddOn: boolean) {
    }
  
    isAllowedOnTarget(inspectedURL?: Platform.DevToolsPath.UrlString): boolean {
-@@ -156,7 +156,8 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+@@ -156,7 +159,8 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
    private extensionsEnabled: boolean;
    private inspectedTabId?: string;
    private readonly extensionAPITestHook?: (server: unknown, api: unknown) => unknown;
@@ -24706,7 +24853,7 @@
    private readonly recorderViewPortMap: Map<string, MessagePort>;
    readonly #pendingExtensions: Host.InspectorFrontendHostAPI.ExtensionDescriptor[] = [];
    // Origin of the extension that currently owns the extension-set user agent
-@@ -731,6 +732,13 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+@@ -731,9 +735,17 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
      }
      let persistentId = this.getExtensionOrigin(port) + message.title;
      persistentId = persistentId.replace(/\s|:\d+/g, '');
@@ -24720,7 +24867,19 @@
      const panelView = new ExtensionServerPanelView(
          persistentId, i18n.i18n.lockedString(message.title), new ExtensionPanel(this, persistentId, id, page));
      this.clientObjects.set(id, panelView);
-@@ -956,10 +964,11 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
++    this.registeredExtensions.get(this.getExtensionOrigin(port))?.views.set(id, panelView);
+     UI.InspectorView.InspectorView.instance().addPanel(panelView);
+     return this.status.OK();
+   }
+@@ -807,6 +819,7 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+                                              this.getExtensionId(port));
+     this.#sidebarPanes.push(sidebar);
+     this.clientObjects.set(id, sidebar);
++    this.registeredExtensions.get(this.getExtensionOrigin(port))?.views.set(id, sidebar);
+     this.dispatchEventToListeners(Events.SidebarPaneAdded, sidebar);
+ 
+     return this.status.OK();
+@@ -956,10 +969,11 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
        throw new Error('Received a message from an unregistered extension');
      }
  
@@ -24734,7 +24893,7 @@
      }
      return undefined;
    }
-@@ -1158,10 +1167,36 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+@@ -1158,10 +1172,36 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
        this.userAgentOverrideOwner = null;
        SDK.NetworkManager.MultitargetNetworkManager.instance().setUserAgentOverride('', null);
      }
@@ -24771,7 +24930,18 @@
    private onEvaluateOnInspectedPage(
        message: Extensions.ExtensionAPI.PrivateAPI.ExtensionServerRequestMessage, port: MessagePort): Record|undefined {
      if (message.command !== Extensions.ExtensionAPI.PrivateAPI.Commands.EvaluateOnInspectedPage) {
-@@ -1657,7 +1692,8 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+@@ -1635,6 +1675,10 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+ 
+   addExtension(extensionInfo: Host.InspectorFrontendHostAPI.ExtensionDescriptor): boolean|undefined {
+     const startPage = extensionInfo.startPage;
++    if (extensionInfo.isRemovedFirefoxAddOn) {
++      this.removeFirefoxAddOn(new URL(startPage).origin as Platform.DevToolsPath.UrlString);
++      return;
++    }
+ 
+     const inspectedURL = SDK.TargetManager.TargetManager.instance().primaryPageTarget()?.inspectedURL() ?? '';
+     if (inspectedURL === '') {
+@@ -1657,7 +1701,8 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
        const extensionOrigin = startPageURL.origin;
        const name = extensionInfo.name || `Extension ${extensionOrigin}`;
        const extensionRegistration =
@@ -24781,7 +24951,66 @@
        if (!extensionRegistration.isAllowedOnTarget(inspectedURL)) {
          this.#pendingExtensions.push(extensionInfo);
          return;
-@@ -1878,6 +1914,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+@@ -1680,6 +1725,58 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+     return true;
+   }
+ 
++  /**
++   * As in Firefox, DevTools stays open without an add-on that unloads or loses the devtools permission. All that the
++   * add-on has here goes, since it may come back with other permissions.
++   */
++  private removeFirefoxAddOn(origin: Platform.DevToolsPath.UrlString): void {
++    const pending = this.#pendingExtensions.splice(0);
++    this.#pendingExtensions.push(...pending.filter(({startPage}) => new URL(startPage).origin !== origin));
++    const extension = this.registeredExtensions.get(origin);
++    if (!extension) {
++      return;
++    }
++
++    for (const [type, ports] of this.subscribers) {
++      for (const port of ports) {
++        if (extensionOrigins.get(port) === origin) {
++          this.onUnsubscribe({command: Extensions.ExtensionAPI.PrivateAPI.Commands.Unsubscribe, type}, port);
++        }
++      }
++    }
++    for (const port of this.themeChangeHandlers.values()) {
++      if (extensionOrigins.get(port) === origin) {
++        this.themeChangeHandlers.delete(port);
++      }
++    }
++    // Only the origin says whose handler goes.
++    Components.Linkifier.Linkifier.unregisterLinkHandler(
++        {title: extension.name, origin, handler: () => {}, shouldHandleOpenResource: () => false});
++
++    // Its pages get no answer from here on, and its headers and user agent go as those of an extension that isn't
++    // allowed on the page.
++    this.registeredExtensions.delete(origin);
++    const inspectedURL = SDK.TargetManager.TargetManager.instance().primaryPageTarget()?.inspectedURL();
++    this.clearExtensionHeaders(inspectedURL);
++    this.clearExtensionUserAgentOverride(inspectedURL);
++
++    for (const [id, view] of extension.views) {
++      this.clientObjects.delete(id);
++      void view.widget().then(widget => {
++        // A view keeps its page when it is only hidden.
++        widget.detach(true);
++        UI.ViewManager.ViewManager.instance().removeFirefoxAddOnView(view);
++      });
++    }
++    const sidebarPanes = this.#sidebarPanes.splice(0);
++    this.#sidebarPanes.push(...sidebarPanes.filter(sidebar => !extension.views.has(sidebar.id())));
++    for (const iframe of document.querySelectorAll<HTMLIFrameElement>('iframe[data-devtools-extension]')) {
++      if (new URL(iframe.src).origin === origin) {
++        iframe.remove();
++      }
++    }
++  }
++
+   private registerExtension(origin: Platform.DevToolsPath.UrlString, port: MessagePort): void {
+     if (!this.registeredExtensions.has(origin)) {
+       if (origin !== window.location.origin) {  // Just ignore inspector frames.
+@@ -1878,6 +1975,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
        return this.status.E_FAILED('Permission denied');
      }
  
@@ -24791,7 +25020,7 @@
      void context
          .evaluate({
            expression,
-@@ -1891,6 +1930,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+@@ -1891,6 +1991,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
          .then(onEvaluate);
  
      function onEvaluate(result: SDK.RuntimeModel.EvaluationResult): void {
@@ -24801,6 +25030,20 @@
        if ('error' in result) {
          callback(result.error, null, false);
          return;
+--- a/third_party/devtools-frontend/src/front_end/ui/legacy/ViewManager.ts
++++ b/third_party/devtools-frontend/src/front_end/ui/legacy/ViewManager.ts
+@@ -348,6 +348,11 @@ export class ViewManager extends Common.ObjectWrapper.ObjectWrapper<EventTypes>
+     return this.views.has(viewId);
+   }
+ 
++  /** Takes a panel or sidebar of a Firefox add-on out of its location. */
++  removeFirefoxAddOnView(view: View): void {
++    locationForView.get(view)?.removeView(view);
++  }
++
+   async showView(viewId: string, userGesture?: boolean, omitFocus?: boolean): Promise<void> {
+     const view = this.views.get(viewId);
+     if (!view) {
 --- a/ui/base/BUILD.gn
 +++ b/ui/base/BUILD.gn
 @@ -133,6 +133,8 @@ component("base") {

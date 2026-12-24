@@ -5,8 +5,10 @@
 
 #include <algorithm>
 
+#include "base/values.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/manifest.h"
 #include "extensions/common/manifest_constants.h"
 
 namespace extensions {
@@ -66,12 +68,33 @@ constexpr std::string_view kFirefoxPermissions[] = {
     "webRequestFilterResponse.serviceWorkerScript",
 };
 
+constexpr std::string_view kDevTools = "devtools";
+
+bool ListsDevTools(const Extension& extension, std::string_view key) {
+  const base::ListValue* names = extension.manifest()->value()->FindList(key);
+  return names && names->contains(kDevTools);
+}
+
 }  // namespace
 
 bool IsOptionalForFirefoxAddOn(const Extension& extension,
                                mojom::APIPermissionID permission) {
-  return permission == mojom::APIPermissionID::kProxy &&
+  return (permission == mojom::APIPermissionID::kDevtools ||
+          permission == mojom::APIPermissionID::kProxy) &&
          IsFirefoxAddOn(extension);
+}
+
+bool TakeOptionalDevTools(const Extension& extension,
+                          std::string_view key,
+                          std::vector<std::string>* names) {
+  return IsFirefoxAddOn(extension) && std::erase(*names, kDevTools) > 0 &&
+         key == manifest_keys::kOptionalPermissions;
+}
+
+bool AsksForDevToolsLater(const Extension& extension) {
+  return IsFirefoxAddOn(extension) &&
+         ListsDevTools(extension, manifest_keys::kOptionalPermissions) &&
+         !ListsDevTools(extension, manifest_keys::kPermissions);
 }
 
 bool IsOptionalOnlyForFirefoxAddOn(const Extension& extension,

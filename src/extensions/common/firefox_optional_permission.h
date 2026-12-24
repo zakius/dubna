@@ -4,7 +4,9 @@
 #ifndef EXTENSIONS_COMMON_FIREFOX_OPTIONAL_PERMISSION_H_
 #define EXTENSIONS_COMMON_FIREFOX_OPTIONAL_PERMISSION_H_
 
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 
@@ -13,10 +15,23 @@ namespace extensions {
 class Extension;
 
 // Whether the permission may be in a Firefox add-on's optional_permissions
-// though Chromium's can't be optional: proxy, which an add-on then asks for
-// with permissions.request().
+// though Chromium's can't be optional: devtools and proxy, which an add-on then
+// asks for with permissions.request().
 bool IsOptionalForFirefoxAddOn(const Extension& extension,
                                mojom::APIPermissionID permission);
+
+// Chromium has devtools as an internal permission: devtools_page alone gives
+// it, and the names in a manifest's permissions that it doesn't know are left
+// in `names`. This takes devtools out of a Firefox add-on's, and returns
+// whether it is in optional_permissions. In permissions it means nothing more
+// than devtools_page does.
+bool TakeOptionalDevTools(const Extension& extension,
+                          std::string_view key,
+                          std::vector<std::string>* names);
+
+// Whether a Firefox add-on's devtools_page waits until the user grants
+// devtools, as it is only in the add-on's optional_permissions.
+bool AsksForDevToolsLater(const Extension& extension);
 
 // Whether a Manifest V3 Firefox add-on's `key` can't hold the permission, which
 // Firefox takes only in optional_permissions (OptionalOnlyPermission in its
