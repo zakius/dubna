@@ -177,10 +177,12 @@ FirefoxThemeSupplier::FirefoxThemeSupplier(
 
   // Chromium needs opaque colours, so the toolbar's translucent one is laid
   // over the frame, as Firefox paints it.
-  const SkColor frame =
-      SkColorSetA(given("frame").value_or(TP::GetDefaultColor(
-                      TP::COLOR_FRAME_ACTIVE, /*incognito=*/false)),
-                  SK_AlphaOPAQUE);
+  SkColor frame = given("frame").value_or(
+      TP::GetDefaultColor(TP::COLOR_FRAME_ACTIVE, /*incognito=*/false));
+  // Firefox ignores the frame's opacity, but shows white for `transparent`.
+  frame = SkColorGetA(frame) == SK_AlphaTRANSPARENT
+              ? SK_ColorWHITE
+              : SkColorSetA(frame, SK_AlphaOPAQUE);
   const SkColor frame_inactive =
       SkColorSetA(given("frame_inactive").value_or(frame), SK_AlphaOPAQUE);
   const SkColor toolbar = color_utils::GetResultingPaintColor(
@@ -197,8 +199,10 @@ FirefoxThemeSupplier::FirefoxThemeSupplier(
   SetColor(TP::COLOR_TAB_BACKGROUND_INACTIVE_FRAME_INACTIVE, frame_inactive);
   SetColor(TP::COLOR_TOOLBAR, toolbar);
 
-  const std::optional<SkColor> frame_text = given("tab_background_text");
+  std::optional<SkColor> frame_text = given("tab_background_text");
   if (frame_text) {
+    // Firefox ignores its opacity too: `transparent` is black.
+    frame_text = SkColorSetA(*frame_text, SK_AlphaOPAQUE);
     SetColor(TP::COLOR_TAB_FOREGROUND_INACTIVE_FRAME_ACTIVE, *frame_text);
     SetColor(TP::COLOR_TAB_FOREGROUND_INACTIVE_FRAME_INACTIVE, *frame_text);
   }
