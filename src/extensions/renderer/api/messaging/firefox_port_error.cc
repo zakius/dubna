@@ -46,6 +46,15 @@ constexpr std::string_view kThrownWithoutError =
     "Error message from listener couldn't be parsed or was empty.";
 constexpr std::string_view kCouldNotSerialize = "Could not serialize message.";
 
+// message_service.cc's kReceivingEndIncompatibleMessageSerializationFormat.
+constexpr std::string_view kOtherSerialization =
+    "Could not establish connection. Receiving end uses different message "
+    "serialization format.";
+
+// The same text in both browsers.
+constexpr std::string_view kNobodyListens =
+    "Could not establish connection. Receiving end does not exist.";
+
 }  // namespace
 
 void SetFirefoxPortError(ScriptContext* script_context,
@@ -57,6 +66,9 @@ void SetFirefoxPortError(ScriptContext* script_context,
   }
   v8::Isolate* isolate = script_context->isolate();
   v8::Local<v8::Value> value = v8::Null(isolate);
+  if (error == kOtherSerialization) {
+    error = kNobodyListens;
+  }
   if (!error.empty() && error != kNativeHostExited &&
       error != kClosedWhenPageEntersBFCache) {
     value = v8::Exception::Error(gin::StringToV8(isolate, error));
@@ -81,13 +93,17 @@ std::string_view FirefoxPostMessageError(v8::Local<v8::Context> context,
   return error;
 }
 
-void SetFirefoxNativeReplyError(v8::Local<v8::Context> context,
-                                mojom::ChannelType channel_type,
-                                std::string& error) {
+void SetFirefoxNoReplyError(v8::Local<v8::Context> context,
+                            mojom::ChannelType channel_type,
+                            std::string& error) {
+  if (!firefox_schema_view::IsFirefoxContext(context)) {
+    return;
+  }
   if (channel_type == mojom::ChannelType::kNative &&
-      error == kNativeHostExited &&
-      firefox_schema_view::IsFirefoxContext(context)) {
+      error == kNativeHostExited) {
     error = "An unexpected error occurred";
+  } else if (error == kOtherSerialization) {
+    error = kNobodyListens;
   }
 }
 
@@ -101,7 +117,7 @@ std::string FirefoxListenerError(v8::Local<v8::Context> context,
   }
   // Firefox ignores such an answer, as if nothing had listened.
   if (error == kCouldNotSerialize) {
-    return "Could not establish connection. Receiving end does not exist.";
+    return std::string(kNobodyListens);
   }
   return error;
 }

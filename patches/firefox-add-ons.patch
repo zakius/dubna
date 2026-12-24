@@ -19604,7 +19604,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +143,42 @@ source_set("renderer") {
+@@ -99,6 +143,44 @@ source_set("renderer") {
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -19625,6 +19625,8 @@
 +    # arguments and of webNavigation's filters.
 +    "bindings/firefox_refused_call.cc",
 +    "bindings/firefox_refused_call.h",
++    "bindings/firefox_safe_integer.cc",
++    "bindings/firefox_safe_integer.h",
 +    "bindings/firefox_script_arguments.cc",
 +    "bindings/firefox_script_arguments.h",
 +    "bindings/firefox_send_message.cc",
@@ -19647,7 +19649,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +324,77 @@ source_set("renderer") {
+@@ -244,6 +326,77 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -19725,7 +19727,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +440,32 @@ source_set("renderer") {
+@@ -289,6 +442,32 @@ source_set("renderer") {
      ]
    }
  
@@ -20599,15 +20601,16 @@
  };
 --- a/extensions/renderer/bindings/argument_spec.cc
 +++ b/extensions/renderer/bindings/argument_spec.cc
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,8 @@
  #include "content/public/renderer/v8_value_converter.h"
  #include "extensions/renderer/bindings/api_invocation_errors.h"
  #include "extensions/renderer/bindings/api_type_reference_map.h"
++#include "extensions/renderer/bindings/firefox_safe_integer.h"
 +#include "extensions/renderer/bindings/firefox_schema_view.h"
  #include "gin/converter.h"
  #include "gin/data_object_builder.h"
  #include "gin/dictionary.h"
-@@ -85,6 +86,14 @@ ArgumentSpec::ArgumentSpec(const base::DictValue& dict) {
+@@ -85,6 +87,14 @@ ArgumentSpec::ArgumentSpec(const base::DictValue& dict) {
      name_ = *name;
  
    InitializeType(dict);
@@ -20622,7 +20625,7 @@
  }
  
  ArgumentSpec::ArgumentSpec(ArgumentType type) : type_(type) {}
-@@ -278,12 +287,25 @@ bool ArgumentSpec::ParseArgument(v8::Local<v8::Context> context,
+@@ -278,12 +288,29 @@ bool ArgumentSpec::ParseArgument(v8::Local<v8::Context> context,
                                   std::optional<base::Value>* out_value,
                                   v8::Local<v8::Value>* v8_out_value,
                                   std::string* error) const {
@@ -20630,6 +20633,10 @@
 +  if (chromium_view_ && !firefox_schema_view::IsFirefoxContext(context)) {
 +    return chromium_view_->ParseArgument(context, value, refs, out_value,
 +                                         v8_out_value, error);
++  }
++  // Firefox add-ons (dubna): firefox_safe_integer.h.
++  if (type_ == ArgumentType::INTEGER) {
++    value = FirefoxSafeInteger(context, value);
 +  }
    // Note: for top-level arguments (i.e., those passed directly to the function,
    // as opposed to a property on an object, or the item of an array), we will
@@ -26211,7 +26218,7 @@
      error = "The message port closed before a response was received.";
    }
 +  // Firefox add-ons (dubna): firefox_port_error.h.
-+  SetFirefoxNativeReplyError(v8_context, opener.channel_type, error);
++  SetFirefoxNoReplyError(v8_context, opener.channel_type, error);
  
    bindings_system_->api_system()->request_handler()->CompleteRequest(
        opener.request_id, v8::LocalVector<v8::Value>(v8::Isolate::GetCurrent()),
