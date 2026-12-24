@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "base/containers/fixed_flat_set.h"
+#include "base/containers/flat_set.h"
 #include "base/functional/bind.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/strings/strcat.h"
@@ -249,7 +250,9 @@ MaybeError TransformError(const dnr_api::URLTransform& transform) {
   if (transform.port && !transform.port->empty()) {
     replacements.SetPortStr(*transform.port);
   }
-  if (!GURL("http://dummy").ReplaceComponents(replacements).is_valid()) {
+  const GURL url = GURL("http://dummy").ReplaceComponents(replacements);
+  // GURL escapes a space in a host, where Firefox refuses it.
+  if (!url.is_valid() || url.host().find("%20") != std::string_view::npos) {
     return "redirect.transform does not describe a valid URL transformation";
   }
   return std::nullopt;
@@ -364,6 +367,17 @@ std::optional<std::string> PrepareFirefoxRules(
     rule.priority = rule.priority.value_or(kDefaultPriority);
   }
   return std::nullopt;
+}
+
+void DropIdsInBothLists(std::optional<std::vector<int>>& disable,
+                        std::optional<std::vector<int>>& enable) {
+  if (!disable || !enable) {
+    return;
+  }
+  const base::flat_set<int> disable_ids(*disable);
+  const base::flat_set<int> enable_ids(*enable);
+  std::erase_if(*disable, [&](int id) { return enable_ids.contains(id); });
+  std::erase_if(*enable, [&](int id) { return disable_ids.contains(id); });
 }
 
 std::optional<std::string> FirefoxTestPermissionError(

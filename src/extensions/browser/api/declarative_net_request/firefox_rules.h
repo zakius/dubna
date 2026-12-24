@@ -36,6 +36,11 @@ std::optional<std::string> PrepareFirefoxRules(
     std::vector<api::declarative_net_request::Rule>& rules,
     bool session_rules);
 
+// Takes the IDs that both lists of an updateStaticRules() call have out of
+// them: Firefox leaves such a rule as it is, where Chromium disables it.
+void DropIdsInBothLists(std::optional<std::vector<int>>& disable,
+                        std::optional<std::vector<int>>& enable);
+
 // The error of testMatchOutcome() for `extension` when it is a Firefox add-on
 // without the declarativeNetRequestFeedback permission. Such an add-on only
 // has the function at all when it may ask for the permission
