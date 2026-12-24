@@ -114,7 +114,8 @@ void GiveOutcome(v8::Local<v8::Context> context, v8::Local<v8::Object> result) {
 void GiveFirefoxScriptingResults(v8::Local<v8::Context> context,
                                  std::string_view name,
                                  const v8::LocalVector<v8::Value>& values) {
-  const bool is_execute = name == "scripting.executeScript";
+  const bool is_execute =
+      name == "scripting.executeScript" || name == "userScripts.execute";
   if ((!is_execute && name != "scripting.getRegisteredContentScripts") ||
       values.empty() || values[0].IsEmpty() || !values[0]->IsArray() ||
       !firefox_schema_view::IsFirefoxContext(context)) {

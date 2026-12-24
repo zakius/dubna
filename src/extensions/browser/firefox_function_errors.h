@@ -21,10 +21,10 @@ class Extension;
 // - "No tab with id: <id>." is Firefox's "Invalid tab ID: <id>", and
 //   "No window with id: <id>." is "Invalid window ID: <id>", in every API.
 // - executeScript(), insertCSS() and removeCSS() of the tabs and the scripting
-//   API on a page the add-on may not script: "Missing host permission for the
-//   tab", with " or frames" unless the call is for the top frame alone
-//   (ext-tabs-base.js). A refusal of the add-on's own page stays Chromium's:
-//   Firefox allows it.
+//   API, and userScripts.execute(), on a page the add-on may not script:
+//   "Missing host permission for the tab", with " or frames" unless the call
+//   is for the top frame alone (ext-tabs-base.js). A refusal of the add-on's
+//   own page stays Chromium's: Firefox allows it.
 // - An action's setBadgeBackgroundColor() and setBadgeTextColor() with a
 //   string that isn't a colour: 'Invalid badge background color: "<color>"'.
 // - An action's setPopup() with a page outside the add-on: "Access denied for

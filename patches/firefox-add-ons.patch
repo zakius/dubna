@@ -13675,10 +13675,44 @@
    frontend->GetBytesInUse(
        extension(), storage_area(), keys,
        base::BindOnce(&StorageStorageAreaGetBytesInUseFunction::
+--- a/extensions/browser/api/user_scripts/BUILD.gn
++++ b/extensions/browser/api/user_scripts/BUILD.gn
+@@ -9,6 +9,9 @@ assert(enable_extensions_core,
+ 
+ source_set("user_scripts") {
+   sources = [
++    # Firefox add-ons (dubna): Firefox's userScripts API of Manifest V3.
++    "firefox_user_scripts_api.cc",
++    "firefox_user_scripts_api.h",
+     "user_scripts_api.cc",
+     "user_scripts_api.h",
+   ]
+@@ -20,6 +23,9 @@ source_set("user_scripts") {
+ 
+   deps = [
+     "//base",
++
++    # Firefox add-ons (dubna): firefox_scripting.h.
++    "//extensions/browser/api/scripting",
+     "//extensions/common",
+     "//extensions/common:extension_features",
+     "//extensions/common:mojom",
 --- a/extensions/browser/api/user_scripts/user_scripts_api.cc
 +++ b/extensions/browser/api/user_scripts/user_scripts_api.cc
-@@ -26,7 +26,9 @@
+@@ -16,6 +16,8 @@
+ #include "base/strings/stringprintf.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/types/optional_util.h"
++#include "extensions/browser/api/scripting/firefox_scripting.h"
++#include "extensions/browser/api/user_scripts/firefox_user_scripts_api.h"
+ #include "extensions/browser/extension_file_task_runner.h"
+ #include "extensions/browser/extension_system.h"
+ #include "extensions/browser/extension_user_script_loader.h"
+@@ -24,9 +26,12 @@
+ #include "extensions/browser/user_script_manager.h"
+ #include "extensions/browser/user_script_world_configuration_manager.h"
  #include "extensions/common/api/extension_types.h"
++#include "extensions/common/api/scripting.h"
  #include "extensions/common/api/scripts_internal/script_serialization.h"
  #include "extensions/common/api/user_scripts.h"
 +#include "extensions/common/extension.h"
@@ -13687,21 +13721,46 @@
  #include "extensions/common/mojom/code_injection.mojom-forward.h"
  #include "extensions/common/mojom/execution_world.mojom-shared.h"
  #include "extensions/common/user_script.h"
-@@ -812,6 +814,14 @@ void UserScriptsExecuteFunction::OnScriptExecuted(
-     if (!result.error.empty()) {
-       continue;
-     }
-+    // Firefox add-ons (dubna): from the page's world the result comes as
-+    // {result} or {error} (firefox_content_script.h). This API gives no error.
-+    if (extension() && IsFirefoxAddOn(*extension()) &&
-+        injection_.world == api::user_scripts::ExecutionWorld::kMain &&
-+        result.value.is_dict()) {
-+      result.value =
-+          result.value.GetDict().Extract("result").value_or(base::Value());
+@@ -689,6 +694,18 @@ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
+     return RespondNow(Error(std::move(error)));
+   }
+ 
++  // Firefox add-ons (dubna): Firefox's checks and errors.
++  if (IsFirefoxAddOn(*extension())) {
++    if (auto target_error = firefox_user_scripts_api::CheckTarget(
++            *this, injection_.target)) {
++      return RespondNow(Error(std::move(*target_error)));
 +    }
-     api::user_scripts::InjectionResult injection_result;
-     injection_result.result = std::move(result.value);
-     injection_result.frame_id = result.frame_id;
++    if (firefox_user_scripts_api::HasNoFrames(injection_.target)) {
++      return RespondNow(
++          ArgumentList(api::user_scripts::Execute::Results::Create({})));
++    }
++  }
++
+   // Retrieve injection sources in order. Since file sources need to be loaded,
+   // we use a nullopt for placeholder in the source list. After files are
+   // successfully loaded, they should be converted to js source too.
+@@ -797,6 +814,20 @@ bool UserScriptsExecuteFunction::Execute(
+ 
+ void UserScriptsExecuteFunction::OnScriptExecuted(
+     std::vector<ScriptExecutor::FrameResult> frame_results) {
++  // Firefox add-ons (dubna): a frame's result may be its script's error, as in
++  // scripting.executeScript().
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    auto results = firefox_scripting::InjectionResults(
++        *this, args(), std::move(frame_results));
++    if (!results.has_value()) {
++      Respond(Error(std::move(results.error())));
++      return;
++    }
++    Respond(ArgumentList(
++        api::scripting::ExecuteScript::Results::Create(*results)));
++    return;
++  }
++
+   // If only a single frame was included and the injection failed, respond with
+   // an error.
+   if (frame_results.size() == 1 && !frame_results[0].error.empty()) {
 --- a/extensions/browser/api/web_request/extension_web_request_event_router.h
 +++ b/extensions/browser/api/web_request/extension_web_request_event_router.h
 @@ -8,6 +8,7 @@
@@ -19407,7 +19466,7 @@
      const std::set<std::optional<std::string>>* active_user_script_worlds =
          frame_helper->GetActiveUserScriptWorlds(host_string_id);
  
-@@ -360,6 +366,38 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
+@@ -360,6 +366,37 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
                        ChromeTrackEvent::kChromeExtensionScriptInjection,
                        ScriptInjectionForTracing(execution_world, world_id));
  
@@ -19426,7 +19485,6 @@
 +      source.is_firefox_content_script =
 +          execution_world != mojom::ExecutionWorld::kMain;
 +      source.wants_firefox_outcome =
-+          execution_world != mojom::ExecutionWorld::kUserScript &&
 +          injector_->ShouldWaitForPromise() ==
 +              blink::mojom::PromiseResultOption::kAwait;
 +    }
@@ -22884,29 +22942,25 @@
  
 --- a/extensions/browser/api/web_request/web_request_proxying_websocket.cc
 +++ b/extensions/browser/api/web_request/web_request_proxying_websocket.cc
-@@ -11,6 +11,8 @@
+@@ -11,6 +11,7 @@
  #include "components/keyed_service/content/browser_context_keyed_service_shutdown_notifier_factory.h"
  #include "content/public/browser/browser_thread.h"
  #include "extensions/browser/api/web_request/extension_web_request_event_router.h"
 +#include "extensions/browser/api/web_request/firefox_proxy_info.h"
-+#include "extensions/browser/api/web_request/firefox_request_details.h"
  #include "extensions/browser/api/web_request/permission_helper.h"
  #include "extensions/browser/api/web_request/web_request_api.h"
  #include "extensions/browser/extension_navigation_ui_data.h"
-@@ -89,6 +91,12 @@ WebRequestProxyingWebSocket::WebRequestProxyingWebSocket(
+@@ -89,6 +90,9 @@ WebRequestProxyingWebSocket::WebRequestProxyingWebSocket(
            /*is_service_worker_script=*/false,
            /*navigation_id=*/std::nullopt)),
        proxies_(proxies) {
 +  // Firefox add-ons (dubna): firefox_proxy_request.h.
 +  info_.firefox_proxy_request.AddWebSocket(info_, browser_context_);
-+  // firefox_request_details.h.
-+  info_.firefox_details =
-+      GetFirefoxRequestDetails(info_, browser_context_, GURL());
 +
    // base::Unretained is safe here because the callback will be canceled when
    // |shutdown_notifier_subscription_| is destroyed, and |proxies_| owns this.
    shutdown_notifier_subscription_ =
-@@ -114,6 +122,13 @@ WebRequestProxyingWebSocket::~WebRequestProxyingWebSocket() {
+@@ -114,6 +118,13 @@ WebRequestProxyingWebSocket::~WebRequestProxyingWebSocket() {
  }
  
  void WebRequestProxyingWebSocket::Start() {
@@ -22920,7 +22974,7 @@
    // If the header client will be used, we start the request immediately, and
    // OnBeforeSendHeaders and OnSendHeaders will be handled there. Otherwise,
    // send these events before the request starts.
-@@ -259,6 +274,8 @@ void WebRequestProxyingWebSocket::OnAuthRequired(
+@@ -259,6 +270,8 @@ void WebRequestProxyingWebSocket::OnAuthRequired(
    response_->headers = headers;
    response_->remote_endpoint = remote_endpoint;
    auth_required_callback_ = std::move(callback);

@@ -106,14 +106,15 @@ const base::DictValue* FindDetails(const base::ListValue* args) {
 }
 
 // Whether the function is executeScript(), insertCSS() or removeCSS() of the
-// tabs or the scripting API.
+// tabs or the scripting API, or execute() of the userScripts API.
 bool IsInjection(std::string_view function_name) {
   return function_name == "tabs.executeScript" ||
          function_name == "tabs.insertCSS" ||
          function_name == "tabs.removeCSS" ||
          function_name == "scripting.executeScript" ||
          function_name == "scripting.insertCSS" ||
-         function_name == "scripting.removeCSS";
+         function_name == "scripting.removeCSS" ||
+         function_name == "userScripts.execute";
 }
 
 // Chromium's texts for a page that `extension` may not script
