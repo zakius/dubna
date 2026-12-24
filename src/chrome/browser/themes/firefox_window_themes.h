@@ -21,6 +21,7 @@
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider_key.h"
 #include "ui/gfx/geometry/size.h"
+#include "ui/gfx/geometry/size_f.h"
 #include "ui/gfx/image/image.h"
 #include "ui/gfx/image/image_skia.h"
 
@@ -92,8 +93,13 @@ class FirefoxThemeSupplier : public CustomThemeSupplier {
     bool repeat_y;
     // A gradient, which has no size of its own.
     bool fills;
+    // As properties.additional_backgrounds_size says: CSS's background-size.
+    std::string size;
   };
 
+  static gfx::SizeF ShownSize(const FirefoxThemeImage& image,
+                              const Placement& placement,
+                              const gfx::Rect& box);
   // Paints the images, the first one on top, into `box`.
   void PaintImages(gfx::Canvas& canvas, const gfx::Rect& box) const;
 
@@ -104,6 +110,8 @@ class FirefoxThemeSupplier : public CustomThemeSupplier {
   // Backgrounds of the browser's own texts, which show only where those stay
   // readable.
   base::flat_map<ui::ColorId, SkColor> backgrounds_;
+  // The text in side panels, shown where it is readable.
+  std::optional<SkColor> sidebar_text_;
 
   base::ListValue image_values_;
   std::vector<FirefoxThemeImage> images_;

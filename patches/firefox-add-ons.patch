@@ -7143,6 +7143,51 @@
    contextual_tasks::ContextualTasksTabRestoreData::RestoreFromExtraData(
        web_contents.get(), extra_data);
    send_tab_to_self::SendTabToSelfActivationTracker::RestoreFromExtraData(
+--- a/chrome/browser/ui/color/chrome_color_id.h
++++ b/chrome/browser/ui/color/chrome_color_id.h
+@@ -220,6 +220,7 @@
+   E_CPONLY(kColorFindBarButtonIconDisabled) \
+   E_CPONLY(kColorFindBarForeground) \
+   E_CPONLY(kColorFindBarMatchCount) \
++  E_CPONLY(kColorFindBarTextfieldBackground) \
+   /* Flying Indicator colors. */ \
+   E_CPONLY(kColorFlyingIndicatorBackground) \
+   E_CPONLY(kColorFlyingIndicatorForeground) \
+@@ -286,6 +287,9 @@
+   E_CPONLY(kColorLocationBarBorderOpaque) \
+   E_CPONLY(kColorLocationBarClearAllButtonIcon) \
+   E_CPONLY(kColorLocationBarClearAllButtonIconDisabled) \
++  E_CPONLY(kColorLocationBarFocusRing) \
++  E_CPONLY(kColorLocationBarText) \
++  E_CPONLY(kColorLocationBarTextDimmed) \
+   /* Media router colors. */ \
+   E_CPONLY(kColorMediaRouterIconActive) \
+   E_CPONLY(kColorMediaRouterIconWarning) \
+--- a/chrome/browser/ui/color/chrome_color_mixer.cc
++++ b/chrome/browser/ui/color/chrome_color_mixer.cc
+@@ -496,6 +496,8 @@ void AddChromeColorMixer(ui::ColorProvider* provider,
+       ui::DeriveDefaultIconColor(ui::kColorTextfieldForegroundDisabled);
+   mixer[kColorFindBarForeground] = {ui::kColorTextfieldForeground};
+   mixer[kColorFindBarMatchCount] = {ui::kColorSecondaryForeground};
++  // Firefox add-ons (dubna): only a Firefox add-on's theme sets another one.
++  mixer[kColorFindBarTextfieldBackground] = {ui::kColorTextfieldBackground};
+   mixer[kColorFlyingIndicatorBackground] = {kColorToolbar};
+   mixer[kColorFlyingIndicatorForeground] = {kColorToolbarButtonIcon};
+   mixer[kColorFocusHighlightDefault] = {SkColorSetRGB(0x10, 0x10, 0x10)};
+@@ -566,6 +568,13 @@ void AddChromeColorMixer(ui::ColorProvider* provider,
+ 
+   mixer[kColorLocationBarBorderOnMismatch] = {kColorLocationBarBorder};
+ 
++  // Firefox add-ons (dubna): the text while the location bar isn't in use, and
++  // its focus ring, which is the usual one while this is clear. Only a Firefox
++  // add-on's theme sets others.
++  mixer[kColorLocationBarFocusRing] = {SK_ColorTRANSPARENT};
++  mixer[kColorLocationBarText] = {kColorOmniboxText};
++  mixer[kColorLocationBarTextDimmed] = {kColorOmniboxTextDimmed};
++
+   // Override Omnibox background color tokens per GM3 spec when appropriate.
+   ApplyGM3OmniboxBackgroundColor(mixer, key);
+ 
 --- a/chrome/browser/ui/extensions/BUILD.gn
 +++ b/chrome/browser/ui/extensions/BUILD.gn
 @@ -183,6 +183,10 @@ source_set("impl") {
@@ -7820,6 +7865,19 @@
  
    const raw_ptr<BrowserWindowInterface, DanglingUntriaged> browser_;
  
+--- a/chrome/browser/ui/views/find_bar_view.cc
++++ b/chrome/browser/ui/views/find_bar_view.cc
+@@ -223,6 +223,10 @@ FindBarView::FindBarView(FindBarHost* host) {
+                       l10n_util::GetStringUTF16(IDS_ACCNAME_FIND))
+                   .SetBorder(views::CreateEmptyBorder(textfield_hover_padding))
+                   .SetDefaultWidthInChars(30)
++                  // Firefox add-ons (dubna): the text field's usual colors,
++                  // unless a Firefox add-on's theme sets others.
++                  .SetBackgroundColor(kColorFindBarTextfieldBackground)
++                  .SetTextColorId(kColorFindBarForeground)
+                   .SetID(VIEW_ID_FIND_IN_PAGE_TEXT_FIELD)
+                   .SetMinimumWidthInChars(1)
+                   .SetTextInputFlags(ui::TEXT_INPUT_FLAG_AUTOCORRECT_OFF)
 --- a/chrome/browser/ui/views/frame/browser_frame_view_factory_views.cc
 +++ b/chrome/browser/ui/views/frame/browser_frame_view_factory_views.cc
 @@ -17,6 +17,7 @@
@@ -7901,6 +7959,136 @@
    // Ignore the system theme for web apps with window-controls-overlay as the
    // display_override so the web contents can blend with the overlay by using
    // the developer-provided theme color for a better experience. Context:
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -210,6 +210,18 @@ constexpr int kPageActionCapsuleVerticalPadding = 2;
+ constexpr int kPageActionDefaultChipEdgePadding = 5;
+ constexpr int kPageActionDefaultIconEdgePadding = 4;
+ 
++// Firefox add-ons (dubna): gives the focus ring the color of a Firefox add-on's
++// theme, or the usual one without such a color.
++void RefreshFocusRingColor(views::View& location_bar) {
++  if (auto* ring = views::FocusRing::Get(&location_bar)) {
++    const SkColor color =
++        location_bar.GetColorProvider()->GetColor(kColorLocationBarFocusRing);
++    ring->SetColorId(color == SK_ColorTRANSPARENT
++                         ? std::nullopt
++                         : std::make_optional(kColorLocationBarFocusRing));
++  }
++}
++
+ // Returns whether a location bar hosted by `browser` can show WebUI Omnibox
+ // popups.
+ bool CanHostWebUIOmnibox(BrowserWindowInterface* browser, bool is_popup_mode) {
+@@ -495,6 +507,7 @@ void LocationBarView::Init() {
+   set_context_menu_controller(omnibox_view_->context_menu_controller());
+ 
+   RefreshBackground();
++  RefreshFocusRingColor(*this);
+ 
+   // Initialize the IME autocomplete labels which are visible only when IME is
+   // turned on.  Use the same font with the omnibox and highlighted background.
+@@ -1138,6 +1151,7 @@ void LocationBarView::OnThemeChanged() {
+   }
+ 
+   RefreshBackground();
++  RefreshFocusRingColor(*this);
+   RefreshClearAllButtonIcon();
+ }
+ 
+@@ -1622,6 +1636,14 @@ void LocationBarView::RefreshBackground() {
+     border_color = color_provider->GetColor(kColorLocationBarBorderOnMismatch);
+   }
+ 
++  // Firefox add-ons (dubna): a Firefox add-on's theme has other text colors for
++  // the location bar in use, as the background above.
++  if (omnibox_view_->SetInUse(is_caret_visible ||
++                              (input_in_progress && !high_contrast))) {
++    location_icon_view_->Update(/*suppress_animations=*/true,
++                                ShouldUsePopupOpenAppearance());
++  }
++
+   if (is_popup_mode_) {
+     SetBackground(views::CreateSolidBackground(background_color_));
+   } else {
+@@ -2592,7 +2614,10 @@ void LocationBarView::OnLocationIconDragged(const ui::MouseEvent& event) {
+ 
+ SkColor LocationBarView::GetSecurityChipColor(
+     security_state::SecurityLevel security_level) const {
+-  ui::ColorId id = kColorOmniboxText;
++  // Firefox add-ons (dubna): see OmniboxViewViews::in_use().
++  ui::ColorId id = omnibox_view_ && omnibox_view_->in_use()
++                       ? kColorOmniboxText
++                       : kColorLocationBarText;
+   if (security_level == security_state::DANGEROUS) {
+     id = kColorOmniboxSecurityChipDangerous;
+   }
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+@@ -1440,9 +1440,28 @@ int OmniboxViewViews::GetOmniboxTextLength() const {
+   return static_cast<int>(Textfield::GetText().length());
+ }
+ 
++bool OmniboxViewViews::SetInUse(bool in_use) {
++  if (in_use_ == in_use) {
++    return false;
++  }
++  in_use_ = in_use;
++  const ui::ColorProvider* colors = GetColorProvider();
++  if (!colors || (colors->GetColor(kColorOmniboxText) ==
++                      colors->GetColor(kColorLocationBarText) &&
++                  colors->GetColor(kColorOmniboxTextDimmed) ==
++                      colors->GetColor(kColorLocationBarTextDimmed))) {
++    return false;
++  }
++  EmphasizeURLComponents();
++  UpdatePlaceholderTextColor();
++  return true;
++}
++
+ void OmniboxViewViews::SetEmphasis(bool emphasize, const gfx::Range& range) {
+   const SkColor color = GetColorProvider()->GetColor(
+-      emphasize ? kColorOmniboxText : kColorOmniboxTextDimmed);
++      in_use_
++          ? (emphasize ? kColorOmniboxText : kColorOmniboxTextDimmed)
++          : (emphasize ? kColorLocationBarText : kColorLocationBarTextDimmed));
+   if (range.IsValid()) {
+     ApplyColor(color, range);
+   } else {
+@@ -2743,7 +2762,8 @@ void OmniboxViewViews::PerformDrop(
+ void OmniboxViewViews::UpdatePlaceholderTextColor() {
+   SetPlaceholderTextColorId(omnibox::ShouldUseDimPlaceholderColor(*controller())
+                                 ? kColorOmniboxForegroundDisabled
+-                                : kColorOmniboxText);
++                            : in_use_ ? kColorOmniboxText
++                                      : kColorLocationBarText);
+ }
+ 
+ BEGIN_METADATA(OmniboxViewViews)
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.h
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.h
+@@ -127,6 +127,12 @@ class OmniboxViewViews
+   gfx::RenderText* GetRenderText() { return views::Textfield::GetRenderText(); }
+ #endif
+ 
++  // Firefox add-ons (dubna): whether the location bar looks in use, for which
++  // a Firefox add-on's theme has other text colors. SetInUse() returns whether
++  // the text's color changed.
++  bool in_use() const { return in_use_; }
++  bool SetInUse(bool in_use);
++
+   // For use when switching tabs, this saves the current state onto the tab so
+   // that it can be restored during a later call to Update().
+   void SaveStateToTab(content::WebContents* tab);
+@@ -466,6 +472,8 @@ class OmniboxViewViews
+   // |location_bar_view_| can be NULL in tests.
+   raw_ptr<LocationBarView> location_bar_view_;
+ 
++  bool in_use_ = false;
++
+ #if BUILDFLAG(IS_CHROMEOS)
+   // True if the IME candidate window is open. When this is true, we want to
+   // avoid showing the popup. So far, the candidate window is detected only
 --- a/chrome/browser/ui/views/renderer_context_menu/render_view_context_menu_views.cc
 +++ b/chrome/browser/ui/views/renderer_context_menu/render_view_context_menu_views.cc
 @@ -7,6 +7,7 @@
