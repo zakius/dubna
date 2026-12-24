@@ -164,6 +164,10 @@ base::Value Colors(BrowserWindowInterface* window) {
 // that some add-ons give for a colour they leave alone.
 std::optional<SkColor> ParseColor(const base::Value& value) {
   if (const std::string* css = value.GetIfString()) {
+    // The one CSS name that Chromium's parser lacks.
+    if (base::EqualsCaseInsensitiveASCII(*css, "transparent")) {
+      return SK_ColorTRANSPARENT;
+    }
     SkColor color;
     return content::ParseCssColorString(*css, &color)
                ? std::make_optional(color)

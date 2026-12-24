@@ -489,7 +489,7 @@
    // Remote frontends are untrusted: do not expose the installed extension
    // inventory/policies or grant extension origins to their process.
    if (!is_local_frontend_) {
-@@ -2972,6 +2975,9 @@ void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
+@@ -2972,10 +2975,19 @@ void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
  
    for (const scoped_refptr<const extensions::Extension>& extension :
         registry->enabled_extensions()) {
@@ -499,7 +499,17 @@
      if (extensions::chrome_manifest_urls::GetDevToolsPage(extension.get())
              .is_empty()) {
        continue;
-@@ -3015,6 +3021,9 @@ void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
+     }
++    // A private window's DevTools has only the add-ons allowed there, as in
++    // Firefox.
++    if (profile_->IsOffTheRecord() && extensions::IsFirefoxAddOn(*extension) &&
++        !extensions::util::IsIncognitoEnabled(extension.get(), profile_)) {
++      continue;
++    }
+     GURL url =
+         extensions::chrome_manifest_urls::GetDevToolsPage(extension.get());
+     const bool is_extension_url = url.SchemeIs(extensions::kExtensionScheme) &&
+@@ -3015,6 +3027,9 @@ void DevToolsUIBindings::AddDevToolsExtensionsToClient() {
          base::DictValue()
              .Set("runtimeAllowedHosts", std::move(runtime_allowed_hosts))
              .Set("runtimeBlockedHosts", std::move(runtime_blocked_hosts)));
@@ -509,7 +519,7 @@
      results.Append(std::move(extension_info));
      devtools_extension_ids_.insert(extension->id());
    }
-@@ -3068,6 +3077,16 @@ void DevToolsUIBindings::OnTemplateURLServiceShuttingDown() {
+@@ -3068,6 +3083,16 @@ void DevToolsUIBindings::OnTemplateURLServiceShuttingDown() {
  }
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
@@ -526,7 +536,7 @@
  void DevToolsUIBindings::OnExtensionUnloaded(
      content::BrowserContext* browser_context,
      const extensions::Extension* extension,
-@@ -3366,6 +3385,9 @@ void DevToolsUIBindings::ReadyToCommitNavigation(
+@@ -3366,6 +3391,9 @@ void DevToolsUIBindings::ReadyToCommitNavigation(
    std::string script = base::StringPrintf(
        "%s(\"%s\")", it->second.c_str(),
        base::Uuid::GenerateRandomV4().AsLowercaseString().c_str());
@@ -7234,7 +7244,22 @@
  #include "chrome/browser/favicon/favicon_service_factory.h"
  #include "chrome/browser/feedback/public/feedback_source.h"
  #include "chrome/browser/feedback/show_feedback_page.h"
-@@ -1023,6 +1024,10 @@ void ChromeOmniboxClient::OnAutocompleteAccept(
+@@ -559,6 +560,14 @@ void ChromeOmniboxClient::ProcessExtensionMatch(
+       disposition);
+ }
+ 
++bool ChromeOmniboxClient::IsFirefoxAddOnKeyword(const std::u16string& keyword) {
++  // The engine that stands for an add-on's keyword has a URL with its ID.
++  const TemplateURL* engine =
++      GetTemplateURLService()->GetTemplateURLForKeyword(keyword);
++  return engine &&
++         extensions::IsFirefoxAddOnPage(GURL(engine->url()), profile_);
++}
++
+ void ChromeOmniboxClient::OnInputStateChanged() {
+   if (!location_bar_->GetWebContents()) {
+     return;
+@@ -1023,6 +1032,10 @@ void ChromeOmniboxClient::OnAutocompleteAccept(
              *navigation,
              chrome_navigation_initiator::kOmniboxDefaultSearchEngine);
        }
@@ -7245,6 +7270,32 @@
      }
      ChromeOmniboxNavigationObserver::Create(
          navigation.get(), profile_, text,
+--- a/chrome/browser/ui/omnibox/chrome_omnibox_client.h
++++ b/chrome/browser/ui/omnibox/chrome_omnibox_client.h
+@@ -97,6 +97,7 @@ class ChromeOmniboxClient final : public OmniboxClient {
+       const TemplateURL* template_url,
+       const AutocompleteMatch& match,
+       ui::mojom::WindowOpenDisposition disposition) override;
++  bool IsFirefoxAddOnKeyword(const std::u16string& keyword) override;
+   void OnInputStateChanged() override;
+   void OnFocusChanged(OmniboxFocusState state,
+                       OmniboxFocusChangeReason reason) override;
+--- a/chrome/browser/ui/omnibox/omnibox_edit_model.cc
++++ b/chrome/browser/ui/omnibox/omnibox_edit_model.cc
+@@ -1157,7 +1157,12 @@ void OmniboxEditModel::AcceptKeyword(
+     // through. Space & click entries will rerun autocomplete to avoid showing
+     // stale results and reflect the user's intentional input change or keyword
+     // entry.
+-    if (!user_text_.empty() && entry_method != OmniboxEventProto::TAB) {
++    // Firefox add-ons (dubna): as in Firefox, the keyword and a space start the
++    // add-on's session, and Enter then sends it the empty text. Chromium does
++    // neither until the user types more.
++    if ((!user_text_.empty() ||
++         controller_->client()->IsFirefoxAddOnKeyword(keyword_)) &&
++        entry_method != OmniboxEventProto::TAB) {
+       view_->UpdatePopup();
+     }
+   }
 --- a/chrome/browser/ui/prefs/pref_watcher.cc
 +++ b/chrome/browser/ui/prefs/pref_watcher.cc
 @@ -40,6 +40,10 @@
@@ -10896,6 +10947,31 @@
  };
  
  }  // namespace download
+--- a/components/omnibox/browser/omnibox_client.cc
++++ b/components/omnibox/browser/omnibox_client.cc
+@@ -144,6 +144,10 @@ void OmniboxClient::ProcessExtensionMatch(
+     const AutocompleteMatch& match,
+     ui::mojom::WindowOpenDisposition disposition) {}
+ 
++bool OmniboxClient::IsFirefoxAddOnKeyword(const std::u16string& keyword) {
++  return false;
++}
++
+ void OmniboxClient::OnUserPastedInOmniboxResultingInValidURL() {}
+ 
+ gfx::Image OmniboxClient::GetFaviconForPageUrl(
+--- a/components/omnibox/browser/omnibox_client.h
++++ b/components/omnibox/browser/omnibox_client.h
+@@ -254,6 +254,9 @@ class OmniboxClient {
+       const AutocompleteMatch& match,
+       ui::mojom::WindowOpenDisposition disposition);
+ 
++  // Whether `keyword` is a Firefox add-on's (dubna).
++  virtual bool IsFirefoxAddOnKeyword(const std::u16string& keyword);
++
+   // Called to notify clients that the omnibox input state has changed.
+   virtual void OnInputStateChanged() {}
+ 
 --- a/components/paint_preview/renderer/paint_preview_recorder_impl.cc
 +++ b/components/paint_preview/renderer/paint_preview_recorder_impl.cc
 @@ -32,6 +32,11 @@
