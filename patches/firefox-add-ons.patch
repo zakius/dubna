@@ -11170,6 +11170,61 @@
      "//url",
    ]
  
+--- a/extensions/browser/api/alarms/alarm_manager.cc
++++ b/extensions/browser/api/alarms/alarm_manager.cc
+@@ -30,6 +30,7 @@
+ #include "extensions/common/api/alarms.h"
+ #include "extensions/common/event_args.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ 
+ namespace extensions {
+ 
+@@ -536,7 +537,9 @@ void AlarmManager::OnExtensionLoaded(content::BrowserContext* browser_context,
+                                      const Extension* extension) {
+   StateStore* storage = ExtensionSystem::Get(browser_context_)->state_store();
+   if (storage) {
+-    bool is_unpacked = Manifest::IsUnpackedLocation(extension->location());
++    // Firefox add-ons (dubna): theirs have an unpacked extension's minimum.
++    bool is_unpacked = Manifest::IsUnpackedLocation(extension->location()) ||
++                       IsFirefoxAddOn(*extension);
+     ready_actions_.insert(ReadyMap::value_type(extension->id(), ReadyQueue()));
+     base::TimeDelta min_delay = alarms_api_constants::GetMinimumDelay(
+         is_unpacked, extension->manifest_version());
+--- a/extensions/browser/api/alarms/alarms_api.cc
++++ b/extensions/browser/api/alarms/alarms_api.cc
+@@ -20,6 +20,7 @@
+ #include "extensions/common/api/alarms.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension_features.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "third_party/blink/public/mojom/devtools/console_message.mojom.h"
+ 
+ namespace extensions {
+@@ -81,8 +82,11 @@ bool ValidateAlarmCreateInfo(const alarms::AlarmCreateInfo& create_info,
+   // since we want to appropriately warn developers (we take into account the
+   // "real" unpacked state in the phrasing of the warning).
+   const base::TimeDelta min_packed_delay =
+-      alarms_api_constants::GetMinimumDelay(/*is_unpacked=*/false,
+-                                            extension->manifest_version());
++      // Firefox add-ons (dubna): Firefox has no minimum, so Manifest V2 ones
++      // get the shorter one of Manifest V3.
++      alarms_api_constants::GetMinimumDelay(
++          /*is_unpacked=*/IsFirefoxAddOn(*extension),
++          extension->manifest_version());
+   const bool is_unpacked = Manifest::IsUnpackedLocation(extension->location());
+   if (create_info.delay_in_minutes) {
+     if (base::Minutes(*create_info.delay_in_minutes) < min_packed_delay) {
+@@ -168,7 +172,8 @@ ExtensionFunction::ResponseAction AlarmsCreateFunction::Run() {
+   }
+ 
+   base::TimeDelta granularity = alarms_api_constants::GetMinimumDelay(
+-      Manifest::IsUnpackedLocation(extension()->location()),
++      Manifest::IsUnpackedLocation(extension()->location()) ||
++          IsFirefoxAddOn(*extension()),
+       extension()->manifest_version());
+   Alarm alarm(params->alarm_info, granularity, clock_->Now());
+   alarm_manager->AddAlarm(
 --- a/extensions/browser/api/cookies/BUILD.gn
 +++ b/extensions/browser/api/cookies/BUILD.gn
 @@ -14,6 +14,14 @@
