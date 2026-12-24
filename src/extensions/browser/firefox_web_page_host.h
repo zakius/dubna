@@ -31,7 +31,7 @@ class ExtensionHost;
 // own pages aren't (extension_view_host_factory.cc).
 
 // Whether `host`, a Firefox add-on's, shows a page that isn't the add-on's own,
-// or is about to load one first.
+// or is about to load one first. So does a host whose page is already gone.
 bool ShowsFirefoxWebPage(const ExtensionHost& host);
 
 // Whether the page of `host` may navigate to another site. As in Firefox, the

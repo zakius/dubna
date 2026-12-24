@@ -35,8 +35,8 @@ std::optional<base::Value> ToFirefoxStorageValue(v8::Local<v8::Context> context,
                                                  v8::Local<v8::Value> value,
                                                  FirefoxStorageBlobs& blobs);
 
-// The value in `base64`, what V8's serializer wrote, or an empty handle if it
-// holds none.
+// The value in `base64`, what V8's or Blink's serializer wrote, or an empty
+// handle if it holds none.
 v8::Local<v8::Value> ReadFirefoxClone(v8::Local<v8::Context> context,
                                       std::string_view base64);
 

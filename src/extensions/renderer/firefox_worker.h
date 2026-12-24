@@ -4,13 +4,21 @@
 #ifndef EXTENSIONS_RENDERER_FIREFOX_WORKER_H_
 #define EXTENSIONS_RENDERER_FIREFOX_WORKER_H_
 
+#include "base/memory/scoped_refptr.h"
 #include "v8/include/v8-forward.h"
 
 namespace extensions {
 
-// Firefox add-ons (dubna's webextensions/README.md): whether `context`, a new
-// worker's on the worker's own thread, is a Firefox add-on's. Chromium has no
-// ScriptContext for a dedicated or shared worker. No script may have run in it.
+class Extension;
+
+// Firefox add-ons (dubna's webextensions/README.md): the Firefox add-on whose
+// `context` is, a new worker's on the worker's own thread, or null. Chromium
+// has no ScriptContext for a dedicated or shared worker. No script may have run
+// in it.
+scoped_refptr<const Extension> FirefoxAddOnOfWorker(
+    v8::Local<v8::Context> context);
+
+// Whether there is one.
 bool IsFirefoxAddOnWorker(v8::Local<v8::Context> context);
 
 }  // namespace extensions

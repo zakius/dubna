@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "base/base64.h"
+#include "base/check.h"
 #include "base/compiler_specific.h"
 #include "base/containers/heap_array.h"
 #include "base/containers/span.h"
@@ -51,7 +52,8 @@ namespace {
 // (v8_value_converter_impl.cc). JSON files and IPC take about twice that.
 constexpr int kMaxJsonLevels = 100;
 
-// From malloc(), as V8 gives them, so that a large value isn't copied once more.
+// From malloc(), as V8 gives them, so that a large value isn't copied once
+// more.
 using CloneBytes = base::HeapArray<uint8_t, base::FreeDeleter>;
 
 // SAFETY: every caller's `data` is a buffer from malloc() that holds `size`
@@ -96,7 +98,9 @@ std::optional<Clone> SerializeWithDomObjects(v8::Isolate* isolate,
     return std::nullopt;
   }
   const size_t size = message.encoded_message.size();
-  CloneBytes bytes = TakeBytes(static_cast<uint8_t*>(malloc(size)), size);
+  auto* data = static_cast<uint8_t*>(malloc(size));
+  CHECK(data);
+  CloneBytes bytes = TakeBytes(data, size);
   bytes.copy_from(message.encoded_message);
   return Clone{std::move(bytes), std::move(message.blobs)};
 }
