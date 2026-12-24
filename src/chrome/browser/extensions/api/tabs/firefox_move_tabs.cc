@@ -8,6 +8,7 @@
 #include <memory>
 #include <utility>
 
+#include "chrome/browser/extensions/api/tabs/firefox_moved_tab_events.h"
 #include "chrome/browser/extensions/api/tabs/tabs_util.h"
 #include "chrome/browser/extensions/chrome_extension_function_details.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
@@ -81,6 +82,7 @@ std::optional<std::vector<int>> MoveTabsAsFirefox(
     }
   }
 
+  const ScopedFirefoxActivationHold activation_hold(function.browser_context());
   // Where the last tab went, by window ID.
   std::map<int, int> last_index;
   std::vector<int> moved;
@@ -345,6 +347,7 @@ void MoveFirefoxTabGroupToWindow(BrowserWindowInterface& source,
               target.GetProfile())) {
     pauser = sync->CreateScopedLocalObserverPauser();
   }
+  const ScopedFirefoxActivationHold activation_hold(target.GetProfile());
   std::unique_ptr<DetachedTabCollection> detached =
       source.GetTabStripModel()->DetachTabGroupForInsertion(group);
   detached->active_index_.reset();

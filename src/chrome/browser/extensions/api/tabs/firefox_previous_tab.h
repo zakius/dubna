@@ -29,6 +29,10 @@ class FirefoxPreviousTab {
   std::optional<int> Activated(TabListInterface& tab_list,
                                tabs::TabInterface& tab);
 
+  // Whether `tab` was the active tab of the window when Activated() last ran
+  // for it.
+  bool IsActive(int window_id, const tabs::TabInterface& tab) const;
+
  private:
   // By window ID.
   std::map<int, tabs::TabHandle> active_tabs_;

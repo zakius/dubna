@@ -699,7 +699,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +205,103 @@ source_set("extensions") {
+@@ -175,11 +205,108 @@ source_set("extensions") {
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -763,6 +763,11 @@
 +    "api/tabs/firefox_move_tabs.cc",
 +    "api/tabs/firefox_move_tabs.h",
 +
++    # Firefox add-ons (dubna): the order of the events of tabs that move to
++    # another window.
++    "api/tabs/firefox_moved_tab_events.cc",
++    "api/tabs/firefox_moved_tab_events.h",
++
 +    # Firefox add-ons (dubna): Firefox's options of windows.create() and
 +    # windows.update(), and a Window's title.
 +    "api/tabs/firefox_window_options.cc",
@@ -803,7 +808,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -190,6 +312,9 @@ source_set("extensions") {
+@@ -190,6 +317,9 @@ source_set("extensions") {
      "api/tabs/windows_event_router.h",
      "api/tabs/windows_util.cc",
      "api/tabs/windows_util.h",
@@ -813,7 +818,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +390,54 @@ source_set("extensions") {
+@@ -265,6 +395,54 @@ source_set("extensions") {
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -868,7 +873,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +502,38 @@ source_set("extensions") {
+@@ -329,6 +507,38 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -907,7 +912,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -389,6 +594,30 @@ source_set("extensions") {
+@@ -389,6 +599,30 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -938,7 +943,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +865,9 @@ source_set("extensions") {
+@@ -636,6 +870,9 @@ source_set("extensions") {
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -948,7 +953,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +890,18 @@ source_set("extensions") {
+@@ -658,6 +895,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -967,7 +972,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +980,44 @@ source_set("extensions") {
+@@ -736,6 +985,44 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1012,7 +1017,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +1025,7 @@ source_set("extensions") {
+@@ -743,6 +1030,7 @@ source_set("extensions") {
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -1020,7 +1025,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1265,9 @@ source_set("extensions") {
+@@ -982,6 +1270,9 @@ source_set("extensions") {
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -1030,7 +1035,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1368,7 @@ source_set("extensions") {
+@@ -1082,6 +1373,7 @@ source_set("extensions") {
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -2749,7 +2754,7 @@
  #include "chrome/browser/extensions/extension_tab_util.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-@@ -142,20 +143,33 @@ class TabGroupsEventRouter::PlatformDelegate
+@@ -142,20 +143,44 @@ class TabGroupsEventRouter::PlatformDelegate
    void OnTabGroupChanged(const TabGroupChange& change) override {
      switch (change.type) {
        case TabGroupChange::kCreated: {
@@ -2774,12 +2779,23 @@
 +        if (from_other_window) {
 +          owner_->DispatchGroupUpdated(change.group, ExceptForFirefoxAddOns());
 +          owner_->DispatchGroupMoved(change.group, OnlyForFirefoxAddOns());
++        }
++        for (const auto& group : std::exchange(firefox_removed_groups_, {})) {
++          owner_->DispatchFirefoxGroupRemoved(group);
          }
          break;
        }
        case TabGroupChange::kClosed: {
 -        owner_->DispatchGroupRemoved(change.group);
 +        // Firefox add-ons (dubna): firefox_tab_group_events.h.
++        if (IsFirefoxRegrouping(*change.model, change.group)) {
++          if (std::optional<api::tab_groups::TabGroup> group =
++                  ExtensionTabUtil::CreateTabGroupObject(change.group)) {
++            firefox_removed_groups_.push_back(*std::move(group));
++          }
++          owner_->DispatchGroupRemoved(change.group, std::nullopt);
++          break;
++        }
 +        owner_->DispatchGroupRemoved(
 +            change.group,
 +            change.GetCloseChange()->reason() ==
@@ -2789,7 +2805,7 @@
          break;
        }
        case TabGroupChange::kMoved: {
-@@ -163,7 +177,12 @@ class TabGroupsEventRouter::PlatformDelegate
+@@ -163,7 +188,12 @@ class TabGroupsEventRouter::PlatformDelegate
          break;
        }
        case TabGroupChange::kVisualsChanged: {
@@ -2803,7 +2819,16 @@
          break;
        }
        case TabGroupChange::kEditorOpened:
-@@ -196,7 +215,9 @@ TabGroupsEventRouter::TabGroupsEventRouter(content::BrowserContext* context)
+@@ -183,6 +213,8 @@ class TabGroupsEventRouter::PlatformDelegate
+   const raw_ptr<TabGroupsEventRouter> owner_;
+   const raw_ptr<Profile> profile_;
+   BrowserTabStripTracker browser_tab_strip_tracker_;
++  // Firefox add-ons (dubna): see IsFirefoxRegrouping().
++  std::vector<api::tab_groups::TabGroup> firefox_removed_groups_;
+ };
+ 
+ #endif  // BUILDFLAG(IS_ANDROID)
+@@ -196,7 +228,9 @@ TabGroupsEventRouter::TabGroupsEventRouter(content::BrowserContext* context)
  
  TabGroupsEventRouter::~TabGroupsEventRouter() = default;
  
@@ -2814,7 +2839,7 @@
    std::optional<api::tab_groups::TabGroup> tab_group =
        ExtensionTabUtil::CreateTabGroupObject(group);
    if (!tab_group) {
-@@ -206,10 +227,13 @@ void TabGroupsEventRouter::DispatchGroupCreated(tab_groups::TabGroupId group) {
+@@ -206,10 +240,13 @@ void TabGroupsEventRouter::DispatchGroupCreated(tab_groups::TabGroupId group) {
    auto event_args = base::MakeRefCounted<EventArgs>(
        api::tab_groups::OnCreated::Create(*tab_group));
    DispatchEvent(events::TAB_GROUPS_ON_CREATED,
@@ -2830,7 +2855,7 @@
    std::optional<api::tab_groups::TabGroup> tab_group =
        ExtensionTabUtil::CreateTabGroupObject(group);
    if (!tab_group) {
-@@ -218,11 +242,18 @@ void TabGroupsEventRouter::DispatchGroupRemoved(tab_groups::TabGroupId group) {
+@@ -218,11 +255,18 @@ void TabGroupsEventRouter::DispatchGroupRemoved(tab_groups::TabGroupId group) {
    }
    auto event_args = base::MakeRefCounted<EventArgs>(
        api::tab_groups::OnRemoved::Create(*tab_group));
@@ -2851,7 +2876,7 @@
    std::optional<api::tab_groups::TabGroup> tab_group =
        ExtensionTabUtil::CreateTabGroupObject(group);
    if (!tab_group) {
-@@ -232,10 +263,13 @@ void TabGroupsEventRouter::DispatchGroupMoved(tab_groups::TabGroupId group) {
+@@ -232,10 +276,13 @@ void TabGroupsEventRouter::DispatchGroupMoved(tab_groups::TabGroupId group) {
    auto event_args = base::MakeRefCounted<EventArgs>(
        api::tab_groups::OnMoved::Create(*tab_group));
    DispatchEvent(events::TAB_GROUPS_ON_MOVED,
@@ -2867,7 +2892,7 @@
    std::optional<api::tab_groups::TabGroup> tab_group =
        ExtensionTabUtil::CreateTabGroupObject(group);
    if (!tab_group) {
-@@ -245,12 +279,15 @@ void TabGroupsEventRouter::DispatchGroupUpdated(tab_groups::TabGroupId group) {
+@@ -245,12 +292,15 @@ void TabGroupsEventRouter::DispatchGroupUpdated(tab_groups::TabGroupId group) {
    auto event_args = base::MakeRefCounted<EventArgs>(
        api::tab_groups::OnUpdated::Create(*tab_group));
    DispatchEvent(events::TAB_GROUPS_ON_UPDATED,
@@ -2885,7 +2910,7 @@
    // |event_router_| can be null in tests.
    if (!event_router_) {
      return;
-@@ -258,6 +295,7 @@ void TabGroupsEventRouter::DispatchEvent(events::HistogramValue histogram_value,
+@@ -258,6 +308,7 @@ void TabGroupsEventRouter::DispatchEvent(events::HistogramValue histogram_value,
  
    auto event = std::make_unique<Event>(histogram_value, event_name,
                                         std::move(args), profile_);
@@ -2895,7 +2920,7 @@
  
 --- a/chrome/browser/extensions/api/tab_groups/tab_groups_event_router.h
 +++ b/chrome/browser/extensions/api/tab_groups/tab_groups_event_router.h
-@@ -5,6 +5,7 @@
+@@ -5,13 +5,16 @@
  #ifndef CHROME_BROWSER_EXTENSIONS_API_TAB_GROUPS_TAB_GROUPS_EVENT_ROUTER_H_
  #define CHROME_BROWSER_EXTENSIONS_API_TAB_GROUPS_TAB_GROUPS_EVENT_ROUTER_H_
  
@@ -2903,15 +2928,16 @@
  #include <string>
  #include <vector>
  
-@@ -12,6 +13,7 @@
+ #include "base/memory/raw_ptr.h"
  #include "base/memory/scoped_refptr.h"
++#include "chrome/common/extensions/api/tab_groups.h"
  #include "components/keyed_service/core/keyed_service.h"
  #include "components/tab_groups/tab_group_id.h"
 +#include "extensions/browser/event_router.h"
  #include "extensions/browser/extension_event_histogram_value.h"
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/event_args.h"
-@@ -44,14 +46,22 @@ class TabGroupsEventRouter : public KeyedService {
+@@ -44,14 +47,26 @@ class TabGroupsEventRouter : public KeyedService {
    class PlatformDelegate;
  
    // Methods called from OnTabGroupChanged.
@@ -2930,6 +2956,10 @@
 +                          Event::WillDispatchCallback will_dispatch = {});
 +  void DispatchGroupUpdated(tab_groups::TabGroupId group,
 +                            Event::WillDispatchCallback will_dispatch = {});
++
++  // Firefox add-ons (dubna): onRemoved for them, after the onCreated of the
++  // group that took the last tabs of `group`.
++  void DispatchFirefoxGroupRemoved(const api::tab_groups::TabGroup& group);
  
    void DispatchEvent(events::HistogramValue histogram_value,
                       const std::string& event_name,
@@ -3799,20 +3829,99 @@
    EventRouter::Get(profile)->BroadcastEvent(std::move(event));
  }
  
-@@ -507,6 +605,12 @@ void TabsEventRouter::OnActiveTabChanged(TabListInterface& tab_list,
+@@ -383,9 +481,13 @@ void TabsEventRouter::DispatchTabDetachedEvent(
+ 
+   Profile* profile =
+       Profile::FromBrowserContext(web_contents.GetBrowserContext());
++  // Firefox add-ons (dubna): firefox_moved_tab_events.h.
+   DispatchEvent(profile, events::TABS_ON_DETACHED,
+                 api::tabs::OnDetached::kEventName, std::move(args),
+-                EventRouter::UserGestureState::kUnknown);
++                EventRouter::UserGestureState::kUnknown,
++                firefox_moved_tabs_.Detached(web_contents,
++                                             tab_entry->last_known_index(),
++                                             firefox_previous_tab_));
+ }
+ 
+ void TabsEventRouter::DispatchEvent(
+@@ -393,7 +495,8 @@ void TabsEventRouter::DispatchEvent(
+     events::HistogramValue histogram_value,
+     const std::string& event_name,
+     scoped_refptr<const EventArgs> args,
+-    EventRouter::UserGestureState user_gesture) {
++    EventRouter::UserGestureState user_gesture,
++    FirefoxTabStatus::Audience audience) {
+   EventRouter* event_router = EventRouter::Get(profile);
+   if (!profile_->IsSameOrParent(profile) || !event_router) {
+     return;
+@@ -402,6 +505,10 @@ void TabsEventRouter::DispatchEvent(
+   auto event = std::make_unique<Event>(histogram_value, event_name,
+                                        std::move(args), profile);
+   event->user_gesture = user_gesture;
++  // Firefox add-ons (dubna): firefox_moved_tab_events.h.
++  if (audience != FirefoxTabStatus::Audience::kAll) {
++    event->will_dispatch_callback = ForFirefoxAudience(audience);
++  }
+   event_router->BroadcastEvent(std::move(event));
+ }
+ 
+@@ -450,16 +557,27 @@ void TabsEventRouter::OnTabAdded(TabListInterface& tab_list,
+ 
+     Profile* profile =
+         Profile::FromBrowserContext(contents->GetBrowserContext());
++    // Firefox add-ons (dubna): firefox_moved_tab_events.h.
++    const FirefoxTabStatus::Audience audience =
++        firefox_moved_tabs_.Attached(*contents, index);
+     DispatchEvent(profile, events::TABS_ON_ATTACHED,
+                   api::tabs::OnAttached::kEventName, std::move(args),
+-                  EventRouter::UserGestureState::kUnknown);
++                  EventRouter::UserGestureState::kUnknown, audience);
+ 
+     // If the tab was part of a group, we also treat this as a groupId update.
+     // It's a shame this isn't handled as part of the group change callback --
+     // it seems like it should be (the tab can't have been part of a previous
+     // group if it's being added to this window).
+     if (tab->GetGroup().has_value()) {
+-      DispatchTabUpdatedEvent(contents, {kGroupIdKey});
++      DispatchTabUpdatedEvent(contents, {kGroupIdKey}, audience);
++    }
++
++    // Firefox add-ons (dubna): firefox_moved_tab_events.h.
++    for (tabs::TabInterface* moved : firefox_moved_tabs_.SendArrived()) {
++      if (moved->GetGroup().has_value()) {
++        DispatchTabUpdatedEvent(moved->GetContents(), {kGroupIdKey},
++                                FirefoxTabStatus::Audience::kFirefoxAddOns);
++      }
+     }
+ 
+     return;
+@@ -507,10 +625,22 @@ void TabsEventRouter::OnActiveTabChanged(TabListInterface& tab_list,
    // The onActivated event takes one argument: {windowId, tabId}.
    auto on_activated_args = base::MakeRefCounted<EventArgs>();
    object_args.Set(kTabIdKey, tab_id);
 +  // Firefox add-ons (dubna): only their view of the schema has it
 +  // (firefox_previous_tab.h).
-+  if (std::optional<int> previous_tab_id =
-+          firefox_previous_tab_.Activated(tab_list, *tab)) {
-+    object_args.Set("previousTabId", *previous_tab_id);
++  // While they wait for the event, SendFirefoxActivations() asks for it.
++  const FirefoxTabStatus::Audience audience =
++      firefox_moved_tabs_.Activated(*tab);
++  if (audience == FirefoxTabStatus::Audience::kAll) {
++    if (std::optional<int> previous_tab_id =
++            firefox_previous_tab_.Activated(tab_list, *tab)) {
++      object_args.Set("previousTabId", *previous_tab_id);
++    }
 +  }
    on_activated_args->data.Append(std::move(object_args));
-   DispatchEvent(
-       profile, events::TABS_ON_ACTIVATED, api::tabs::OnActivated::kEventName,
-@@ -582,7 +686,14 @@ void TabsEventRouter::OnHighlightedTabsChanged(
+-  DispatchEvent(
+-      profile, events::TABS_ON_ACTIVATED, api::tabs::OnActivated::kEventName,
+-      std::move(on_activated_args), EventRouter::UserGestureState::kUnknown);
++  DispatchEvent(profile, events::TABS_ON_ACTIVATED,
++                api::tabs::OnActivated::kEventName,
++                std::move(on_activated_args),
++                EventRouter::UserGestureState::kUnknown, audience);
+ }
+ 
+ void TabsEventRouter::OnTabRemoved(TabListInterface& tab_list,
+@@ -582,7 +712,14 @@ void TabsEventRouter::OnHighlightedTabsChanged(
      return;
    }
  
@@ -3829,17 +3938,18 @@
  
 --- a/chrome/browser/extensions/api/tabs/tabs_event_router.h
 +++ b/chrome/browser/extensions/api/tabs/tabs_event_router.h
-@@ -18,6 +18,9 @@
+@@ -18,6 +18,10 @@
  #include "base/scoped_multi_source_observation.h"
  #include "base/values.h"
  #include "build/build_config.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_closing_tab.h"
++#include "chrome/browser/extensions/api/tabs/firefox_moved_tab_events.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_previous_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_tab_status.h"
  #include "chrome/browser/tab_list/tab_list_interface.h"
  #include "chrome/browser/tab_list/tab_list_interface_observer.h"
  #include "components/favicon/core/favicon_driver.h"
-@@ -66,6 +69,10 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -66,6 +70,15 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
    TabsEventRouter& operator=(const TabsEventRouter&) = delete;
    ~TabsEventRouter() override;
  
@@ -3847,10 +3957,15 @@
 +  // (firefox_tab_opener.h).
 +  void OnFirefoxOpenerChanged(tabs::TabInterface& tab);
 +
++  // Firefox add-ons (dubna): see ScopedFirefoxActivationHold
++  // (firefox_moved_tab_events.h).
++  void HoldFirefoxActivations();
++  void SendFirefoxActivations();
++
   private:
    // The platform delegate is basically a platform-specific addendum to this
    // class, so we allow it to reach into this class's internal state.
-@@ -94,11 +101,15 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -94,11 +107,15 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      bool SetAudible(bool new_val);
  
      // content::WebContentsObserver:
@@ -3866,7 +3981,7 @@
      void WebContentsDestroyed() override;
  
      int last_known_index() const { return last_known_index_; }
-@@ -107,9 +118,16 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -107,9 +124,16 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      }
  
     private:
@@ -3883,7 +3998,7 @@
      // Called when the pin state has changed for the given tab.
      void OnPinnedStateChanged(tabs::TabInterface* tab, bool new_pinned_state);
  
-@@ -124,6 +142,12 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -124,6 +148,12 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      // changes.
      bool complete_waiting_on_load_ = false;
  
@@ -3896,7 +4011,7 @@
      GURL url_;
  
      // Callback subscription to be notified as the "pinned" state changes.
-@@ -136,6 +160,9 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -136,6 +166,9 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
      // changes.
      base::CallbackListSubscription recently_audible_subscription_;
  
@@ -3906,7 +4021,7 @@
      // Event router that the WebContents's notifications are forwarded to.
      raw_ref<TabsEventRouter> router_;
  
-@@ -168,13 +195,21 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -168,13 +201,21 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
  
    // Internal processing of tab updated events. Intended to be called when
    // there's any changed property.
@@ -3932,13 +4047,35 @@
  
    // Dispatches the `tabs.onCreated` API event for the given `contents`.
    // `active` indicates if the tab is active in its tab strip.
-@@ -269,6 +304,12 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+@@ -191,11 +232,13 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
+   // The DispatchEvent methods forward events to the `profile`'s event router.
+   // The TabsEventRouterPlatformDelegate listens to events for all profiles,
+   // so we avoid duplication by dropping events destined for other profiles.
+-  void DispatchEvent(Profile* profile,
+-                     events::HistogramValue histogram_value,
+-                     const std::string& event_name,
+-                     scoped_refptr<const EventArgs> args,
+-                     EventRouter::UserGestureState user_gesture);
++  void DispatchEvent(
++      Profile* profile,
++      events::HistogramValue histogram_value,
++      const std::string& event_name,
++      scoped_refptr<const EventArgs> args,
++      EventRouter::UserGestureState user_gesture,
++      FirefoxTabStatus::Audience audience = FirefoxTabStatus::Audience::kAll);
+ 
+   // Refreshes the last known index of the tabs in `tab_list` at `first_index`
+   // and after it. `first_index` is a performance optimization: an insertion,
+@@ -269,6 +312,15 @@ class TabsEventRouter : public favicon::FaviconDriverObserver,
    // allow delayed instantiation. See also comment in the constructor
    // definition.
    std::optional<TabsEventRouterPlatformDelegate> platform_delegate_;
 +
 +  // Firefox add-ons (dubna): onActivated's previousTabId.
 +  FirefoxPreviousTab firefox_previous_tab_;
++
++  // Firefox add-ons (dubna): the events of tabs that move to another window.
++  FirefoxMovedTabEvents firefox_moved_tabs_;
 +
 +  // Firefox add-ons (dubna): for OnFirefoxHiddenChanged().
 +  base::CallbackListSubscription firefox_hidden_subscription_;
@@ -4572,6 +4709,17 @@
    OverrideWebPreferencesAfterNavigation(web_contents, main_frame_site,
                                          web_prefs);
  }
+--- a/chrome/browser/extensions/chrome_extension_web_contents_observer.cc
++++ b/chrome/browser/extensions/chrome_extension_web_contents_observer.cc
+@@ -72,6 +72,8 @@ void ChromeExtensionWebContentsObserver::RenderFrameCreated(
+   CHECK(initialized(), base::NotFatalUntil::M161);
+   ReloadIfTerminated(render_frame_host);
+   ExtensionWebContentsObserver::RenderFrameCreated(render_frame_host);
++  // Firefox add-ons (dubna): firefox_page_window.cc.
++  SetFirefoxOptionsTab(*render_frame_host);
+ }
+ 
+ #if !BUILDFLAG(IS_ANDROID)
 --- a/chrome/browser/extensions/chrome_extension_web_contents_observer.h
 +++ b/chrome/browser/extensions/chrome_extension_web_contents_observer.h
 @@ -41,6 +41,9 @@ class ChromeExtensionWebContentsObserver
@@ -4584,6 +4732,18 @@
   private:
    friend class content::WebContentsUserData<ChromeExtensionWebContentsObserver>;
    friend class ChromeExtensionWebContentsObserverUnitTest;
+@@ -68,6 +71,11 @@ class ChromeExtensionWebContentsObserver
+   // content::WebContentsObserver overrides.
+   void RenderFrameCreated(content::RenderFrameHost* render_frame_host) override;
+ 
++  // Firefox add-ons (dubna): gives a frame of an options page that is embedded
++  // in chrome://extensions the tab and window of that page, for
++  // extension.getViews() (firefox_page_window.cc).
++  void SetFirefoxOptionsTab(content::RenderFrameHost& render_frame_host);
++
+   // Reloads an extension if it is on the terminated list.
+   void ReloadIfTerminated(content::RenderFrameHost* render_frame_host);
+ 
 --- a/chrome/browser/extensions/chrome_extensions_browser_api_provider.cc
 +++ b/chrome/browser/extensions/chrome_extensions_browser_api_provider.cc
 @@ -4,6 +4,8 @@
@@ -14932,6 +15092,17 @@
  }
  
  void ExtensionHost::RecordStopLoadingUMA() {
+--- a/extensions/browser/extension_host.h
++++ b/extensions/browser/extension_host.h
+@@ -144,6 +144,8 @@ class ExtensionHost : public DeferredStartRenderHost,
+       base::TerminationStatus status) override;
+   void PrimaryMainDocumentElementAvailable() override;
+   void DidStopLoading() override;
++  // Firefox add-ons (dubna): firefox_background_wait.h.
++  void DOMContentLoaded(content::RenderFrameHost* render_frame_host) override;
+ 
+   // content::WebContentsDelegate:
+   content::JavaScriptDialogManager* GetJavaScriptDialogManager(
 --- a/extensions/browser/extension_navigation_throttle.cc
 +++ b/extensions/browser/extension_navigation_throttle.cc
 @@ -30,6 +30,7 @@
@@ -19349,7 +19520,19 @@
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/native_extension_bindings_system.h"
  #include "extensions/renderer/script_context.h"
-@@ -80,11 +82,12 @@ bool RenderFrameMatches(const ExtensionFrameHelper* frame_helper,
+@@ -62,8 +64,10 @@ bool RenderFrameMatches(const ExtensionFrameHelper* frame_helper,
+                         int match_window_id,
+                         int match_tab_id,
+                         const ExtensionId& match_extension_id) {
++  // Firefox add-ons (dubna): firefox_views.h.
+   if (match_view_type != mojom::ViewType::kInvalid &&
+-      frame_helper->view_type() != match_view_type)
++      !MatchesViewType(frame_helper->view_type(), match_view_type,
++                       match_extension_id))
+     return false;
+ 
+   // Not all frames have a valid ViewType, e.g. devtools, most GuestViews, and
+@@ -80,11 +84,12 @@ bool RenderFrameMatches(const ExtensionFrameHelper* frame_helper,
      return false;
  
    if (match_window_id != extension_misc::kUnknownWindowId &&
@@ -19364,7 +19547,7 @@
      return false;
  
    // Returning handles to frames that haven't created a script context yet
-@@ -237,6 +240,10 @@ v8::Local<v8::Value> ExtensionFrameHelper::GetV8BackgroundPageMainFrame(
+@@ -237,6 +242,10 @@ v8::Local<v8::Value> ExtensionFrameHelper::GetV8BackgroundPageMainFrame(
    if (web_frame && blink::WebFrame::ScriptCanAccess(isolate, web_frame)) {
      return web_frame->MainWorldScriptContext()->Global();
    } else {

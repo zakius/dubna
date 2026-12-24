@@ -29,4 +29,10 @@ std::optional<int> FirefoxPreviousTab::Activated(TabListInterface& tab_list,
   return ExtensionTabUtil::GetTabId(previous->GetContents());
 }
 
+bool FirefoxPreviousTab::IsActive(int window_id,
+                                  const tabs::TabInterface& tab) const {
+  const auto active = active_tabs_.find(window_id);
+  return active != active_tabs_.end() && active->second == tab.GetHandle();
+}
+
 }  // namespace extensions

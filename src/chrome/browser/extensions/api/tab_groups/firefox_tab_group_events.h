@@ -5,7 +5,11 @@
 #define CHROME_BROWSER_EXTENSIONS_API_TAB_GROUPS_FIREFOX_TAB_GROUP_EVENTS_H_
 
 #include "base/values.h"
+#include "build/build_config.h"
+#include "components/tab_groups/tab_group_id.h"
 #include "extensions/browser/event_router.h"
+
+class TabStripModel;
 
 namespace extensions {
 
@@ -24,6 +28,15 @@ Event::WillDispatchCallback ExceptForFirefoxAddOns();
 // {isWindowClosing}. Chrome extensions get the event without it.
 Event::WillDispatchCallback WithFirefoxRemoveInfo(base::ListValue args,
                                                   bool is_window_closing);
+
+#if !BUILDFLAG(IS_ANDROID)
+// Whether `closed_group` closes because its last tabs go to a new group.
+// Firefox sends the new group's onCreated first and then this onRemoved.
+// TabStripModel closes the old group before it tells about the new one, which
+// is already in its model, still without tabs.
+bool IsFirefoxRegrouping(const TabStripModel& tab_strip,
+                         const tab_groups::TabGroupId& closed_group);
+#endif
 
 }  // namespace extensions
 

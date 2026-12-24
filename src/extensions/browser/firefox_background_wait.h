@@ -21,6 +21,12 @@ class Extension;
 // persistent page misses it. `source` is the frame that sends it, null for a
 // worker. The background page's own messages don't wait: a page that awaits an
 // answer while it loads would never finish.
+//
+// The wait ends as in Firefox when the page's document and its scripts have
+// run, at DOMContentLoaded (ExtensionHost::DOMContentLoaded()). Chromium's
+// first load, for which the messages to an event page wait too, also takes in
+// the page's images and frames, and one that never finishes would hold every
+// message. A page that can't load ends the wait with its error page.
 bool WaitsForFirefoxBackground(content::BrowserContext* context,
                                const Extension& extension,
                                content::RenderFrameHost* source);
