@@ -12,6 +12,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
+#include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
 #include "extensions/browser/api/web_request/extension_web_request_event_router.h"
@@ -34,7 +35,8 @@ namespace extensions {
 // The page's load doesn't end the wait: uBlock Origin's page is a module that
 // awaits others before it adds its listeners, often after the load. So a page
 // counts as starting until kMaxWait after its load. As in Firefox, a listener
-// that it adds only later isn't waited for.
+// that it adds only later isn't waited for, unless it was remembered before:
+// one slow start (up to kMaxLate) doesn't make the browser forget it.
 // An add-on with webRequest always has a persistent page
 // (firefox_background.h), or a service worker, whose listeners Chromium
 // remembers itself.
@@ -111,9 +113,14 @@ class FirefoxWebRequestStart : public ExtensionRegistryObserver,
   std::map<ExtensionId, base::OneShotTimer> settling_;
 
   // The remembered listeners that a settled add-on's page hadn't added again,
-  // which are remembered again if it does so later: a slow start mustn't cost
-  // the next one its holds.
-  std::map<ExtensionId, base::ListValue> late_;
+  // which are remembered again if it does so by `until`: a slow start mustn't
+  // cost the next one its holds, and a listener that the user's action adds
+  // must hold none.
+  struct Late {
+    base::TimeTicks until;
+    base::ListValue listeners;
+  };
+  std::map<ExtensionId, Late> late_;
 
   base::ScopedObservation<ExtensionRegistry, ExtensionRegistryObserver>
       registry_observation_{this};

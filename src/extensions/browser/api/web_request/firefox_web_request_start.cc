@@ -47,6 +47,10 @@ constexpr char kExtraHeadersKey[] = "extra_headers";
 // about 0.1 s; every restored tab waits for one that is slow or broken.
 constexpr base::TimeDelta kMaxWait = base::Seconds(1);
 
+// How long after that a page on a slow machine may still add it, to be waited
+// for at the next start.
+constexpr base::TimeDelta kMaxLate = base::Seconds(20);
+
 bool HoldsRequests(const Extension& extension) {
   return HasFirefoxResponseFilters(extension) &&
          BackgroundInfo::HasPersistentBackgroundPage(&extension);
@@ -192,7 +196,8 @@ void FirefoxWebRequestStart::OnListenerAdded(
   auto timer = settling_.find(id);
   auto late = late_.find(id);
   if (timer == settling_.end() || timer->second.IsRunning() ||
-      (late != late_.end() && late->second.contains(added))) {
+      (late != late_.end() && base::TimeTicks::Now() < late->second.until &&
+       late->second.listeners.contains(added))) {
     const base::ListValue* remembered =
         ExtensionPrefs::Get(context_)->ReadPrefAsList(id, kListenersPref);
     if (!remembered || !remembered->contains(added)) {
@@ -272,7 +277,8 @@ void FirefoxWebRequestStart::OnSettled(const ExtensionId& extension_id) {
         late.Append(dict->Clone());
       }
     }
-    late_[extension_id] = std::move(late);
+    late_[extension_id] = Late{.until = base::TimeTicks::Now() + kMaxLate,
+                               .listeners = std::move(late)};
   }
   if (remembered ? *remembered != listeners : !listeners.empty()) {
     StoreListeners(context_, extension_id, std::move(listeners));
