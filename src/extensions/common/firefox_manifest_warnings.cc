@@ -81,6 +81,8 @@ constexpr std::string_view kContentScript[] = {
     "world",
 };
 
+constexpr std::string_view kTheme[] = {"images", "colors", "properties"};
+
 constexpr std::string_view kWebAccessibleResource[] = {
     "extension_ids", "matches", "resources", "use_dynamic_url"};
 
@@ -205,6 +207,7 @@ void AddFirefoxManifestWarnings(const Manifest& manifest,
   }
 
   WarnUnexpectedAt(value, "page_action", kPageAction, warnings);
+  WarnUnexpectedAt(value, "theme", kTheme, warnings);
 
   const base::ListValue* scripts = value.FindList("content_scripts");
   for (size_t i = 0; scripts && i < scripts->size(); ++i) {

@@ -16879,19 +16879,22 @@
  #include "extensions/common/install_warning.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handler_helpers.h"
-@@ -313,6 +315,11 @@ void Manifest::ValidateManifest(std::vector<InstallWarning>* warnings) const {
+@@ -313,6 +315,14 @@ void Manifest::ValidateManifest(std::vector<InstallWarning>* warnings) const {
        if (std::ranges::contains(keys::kIgnoredUnrecognizedKeys, item.first)) {
          continue;
        }
 +      // Firefox add-ons (dubna): no warning for Firefox's older name of
-+      // browser_specific_settings (firefox_add_on.h).
-+      if (item.first == "applications" && IsFirefoxAddOn(*this)) {
++      // browser_specific_settings (firefox_add_on.h), nor for a key that
++      // Firefox's schema knows and ignores.
++      if ((item.first == "applications" ||
++           item.first == "minimum_opera_version") &&
++          IsFirefoxAddOn(*this)) {
 +        continue;
 +      }
  
        warnings->emplace_back(
            ErrorUtils::FormatErrorMessage(
-@@ -326,6 +333,10 @@ void Manifest::ValidateManifest(std::vector<InstallWarning>* warnings) const {
+@@ -326,6 +336,10 @@ void Manifest::ValidateManifest(std::vector<InstallWarning>* warnings) const {
      warnings->emplace_back(manifest_errors::kHasDifferentialFingerprint,
                             manifest_keys::kDifferentialFingerprint);
    }
