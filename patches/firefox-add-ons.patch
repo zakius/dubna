@@ -21005,7 +21005,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +443,34 @@ source_set("renderer") {
+@@ -289,6 +443,39 @@ source_set("renderer") {
      ]
    }
  
@@ -21035,6 +21035,11 @@
 +    "bindings/firefox_pending_listeners.h",
 +    "firefox_event_page_idle.cc",
 +    "firefox_event_page_idle.h",
++
++    # Firefox add-ons (dubna): a background's scripts all run before the first
++    # answer of an API.
++    "firefox_early_responses.cc",
++    "firefox_early_responses.h",
 +  ]
 +
    if (enable_pdf) {
@@ -22334,15 +22339,16 @@
  #include "extensions/common/mojom/automation_registry.mojom.h"
  #include "extensions/common/mojom/context_type.mojom.h"
  #include "extensions/common/mojom/event_router.mojom.h"
-@@ -31,6 +32,7 @@
+@@ -31,6 +32,8 @@
  #include "extensions/renderer/dispatcher.h"
  #include "extensions/renderer/extension_frame_helper.h"
  #include "extensions/renderer/extensions_renderer_client.h"
++#include "extensions/renderer/firefox_early_responses.h"
 +#include "extensions/renderer/isolated_world_manager.h"
  #include "extensions/renderer/native_extension_bindings_system.h"
  #include "extensions/renderer/script_context.h"
  #include "extensions/renderer/service_worker_data.h"
-@@ -41,6 +43,7 @@
+@@ -41,6 +44,7 @@
  #include "mojo/public/cpp/bindings/pending_associated_remote.h"
  #include "third_party/blink/public/mojom/service_worker/service_worker_registration.mojom.h"
  #include "third_party/blink/public/web/modules/service_worker/web_service_worker_context_proxy.h"
@@ -22350,7 +22356,20 @@
  
  namespace extensions {
  
-@@ -226,6 +229,13 @@ class MainThreadIPCMessageSender : public IPCMessageSender {
+@@ -77,8 +81,10 @@ class MainThreadIPCMessageSender : public IPCMessageSender {
+     int request_id = params->request_id;
+     ExtensionFrameHelper::Get(frame)->GetLocalFrameHost()->Request(
+         std::move(params),
+-        base::BindOnce(&MainThreadIPCMessageSender::OnResponse,
+-                       weak_ptr_factory_.GetWeakPtr(), request_id));
++        // Firefox add-ons (dubna): firefox_early_responses.h.
++        HoldEarlyFirefoxResponse(
++            frame, base::BindOnce(&MainThreadIPCMessageSender::OnResponse,
++                                  weak_ptr_factory_.GetWeakPtr(), request_id)));
+   }
+ 
+   void SendResponseAckIPC(ScriptContext* context,
+@@ -226,6 +232,13 @@ class MainThreadIPCMessageSender : public IPCMessageSender {
              case mojom::ContextType::kUserScript:
                info->source_endpoint =
                    MessagingEndpoint::ForUserScript(extension->id());
@@ -22445,7 +22464,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/content_capabilities_handler.h"
  #include "extensions/common/manifest_handlers/devtools_page_handler.h"
-@@ -45,10 +46,20 @@
+@@ -45,10 +46,21 @@
  #include "extensions/renderer/bindings/api_binding_hooks.h"
  #include "extensions/renderer/bindings/api_binding_js_util.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -22456,6 +22475,7 @@
  #include "extensions/renderer/extension_js_runner.h"
 +#include "extensions/renderer/firefox_browser_object.h"
 +#include "extensions/renderer/firefox_dump.h"
++#include "extensions/renderer/firefox_early_responses.h"
 +#include "extensions/renderer/firefox_last_error.h"
 +#include "extensions/renderer/firefox_members.h"
 +#include "extensions/renderer/firefox_add_on_bindings.h"
@@ -22466,7 +22486,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
-@@ -248,6 +259,10 @@ const base::DictValue& GetAPISchema(const std::string& api_name) {
+@@ -248,6 +260,10 @@ const base::DictValue& GetAPISchema(const std::string& api_name) {
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
@@ -22477,7 +22497,7 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +275,11 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
+@@ -260,6 +276,11 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
@@ -22489,7 +22509,7 @@
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +570,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
+@@ -550,7 +571,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -22503,7 +22523,7 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +623,20 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
+@@ -598,6 +624,22 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
@@ -22518,13 +22538,15 @@
 +  AddFirefoxDump(context);
 +  // Firefox add-ons (dubna): Firefox's user agent (firefox_navigator.h).
 +  SetFirefoxNavigator(*context);
++  // Firefox add-ons (dubna): firefox_early_responses.h.
++  WatchFirefoxBackgroundLoad(*context);
 +  // Firefox add-ons (dubna): Element.openOrClosedShadowRoot
 +  // (firefox_shadow_root.h).
 +  AddFirefoxShadowRoot(context);
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -612,6 +651,10 @@ void NativeExtensionBindingsSystem::WillReleaseScriptContext(
+@@ -612,6 +654,10 @@ void NativeExtensionBindingsSystem::WillReleaseScriptContext(
  
  void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      ScriptContext* context) {
@@ -22535,7 +22557,7 @@
    v8::Isolate* isolate = context->isolate();
    v8::HandleScope handle_scope(isolate);
    v8::Local<v8::Context> v8_context = context->v8_context();
-@@ -645,7 +688,9 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -645,7 +691,9 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
    const Extension* extension = context->extension();
    // Create `browser` accessor if this is an extension script context.
    if (extension && extension->is_extension()) {
@@ -22546,7 +22568,7 @@
    } else if (is_webpage &&
               (CanWebpageContextConnectExternally(context) ||
                base::FeatureList::IsEnabled(
-@@ -663,8 +708,11 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -663,8 +711,11 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
         set_accessor_on_browser](std::string_view accessor_name) {
          v8::Local<v8::String> api_name =
              gin::StringToSymbol(isolate, accessor_name);
@@ -22559,7 +22581,7 @@
          if (!chrome_success.IsJust() || !chrome_success.FromJust()) {
            return false;
          }
-@@ -678,7 +726,7 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -678,7 +729,7 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
              return false;
            }
            v8::Maybe<bool> browser_success = (*browser)->SetLazyDataProperty(
@@ -22568,7 +22590,7 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +848,40 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -800,6 +851,40 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      }
    }
  
@@ -22609,7 +22631,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1064,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
+@@ -982,6 +1067,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -22629,7 +22651,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1126,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
+@@ -1031,11 +1129,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
