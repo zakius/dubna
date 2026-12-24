@@ -19017,7 +19017,7 @@
  #include "extensions/common/install_warning.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/sandboxed_page_info.h"
-@@ -419,9 +420,14 @@ bool CSPHandler::ParseExtensionPagesCSP(
+@@ -419,9 +420,15 @@ bool CSPHandler::ParseExtensionPagesCSP(
      const base::Value* content_security_policy) {
    CHECK(error->empty());
  
@@ -19029,10 +19029,11 @@
      std::string default_extension_pages_csp(
          GetDefaultExtensionPagesCSP(*extension));
 +    AllowFirefoxWebAssembly(*extension, default_extension_pages_csp);
++    UpgradeFirefoxInsecureRequests(*extension, default_extension_pages_csp);
      MaybeAppendWebUITestSource(*extension, &default_extension_pages_csp);
      ValidateExtensionPagesCSP(*extension, manifest_key,
                                default_extension_pages_csp);
-@@ -458,6 +464,8 @@ bool CSPHandler::ParseExtensionPagesCSP(
+@@ -458,6 +465,8 @@ bool CSPHandler::ParseExtensionPagesCSP(
    std::string sanitized_content_security_policy = SanitizeContentSecurityPolicy(
        content_security_policy_str, std::string(manifest_key),
        GetValidatorOptions(*extension), &warnings);

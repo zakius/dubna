@@ -56,4 +56,11 @@ void AllowFirefoxWebAssembly(const Extension& extension, std::string& csp) {
   }
 }
 
+void UpgradeFirefoxInsecureRequests(const Extension& extension,
+                                    std::string& default_csp) {
+  if (extension.manifest_version() > 2 && IsFirefoxAddOn(extension)) {
+    default_csp += " upgrade-insecure-requests;";
+  }
+}
+
 }  // namespace extensions
