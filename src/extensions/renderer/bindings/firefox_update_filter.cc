@@ -10,6 +10,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
+#include "extensions/renderer/bindings/firefox_enums.h"
 #include "extensions/renderer/bindings/firefox_schema_view.h"
 #include "gin/arguments.h"
 #include "gin/converter.h"
@@ -25,22 +26,7 @@ namespace extensions {
 
 namespace {
 
-// Firefox's UpdatePropertyName (browser/components/extensions/schemas/
-// tabs.json).
-constexpr std::string_view kPropertyNames[] = {
-    "attention",    "audible",     "autoDiscardable", "discarded", "favIconUrl",
-    "groupId",      "hidden",      "isArticle",       "mutedInfo", "pinned",
-    "sharingState", "splitViewId", "status",          "title",     "url"};
-
 constexpr char kProxyOnRequest[] = "proxy.onRequest";
-
-// Firefox's webRequest.ResourceType (toolkit/components/extensions/schemas/
-// web_request.json).
-constexpr std::string_view kResourceTypes[] = {
-    "main_frame", "sub_frame",      "stylesheet",  "script",    "image",
-    "object",     "xmlhttprequest", "xslt",        "ping",      "beacon",
-    "xml_dtd",    "font",           "media",       "websocket", "csp_report",
-    "imageset",   "web_manifest",   "speculative", "json",      "other"};
 
 // windows.WINDOW_ID_CURRENT (extension_misc::kCurrentWindowId, which the
 // bindings' DEPS keep out).
@@ -444,12 +430,12 @@ std::optional<FirefoxUpdateFilters::Filter> FirefoxUpdateFilters::Read(
     if (!filter.urls) {
       reader.Fail("Property \"urls\" is required");
     }
-    filter.types = reader.Names("types", kResourceTypes);
+    filter.types = reader.Names("types", kFirefoxResourceTypes);
     filter.tab_id = reader.Integer("tabId");
     filter.window_id = reader.Integer("windowId");
     filter.incognito = reader.Boolean("incognito");
   } else {
-    filter.properties = reader.Names("properties", kPropertyNames);
+    filter.properties = reader.Names("properties", kFirefoxTabProperties);
     filter.tab_id = reader.Integer("tabId");
     filter.window_id = reader.Integer("windowId");
     filter.cookie_store_id = reader.String("cookieStoreId");

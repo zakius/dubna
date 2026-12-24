@@ -19727,7 +19727,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +442,32 @@ source_set("renderer") {
+@@ -289,6 +442,34 @@ source_set("renderer") {
      ]
    }
  
@@ -19744,6 +19744,8 @@
 +    "bindings/firefox_command_shortcuts.h",
 +    "bindings/firefox_download_times.cc",
 +    "bindings/firefox_download_times.h",
++    "bindings/firefox_enums.cc",
++    "bindings/firefox_enums.h",
 +    "bindings/firefox_history_times.cc",
 +    "bindings/firefox_history_times.h",
 +    "bindings/firefox_session_value_json.cc",
@@ -20265,13 +20267,14 @@
    // `id`, parsing its `webRequest.RequestFilter`. A listener whose filter
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -24,6 +24,15 @@
+@@ -24,6 +24,16 @@
  #include "extensions/renderer/bindings/api_type_reference_map.h"
  #include "extensions/renderer/bindings/binding_access_checker.h"
  #include "extensions/renderer/bindings/declarative_event.h"
 +#include "extensions/renderer/bindings/firefox_action_tab_ids.h"
 +#include "extensions/renderer/bindings/firefox_command_shortcuts.h"
 +#include "extensions/renderer/bindings/firefox_download_times.h"
++#include "extensions/renderer/bindings/firefox_enums.h"
 +#include "extensions/renderer/bindings/firefox_history_times.h"
 +#include "extensions/renderer/bindings/firefox_invocation_errors.h"
 +#include "extensions/renderer/bindings/firefox_refused_call.h"
@@ -20281,7 +20284,17 @@
  #include "gin/arguments.h"
  #include "gin/per_context_data.h"
  #include "gin/public/gin_embedders.h"
-@@ -607,6 +616,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -401,6 +411,9 @@ v8::Local<v8::Object> APIBinding::CreateInstance(
+     }
+   }
+ 
++  // Firefox add-ons (dubna): firefox_enums.h.
++  AddFirefoxEnums(context, api_name_, enums_, object);
++
+   binding_hooks_->InitializeInstance(context, object);
+ 
+   return object;
+@@ -607,6 +620,9 @@ void APIBinding::HandleCall(const std::string& name,
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -20291,7 +20304,7 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
-@@ -615,6 +627,57 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -615,6 +631,57 @@ void APIBinding::HandleCall(const std::string& name,
  
    v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
  
@@ -20349,7 +20362,7 @@
    bool invalid_invocation = false;
    v8::Local<v8::Function> custom_callback;
    binding::ResultModifierFunction result_modifier;
-@@ -663,8 +726,16 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -663,8 +730,16 @@ void APIBinding::HandleCall(const std::string& name,
    }
  
    if (invalid_invocation) {
@@ -20368,7 +20381,7 @@
      return;
    }
  
-@@ -697,8 +768,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -697,8 +772,9 @@ void APIBinding::HandleCall(const std::string& name,
      }
    }
    if (!parse_result.succeeded()) {
@@ -21207,10 +21220,20 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +846,26 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -800,6 +846,36 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      }
    }
  
++  // Firefox add-ons (dubna): Firefox shows these two, which hold enum types
++  // (firefox_enums.h). Chromium keeps them internal.
++  if (extension && IsFirefoxAddOn(*extension)) {
++    for (const char* name : {"extensionTypes", "types"}) {
++      if (context->GetAvailability(name).is_available()) {
++        set_accessor(name);
++      }
++    }
++  }
++
 +  // Firefox add-ons (dubna): browser's API objects are not chrome's
 +  // (firefox_browser_object.h).
 +  if (browser) {
@@ -21234,7 +21257,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1048,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
+@@ -982,6 +1058,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -21254,7 +21277,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1110,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
+@@ -1031,11 +1120,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
