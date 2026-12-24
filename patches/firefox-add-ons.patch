@@ -15980,6 +15980,28 @@
    if (!manifest_url->url_.is_valid() ||
        !manifest_url->url_.SchemeIsHTTPOrHTTPS()) {
      *error = ErrorUtils::FormatErrorMessageUTF16(errors::kInvalidHomepageURL,
+--- a/extensions/common/manifest_handlers/message_serialization_info.cc
++++ b/extensions/common/manifest_handlers/message_serialization_info.cc
+@@ -8,6 +8,7 @@
+ #include <string>
+ 
+ #include "base/strings/utf_string_conversions.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_constants.h"
+ 
+ namespace extensions {
+@@ -24,6 +25,11 @@ MessageSerializationInfo::~MessageSerializationInfo() = default;
+ 
+ // static
+ bool MessageSerializationInfo::UsesStructuredClone(const Extension* extension) {
++  // Firefox add-ons (dubna): Firefox always clones messages, so Map, Date,
++  // undefined and binary data arrive as they were sent.
++  if (IsFirefoxAddOn(*extension)) {
++    return true;
++  }
+   const auto* info = extension->GetManifestData<MessageSerializationInfo>();
+   return info && info->opts_in_structured_clone;
+ }
 --- a/extensions/common/manifest_handlers/permissions_parser.cc
 +++ b/extensions/common/manifest_handlers/permissions_parser.cc
 @@ -5,6 +5,7 @@
@@ -16446,7 +16468,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +140,36 @@ source_set("renderer") {
+@@ -99,6 +140,38 @@ source_set("renderer") {
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -16469,6 +16491,8 @@
 +    "bindings/firefox_refused_call.h",
 +    "bindings/firefox_script_arguments.cc",
 +    "bindings/firefox_script_arguments.h",
++    "bindings/firefox_send_message.cc",
++    "bindings/firefox_send_message.h",
 +    "bindings/firefox_url_filter.cc",
 +    "bindings/firefox_url_filter.h",
 +
@@ -16483,7 +16507,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +315,73 @@ source_set("renderer") {
+@@ -244,6 +317,73 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -16557,7 +16581,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +427,30 @@ source_set("renderer") {
+@@ -289,6 +429,30 @@ source_set("renderer") {
      ]
    }
  
@@ -16746,10 +16770,11 @@
  #include "content/public/common/content_constants.h"
  #include "content/public/renderer/render_frame.h"
  #include "content/public/renderer/v8_value_converter.h"
-@@ -27,12 +29,17 @@
+@@ -27,12 +29,18 @@
  #include "extensions/common/mojom/event_dispatcher.mojom.h"
  #include "extensions/common/mojom/message_port.mojom-shared.h"
  #include "extensions/common/utils/extension_utils.h"
++#include "extensions/renderer/api/messaging/firefox_message_target.h"
 +#include "extensions/renderer/api/messaging/firefox_port_error.h"
  #include "extensions/renderer/api/messaging/message_target.h"
  #include "extensions/renderer/api/messaging/messaging_util.h"
@@ -16764,7 +16789,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/native_extension_bindings_system.h"
-@@ -107,6 +114,22 @@ class NativeRendererMessagingService::MessagePortScope
+@@ -107,6 +115,22 @@ class NativeRendererMessagingService::MessagePortScope
          /*restrict_to_render_frame=*/GetRestrictToRenderFrame());
    }
  
@@ -16787,7 +16812,7 @@
    void DeliverMessage(extensions::Message message) override {
      auto target_port_id = message_port_dispatchers_.current_context();
      messaging_service_->DeliverMessage(
-@@ -394,6 +417,18 @@ GinPort* NativeRendererMessagingService::Connect(
+@@ -394,6 +418,18 @@ GinPort* NativeRendererMessagingService::Connect(
                                data->next_port_id++, is_opener, format);
    GinPort* port =
        CreatePort(script_context, channel_name, channel_type, port_id);
@@ -16806,7 +16831,7 @@
    scope->BindNewMessagePort(port_id, messsage_port, messsage_port_host);
  
    bindings_system_->GetIPCMessageSender()->SendOpenMessageChannel(
-@@ -418,6 +453,24 @@ v8::Local<v8::Promise> NativeRendererMessagingService::SendOneTimeMessage(
+@@ -418,6 +454,24 @@ v8::Local<v8::Promise> NativeRendererMessagingService::SendOneTimeMessage(
  
    MessagePortScope* scope =
        GetMessagePortScope(script_context->GetRenderFrame());
@@ -16831,7 +16856,7 @@
    bool is_opener = true;
  
    // TODO(crbug.com/40321352): Instead of inferring the
-@@ -533,6 +586,12 @@ void NativeRendererMessagingService::DispatchOnConnectToScriptContext(
+@@ -533,6 +587,12 @@ void NativeRendererMessagingService::DispatchOnConnectToScriptContext(
      return;
    }
  
@@ -16844,7 +16869,19 @@
    // First, determine the event we'll use to connect.
    std::string target_extension_id = script_context->GetExtensionID();
    std::string event_name = messaging_util::GetEventForChannel(
-@@ -690,7 +749,9 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -674,7 +734,10 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+ 
+   gin::DataObjectBuilder sender_builder(isolate);
+   if (info.source_endpoint.extension_id) {
+-    sender_builder.Set("id", *info.source_endpoint.extension_id);
++    // Firefox add-ons (dubna): firefox_message_target.h.
++    sender_builder.Set("id",
++                       FirefoxSenderId(*script_context,
++                                       *info.source_endpoint.extension_id));
+   }
+   if (info.source_endpoint.native_app_name) {
+     sender_builder.Set("nativeApplication",
+@@ -690,7 +753,9 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
      sender_builder.Set("frameId", source.frame_id);
    }
    if (!source.document_id.empty()) {
@@ -16855,7 +16892,7 @@
    }
    if (!source.document_lifecycle.empty()) {
      sender_builder.Set("documentLifecycle", source.document_lifecycle);
-@@ -699,8 +760,15 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -699,8 +764,15 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
    const Extension* extension = script_context->extension();
    if (extension) {
      if (!source.tab.empty() && !extension->is_platform_app()) {
@@ -16873,7 +16910,7 @@
      }
  
      const ExternallyConnectableInfo* externally_connectable =
-@@ -807,6 +875,10 @@ void NativeRendererMessagingService::DispatchOnDisconnectToListeners(
+@@ -807,6 +879,10 @@ void NativeRendererMessagingService::DispatchOnDisconnectToListeners(
      bindings_system_->api_system()->request_handler()->last_error()->SetError(
          v8_context, error_message);
    }
@@ -16884,7 +16921,7 @@
  
    port->DispatchOnDisconnect(v8_context);
    // Note: Arbitrary JS may have run; the context may now be deleted.
-@@ -858,6 +930,8 @@ GinPort* NativeRendererMessagingService::CreatePort(
+@@ -858,6 +934,8 @@ GinPort* NativeRendererMessagingService::CreatePort(
  
    v8::Local<v8::Object> port_object = port->GetWrapper(isolate).ToLocalChecked();
    data->ports[port_id].Reset(isolate, port_object);
@@ -16976,7 +17013,7 @@
  }  // namespace extensions
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -24,6 +24,13 @@
+@@ -24,6 +24,14 @@
  #include "extensions/renderer/bindings/api_type_reference_map.h"
  #include "extensions/renderer/bindings/binding_access_checker.h"
  #include "extensions/renderer/bindings/declarative_event.h"
@@ -16986,11 +17023,12 @@
 +#include "extensions/renderer/bindings/firefox_invocation_errors.h"
 +#include "extensions/renderer/bindings/firefox_refused_call.h"
 +#include "extensions/renderer/bindings/firefox_script_arguments.h"
++#include "extensions/renderer/bindings/firefox_send_message.h"
 +#include "extensions/renderer/bindings/firefox_session_value_json.h"
  #include "gin/arguments.h"
  #include "gin/per_context_data.h"
  #include "gin/public/gin_embedders.h"
-@@ -607,6 +614,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -607,6 +615,9 @@ void APIBinding::HandleCall(const std::string& name,
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -17000,7 +17038,7 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
-@@ -615,6 +625,42 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -615,6 +626,51 @@ void APIBinding::HandleCall(const std::string& name,
  
    v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
  
@@ -17040,22 +17078,38 @@
 +    return;
 +  }
 +
++  // Firefox add-ons (dubna): firefox_send_message.h.
++  if (std::string firefox_error =
++          TakeFirefoxSendMessageArguments(context, name, argument_list);
++      !firefox_error.empty()) {
++    RefuseFirefoxCall(context, *signature, argument_list, firefox_error,
++                      *request_handler_, *arguments);
++    return;
++  }
++
    bool invalid_invocation = false;
    v8::Local<v8::Function> custom_callback;
    binding::ResultModifierFunction result_modifier;
-@@ -663,8 +709,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -663,8 +719,16 @@ void APIBinding::HandleCall(const std::string& name,
    }
  
    if (invalid_invocation) {
 -    arguments->ThrowTypeError(api_errors::InvocationError(
 -        name, signature->GetExpectedSignature(), error));
++    // Firefox add-ons (dubna): firefox_send_message.h.
++    if (std::string firefox_error = FirefoxCloneError(context, error);
++        !firefox_error.empty()) {
++      RefuseFirefoxCall(context, *signature, argument_list, firefox_error,
++                        *request_handler_, *arguments);
++      return;
++    }
 +    // Firefox add-ons (dubna): firefox_invocation_errors.h.
 +    arguments->ThrowTypeError(FirefoxInvocationError(
 +        context, name, signature->GetExpectedSignature(), error));
      return;
    }
  
-@@ -697,8 +744,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -697,8 +761,9 @@ void APIBinding::HandleCall(const std::string& name,
      }
    }
    if (!parse_result.succeeded()) {
@@ -22098,7 +22152,30 @@
  #include "extensions/renderer/api/messaging/message_target.h"
  #include "extensions/renderer/api/messaging/messaging_util.h"
  #include "extensions/renderer/bindings/api_binding_types.h"
-@@ -863,6 +864,8 @@
+@@ -29,6 +30,7 @@
+ #include "extensions/renderer/bindings/api_bindings_system.h"
+ #include "extensions/renderer/bindings/api_event_handler.h"
+ #include "extensions/renderer/bindings/api_request_handler.h"
++#include "extensions/renderer/bindings/firefox_schema_view.h"
+ #include "extensions/renderer/bindings/get_per_context_data.h"
+ #include "extensions/renderer/console.h"
+ #include "extensions/renderer/gc_callback.h"
+@@ -622,6 +624,14 @@ void OneTimeMessageHandler::OnAllCallbacksCollected(
+   // tracked anymore.
+   data->receivers.erase(port_id);
+ 
++  // Firefox add-ons (dubna): firefox_port_error.h.
++  if (std::string error = FirefoxLostAnswerError(script_context->v8_context());
++      !error.empty()) {
++    CloseReceiverMessagePortOrChannel(script_context, port_id,
++                                      /*close_channel=*/true, error);
++    return;
++  }
++
+   // A different receiver may reply so don't close the channel.
+   CloseReceiverMessagePortOrChannel(script_context, port_id,
+                                     /*close_channel=*/false,
+@@ -863,6 +873,8 @@ bool OneTimeMessageHandler::DisconnectOpener(ScriptContext* script_context,
    } else if (opener.async_type == binding::AsyncResponseType::kCallback) {
      error = "The message port closed before a response was received.";
    }
@@ -22107,6 +22184,32 @@
  
    bindings_system_->api_system()->request_handler()->CompleteRequest(
        opener.request_id, v8::LocalVector<v8::Value>(v8::Isolate::GetCurrent()),
+@@ -881,8 +893,10 @@ void OneTimeMessageHandler::CloseReceiverMessagePortOrChannel(
+ 
+   // If there was an error send it back to the message sender.
+   if (close_channel && error) {
+-    messaging_service()->CloseMessagePort(script_context, port_id,
+-                                          close_channel, *error);
++    // Firefox add-ons (dubna): firefox_port_error.h.
++    messaging_service()->CloseMessagePort(
++        script_context, port_id, close_channel,
++        FirefoxListenerError(script_context->v8_context(), *error));
+     return;
+   }
+ 
+@@ -1092,7 +1106,11 @@ std::optional<std::string> OneTimeMessageHandler::GetErrorMessageFromValue(
+     v8::Isolate* isolate,
+     v8::Local<v8::Context> context,
+     v8::Local<v8::Value> possible_error_value) {
+-  if (!possible_error_value->IsNativeError()) {
++  // Firefox add-ons (dubna): Firefox takes the message of any object, such as
++  // a DOMException.
++  if (!possible_error_value->IsNativeError() &&
++      !(possible_error_value->IsObject() &&
++        firefox_schema_view::IsFirefoxContext(context))) {
+     return std::nullopt;
+   }
+ 
 --- a/chrome/browser/extensions/api/commands/BUILD.gn
 +++ b/chrome/browser/extensions/api/commands/BUILD.gn
 @@ -11,6 +11,8 @@

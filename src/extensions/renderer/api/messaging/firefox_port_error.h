@@ -42,6 +42,18 @@ void SetFirefoxNativeReplyError(v8::Local<v8::Context> context,
                                 mojom::ChannelType channel_type,
                                 std::string& error);
 
+// `error` is what a one-time message's sender gets from a runtime.onMessage
+// listener in `context` that threw, rejected or answered with something that
+// can't be cloned. The result is Firefox's text for the errors that Chromium
+// words itself, or `error`.
+std::string FirefoxListenerError(v8::Local<v8::Context> context,
+                                 const std::string& error);
+
+// The error for a sender whose listener in `context` can't answer any more: it
+// said that it would, and its promise or sendResponse() was collected. Empty
+// for other extensions, whose sender gets undefined.
+std::string FirefoxLostAnswerError(v8::Local<v8::Context> context);
+
 }  // namespace extensions
 
 #endif  // EXTENSIONS_RENDERER_API_MESSAGING_FIREFOX_PORT_ERROR_H_
