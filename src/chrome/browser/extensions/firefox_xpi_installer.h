@@ -60,10 +60,9 @@ bool InstallXpiDownload(Profile* profile, const download::DownloadItem& item);
 // One that needs more permissions than the user granted, and than those of
 // `accepted`, doesn't install: `needs_permissions` gets it, and the installed
 // version stays on. `accepted` is the new version whose permissions the user
-// has just accepted, or null; only with it are permissions granted. Without a
-// `needs_permissions`, or when the installed version is off for the same
-// reason, such an update installs as Chromium's own do, and leaves the add-on
-// disabled until the user accepts.
+// has just accepted, or null; only with it are permissions granted. When the
+// installed version is off for the same reason, such an update installs as
+// Chromium's own do, and leaves the add-on disabled until the user accepts.
 //
 // Calls `done` once it installed, waits or failed, unless `profile` goes away;
 // the caller then deletes `xpi`.

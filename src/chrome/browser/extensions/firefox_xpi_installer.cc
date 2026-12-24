@@ -420,8 +420,7 @@ void UpdateUnzipped(base::WeakPtr<Profile> profile,
   // An installed version that Chromium disabled for its permissions has
   // nothing to keep on, and Chromium asks the user about it.
   std::unique_ptr<UpdatePermissionsCheck> check;
-  if (needs_permissions &&
-      !ExtensionPrefs::Get(profile.get())
+  if (!ExtensionPrefs::Get(profile.get())
            ->HasDisableReason(extension_id,
                               disable_reason::DISABLE_PERMISSIONS_INCREASE)) {
     check = std::make_unique<UpdatePermissionsCheck>(

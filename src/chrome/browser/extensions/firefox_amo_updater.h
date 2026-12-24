@@ -31,12 +31,11 @@ class BrowserContext;
 //
 // An update that needs permissions the user hasn't granted doesn't install:
 // the installed version stays on, and a notice asks the user
-// (firefox_update_notice.h). Accepting checks for the update again and
-// installs it if it needs no more than the notice said. Refusing leaves that
-// version out until the user asks for updates. The browser forgets a notice
-// when it closes, and the next check brings it back. Android has no such
-// notice yet, so there the update installs and is disabled until the user
-// accepts, as Chromium does.
+// (firefox_update_notice.h, and Android's firefox_update_notice_android.h).
+// Accepting checks for the update again and installs it if it needs no more
+// than the notice said. Refusing leaves that version out until the user asks
+// for updates. The browser forgets a notice when it closes, and the next check
+// brings it back, on Android at most once a day.
 //
 // ExtensionUpdater runs the checks, with those of Chrome Web Store extensions.
 // The ones the user didn't ask for follow browser traffic's own row,
@@ -67,7 +66,8 @@ void UpdateFirefoxAddOnsNow(Profile* profile, base::OnceClosure done);
 
 // Adds to `warnings`, the runtime warnings chrome://extensions shows for
 // `installed`, that an update of it waits for the user to accept its
-// permissions.
+// permissions. On Android it also shows the notice's message again, as the page
+// has no other way to accept.
 void AddWaitingUpdateWarning(content::BrowserContext* context,
                              const Extension& installed,
                              std::vector<std::string>& warnings);
