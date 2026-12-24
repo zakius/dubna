@@ -110,6 +110,11 @@ class FirefoxWebRequestStart : public ExtensionRegistryObserver,
   // Of each add-on whose background page has loaded, runs until OnSettled().
   std::map<ExtensionId, base::OneShotTimer> settling_;
 
+  // The remembered listeners that a settled add-on's page hadn't added again,
+  // which are remembered again if it does so later: a slow start mustn't cost
+  // the next one its holds.
+  std::map<ExtensionId, base::ListValue> late_;
+
   base::ScopedObservation<ExtensionRegistry, ExtensionRegistryObserver>
       registry_observation_{this};
   base::ScopedObservation<ExtensionHostRegistry,

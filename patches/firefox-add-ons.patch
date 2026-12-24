@@ -383,6 +383,37 @@
  
    resource_coordinator::ResourceCoordinatorTabHelper::CreateForWebContents(
        web_contents);
+--- a/chrome/browser/autocomplete/keyword_extensions_delegate_impl.cc
++++ b/chrome/browser/autocomplete/keyword_extensions_delegate_impl.cc
+@@ -8,6 +8,7 @@
+ 
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/extensions/api/omnibox/omnibox_api.h"
++#include "chrome/browser/extensions/api/web_navigation/firefox_web_navigation.h"
+ #include "chrome/browser/extensions/extension_service.h"
+ #include "chrome/browser/omnibox/omnibox_input_watcher_factory.h"
+ #include "chrome/browser/omnibox/omnibox_suggestions_watcher_factory.h"
+@@ -100,11 +101,19 @@ bool KeywordExtensionsDelegateImpl::Start(
+     extension_suggest_last_input_ = input;
+     extension_suggest_matches_.clear();
+ 
++    // Firefox add-ons (dubna): as in Firefox, the text has the spaces that it
++    // starts with, which `remaining_input` lost.
++    std::u16string text = remaining_input;
++    if (extensions::IsFirefoxAddOnPage(GURL(template_url->url()), profile_)) {
++      AutocompleteInput::SplitKeywordFromInput(
++          input.text(), /*trim_leading_whitespace=*/false, &text);
++    }
++
+     // We only have to wait for suggest results if there are actually
+     // extensions listening for input changes.
+     if (extensions::ExtensionOmniboxEventRouter::OnInputChanged(
+             profile_, template_url->GetExtensionId(),
+-            base::UTF16ToUTF8(remaining_input), current_input_id_))
++            base::UTF16ToUTF8(text), current_input_id_))
+       set_done(false);
+   }
+   return want_asynchronous_matches;
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -694,6 +694,7 @@
@@ -13046,6 +13077,19 @@
  };
  
  }  // namespace extensions::declarative_net_request
+--- a/extensions/browser/api/declarative_net_request/utils.cc
++++ b/extensions/browser/api/declarative_net_request/utils.cc
+@@ -54,7 +54,9 @@ namespace flat_rule = url_pattern_index::flat;
+ // url_pattern_index.fbs. Whenever an extension with an indexed ruleset format
+ // version different from the one currently used by Chrome is loaded, the
+ // extension ruleset will be reindexed.
+-constexpr int kIndexedRulesetFormatVersion = 37;
++// Firefox add-ons (dubna): plus 1000 each time that dubna indexes rules in
++// another way, so that the installed add-ons' rulesets are indexed again.
++constexpr int kIndexedRulesetFormatVersion = 37 + 1000;
+ 
+ // This static assert is meant to catch cases where
+ // url_pattern_index::kUrlPatternIndexFormatVersion is incremented without
 --- a/extensions/browser/api/dns/BUILD.gn
 +++ b/extensions/browser/api/dns/BUILD.gn
 @@ -11,6 +11,9 @@ source_set("dns") {

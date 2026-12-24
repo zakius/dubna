@@ -156,6 +156,7 @@ void FirefoxWebRequestStart::OnExtensionUnloaded(
     const Extension* extension,
     UnloadedExtensionReason reason) {
   settling_.erase(extension->id());
+  late_.erase(extension->id());
   Started(extension->id());
 }
 
@@ -189,7 +190,9 @@ void FirefoxWebRequestStart::OnListenerAdded(
 
   // At once, not in OnSettled(): the browser may quit before.
   auto timer = settling_.find(id);
-  if (timer == settling_.end() || timer->second.IsRunning()) {
+  auto late = late_.find(id);
+  if (timer == settling_.end() || timer->second.IsRunning() ||
+      (late != late_.end() && late->second.contains(added))) {
     const base::ListValue* remembered =
         ExtensionPrefs::Get(context_)->ReadPrefAsList(id, kListenersPref);
     if (!remembered || !remembered->contains(added)) {
@@ -261,6 +264,16 @@ void FirefoxWebRequestStart::OnSettled(const ExtensionId& extension_id) {
   const base::ListValue* remembered =
       ExtensionPrefs::Get(context_)->ReadPrefAsList(extension_id,
                                                     kListenersPref);
+  if (remembered) {
+    base::ListValue late;
+    for (const base::Value& value : *remembered) {
+      const base::DictValue* dict = value.GetIfDict();
+      if (dict && !listeners.contains(*dict)) {
+        late.Append(dict->Clone());
+      }
+    }
+    late_[extension_id] = std::move(late);
+  }
   if (remembered ? *remembered != listeners : !listeners.empty()) {
     StoreListeners(context_, extension_id, std::move(listeners));
   }
