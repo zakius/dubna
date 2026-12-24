@@ -3165,6 +3165,22 @@
    on_activated_args->data.Append(std::move(object_args));
    DispatchEvent(
        profile, events::TABS_ON_ACTIVATED, api::tabs::OnActivated::kEventName,
+@@ -582,7 +675,14 @@ void TabsEventRouter::OnHighlightedTabsChanged(
+     return;
+   }
+ 
+-  for (tabs::TabInterface* tab : highlighted_tabs) {
++  // Firefox add-ons (dubna): in the order of the tab strip, as in Firefox. The
++  // set has the order of the tabs' addresses.
++  std::vector<tabs::TabInterface*> ordered_tabs(highlighted_tabs.begin(),
++                                                highlighted_tabs.end());
++  std::ranges::sort(ordered_tabs, {}, [&](tabs::TabInterface* tab) {
++    return tab_list.GetIndexOfTab(tab->GetHandle());
++  });
++  for (tabs::TabInterface* tab : ordered_tabs) {
+     content::WebContents* web_contents = tab->GetContents();
+     CHECK(web_contents);
+ 
 --- a/chrome/browser/extensions/api/tabs/tabs_event_router.h
 +++ b/chrome/browser/extensions/api/tabs/tabs_event_router.h
 @@ -18,6 +18,9 @@
