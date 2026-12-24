@@ -14,12 +14,13 @@ const kChromiumTypes = [
   'other'
 ];
 // Firefox's other types. Chromium has the first two under another name, and no
-// request of the rest.
+// request of those with null. The browser takes 'webbundle', which Firefox
+// lacks, for 'json' in a Firefox add-on's filter (firefox_request_details.h).
 const kFirefoxTypes = {
   __proto__: null,
   beacon: 'ping',
   imageset: 'image',
-  json: null,
+  json: 'webbundle',
   speculative: null,
   web_manifest: null,
   xml_dtd: null,
@@ -42,9 +43,14 @@ function convertTypes(types) {
           `Invalid enumeration value ${$JSON.stringify(type)}`);
     }
   }
-  // An empty list would match every request, and no page makes a request of
-  // this type for a Firefox add-on to expect.
+  // An empty list would match every request. matchesFilter() leaves out the
+  // 'json' ones of this type.
   return result.length ? result : ['webbundle'];
+}
+
+// Returns the type that convertTypes() has for the `type` of an event.
+function convertType(type) {
+  return type === 'json' ? 'webbundle' : type;
 }
 
 // Returns the `filter` to register with Chromium, without what
@@ -70,7 +76,9 @@ function matchesFilter(filter, details, windowId) {
   return (typeof filter.incognito !== 'boolean' ||
           filter.incognito === details.incognito) &&
       (filter.tabId !== -1 || details.tabId === -1) &&
-      (filter.windowId !== -1 || windowId === -1);
+      (filter.windowId !== -1 || windowId === -1) &&
+      (details.type !== 'json' || !filter.types || !filter.types.length ||
+       $Array.indexOf(filter.types, 'json') >= 0);
 }
 
 // Returns the `extraInfo` to register with Chromium, which hides Cookie,
@@ -123,4 +131,5 @@ function convertResponse(eventName, response, url) {
 exports.$set('convertExtraInfo', convertExtraInfo);
 exports.$set('convertFilter', convertFilter);
 exports.$set('convertResponse', convertResponse);
+exports.$set('convertType', convertType);
 exports.$set('matchesFilter', matchesFilter);

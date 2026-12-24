@@ -20,6 +20,7 @@
 #include "extensions/browser/api/web_request/web_request_info.h"
 #include "extensions/browser/api/web_request/web_request_permissions.h"
 #include "extensions/browser/extension_api_frame_id_map.h"
+#include "extensions/browser/extension_navigation_ui_data.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/common/api/web_request/web_request_resource_type.h"
 #include "extensions/common/extension.h"
@@ -29,6 +30,8 @@
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+#include "services/network/public/cpp/resource_request.h"
+#include "services/network/public/mojom/fetch_api.mojom-shared.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
@@ -56,6 +59,74 @@ void SetUrl(base::DictValue& details, const char* key, const GURL& url) {
   if (url.is_valid()) {
     details.Set(key, url.spec());
   }
+}
+
+// The document that `info`'s request belongs to, which for a frame's own page
+// is the one with the frame in it. Null once another document took its place in
+// the frame: the first event that an add-on gets may be the request's last.
+content::RenderFrameHost* DocumentOf(const WebRequestInfo& info) {
+  content::RenderFrameHost* frame = content::RenderFrameHost::FromID(
+      info.is_navigation_request ? info.parent_routing_id : info.global_id);
+  const ExtensionApiFrameIdMap::DocumentId& id =
+      info.is_navigation_request ? info.frame_data.parent_document_id
+                                 : info.frame_data.document_id;
+  if (frame && id && ExtensionApiFrameIdMap::GetDocumentId(frame) != id) {
+    return nullptr;
+  }
+  return frame;
+}
+
+base::DictValue MakeDetails(const WebRequestInfo& info,
+                            content::BrowserContext* context) {
+  auto details =
+      base::DictValue()
+          .Set("cookieStoreId", FirefoxCookieStoreOf(info, context))
+          .Set("incognito", context->IsOffTheRecord())
+          .Set("thirdParty", IsFirefoxThirdParty(info))
+          // Firefox's lists of trackers, which this browser doesn't have.
+          .Set("urlClassification", base::DictValue()
+                                        .Set("firstParty", base::ListValue())
+                                        .Set("thirdParty", base::ListValue()));
+  if (info.firefox_type) {
+    details.Set("type",
+                info.firefox_type == WebRequestResourceType::WEBBUNDLE
+                    ? "json"
+                    : WebRequestResourceTypeToString(*info.firefox_type));
+  }
+
+  content::RenderFrameHost* document = DocumentOf(info);
+  // A worker is its own document in Firefox.
+  const bool from_worker =
+      !info.is_navigation_request && info.firefox_origin_url.is_valid();
+  if (from_worker) {
+    SetUrl(details, kDocumentUrl, info.firefox_origin_url);
+  } else if (document) {
+    SetUrl(details, kDocumentUrl, PageUrl(*document));
+  }
+
+  if (info.firefox_origin_url.is_valid()) {
+    SetUrl(details, kOriginUrl, info.firefox_origin_url);
+  } else if (!info.is_navigation_request && document) {
+    SetUrl(details, kOriginUrl, PageUrl(*document));
+  } else if (info.initiator) {
+    // A worker whose script isn't known, or a page that went away.
+    SetUrl(details, kOriginUrl, info.initiator->GetURL());
+  }
+
+  if (document || info.is_navigation_request) {
+    base::ListValue ancestors;
+    content::RenderFrameHost* ancestor =
+        info.is_navigation_request ? document
+                                   : document->GetParentOrOuterDocument();
+    for (; ancestor; ancestor = ancestor->GetParentOrOuterDocument()) {
+      ancestors.Append(
+          base::DictValue()
+              .Set("url", PageUrl(*ancestor).possibly_invalid_spec())
+              .Set("frameId", ExtensionApiFrameIdMap::GetFrameId(ancestor)));
+    }
+    details.Set(kFrameAncestors, std::move(ancestors));
+  }
+  return details;
 }
 
 }  // namespace
@@ -120,63 +191,62 @@ GURL FirefoxOriginUrl(content::NavigationHandle& navigation) {
   return frame ? PageUrl(*frame) : GURL();
 }
 
-base::DictValue GetFirefoxRequestDetails(const WebRequestInfo& info,
-                                         content::BrowserContext* context,
-                                         const GURL& origin_url) {
-  if (!HasFirefoxWebRequest(context)) {
-    return base::DictValue();
+GURL FirefoxOriginUrl(
+    const network::ResourceRequest& request,
+    const ExtensionNavigationUIData* navigation,
+    content::ContentBrowserClient::URLLoaderFactoryType type) {
+  if (navigation) {
+    return navigation->firefox_origin_url();
   }
-  auto details =
-      base::DictValue()
-          .Set("cookieStoreId", FirefoxCookieStoreOf(info, context))
-          .Set("incognito", context->IsOffTheRecord())
-          .Set("thirdParty", IsFirefoxThirdParty(info))
-          // Firefox's lists of trackers, which this browser doesn't have.
-          .Set("urlClassification", base::DictValue()
-                                        .Set("firstParty", base::ListValue())
-                                        .Set("thirdParty", base::ListValue()));
-
-  // The document that the request belongs to, which for a frame's own page is
-  // the one with the frame in it.
-  content::RenderFrameHost* document = content::RenderFrameHost::FromID(
-      info.is_navigation_request ? info.parent_routing_id : info.global_id);
-  if (document) {
-    SetUrl(details, kDocumentUrl, PageUrl(*document));
+  using Type = content::ContentBrowserClient::URLLoaderFactoryType;
+  if ((type != Type::kWorkerSubResource &&
+       type != Type::kServiceWorkerSubResource) ||
+      !request.request_initiator ||
+      !request.request_initiator->IsSameOriginWith(request.referrer) ||
+      // All that another site gets by default, and no more than the initiator.
+      request.referrer == request.request_initiator->GetURL()) {
+    return GURL();
   }
-
-  if (info.is_navigation_request && origin_url.is_valid()) {
-    SetUrl(details, kOriginUrl, origin_url);
-  } else if (!info.is_navigation_request && document) {
-    SetUrl(details, kOriginUrl, PageUrl(*document));
-  } else if (info.initiator) {
-    // A worker, or a page that went away.
-    SetUrl(details, kOriginUrl, info.initiator->GetURL());
-  }
-
-  if (document || info.is_navigation_request) {
-    base::ListValue ancestors;
-    content::RenderFrameHost* ancestor =
-        info.is_navigation_request ? document
-                                   : document->GetParentOrOuterDocument();
-    for (; ancestor; ancestor = ancestor->GetParentOrOuterDocument()) {
-      ancestors.Append(
-          base::DictValue()
-              .Set("url", PageUrl(*ancestor).possibly_invalid_spec())
-              .Set("frameId", ExtensionApiFrameIdMap::GetFrameId(ancestor)));
-    }
-    details.Set(kFrameAncestors, std::move(ancestors));
-  }
-  return details;
+  return request.referrer;
 }
 
-void AddFirefoxRequestDetails(const base::DictValue& firefox_details,
+std::optional<WebRequestResourceType> FirefoxRequestType(
+    const network::ResourceRequest& request,
+    WebRequestResourceType type) {
+  if (type == WebRequestResourceType::SCRIPT) {
+    if (request.destination == network::mojom::RequestDestination::kJson) {
+      return WebRequestResourceType::WEBBUNDLE;
+    }
+    if (request.destination == network::mojom::RequestDestination::kText) {
+      return WebRequestResourceType::OTHER;
+    }
+  }
+  return std::nullopt;
+}
+
+bool IsFirefoxListenerExtension(content::BrowserContext* context,
+                                const ExtensionId& extension_id) {
+  const Extension* extension =
+      ExtensionRegistry::Get(context)->GetInstalledExtension(extension_id);
+  return extension && IsFirefoxAddOn(*extension);
+}
+
+void UpdateFirefoxRequestDetails(const WebRequestInfo& info,
+                                 content::BrowserContext* context) {
+  if (!info.firefox_details) {
+    info.firefox_details = MakeDetails(info, context);
+  }
+  info.firefox_details->Set("requestSize",
+                            static_cast<double>(info.firefox_request_size));
+  info.firefox_details->Set("responseSize",
+                            static_cast<double>(info.firefox_response_size));
+}
+
+void AddFirefoxRequestDetails(const WebRequestInfo& info,
                               PermissionHelper* permission_helper,
                               const ExtensionId& extension_id,
                               bool crosses_incognito,
                               base::DictValue& details) {
-  if (firefox_details.empty()) {
-    return;
-  }
   const Extension* extension =
       permission_helper->extension_registry()->enabled_extensions().GetByID(
           extension_id);
@@ -190,7 +260,7 @@ void AddFirefoxRequestDetails(const base::DictValue& firefox_details,
         crosses_incognito);
   };
 
-  base::DictValue shown = firefox_details.Clone();
+  base::DictValue shown = info.firefox_details->Clone();
   for (const char* key : {kOriginUrl, kDocumentUrl}) {
     const std::string* url = shown.FindString(key);
     if (url && !has_access(*url)) {

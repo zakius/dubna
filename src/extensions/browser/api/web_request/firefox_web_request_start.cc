@@ -110,6 +110,7 @@ void FirefoxWebRequestStart::OnExtensionLoaded(content::BrowserContext* context,
     if (!filter || !listener->filter.InitFromValue(*filter, &error)) {
       continue;
     }
+    listener->firefox_add_on = IsFirefoxAddOn(*extension);
     listener->extra_info_spec = ExtraInfoSpec::BLOCKING;
     if (dict->FindBool(kExtraHeadersKey).value_or(false)) {
       listener->extra_info_spec |= ExtraInfoSpec::EXTRA_HEADERS;

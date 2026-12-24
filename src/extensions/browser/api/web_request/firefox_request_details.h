@@ -4,9 +4,12 @@
 #ifndef EXTENSIONS_BROWSER_API_WEB_REQUEST_FIREFOX_REQUEST_DETAILS_H_
 #define EXTENSIONS_BROWSER_API_WEB_REQUEST_FIREFOX_REQUEST_DETAILS_H_
 
+#include <optional>
 #include <string>
 
 #include "base/values.h"
+#include "content/public/browser/content_browser_client.h"
+#include "extensions/common/api/web_request/web_request_resource_type.h"
 #include "extensions/common/extension_id.h"
 
 class GURL;
@@ -16,12 +19,21 @@ class BrowserContext;
 class NavigationHandle;
 }  // namespace content
 
+namespace network {
+struct ResourceRequest;
+}  // namespace network
+
 // Firefox add-ons (dubna's webextensions/README.md): what Firefox's webRequest
 // events say about a request besides Chromium's details: cookieStoreId,
-// incognito, thirdParty, urlClassification, originUrl, documentUrl and
-// frameAncestors.
+// incognito, thirdParty, urlClassification, originUrl, documentUrl,
+// frameAncestors, requestSize, responseSize and the type "json".
+//
+// Every request of every page passes here, so only an event that a Firefox
+// add-on's listener matches has them made (WebRequestEventRouter's
+// DispatchEvent()). WebRequestInfo keeps them for the request's later events.
 namespace extensions {
 
+class ExtensionNavigationUIData;
 class PermissionHelper;
 struct WebRequestInfo;
 
@@ -40,18 +52,35 @@ bool IsFirefoxThirdParty(const WebRequestInfo& info);
 // The address of the page that starts `navigation`, empty if no page does.
 GURL FirefoxOriginUrl(content::NavigationHandle& navigation);
 
-// These details of `info`'s request in `context`, whose `origin_url` is
-// FirefoxOriginUrl() for a navigation. Empty while no Firefox add-on may see
-// the request.
-base::DictValue GetFirefoxRequestDetails(const WebRequestInfo& info,
-                                         content::BrowserContext* context,
-                                         const GURL& origin_url);
+// WebRequestInfo's `firefox_origin_url`, which the request's frame can't tell:
+// the page that started a navigation, or the script of the worker that makes
+// `request`. The browser knows a worker's script only by the referrer, so this
+// is empty where the referrer policy cuts it, which by default is to another
+// site. Empty for a page's other requests.
+GURL FirefoxOriginUrl(const network::ResourceRequest& request,
+                      const ExtensionNavigationUIData* navigation,
+                      content::ContentBrowserClient::URLLoaderFactoryType type);
 
-// Adds `firefox_details`, which GetFirefoxRequestDetails() made, to an event's
-// `details` if the extension is a Firefox add-on. Of a page that the add-on
-// has no access to it doesn't get the address, as Chromium hides the
-// initiator: Firefox gives it.
-void AddFirefoxRequestDetails(const base::DictValue& firefox_details,
+// WebRequestInfo's `firefox_type`: the type of `request` for Firefox add-ons
+// where it isn't Chromium's `type`. Chromium calls each module a script. In
+// Firefox a JSON module is "json", and a text module "other". WEBBUNDLE stands
+// for "json", as in firefox_web_request.js: Firefox has no web bundles.
+std::optional<WebRequestResourceType> FirefoxRequestType(
+    const network::ResourceRequest& request,
+    WebRequestResourceType type);
+
+// Whether the listeners of `extension_id` are a Firefox add-on's.
+bool IsFirefoxListenerExtension(content::BrowserContext* context,
+                                const ExtensionId& extension_id);
+
+// Brings `info.firefox_details`, those of its request in `context`, up to date.
+void UpdateFirefoxRequestDetails(const WebRequestInfo& info,
+                                 content::BrowserContext* context);
+
+// Adds `info.firefox_details` to an event's `details` if the extension is a
+// Firefox add-on. Of a page that the add-on has no access to it doesn't get
+// the address, as Chromium hides the initiator: Firefox gives it.
+void AddFirefoxRequestDetails(const WebRequestInfo& info,
                               PermissionHelper* permission_helper,
                               const ExtensionId& extension_id,
                               bool crosses_incognito,

@@ -229,7 +229,11 @@ FirefoxProxyRequest GetFirefoxProxyRequest(content::BrowserContext* context,
   // Chromium's own.
   request.details.Remove("frameType");
   request.details.Remove("documentLifecycle");
-  request.details.Set("type", TypeName(info->web_request_type));
+  request.details.Set(
+      "type",
+      info->firefox_type == WebRequestResourceType::WEBBUNDLE
+          ? "json"
+          : TypeName(info->firefox_type.value_or(info->web_request_type)));
   request.details.Set("thirdParty", IsFirefoxThirdParty(*info));
   request.details.Set("fromCache", false);
   request.window_id = info->frame_data.window_id;
