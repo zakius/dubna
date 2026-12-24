@@ -15887,16 +15887,17 @@
        BackgroundInfo::GetBackgroundScripts(&extension);
 --- a/extensions/common/manifest_handlers/content_scripts_handler.cc
 +++ b/extensions/common/manifest_handlers/content_scripts_handler.cc
-@@ -17,6 +17,8 @@
+@@ -17,6 +17,9 @@
  #include "extensions/common/api/scripts_internal.h"
  #include "extensions/common/api/scripts_internal/script_serialization.h"
  #include "extensions/common/extension.h"
 +#include "extensions/common/firefox_add_on.h"
 +#include "extensions/common/firefox_css_origin.h"
++#include "extensions/common/firefox_file_paths.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/permissions_parser.h"
  #include "extensions/common/mojom/host_id.mojom.h"
-@@ -89,9 +91,14 @@ std::unique_ptr<UserScript> CreateUserScript(
+@@ -89,9 +92,14 @@ std::unique_ptr<UserScript> CreateUserScript(
    serialized_script.exclude_globs = std::move(content_script.exclude_globs);
    serialized_script.run_at = content_script.run_at;
  
@@ -15912,6 +15913,20 @@
        serialized_script.world = content_script.world;
      } else {
        extension->AddInstallWarning(
+@@ -255,6 +263,13 @@ bool ContentScriptsHandler::Validate(
+     const Extension& extension,
+     std::string* error,
+     std::vector<InstallWarning>* warnings) const {
++  // Firefox add-ons (dubna): as Firefox, loads one without a script's file.
++  if (IsFirefoxAddOn(extension)) {
++    return script_parsing::ValidateFileSources(
++        FirefoxContentScriptsWithFiles(extension, warnings),
++        script_parsing::GetSymlinkPolicy(&extension), error, warnings);
++  }
++
+   // Validate that claimed script resources actually exist,
+   // and are UTF-8 encoded.
+   return script_parsing::ValidateFileSources(
 --- a/extensions/common/manifest_handlers/csp_info.cc
 +++ b/extensions/common/manifest_handlers/csp_info.cc
 @@ -19,6 +19,7 @@

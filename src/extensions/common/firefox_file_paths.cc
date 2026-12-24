@@ -6,7 +6,9 @@
 #include <stdint.h>
 
 #include <algorithm>
+#include <memory>
 #include <optional>
+#include <vector>
 
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
@@ -16,12 +18,19 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
 #include "build/build_config.h"
+#include "extensions/common/api/content_scripts.h"
 #include "extensions/common/extension.h"
+#include "extensions/common/extension_resource.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/install_warning.h"
 #include "extensions/common/manifest.h"
 #include "extensions/common/manifest_constants.h"
 #include "extensions/common/manifest_handler.h"
+#include "extensions/common/manifest_handlers/content_scripts_handler.h"
+#include "extensions/common/user_script.h"
+#include "extensions/common/utils/content_script_utils.h"
+#include "extensions/strings/grit/extensions_strings.h"
+#include "ui/base/l10n/l10n_util.h"
 #include "url/gurl.h"
 
 namespace extensions {
@@ -207,6 +216,36 @@ bool FirefoxLoadsWithoutFile(const Extension& extension,
     }
   }
   return false;
+}
+
+UserScriptList FirefoxContentScriptsWithFiles(
+    const Extension& extension,
+    std::vector<InstallWarning>* warnings) {
+  const ExtensionResource::SymlinkPolicy symlink_policy =
+      script_parsing::GetSymlinkPolicy(&extension);
+  auto remove_missing = [&](UserScript::ContentList& files, int message_id) {
+    std::erase_if(files, [&](const std::unique_ptr<UserScript::Content>& file) {
+      if (base::PathExists(ExtensionResource::GetFilePath(
+              file->extension_root(), file->relative_path(), symlink_policy))) {
+        return false;
+      }
+      warnings->emplace_back(
+          l10n_util::GetStringFUTF8(message_id,
+                                    file->relative_path().LossyDisplayName()),
+          api::content_scripts::ManifestKeys::kContentScripts);
+      return true;
+    });
+  };
+  UserScriptList scripts;
+  for (const std::unique_ptr<UserScript>& script :
+       ContentScriptsInfo::GetContentScripts(&extension)) {
+    scripts.push_back(UserScript::CopyMetadataFrom(*script));
+    remove_missing(scripts.back()->js_scripts(),
+                   IDS_EXTENSION_LOAD_JAVASCRIPT_FAILED);
+    remove_missing(scripts.back()->css_scripts(),
+                   IDS_EXTENSION_LOAD_CSS_FAILED);
+  }
+  return scripts;
 }
 
 void RemoveMissingFirefoxImages(const Extension& extension,
