@@ -287,11 +287,11 @@ InjectionResults(const ExtensionFunction& function,
 
   const base::ListValue* document_ids =
       args[0].GetDict().FindListByDottedPath("target.documentIds");
-  // A smaller place is earlier. Without `documentIds`, the top frame is first,
-  // as Chromium puts it.
+  // A smaller place is earlier. Without `documentIds`, the frames are in the
+  // order they came to the page, the top frame, whose ID is 0, first.
   auto place = [document_ids](const api::scripting::InjectionResult& result) {
     if (!document_ids) {
-      return result.frame_id == ExtensionApiFrameIdMap::kTopFrameId ? 0 : 1;
+      return result.frame_id;
     }
     auto it =
         std::ranges::find_if(*document_ids, [&result](const base::Value& id) {

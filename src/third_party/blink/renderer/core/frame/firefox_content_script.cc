@@ -148,9 +148,17 @@ v8::Local<v8::Value> ErrorOutcome(ScriptState* script_state,
   auto bytes = UNSAFE_BUFFERS(
       base::HeapArray<uint8_t, base::FreeDeleter>::FromOwningPointer(data,
                                                                      size));
-  return OneProperty(
-      isolate, "error",
-      OneProperty(isolate, "clone", V8String(isolate, Base64Encode(bytes))));
+  v8::Local<v8::Object> outcome =
+      OneProperty(isolate, "clone", V8String(isolate, Base64Encode(bytes)));
+  v8::Local<v8::Context> context = script_state->GetContext();
+  v8::Local<v8::String> message_name = V8AtomicString(isolate, "message");
+  v8::Local<v8::Value> message;
+  if (error->IsNativeError() &&
+      error.As<v8::Object>()->Get(context, message_name).ToLocal(&message) &&
+      message->IsString()) {
+    outcome->CreateDataProperty(context, message_name, message).Check();
+  }
+  return OneProperty(isolate, "error", outcome);
 }
 
 // Turns what the last script's result settles with into its outcome.

@@ -10384,7 +10384,18 @@
      "api/declarative_net_request/flat_ruleset_indexer.cc",
      "api/declarative_net_request/flat_ruleset_indexer.h",
      "api/declarative_net_request/global_rules_tracker.cc",
-@@ -303,6 +307,43 @@ source_set("browser_sources") {
+@@ -179,6 +183,10 @@ source_set("browser_sources") {
+     "api/declarative_webrequest/webrequest_rules_registry.h",
+     "api/execute_code_function.cc",
+     "api/execute_code_function.h",
++
++    # Firefox add-ons (dubna): Firefox's tabs.executeScript().
++    "api/firefox_execute_code.cc",
++    "api/firefox_execute_code.h",
+     "api/web_accessible_resources/web_accessible_resources_router.cc",
+     "api/web_accessible_resources/web_accessible_resources_router.h",
+     "api/web_contents_capture_client.cc",
+@@ -303,6 +311,43 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -10428,7 +10439,7 @@
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
-@@ -702,6 +743,7 @@ source_set("browser_sources") {
+@@ -702,6 +747,7 @@ source_set("browser_sources") {
      "//ui/color",
      "//ui/display",
      "//ui/menus",
@@ -11786,6 +11797,84 @@
    if (!frame) {
      return;
    }
+--- a/extensions/browser/api/execute_code_function.cc
++++ b/extensions/browser/api/execute_code_function.cc
+@@ -11,6 +11,7 @@
+ #include "base/functional/bind.h"
+ #include "base/strings/escape.h"
+ #include "base/strings/string_util.h"
++#include "extensions/browser/api/firefox_execute_code.h"
+ #include "extensions/browser/extension_api_frame_id_map.h"
+ #include "extensions/browser/extensions_browser_client.h"
+ #include "extensions/browser/load_and_localize_file.h"
+@@ -18,6 +19,7 @@
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_resource.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/mojom/css_origin.mojom-shared.h"
+ #include "extensions/common/mojom/run_location.mojom-shared.h"
+ #include "extensions/common/utils/content_script_utils.h"
+@@ -133,6 +135,9 @@ bool ExecuteCodeFunction::Execute(const std::string& code_string,
+     sources.push_back(mojom::JSSource::New(code_string, script_url_));
+     // tabs.executeScript does not support waiting for promises (only
+     // scripting.executeScript does).
++    // Firefox add-ons (dubna): Firefox's does (firefox_execute_code.h).
++    const bool is_firefox_add_on =
++        extension() && IsFirefoxAddOn(*extension());
+     injection = mojom::CodeInjection::NewJs(mojom::JSInjection::New(
+         std::move(sources), mojom::ExecutionWorld::kIsolated,
+         /*world_id=*/std::nullopt,
+@@ -140,7 +145,8 @@ bool ExecuteCodeFunction::Execute(const std::string& code_string,
+                      : blink::mojom::WantResultOption::kNoResult,
+         user_gesture() ? blink::mojom::UserActivationOption::kActivate
+                        : blink::mojom::UserActivationOption::kDoNotActivate,
+-        blink::mojom::PromiseResultOption::kDoNotWait));
++        is_firefox_add_on ? blink::mojom::PromiseResultOption::kAwait
++                          : blink::mojom::PromiseResultOption::kDoNotWait));
+   }
+ 
+   executor->ExecuteScript(
+@@ -182,6 +188,12 @@ ExtensionFunction::ResponseAction ExecuteCodeFunction::Run() {
+   }
+ 
+   DCHECK(details_->file);
++  // Firefox add-ons (dubna): see firefox_execute_code.h.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    if (auto file_error = ResolveFirefoxCodeFile(*this, *details_->file)) {
++      return RespondNow(Error(std::move(*file_error)));
++    }
++  }
+   if (!LoadFile(*details_->file, &error))
+     return RespondNow(Error(std::move(error)));
+ 
+@@ -225,6 +237,11 @@ void ExecuteCodeFunction::OnExecuteCodeFinished(
+     std::vector<ScriptExecutor::FrameResult> results) {
+   DCHECK(!results.empty());
+ 
++  // Firefox add-ons (dubna): Firefox's results are in the order of the frames.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    std::ranges::sort(results, {}, &ScriptExecutor::FrameResult::frame_id);
++  }
++
+   auto root_frame_result = std::ranges::find(
+       results, root_frame_id_, &ScriptExecutor::FrameResult::frame_id);
+ 
+@@ -255,6 +272,14 @@ void ExecuteCodeFunction::OnExecuteCodeFinished(
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): see firefox_execute_code.h.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    if (auto script_error = TakeFirefoxCodeResults(script_url_, results)) {
++      Respond(Error(std::move(*script_error)));
++      return;
++    }
++  }
++
+   // Place the root frame result at the beginning.
+   std::iter_swap(root_frame_result, results.begin());
+   base::ListValue result_list;
 --- a/extensions/browser/api/i18n/BUILD.gn
 +++ b/extensions/browser/api/i18n/BUILD.gn
 @@ -9,6 +9,8 @@ assert(enable_extensions_core,

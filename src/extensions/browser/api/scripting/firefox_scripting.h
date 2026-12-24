@@ -61,7 +61,7 @@ bool HasNoFrames(const api::scripting::InjectionTarget& target);
 // which the add-on's bindings turn into the value
 // (firefox_scripting_results.h). As in Firefox, the call fails when no frame
 // ran the scripts, and when an error can't be cloned. The results are in the
-// order of the call's `documentIds`, or else the top frame's is the first.
+// order of the call's `documentIds`, or else of the frame IDs.
 //
 // `args` are the function's arguments and `function` the call.
 base::expected<std::vector<api::scripting::InjectionResult>, std::string>

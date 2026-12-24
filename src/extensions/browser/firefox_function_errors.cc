@@ -25,7 +25,8 @@ namespace {
 // Chromium's texts that aren't in a header this target may include:
 // extensions/browser/api/constants.h, ExtensionTabUtil's, permissions_api.cc's,
 // download_extension_errors.h's, search_api.cc's, tabs_constants.h's,
-// permissions_api_helpers.cc's and management_api_constants.h's.
+// permissions_api_helpers.cc's, management_api_constants.h's, tabs_api.cc's and
+// execute_code_function.cc's.
 constexpr char kTabNotFoundError[] = "No tab with id: *.";
 constexpr char kWindowNotFoundError[] = "No window with id: *.";
 constexpr char kGroupNotFoundError[] = "No group with id: *.";
@@ -48,6 +49,11 @@ constexpr char kInvalidRegexFilterError[] =
     "Rule with id * specifies an incorrect value for the \"regexFilter\" key.";
 constexpr char kUninstallGestureError[] =
     "chrome.management.uninstall requires a user gesture.";
+constexpr char kFrameNotFoundPrefix[] = "No frame with id ";
+constexpr char kNoCodeOrFileError[] = "No source code or file specified.";
+constexpr char kCodeAndFileError[] =
+    "Code and file should not be specified at the same time in the second "
+    "argument.";
 
 // Firefox's texts.
 constexpr char kFirefoxInvalidTabIdError[] = "Invalid tab ID: *";
@@ -56,6 +62,9 @@ constexpr char kFirefoxMissingHostPermissionError[] =
     "Missing host permission for the tab";
 constexpr char kFirefoxMissingHostPermissionOrFramesError[] =
     "Missing host permission for the tab or frames";
+constexpr char kFirefoxInvalidFrameIdError[] = "Invalid frame IDs: [*].";
+constexpr char kFirefoxCodeOrFileError[] =
+    "* requires either a 'code' or a 'file' property, but not both";
 constexpr char kFirefoxInvalidBadgeColorError[] =
     "Invalid badge * color: \"*\"";
 constexpr char kFirefoxAccessDeniedError[] = "Access denied for URL *";
@@ -329,6 +338,23 @@ void SetFirefoxFunctionError(const Extension* extension,
 
   if (IsInjection(name) && IsHostPermissionError(*extension, error)) {
     error = MissingHostPermissionError(details);
+    return;
+  }
+
+  // The scripting API's calls have neither error.
+  if (IsInjection(name) &&
+      (error == kNoCodeOrFileError || error == kCodeAndFileError)) {
+    error = ErrorUtils::FormatErrorMessage(kFirefoxCodeOrFileError,
+                                           name.substr(name.find('.') + 1));
+    return;
+  }
+
+  std::optional<int> frame_id =
+      details ? details->FindInt("frameId") : std::nullopt;
+  if (IsInjection(name) && frame_id &&
+      base::StartsWith(error, kFrameNotFoundPrefix)) {
+    error = ErrorUtils::FormatErrorMessage(kFirefoxInvalidFrameIdError,
+                                           base::NumberToString(*frame_id));
     return;
   }
 
