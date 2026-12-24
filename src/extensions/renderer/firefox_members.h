@@ -30,6 +30,14 @@ class ScriptContext;
 bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
                               std::string_view feature_name);
 
+// Firefox add-ons: deletes from `api`, a new object of the namespace `api_name`
+// in a Firefox add-on's `script_context`, what Firefox doesn't have in the
+// objects it holds, such as privacy.services.autofillEnabled. The bindings ask
+// IsHiddenFromFirefoxAddOn() only about the namespace's own members.
+void DeleteChromiumProperties(ScriptContext& script_context,
+                              std::string_view api_name,
+                              v8::Local<v8::Object> api);
+
 // Firefox add-ons: deletes from `object`, the global browser or chrome of a
 // Firefox add-on's `script_context`, the properties that Firefox doesn't have
 // and that need no permission: chrome.dom, and chrome.loadTimes() and

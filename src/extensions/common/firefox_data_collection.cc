@@ -32,11 +32,9 @@ bool IsDataCollection(std::string_view name) {
          name == kFirefoxTechnicalData;
 }
 
-// The names in the manifest's list `key`, "required" or "optional", each once.
-// Firefox's schema drops "technicalAndInteraction" from the required ones.
-std::vector<std::string> ReadManifestList(const Extension& extension,
-                                          std::string_view key) {
-  std::vector<std::string> names;
+// The manifest's list `key`, "required" or "optional", or null.
+const base::ListValue* FindManifestList(const Extension& extension,
+                                        std::string_view key) {
   const base::DictValue& manifest = *extension.manifest()->value();
   const base::DictValue* gecko =
       manifest.FindDictByDottedPath("browser_specific_settings.gecko");
@@ -46,7 +44,15 @@ std::vector<std::string> ReadManifestList(const Extension& extension,
   }
   const base::DictValue* declared =
       gecko ? gecko->FindDict("data_collection_permissions") : nullptr;
-  const base::ListValue* list = declared ? declared->FindList(key) : nullptr;
+  return declared ? declared->FindList(key) : nullptr;
+}
+
+// The names in the manifest's list `key`, each once. Firefox's schema drops
+// "technicalAndInteraction" from the required ones.
+std::vector<std::string> ReadManifestList(const Extension& extension,
+                                          std::string_view key) {
+  std::vector<std::string> names;
+  const base::ListValue* list = FindManifestList(extension, key);
   if (!list) {
     return names;
   }
@@ -59,18 +65,6 @@ std::vector<std::string> ReadManifestList(const Extension& extension,
     }
   }
   return names;
-}
-
-std::unique_ptr<const PermissionSet> CreateDataCollectionSet(
-    base::span<const std::string> names) {
-  APIPermissionSet apis;
-  if (std::unique_ptr<APIPermission> permission =
-          CreateFirefoxDataCollection(names)) {
-    apis.insert(std::move(permission));
-  }
-  return std::make_unique<PermissionSet>(std::move(apis),
-                                         ManifestPermissionSet(),
-                                         URLPatternSet(), URLPatternSet());
 }
 
 }  // namespace
@@ -143,6 +137,15 @@ bool IsOptionalFirefoxDataCollection(const Extension& extension,
   return std::ranges::contains(ReadManifestList(extension, kOptional), name);
 }
 
+bool SaysNoFirefoxDataCollection(const Extension& extension) {
+  if (!IsFirefoxAddOn(extension)) {
+    return false;
+  }
+  const base::ListValue* required = FindManifestList(extension, kRequired);
+  return required && required->contains(kFirefoxNoDataCollection) &&
+         ReadManifestList(extension, kRequired).empty();
+}
+
 std::vector<std::string> GetManifestDataCollection(const Extension& extension) {
   std::vector<std::string> names = ReadManifestList(extension, kRequired);
   std::ranges::move(ReadManifestList(extension, kOptional),
@@ -179,6 +182,18 @@ std::unique_ptr<APIPermission> CreateFirefoxDataCollection(
              : nullptr;
 }
 
+std::unique_ptr<const PermissionSet> CreateFirefoxDataCollectionSet(
+    base::span<const std::string> names) {
+  APIPermissionSet apis;
+  if (std::unique_ptr<APIPermission> permission =
+          CreateFirefoxDataCollection(names)) {
+    apis.insert(std::move(permission));
+  }
+  return std::make_unique<PermissionSet>(std::move(apis),
+                                         ManifestPermissionSet(),
+                                         URLPatternSet(), URLPatternSet());
+}
+
 std::unique_ptr<const PermissionSet> WithInstalledDataCollection(
     const Extension& extension,
     std::unique_ptr<const PermissionSet> granted) {
@@ -199,7 +214,8 @@ std::unique_ptr<const PermissionSet> WithoutDataCollection(
   if (names.empty()) {
     return set;
   }
-  return PermissionSet::CreateDifference(*set, *CreateDataCollectionSet(names));
+  return PermissionSet::CreateDifference(
+      *set, *CreateFirefoxDataCollectionSet(names));
 }
 
 }  // namespace extensions

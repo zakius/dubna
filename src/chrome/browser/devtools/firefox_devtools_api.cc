@@ -53,6 +53,24 @@ constexpr char kScript[] = R"js(
     }
   }
 
+  // What only Chromium has of devtools: add-ons tell Chrome from Firefox by it.
+  // ExtensionAPI.ts has some members on the object and some on its prototypes,
+  // which are this page's own.
+  const hide = (object, ...members) => {
+    for (let owner = object; owner !== Object.prototype;
+         owner = Object.getPrototypeOf(owner)) {
+      for (const member of members) {
+        delete owner[member];
+      }
+    }
+    return object;
+  };
+  hide(chrome.devtools, 'languageServices', 'performance', 'recorder');
+  hide(inspectedWindow, 'getResources', 'onResourceAdded',
+       'onResourceContentCommitted');
+  hide(panels, 'SearchAction', 'openResource', 'setOpenResourceHandler');
+  hide(panels.sources, 'createSidebarPane', 'onSelectionChanged');
+
   // `method` with `adapt` applied to what its callback or promise gets.
   const adaptResult = (method, adapt) => (...args) => {
     if (typeof args.at(-1) !== 'function') {
@@ -126,7 +144,8 @@ constexpr char kScript[] = R"js(
     }
     return url.pathname + url.search + url.hash;
   };
-  const create = panels.create;
+  const create = adaptResult(panels.create, panel => panel &&
+      hide(panel, 'createStatusBarButton', 'onSearch', 'show'));
   panels.create = (title, iconPath, pagePath, ...callback) => {
     const typeError = (name, error) => `Type error for parameter ${name} (${
         error}) for devtools.panels.create.`;
@@ -144,7 +163,7 @@ constexpr char kScript[] = R"js(
     const setPage = sidebar.setPage;
     sidebar.setPage = path => setPage(pathFromRoot(
         path, `Invalid sidebar URL: ${path} is not a valid extension URL`));
-    return sidebar;
+    return hide(sidebar, 'setHeight');
   };
   const {elements} = panels;
   elements.createSidebarPane =
@@ -162,16 +181,12 @@ constexpr char kScript[] = R"js(
     enumerable: true,
   });
   const themeListeners = new Set();
-  let themeHandler = null;
   panels.setThemeChangeHandler(name => {
-    themeHandler?.(firefoxTheme(name));
     for (const listener of themeListeners) {
       listener(firefoxTheme(name));
     }
   });
-  panels.setThemeChangeHandler = handler => {
-    themeHandler = handler;
-  };
+  hide(panels, 'setThemeChangeHandler');
   panels.onThemeChanged = {
     addListener: listener => {
       themeListeners.add(listener);

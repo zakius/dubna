@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "base/strings/strcat.h"
+#include "base/strings/string_split.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_api.h"
 #include "extensions/common/features/feature.h"
@@ -116,6 +117,25 @@ constexpr auto kChromiumMembers = std::to_array<std::string_view>({
 });
 static_assert(std::ranges::is_sorted(kChromiumMembers));
 
+// The same, of the objects in a namespace. storage's setAccessLevel() isn't
+// here: add-ons that work in Firefox look for it (RoSeal), and it works.
+constexpr std::string_view kChromiumProperties[] = {
+    "privacy.services.alternateErrorPagesEnabled",
+    "privacy.services.autofillAddressEnabled",
+    "privacy.services.autofillCreditCardEnabled",
+    "privacy.services.autofillEnabled",
+    "privacy.services.autofillSettings",
+    "privacy.services.searchSuggestEnabled",
+    "privacy.services.spellingServiceEnabled",
+    "privacy.services.translationServiceEnabled",
+    "privacy.websites.adMeasurementEnabled",
+    "privacy.websites.doNotTrackEnabled",
+    "privacy.websites.fledgeEnabled",
+    "privacy.websites.protectedContentEnabled",
+    "privacy.websites.thirdPartyCookiesAllowed",
+    "privacy.websites.topicsEnabled",
+};
+
 // The same, of the global chrome: Chromium's functions for every page, and the
 // one namespace that needs no permission. Firefox has
 // Element.openOrClosedShadowRoot in place of chrome.dom
@@ -204,6 +224,32 @@ bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
   }
   return feature_name == "downloads.open" &&
          !permissions.HasAPIPermission(mojom::APIPermissionID::kDownloadsOpen);
+}
+
+void DeleteChromiumProperties(ScriptContext& script_context,
+                              std::string_view api_name,
+                              v8::Local<v8::Object> api) {
+  const Extension* extension = script_context.extension();
+  if (!extension || !IsFirefoxAddOn(*extension)) {
+    return;
+  }
+  v8::Isolate* isolate = script_context.isolate();
+  v8::Local<v8::Context> context = script_context.v8_context();
+  for (std::string_view path : kChromiumProperties) {
+    if (!path.starts_with(api_name)) {
+      continue;
+    }
+    const std::vector<std::string_view> keys = base::SplitStringPiece(
+        path, ".", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
+    v8::Local<v8::Value> parent;
+    if (keys[0] == api_name &&
+        api->Get(context, gin::StringToSymbol(isolate, keys[1]))
+            .ToLocal(&parent) &&
+        parent->IsObject()) {
+      std::ignore = parent.As<v8::Object>()->Delete(
+          context, gin::StringToSymbol(isolate, keys[2]));
+    }
+  }
 }
 
 void DeleteChromiumNamespaces(ScriptContext& script_context,

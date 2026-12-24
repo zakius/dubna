@@ -1042,7 +1042,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +527,38 @@ source_set("extensions") {
+@@ -329,6 +527,43 @@ source_set("extensions") {
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -1070,6 +1070,11 @@
 +    "firefox_xpi_installer.cc",
 +    "firefox_xpi_installer.h",
 +
++    # Firefox add-ons (dubna): what the install prompt and the extensions page
++    # say of an add-on's data collection.
++    "firefox_data_collection_ui.cc",
++    "firefox_data_collection_ui.h",
++
 +    # Firefox add-ons (dubna): the ID in a .xpi's AMO signature.
 +    "firefox_xpi_signature.cc",
 +    "firefox_xpi_signature.h",
@@ -1081,7 +1086,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -346,6 +576,10 @@ source_set("extensions") {
+@@ -346,6 +581,10 @@ source_set("extensions") {
      "extension_view_host.h",
      "extension_view_host_factory.cc",
      "extension_view_host_factory.h",
@@ -1092,7 +1097,7 @@
      "external_component_loader.cc",
      "external_component_loader.h",
      "external_install_error.h",
-@@ -389,6 +623,30 @@ source_set("extensions") {
+@@ -389,6 +628,30 @@ source_set("extensions") {
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -1123,7 +1128,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +894,9 @@ source_set("extensions") {
+@@ -636,6 +899,9 @@ source_set("extensions") {
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -1133,7 +1138,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +919,18 @@ source_set("extensions") {
+@@ -658,6 +924,18 @@ source_set("extensions") {
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -1152,7 +1157,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +1009,53 @@ source_set("extensions") {
+@@ -736,6 +1014,53 @@ source_set("extensions") {
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1206,7 +1211,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +1063,7 @@ source_set("extensions") {
+@@ -743,6 +1068,7 @@ source_set("extensions") {
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -1214,7 +1219,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1303,9 @@ source_set("extensions") {
+@@ -982,6 +1308,9 @@ source_set("extensions") {
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -1224,7 +1229,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1406,7 @@ source_set("extensions") {
+@@ -1082,6 +1411,7 @@ source_set("extensions") {
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -1758,17 +1763,46 @@
  
 --- a/chrome/browser/extensions/api/developer_private/extension_info_generator.cc
 +++ b/chrome/browser/extensions/api/developer_private/extension_info_generator.cc
-@@ -27,6 +27,9 @@
+@@ -27,6 +27,10 @@
  #include "chrome/browser/extensions/extension_service.h"
  #include "chrome/browser/extensions/extension_ui_util.h"
  #include "chrome/browser/extensions/extension_util.h"
 +#include "chrome/browser/extensions/firefox_amo_updater.h"
++#include "chrome/browser/extensions/firefox_data_collection_ui.h"
 +#include "chrome/browser/extensions/firefox_update_manifest.h"
 +#include "chrome/browser/extensions/firefox_xpi_installer.h"
  #include "chrome/browser/extensions/shared_module_service_factory.h"
  #include "chrome/browser/extensions/sync/account_extension_tracker.h"
  #include "chrome/browser/profiles/profile.h"
-@@ -865,6 +868,11 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
+@@ -60,6 +64,7 @@
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/extension_set.h"
+ #include "extensions/common/extension_urls.h"
++#include "extensions/common/firefox_data_collection.h"
+ #include "extensions/common/install_warning.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_handlers/background_info.h"
+@@ -367,6 +372,10 @@ void AddPermissionsInfo(content::BrowserContext* browser_context,
+   std::unique_ptr<const PermissionSet> granted_permissions =
+       GetPermissionsOrEmpty(
+           extension_prefs->GetGrantedPermissions(extension.id()));
++  // Firefox add-ons (dubna): the optional data collection permissions have
++  // switches of their own (firefox_data_collection_ui.h).
++  granted_permissions = WithInstalledDataCollection(
++      extension, WithoutDataCollection(std::move(granted_permissions)));
+ 
+   const PermissionMessageProvider* message_provider =
+       PermissionMessageProvider::Get();
+@@ -858,6 +867,8 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
+   }
+ 
+   AddPermissionsInfo(browser_context_, extension, &info.permissions);
++  // Firefox add-ons (dubna): firefox_data_collection_ui.h.
++  AddFirefoxDataPermissions(extension, info);
+ 
+   // Runtime warnings.
+   std::vector<std::string> warnings =
+@@ -865,6 +876,11 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
    for (const std::string& warning : warnings) {
      info.runtime_warnings.push_back(warning);
    }
@@ -1780,7 +1814,7 @@
  
    info.state = state;
  
-@@ -872,6 +880,10 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
+@@ -872,6 +888,10 @@ void ExtensionInfoGenerator::FillExtensionInfo(const Extension& extension,
  
    info.update_url =
        extension_management->GetEffectiveUpdateURL(extension).spec();
@@ -5926,15 +5960,16 @@
    // Add page access items if active web contents exist and the extension
 --- a/chrome/browser/extensions/extension_install_prompt.cc
 +++ b/chrome/browser/extensions/extension_install_prompt.cc
-@@ -12,6 +12,7 @@
+@@ -12,6 +12,8 @@
  #include "base/task/single_thread_task_runner.h"
  #include "chrome/browser/extensions/extension_install_prompt_show_params.h"
  #include "chrome/browser/extensions/extension_util.h"
++#include "chrome/browser/extensions/firefox_data_collection_ui.h"
 +#include "chrome/browser/extensions/firefox_xpi_installer.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/extensions/extension_install_ui.h"
  #include "chrome/common/buildflags.h"
-@@ -24,6 +25,7 @@
+@@ -24,6 +26,7 @@
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_resource.h"
@@ -5942,7 +5977,7 @@
  #include "extensions/common/icons/extension_icon_set.h"
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_handlers/icons_handler.h"
-@@ -145,7 +147,11 @@ void ExtensionInstallPrompt::OnInstallSuccess(
+@@ -145,7 +148,11 @@ void ExtensionInstallPrompt::OnInstallSuccess(
      scoped_refptr<const Extension> extension,
      SkBitmap* icon) {
    extension_ = extension;
@@ -5955,7 +5990,7 @@
  
    install_ui_->OnInstallSuccess(extension, &icon_);
  }
-@@ -245,6 +251,13 @@ void ExtensionInstallPrompt::LoadImageIfNeeded() {
+@@ -245,6 +252,13 @@ void ExtensionInstallPrompt::LoadImageIfNeeded() {
    extensions::ExtensionResource image = extensions::IconsInfo::GetIconResource(
        extension_.get(), extension_misc::EXTENSION_ICON_LARGE,
        ExtensionIconSet::Match::kBigger);
@@ -5969,7 +6004,7 @@
  
    // Load the image asynchronously. The response will be sent to OnImageLoaded.
    extensions::ImageLoader* loader = extensions::ImageLoader::Get(profile_);
-@@ -270,6 +283,9 @@ void ExtensionInstallPrompt::ShowConfirmation() {
+@@ -270,9 +284,14 @@ void ExtensionInstallPrompt::ShowConfirmation() {
    }
  
    prompt_->set_extension(extension_.get());
@@ -5979,6 +6014,11 @@
    if (permissions_to_display) {
      prompt_->AddPermissionSet(*permissions_to_display);
    }
++  // Firefox add-ons (dubna): firefox_data_collection_ui.h.
++  extensions::AddNoDataCollectionLine(extension_.get(), *prompt_);
+ 
+   prompt_->set_icon(gfx::Image::CreateFrom1xBitmap(icon_));
+ 
 --- a/chrome/browser/extensions/extension_keybinding_registry.cc
 +++ b/chrome/browser/extensions/extension_keybinding_registry.cc
 @@ -11,6 +11,7 @@
@@ -7241,6 +7281,59 @@
      FinishDiscardAndPreserveWebContents(reason, tab_memory_footprint_estimate,
                                          discard_start_time);
    } else {
+--- a/chrome/browser/resources/extensions/detail_view.html.ts
++++ b/chrome/browser/resources/extensions/detail_view.html.ts
+@@ -343,6 +343,13 @@ this text can be found by Ctrl + F because it isn't hidden. -->
+         </div>
+       </extensions-toggle-row>
+     ` : ''}
++    ${this.data.firefoxDataPermissions?.map(item => html`
++      <extensions-toggle-row class="firefox-data-permission hr"
++          data-name="${item.name}" ?checked="${item.granted}"
++          @change="${this.onFirefoxDataPermissionChange_}">
++        <span>${item.label}</span>
++      </extensions-toggle-row>
++    `)}
+     ${this.hasDependentExtensions_() ? html`
+       <div class="section hr">
+         <div class="section-title" role="heading" aria-level="2">
+--- a/chrome/browser/resources/extensions/detail_view.ts
++++ b/chrome/browser/resources/extensions/detail_view.ts
+@@ -391,6 +391,14 @@ export class ExtensionsDetailViewElement extends
+                 '#allow-user-scripts')!.checked);
+   }
+ 
++  // Firefox add-ons (dubna): the switch of an optional data collection
++  // permission.
++  protected onFirefoxDataPermissionChange_(e: Event) {
++    const row = e.currentTarget as ExtensionsToggleRowElement;
++    this.delegate.setItemFirefoxDataPermission(
++        this.data.id, row.dataset['name']!, row.checked);
++  }
++
+   protected onAllowOnFileUrlsChange_() {
+     this.delegate.setItemAllowedOnFileUrls(
+         this.data.id,
+--- a/chrome/browser/resources/extensions/item.ts
++++ b/chrome/browser/resources/extensions/item.ts
+@@ -39,6 +39,9 @@ export interface ItemDelegate {
+   setItemAllowedIncognito(id: string, isAllowedIncognito: boolean): void;
+   setItemAllowedUserScripts(id: string, isAllowedUserScripts: boolean): void;
+   setItemAllowedOnFileUrls(id: string, isAllowedOnFileUrls: boolean): void;
++  // Firefox add-ons (dubna): an optional data collection permission.
++  setItemFirefoxDataPermission(id: string, name: string, granted: boolean):
++      void;
+   setItemHostAccess(id: string, hostAccess: chrome.developerPrivate.HostAccess):
+       void;
+   setItemCollectsErrors(id: string, collectsErrors: boolean): void;
+@@ -91,6 +94,7 @@ export class DummyItemDelegate {
+   setItemAllowedIncognito(_id: string, _isAllowedIncognito: boolean) {}
+   setItemAllowedUserScripts(_id: string, _isAllowedUserScripts: boolean) {}
+   setItemAllowedOnFileUrls(_id: string, _isAllowedOnFileUrls: boolean) {}
++  setItemFirefoxDataPermission(_id: string, _name: string, _granted: boolean) {}
+   setItemHostAccess(
+       _id: string, _hostAccess: chrome.developerPrivate.HostAccess) {}
+   setItemCollectsErrors(_id: string, _collectsErrors: boolean) {}
 --- a/chrome/browser/resources/extensions/keyboard_shortcuts.html.ts
 +++ b/chrome/browser/resources/extensions/keyboard_shortcuts.html.ts
 @@ -24,6 +24,7 @@ export function getHtml(this: KeyboardShortcutsElement) {
@@ -7251,6 +7344,23 @@
                    input-aria-label="${this.i18n(
                        'editShortcutInputLabel', command.description,
                        item.name)}"
+--- a/chrome/browser/resources/extensions/service.ts
++++ b/chrome/browser/resources/extensions/service.ts
+@@ -281,6 +281,14 @@ export class Service implements ServiceInterface {
+     });
+   }
+ 
++  // Firefox add-ons (dubna): an optional data collection permission.
++  setItemFirefoxDataPermission(id: string, name: string, granted: boolean) {
++    this.updateExtensionConfiguration_({
++      extensionId: id,
++      firefoxDataPermission: {name, granted},
++    });
++  }
++
+   setItemAllowedOnFileUrls(id: string, isAllowedOnFileUrls: boolean) {
+     this.updateExtensionConfiguration_({
+       extensionId: id,
 --- a/chrome/browser/sessions/BUILD.gn
 +++ b/chrome/browser/sessions/BUILD.gn
 @@ -38,6 +38,7 @@ source_set("sessions") {
@@ -8238,6 +8348,116 @@
    const gfx::Image& image = model->GetFavicon(node);
    if (image.IsEmpty()) {
      return favicon::GetDefaultFaviconModel();
+--- a/chrome/browser/ui/views/extensions/extension_install_dialog_view.cc
++++ b/chrome/browser/ui/views/extensions/extension_install_dialog_view.cc
+@@ -14,6 +14,7 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/extensions/extension_install_prompt.h"
+ #include "chrome/browser/extensions/extension_install_prompt_show_params.h"
++#include "chrome/browser/extensions/firefox_data_collection_ui.h"
+ #include "chrome/browser/picture_in_picture/picture_in_picture_input_protector.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h"
+@@ -33,6 +34,7 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_urls.h"
++#include "extensions/common/firefox_data_collection.h"
+ #include "ui/accessibility/ax_enums.mojom.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
+@@ -44,6 +46,7 @@
+ #include "ui/gfx/geometry/insets.h"
+ #include "ui/gfx/image/image_skia.h"
+ #include "ui/views/bubble/bubble_frame_view.h"
++#include "ui/views/controls/button/checkbox.h"
+ #include "ui/views/controls/button/radio_button.h"
+ #include "ui/views/controls/image_view.h"
+ #include "ui/views/controls/label.h"
+@@ -413,12 +416,17 @@ void ExtensionInstallDialogView::OnDialogAccepted() {
+           ? ExtensionInstallPrompt::Result::ACCEPTED_WITH_WITHHELD_PERMISSIONS
+           : ExtensionInstallPrompt::Result::ACCEPTED;
+ 
+-  std::move(done_callback_)
+-      .Run(ExtensionInstallPrompt::DoneCallbackPayload(
+-          result,
+-          justification_view_
+-              ? base::UTF16ToUTF8(justification_view_->GetJustificationText())
+-              : std::string()));
++  ExtensionInstallPrompt::DoneCallbackPayload payload(
++      result,
++      justification_view_
++          ? base::UTF16ToUTF8(justification_view_->GetJustificationText())
++          : std::string());
++  // Firefox add-ons (dubna): firefox_data_collection_ui.h.
++  if (firefox_technical_data_checkbox_) {
++    payload.firefox_technical_data =
++        firefox_technical_data_checkbox_->GetChecked();
++  }
++  std::move(done_callback_).Run(std::move(payload));
+ }
+ 
+ bool ExtensionInstallDialogView::IsDialogButtonEnabled(
+@@ -506,7 +514,9 @@ void ExtensionInstallDialogView::CreateContents() {
+   bool has_site_access_options =
+       prompt_->ShouldWithheldPermissionsOnDialogAccept();
+ 
+-  if (!has_permissions && !requires_justification && !has_site_access_options) {
++  // Firefox add-ons (dubna): firefox_data_collection_ui.h.
++  if (!has_permissions && !requires_justification && !has_site_access_options &&
++      !extensions::AsksForTechnicalData(*prompt_)) {
+     // Use a smaller margin between the title area and buttons, since there
+     // isn't any content.
+     set_margins(
+@@ -533,7 +543,8 @@ ExtensionInstallDialogView::CreateExtensionInfoContainer(
+     bool has_permissions,
+     bool requires_justification,
+     bool has_site_access_options) {
+-  CHECK(has_permissions || requires_justification || has_site_access_options);
++  CHECK(has_permissions || requires_justification || has_site_access_options ||
++        extensions::AsksForTechnicalData(*prompt_));
+   const ChromeLayoutProvider* provider = ChromeLayoutProvider::Get();
+   const gfx::Insets content_insets = provider->GetDialogInsetsForContentType(
+       views::DialogContentType::kControl, views::DialogContentType::kControl);
+@@ -604,6 +615,17 @@ ExtensionInstallDialogView::CreateExtensionInfoContainer(
+                     .SetGroup(kRadioGroupId)));
+   }
+ 
++  // Firefox add-ons (dubna): on at first, as in Firefox.
++  if (extensions::AsksForTechnicalData(*prompt_)) {
++    extension_info_container.AddChild(
++        views::Builder<views::Checkbox>()
++            .CopyAddressTo(&firefox_technical_data_checkbox_)
++            .SetText(extensions::FirefoxDataCollectionLabel(
++                extensions::kFirefoxTechnicalData))
++            .SetMultiLine(true)
++            .SetChecked(true));
++  }
++
+   return views::Builder<views::ScrollView>()
+       .SetHorizontalScrollBarMode(views::ScrollView::ScrollBarMode::kDisabled)
+       .ClipHeightTo(0, provider->GetDistanceMetric(
+--- a/chrome/browser/ui/views/extensions/extension_install_dialog_view.h
++++ b/chrome/browser/ui/views/extensions/extension_install_dialog_view.h
+@@ -19,6 +19,7 @@
+ #include "ui/base/metadata/metadata_header_macros.h"
+ #include "ui/base/mojom/dialog_button.mojom.h"
+ #include "ui/views/bubble/bubble_dialog_delegate_view.h"
++#include "ui/views/controls/button/checkbox.h"
+ #include "ui/views/controls/button/radio_button.h"
+ #include "ui/views/controls/textfield/textfield_controller.h"
+ #include "ui/views/layout/table_layout_view.h"
+@@ -158,6 +159,10 @@ class ExtensionInstallDialogView : public views::BubbleDialogDelegateView,
+   raw_ptr<views::RadioButton> on_click_radio_button_ = nullptr;
+   raw_ptr<views::RadioButton> always_all_sites_radio_button_ = nullptr;
+ 
++  // Firefox add-ons (dubna's firefox_data_collection_ui.h): the checkbox for
++  // the technicalAndInteraction data collection permission.
++  raw_ptr<views::Checkbox> firefox_technical_data_checkbox_ = nullptr;
++
+   // The justification text field view where users enter their justification for
+   // requesting an extension.
+   raw_ptr<ExtensionJustificationView> justification_view_ = nullptr;
 --- a/chrome/browser/ui/views/extensions/extensions_menu_button.cc
 +++ b/chrome/browser/ui/views/extensions/extensions_menu_button.cc
 @@ -7,7 +7,9 @@
@@ -9980,6 +10200,43 @@
        }
      ]
    }
+--- a/chrome/common/extensions/api/developer_private.webidl
++++ b/chrome/common/extensions/api/developer_private.webidl
+@@ -210,7 +210,17 @@ dictionary Permissions {
+   RuntimeHostPermissions runtimeHostPermissions;
+ };
+ 
++// Firefox add-ons (dubna): an optional data collection permission, with
++// Firefox's words for it.
++dictionary FirefoxDataPermission {
++  required DOMString name;
++  required DOMString label;
++  required boolean granted;
++};
++
+ dictionary ExtensionInfo {
++  // Only for a Firefox add-on with such permissions, in the manifest's order.
++  sequence<FirefoxDataPermission> firefoxDataPermissions;
+   DOMString blocklistText;
+   SafetyCheckStrings safetyCheckText;
+   required sequence<Command> commands;
+@@ -275,8 +285,16 @@ dictionary GetExtensionsInfoOptions {
+   boolean includeTerminated;
+ };
+ 
++// Firefox add-ons (dubna): the user gives or takes back an optional data
++// collection permission.
++dictionary FirefoxDataPermissionUpdate {
++  required DOMString name;
++  required boolean granted;
++};
++
+ dictionary ExtensionConfigurationUpdate {
+   required DOMString extensionId;
++  FirefoxDataPermissionUpdate firefoxDataPermission;
+   boolean fileAccess;
+   boolean incognitoAccess;
+   boolean userScriptsAccess;
 --- a/chrome/common/extensions/api/extension.json
 +++ b/chrome/common/extensions/api/extension.json
 @@ -29,7 +29,8 @@
@@ -12602,7 +12859,7 @@
      "api/web_accessible_resources/web_accessible_resources_router.cc",
      "api/web_accessible_resources/web_accessible_resources_router.h",
      "api/web_contents_capture_client.cc",
-@@ -303,6 +318,49 @@ source_set("browser_sources") {
+@@ -303,6 +318,51 @@ source_set("browser_sources") {
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -12629,6 +12886,8 @@
 +    "firefox_page_window.h",
 +    "firefox_svg_images.cc",
 +    "firefox_svg_images.h",
++    "firefox_technical_data.cc",
++    "firefox_technical_data.h",
 +    "firefox_web_page_host.cc",
 +    "firefox_web_page_host.h",
 +    "api/web_request/firefox_from_cache.cc",
@@ -12652,7 +12911,7 @@
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
-@@ -702,6 +760,7 @@ source_set("browser_sources") {
+@@ -702,6 +762,7 @@ source_set("browser_sources") {
      "//ui/color",
      "//ui/display",
      "//ui/menus",
@@ -16659,7 +16918,25 @@
      // self-destruct before the context pointer goes bad. base::Unretained is
 --- a/extensions/browser/crx_installer.cc
 +++ b/extensions/browser/crx_installer.cc
-@@ -1139,6 +1139,17 @@ void CrxInstaller::ReportSuccessFromUIThread() {
+@@ -48,6 +48,7 @@
+ #include "extensions/browser/extension_system_provider.h"
+ #include "extensions/browser/extension_util.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_technical_data.h"
+ #include "extensions/browser/forced_extensions/install_stage_tracker.h"
+ #include "extensions/browser/install/crx_install_error.h"
+ #include "extensions/browser/install/sandboxed_unpacker_failure_reason.h"
+@@ -863,6 +864,9 @@ void CrxInstaller::OnInstallPromptDone(
+   // and if it is false, this function is called in response to
+   // ExtensionInstallPrompt::ShowDialog().
+ 
++  // Firefox add-ons (dubna): firefox_technical_data.h.
++  firefox_technical_data_ = payload.firefox_technical_data;
++
+   switch (payload.result) {
+     case ExtensionInstallPromptClient::Result::ACCEPTED:
+     case ExtensionInstallPromptClient::Result::
+@@ -1139,6 +1143,17 @@ void CrxInstaller::ReportSuccessFromUIThread() {
      return;
    }
  
@@ -16677,6 +16954,16 @@
    extension()->permissions_data()->BindToCurrentThread();
  
    if (!update_from_settings_page_) {
+@@ -1156,6 +1171,9 @@ void CrxInstaller::ReportSuccessFromUIThread() {
+       PermissionsUpdater perms_updater(browser_context());
+       perms_updater.InitializePermissions(extension());
+       perms_updater.GrantActivePermissions(extension());
++      // Firefox add-ons (dubna): before the add-on starts, as in Firefox.
++      SaveFirefoxTechnicalData(browser_context(), *extension(),
++                               firefox_technical_data_);
+     }
+   }
+ 
 --- a/extensions/browser/crx_installer.h
 +++ b/extensions/browser/crx_installer.h
 @@ -280,6 +280,15 @@ class CrxInstaller : public SandboxedUnpackerClient {
@@ -16695,12 +16982,16 @@
    bool did_handle_successfully() const { return did_handle_successfully_; }
  
    content::BrowserContext* browser_context() { return browser_context_; }
-@@ -596,6 +605,9 @@ class CrxInstaller : public SandboxedUnpackerClient {
+@@ -596,6 +605,13 @@ class CrxInstaller : public SandboxedUnpackerClient {
    // after unpack success.
    ExpectationsVerifiedCallback expectations_verified_callback_;
  
 +  // See set_firefox_install_check().
 +  FirefoxInstallCheck firefox_install_check_;
++
++  // Firefox add-ons (dubna's firefox_technical_data.h): the user's answer in
++  // the install prompt.
++  std::optional<bool> firefox_technical_data_;
 +
    // Subscription for a callback that runs when the BrowserContext is
    // destroyed.
@@ -17149,6 +17440,26 @@
  
    // content::WebContentsDelegate:
    content::JavaScriptDialogManager* GetJavaScriptDialogManager(
+--- a/extensions/browser/extension_install_prompt_client.h
++++ b/extensions/browser/extension_install_prompt_client.h
+@@ -6,6 +6,7 @@
+ #define EXTENSIONS_BROWSER_EXTENSION_INSTALL_PROMPT_CLIENT_H_
+ 
+ #include <memory>
++#include <optional>
+ #include <string>
+ #include <utility>
+ 
+@@ -44,6 +45,9 @@ class ExtensionInstallPromptClient {
+ 
+     const Result result;
+     const std::string justification;
++    // Firefox add-ons (dubna's firefox_technical_data.h): whether the user
++    // lets the add-on collect technical data, if the prompt asked.
++    std::optional<bool> firefox_technical_data;
+   };
+ 
+   // Interface for observing events on the prompt.
 --- a/extensions/browser/extension_navigation_throttle.cc
 +++ b/extensions/browser/extension_navigation_throttle.cc
 @@ -30,6 +30,7 @@
@@ -22028,17 +22339,19 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +275,9 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
+@@ -260,6 +275,11 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
 +  // Firefox add-ons (dubna): firefox_add_on_bindings.h.
 +  HideFirefoxOnlyMembers(context, GetAPISchema(std::string(name)),
 +                         binding_object);
++  // Firefox add-ons (dubna): firefox_members.h.
++  DeleteChromiumProperties(*script_context, name, binding_object);
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +568,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
+@@ -550,7 +570,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -22052,7 +22365,7 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +621,20 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
+@@ -598,6 +623,20 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
@@ -22073,7 +22386,7 @@
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -612,6 +649,10 @@ void NativeExtensionBindingsSystem::WillReleaseScriptContext(
+@@ -612,6 +651,10 @@ void NativeExtensionBindingsSystem::WillReleaseScriptContext(
  
  void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      ScriptContext* context) {
@@ -22084,7 +22397,7 @@
    v8::Isolate* isolate = context->isolate();
    v8::HandleScope handle_scope(isolate);
    v8::Local<v8::Context> v8_context = context->v8_context();
-@@ -645,7 +686,9 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -645,7 +688,9 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
    const Extension* extension = context->extension();
    // Create `browser` accessor if this is an extension script context.
    if (extension && extension->is_extension()) {
@@ -22095,7 +22408,7 @@
    } else if (is_webpage &&
               (CanWebpageContextConnectExternally(context) ||
                base::FeatureList::IsEnabled(
-@@ -663,8 +706,11 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -663,8 +708,11 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
         set_accessor_on_browser](std::string_view accessor_name) {
          v8::Local<v8::String> api_name =
              gin::StringToSymbol(isolate, accessor_name);
@@ -22108,7 +22421,7 @@
          if (!chrome_success.IsJust() || !chrome_success.FromJust()) {
            return false;
          }
-@@ -678,7 +724,7 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -678,7 +726,7 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
              return false;
            }
            v8::Maybe<bool> browser_success = (*browser)->SetLazyDataProperty(
@@ -22117,7 +22430,7 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +846,40 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -800,6 +848,40 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      }
    }
  
@@ -22158,7 +22471,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1062,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
+@@ -982,6 +1064,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -22178,7 +22491,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1124,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
+@@ -1031,11 +1126,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -25104,6 +25417,38 @@
    async showView(viewId: string, userGesture?: boolean, omitFocus?: boolean): Promise<void> {
      const view = this.views.get(viewId);
      if (!view) {
+--- a/tools/typescript/definitions/developer_private.d.ts
++++ b/tools/typescript/definitions/developer_private.d.ts
+@@ -210,7 +210,14 @@ declare global {
+         runtimeHostPermissions?: RuntimeHostPermissions;
+       }
+ 
++      export interface FirefoxDataPermission {
++        name: string;
++        label: string;
++        granted: boolean;
++      }
++
+       export interface ExtensionInfo {
++        firefoxDataPermissions?: FirefoxDataPermission[];
+         blocklistText?: string;
+         safetyCheckText?: SafetyCheckStrings;
+         commands: Command[];
+@@ -270,8 +277,14 @@ declare global {
+         extensionsPinnedByDefault: boolean;
+       }
+ 
++      export interface FirefoxDataPermissionUpdate {
++        name: string;
++        granted: boolean;
++      }
++
+       export interface ExtensionConfigurationUpdate {
+         extensionId: string;
++        firefoxDataPermission?: FirefoxDataPermissionUpdate;
+         fileAccess?: boolean;
+         incognitoAccess?: boolean;
+         userScriptsAccess?: boolean;
 --- a/ui/base/BUILD.gn
 +++ b/ui/base/BUILD.gn
 @@ -133,6 +133,8 @@ component("base") {
@@ -27311,15 +27656,28 @@
  }
 --- a/chrome/browser/extensions/api/developer_private/developer_private_functions.cc
 +++ b/chrome/browser/extensions/api/developer_private/developer_private_functions.cc
-@@ -28,6 +28,7 @@
+@@ -28,6 +28,8 @@
  #include "chrome/browser/extensions/api/developer_private/extension_info_generator.h"
  #include "chrome/browser/extensions/api/developer_private/profile_info_generator.h"
  #include "chrome/browser/extensions/chrome_zipfile_installer.h"
 +#include "chrome/browser/extensions/commands/firefox_shortcuts.h"
++#include "chrome/browser/extensions/firefox_data_collection_ui.h"
  #include "chrome/browser/extensions/devtools_util.h"
  #include "chrome/browser/extensions/extension_commands_global_registry.h"
  #include "chrome/browser/extensions/extension_management.h"
-@@ -1249,8 +1250,18 @@
+@@ -767,6 +769,11 @@ DeveloperPrivateUpdateExtensionConfigurationFunction::Run() {
+                                                  !is_action_pinned);
+     }
+   }
++  // Firefox add-ons (dubna): firefox_data_collection_ui.h.
++  if (update.firefox_data_permission) {
++    SetFirefoxDataPermission(browser_context(), *extension,
++                             *update.firefox_data_permission);
++  }
+ 
+   return RespondNow(NoArguments());
+ }
+@@ -1249,8 +1256,18 @@ DeveloperPrivateUpdateExtensionCommandFunction::Run() {
    }
  
    if (update.keybinding) {

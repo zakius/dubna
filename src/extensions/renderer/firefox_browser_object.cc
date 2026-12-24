@@ -12,6 +12,7 @@
 #include "extensions/common/features/feature_provider.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/mojom/context_type.mojom.h"
+#include "extensions/renderer/firefox_members.h"
 #include "extensions/renderer/firefox_menu_target_element.h"
 #include "extensions/renderer/module_system.h"
 #include "extensions/renderer/script_context.h"
@@ -96,6 +97,7 @@ v8::Local<v8::Object> GetFirefoxBrowserApi(
   }
 
   browser_api = create_api(source);
+  DeleteChromiumProperties(script_context, source, browser_api);
   AddFirefoxGetTargetElement(&script_context, source, browser_api);
   if (source == "runtime" || source == "extension") {
     std::ignore = browser_api->SetNativeDataProperty(

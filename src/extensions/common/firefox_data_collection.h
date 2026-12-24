@@ -99,6 +99,11 @@ void ParseFirefoxDataCollection(const Extension& extension,
 bool IsOptionalFirefoxDataCollection(const Extension& extension,
                                      std::string_view name);
 
+// Whether the manifest of `extension`, a Firefox add-on, says that it collects
+// nothing: "none" is among the required ones, and no other name is, for which
+// Firefox ignores "none".
+bool SaysNoFirefoxDataCollection(const Extension& extension);
+
 // The names of data collection permissions in the manifest of `extension`, in
 // its order, with the required ones first.
 std::vector<std::string> GetManifestDataCollection(const Extension& extension);
@@ -108,6 +113,10 @@ std::vector<std::string> GetFirefoxDataCollection(const PermissionSet& set);
 
 // A permission with `names`, or null for no name.
 std::unique_ptr<APIPermission> CreateFirefoxDataCollection(
+    base::span<const std::string> names);
+
+// A set of the permission with `names`.
+std::unique_ptr<const PermissionSet> CreateFirefoxDataCollectionSet(
     base::span<const std::string> names);
 
 // `granted` and what the installed `extension` requires. An add-on that was
