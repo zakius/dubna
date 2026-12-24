@@ -94,7 +94,9 @@ std::string DownloadOptionsError(const base::DictValue& options) {
   }
   if (const base::ListValue* headers = options.FindList("headers")) {
     for (const base::Value& header : *headers) {
-      const std::string* name = header.GetDict().FindString("name");
+      // The arguments aren't validated yet: Chromium refuses a wrong type.
+      const std::string* name =
+          header.is_dict() ? header.GetDict().FindString("name") : nullptr;
       if (name && !base::EqualsCaseInsensitiveASCII(*name, "referer") &&
           !base::EqualsCaseInsensitiveASCII(*name, "user-agent") &&
           !net::HttpUtil::IsSafeHeader(*name, /*value=*/"")) {
@@ -125,6 +127,9 @@ std::string QueryError(const base::DictValue& query) {
     return std::string();
   }
   for (const base::Value& term : *order_by) {
+    if (!term.is_string()) {
+      return std::string();
+    }
     std::string_view field = term.GetString();
     if (base::StartsWith(field, "-")) {
       field.remove_prefix(1);

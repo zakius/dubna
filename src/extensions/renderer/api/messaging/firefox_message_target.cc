@@ -19,11 +19,13 @@ ExtensionId ExtensionIdForGeckoId(std::string_view target) {
     return id;
   }
   // Chromium lets more than one add-on name a Gecko ID, as Firefox doesn't:
-  // then none of them is the target.
+  // then none of them is the target. A Chrome extension that names one isn't
+  // the add-on.
   ExtensionId found;
   for (const ExtensionId& installed : registry->GetIDs()) {
     const Extension* extension = registry->GetByID(installed);
-    if (extension && GeckoId(*extension->manifest()->value()) == target) {
+    if (extension && IsFirefoxAddOn(*extension) &&
+        GeckoId(*extension->manifest()->value()) == target) {
       if (!found.empty()) {
         return id;
       }
@@ -40,7 +42,7 @@ std::string FirefoxSenderId(const ScriptContext& receiver,
     return sender;
   }
   const Extension* other = RendererExtensionRegistry::Get()->GetByID(sender);
-  if (!other) {
+  if (!other || !IsFirefoxAddOn(*other)) {
     return sender;
   }
   std::string_view gecko_id = GeckoId(*other->manifest()->value());

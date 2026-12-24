@@ -3316,15 +3316,14 @@
      return;
    }
  
--  for (tabs::TabInterface* tab : highlighted_tabs) {
 +  // Firefox add-ons (dubna): in the order of the tab strip, as in Firefox. The
 +  // set has the order of the tabs' addresses.
-+  std::vector<tabs::TabInterface*> ordered_tabs(highlighted_tabs.begin(),
-+                                                highlighted_tabs.end());
-+  std::ranges::sort(ordered_tabs, {}, [&](tabs::TabInterface* tab) {
-+    return tab_list.GetIndexOfTab(tab->GetHandle());
-+  });
-+  for (tabs::TabInterface* tab : ordered_tabs) {
++  std::vector<std::pair<int, tabs::TabInterface*>> ordered_tabs;
+   for (tabs::TabInterface* tab : highlighted_tabs) {
++    ordered_tabs.emplace_back(tab_list.GetIndexOfTab(tab->GetHandle()), tab);
++  }
++  std::ranges::sort(ordered_tabs);
++  for (const auto& [index, tab] : ordered_tabs) {
      content::WebContents* web_contents = tab->GetContents();
      CHECK(web_contents);
  
@@ -17133,11 +17132,10 @@
  }
 --- a/extensions/renderer/api/runtime_hooks_delegate.cc
 +++ b/extensions/renderer/api/runtime_hooks_delegate.cc
-@@ -24,14 +24,19 @@
+@@ -24,14 +24,18 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
-+#include "extensions/common/firefox_add_on.h"
 +#include "extensions/common/firefox_add_on.h"
 +#include "extensions/common/firefox_gecko_id.h"
  #include "extensions/common/manifest.h"
@@ -17153,7 +17151,7 @@
  #include "extensions/renderer/bindings/js_runner.h"
  #include "extensions/renderer/extension_frame_helper.h"
  #include "extensions/renderer/get_script_context.h"
-@@ -400,6 +405,18 @@ RequestResult RuntimeHooksDelegate::GetURL(
+@@ -400,6 +404,18 @@ RequestResult RuntimeHooksDelegate::GetURL(
      GURL::Replacements replacements;
      replacements.SetHostStr(extension->guid());
      url = url.ReplaceComponents(replacements);
@@ -17172,7 +17170,7 @@
    }
  
    RequestResult result(RequestResult::HANDLED);
-@@ -438,6 +455,18 @@ RequestResult RuntimeHooksDelegate::HandleRequest(
+@@ -438,6 +454,18 @@ RequestResult RuntimeHooksDelegate::HandleRequest(
  
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
  
@@ -17191,7 +17189,7 @@
    Handler handler = nullptr;
    for (const auto& handler_entry : kHandlers) {
      if (handler_entry.method == method_name) {
-@@ -493,6 +522,14 @@ RequestResult RuntimeHooksDelegate::HandleGetManifest(
+@@ -493,6 +521,14 @@ RequestResult RuntimeHooksDelegate::HandleGetManifest(
    CHECK(script_context->extension()->manifest()->value());
  
    RequestResult result(RequestResult::HANDLED);
@@ -17297,7 +17295,7 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
-@@ -615,6 +626,51 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -615,6 +626,55 @@ void APIBinding::HandleCall(const std::string& name,
  
    v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
  
@@ -17338,10 +17336,14 @@
 +  }
 +
 +  // Firefox add-ons (dubna): firefox_send_message.h.
-+  if (std::string firefox_error =
-+          TakeFirefoxSendMessageArguments(context, name, argument_list);
-+      !firefox_error.empty()) {
-+    RefuseFirefoxCall(context, *signature, argument_list, firefox_error,
++  const std::string send_message_error =
++      TakeFirefoxSendMessageArguments(context, name, argument_list);
++  // An argument's Proxy may have removed the add-on's frame.
++  if (!binding::IsContextValid(context)) {
++    return;
++  }
++  if (!send_message_error.empty()) {
++    RefuseFirefoxCall(context, *signature, argument_list, send_message_error,
 +                      *request_handler_, *arguments);
 +    return;
 +  }
@@ -17349,7 +17351,7 @@
    bool invalid_invocation = false;
    v8::Local<v8::Function> custom_callback;
    binding::ResultModifierFunction result_modifier;
-@@ -663,8 +719,16 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -663,8 +723,16 @@ void APIBinding::HandleCall(const std::string& name,
    }
  
    if (invalid_invocation) {
@@ -17368,7 +17370,7 @@
      return;
    }
  
-@@ -697,8 +761,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -697,8 +765,9 @@ void APIBinding::HandleCall(const std::string& name,
      }
    }
    if (!parse_result.succeeded()) {
@@ -18426,18 +18428,19 @@
  
  // Returns an ID that is either globally unique (in this process) or unique
  // within this given context. Note that we use separate prefixes ('g' and 's')
-@@ -176,6 +180,10 @@ function maybeReportEventHandlingDone(dispatch) {
+@@ -176,6 +180,11 @@ function maybeReportEventHandlingDone(dispatch) {
  // one; may send the completion signal.
  function decrementBlockCount(dispatch, response, extraInfoSpec) {
    try {
 +    // Firefox add-ons (dubna): upgradeToSecure.
 +    if (firefoxWebRequest) {
-+      response = firefoxWebRequest.convertResponse(response, dispatch.url);
++      response = firefoxWebRequest.convertResponse(
++          dispatch.eventName, response, dispatch.url);
 +    }
      if (response !== undefined && response !== null) {
        // TODO(crbug.com/494684626): Drop the subEventName parameter with the
        // legacy per-listener path. Until then, pass `eventName` for both.
-@@ -264,6 +272,7 @@ function createEventDispatchHandler(eventName) {
+@@ -264,6 +273,7 @@ function createEventDispatchHandler(eventName) {
        __proto__: null,
        eventName: eventName,
        requestId: details.requestId,
@@ -18445,7 +18448,7 @@
        instanceId: payload.instanceId,
        blockCount: 0,
        allListenersNotified: false,
-@@ -278,6 +287,12 @@ function createEventDispatchHandler(eventName) {
+@@ -278,6 +288,12 @@ function createEventDispatchHandler(eventName) {
        if (!listener) {
          continue;
        }
@@ -18458,7 +18461,7 @@
        let filteredDetails = getFilteredDetails(details, listener);
  
        if (listener.isBlocking) {
-@@ -457,8 +472,18 @@ WebRequestEventImpl.prototype.addListener = function(
+@@ -457,8 +473,18 @@ WebRequestEventImpl.prototype.addListener = function(
  // browser under the parent event and records it locally for dispatch matching.
  WebRequestEventImpl.prototype.addListenerContextDispatch_ = function(
      cb, opt_filter, opt_extraInfo) {
@@ -18479,7 +18482,7 @@
  
    const parentEvent = getOrCreateParentEvent(this.eventName);
    const listener = {
-@@ -476,6 +501,8 @@ WebRequestEventImpl.prototype.addListenerContextDispatch_ = function(
+@@ -476,6 +502,8 @@ WebRequestEventImpl.prototype.addListenerContextDispatch_ = function(
      droppedKeys: computeDroppedKeys(opt_extraInfo),
      hasExtraHeaders: hasExtraInfo(opt_extraInfo, 'extraHeaders'),
      hasSecurityInfoRawDer: hasExtraInfo(opt_extraInfo, 'securityInfoRawDer'),
@@ -18488,7 +18491,7 @@
      // Dispatches that still await this listener's asynchronous response.
      blockedDispatches: [],
    };
-@@ -569,13 +596,25 @@ function WebRequestEvent() {
+@@ -569,13 +597,25 @@ function WebRequestEvent() {
    }
  }
  

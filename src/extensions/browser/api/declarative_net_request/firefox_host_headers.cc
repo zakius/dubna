@@ -18,6 +18,11 @@ namespace extensions::declarative_net_request {
 namespace {
 
 bool HasPermissionForHost(const Extension* extension, std::string_view host) {
+  // "other.example:80@allowed.example" is allowed.example to GURL, but the
+  // header goes out as it is, and a server may read another host in it.
+  if (host.find_first_of("@/?#\\ \t") != std::string_view::npos) {
+    return false;
+  }
   return extension && extension->permissions_data()->HasHostPermission(
                           GURL(base::StrCat({"https://", host})));
 }

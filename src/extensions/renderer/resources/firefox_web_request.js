@@ -102,17 +102,18 @@ function convertExtraInfo(eventName, extraInfo) {
   return extraInfo;
 }
 
-// Returns a blocking listener's `response` for the request to `url` with
-// Firefox's upgradeToSecure as the redirect it stands for. cancel and a
-// redirectUrl win over it.
-function convertResponse(response, url) {
+// Returns the `response` of `eventName`'s blocking listener for the request to
+// `url` with Firefox's upgradeToSecure as the redirect it stands for. Only
+// onBeforeRequest takes it; cancel and a redirectUrl win over it.
+function convertResponse(eventName, response, url) {
   if (!response || typeof response !== 'object' ||
       response.upgradeToSecure === undefined) {
     return response;
   }
   const result = $Object.assign({}, response);
   delete result.upgradeToSecure;
-  if (response.upgradeToSecure && !result.cancel && !result.redirectUrl &&
+  if (eventName === 'webRequest.onBeforeRequest' &&
+      response.upgradeToSecure && !result.cancel && !result.redirectUrl &&
       $String.indexOf(url, 'http:') === 0) {
     result.redirectUrl = 'https:' + $String.slice(url, 'http:'.length);
   }
