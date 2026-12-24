@@ -16,9 +16,11 @@ Without one, the notes say this is the first release on GitHub, with the last
 LIMIT changes.
 
 Usage: release_notes.py REPO [--skip PATH...] [--limit N]
-A PATH ending in / is a folder; "*.md" means any Markdown file.
+A PATH ending in / is a folder. In others * stands for anything, also a /:
+"*.md" means any Markdown file.
 """
 import argparse
+import fnmatch
 import json
 import re
 import subprocess
@@ -37,11 +39,9 @@ def git(repo, *args):
 
 def skipped(path, skip):
     for entry in skip:
-        if entry == '*.md' and path.endswith('.md'):
-            return True
         if entry.endswith('/') and path.startswith(entry):
             return True
-        if path == entry:
+        if fnmatch.fnmatchcase(path, entry):
             return True
     return False
 
