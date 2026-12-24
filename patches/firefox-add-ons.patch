@@ -10253,6 +10253,32 @@
        callback();
      } else {
        const views = getExtensionViews(-1, -1, 'POPUP');
+--- a/chrome/renderer/resources/extensions/omnibox_custom_bindings.js
++++ b/chrome/renderer/resources/extensions/omnibox_custom_bindings.js
+@@ -6,6 +6,7 @@
+ // for extensions which have permission for the omnibox API.
+ const inServiceWorker = requireNative('utils').isInServiceWorker();
+ const SetIconCommon = requireNative('setIcon').SetIconCommon;
++const IsFirefoxAddOn = requireNative('setIcon').IsFirefoxAddOn;
+ 
+ const imageUtil = require('imageUtil');
+ 
+@@ -28,6 +29,15 @@ function sanitizeString(text, shouldTrim) {
+ // and 'descriptionStyles', which is an array of style objects in a format
+ // understood by the C++ backend.
+ function parseOmniboxDescription(input) {
++  // Firefox add-ons (dubna): Firefox's descriptions are plain text, in which
++  // "&" and "<" are no markup.
++  if (IsFirefoxAddOn()) {
++    return {
++      description: sanitizeString(input, true),
++      descriptionStyles: [],
++    };
++  }
++
+   const domParser = new DOMParser();
+ 
+   // The XML parser requires a single top-level element, but we want to
 --- a/components/bookmarks/browser/BUILD.gn
 +++ b/components/bookmarks/browser/BUILD.gn
 @@ -59,6 +59,10 @@ static_library("browser") {
