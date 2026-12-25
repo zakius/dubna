@@ -1,0 +1,91 @@
+# uBlock Origin saves its built filtering engine (the selfie) 5 s after it loaded its lists, not 53 s.
+# A browser closed before that, as Android often does, built the engine again at each next launch,
+# and the first page waited for it: seconds, and longer with JavaScript run without JIT. The other
+# causes keep the 53 s: a list that the updater just stored isn't in the engine yet, and a selfie
+# saved then would bring the old list back at the next launch. Each of them drops a saved selfie,
+# also one that is still being written: the updater's first lists come about when it is. The compiled
+# lists that a load writes don't count as a cause: they come late, and would start the 53 s again.
+# The registry, without which the next launch ignores the selfie, is saved with it, not 3 s later.
+--- a/third_party/ublock/js/assets.js
++++ b/third_party/ublock/js/assets.js
+@@ -807,7 +807,13 @@
+ 
+     await cacheStorage.set({ [`cache/${assetKey}`]: content });
+ 
+-    saveAssetCacheRegistry(3);
++    // dubna: the next launch finds an asset only through the registry, so a
++    // selfie counts as saved once the registry names it.
++    if ( assetKey.startsWith('selfie/static') ) {
++        await saveAssetCacheRegistry();
++    } else {
++        saveAssetCacheRegistry(3);
++    }
+ 
+     const result = { assetKey, content };
+     // https://github.com/uBlockOrigin/uBlock-issues/issues/248
+--- a/third_party/ublock/js/storage.js
++++ b/third_party/ublock/js/storage.js
+@@ -1007,7 +1007,9 @@
+             listKeys: loadedListKeys
+         });
+ 
+-        µb.selfieManager.destroy();
++        // dubna: the engine has just taken the stored lists, so save it soon:
++        // until then, each launch builds it again before the first page.
++        µb.selfieManager.destroy({ createDelay: 5 });
+         µb.compiledFormatChanged = false;
+ 
+         loadingPromise = undefined;
+@@ -1391,6 +1393,7 @@
+         createTimer.off();
+         if ( µb.inMemoryFilters.length !== 0 ) { return; }
+         if ( Object.keys(µb.availableFilterLists).length === 0 ) { return; }
++        const before = destroyCount;
+         await Promise.all([
+             io.toCache('selfie/staticMain', {
+                 magic: µb.systemSettings.selfieMagic,
+@@ -1403,6 +1406,11 @@
+                 staticNetFilteringEngine.toSelfie()
+             ),
+         ]);
++        // dubna: a list was stored or loaded meanwhile, which this selfie lacks.
++        if ( destroyCount !== before ) {
++            io.remove(/^selfie\/static/);
++            return;
++        }
+         µb.selfieIsInvalid = false;
+         ubolog('Filtering engine selfie created');
+     };
+@@ -1441,16 +1449,20 @@
+         return false;
+     };
+ 
++    let destroyCount = 0;
++
+     const destroy = function(options = {}) {
++        destroyCount += 1;
+         if ( µb.selfieIsInvalid === false ) {
+             io.remove(/^selfie\/static/, options);
+             µb.selfieIsInvalid = true;
+             ubolog('Filtering engine selfie marked for invalidation');
+         }
++        const delay = options.createDelay ?? µb.hiddenSettings.selfieDelayInSeconds;
+         vAPI.alarms.create('createSelfie', {
+-            delayInMinutes: (µb.hiddenSettings.selfieDelayInSeconds + 17) / 60,
++            delayInMinutes: (delay + 17) / 60,
+         });
+-        createTimer.offon({ sec: µb.hiddenSettings.selfieDelayInSeconds });
++        createTimer.offon({ sec: delay });
+     };
+ 
+     const createTimer = vAPI.defer.create(create);
+@@ -1736,6 +1748,9 @@
+         // https://github.com/gorhill/uBlock/issues/2585
+         //   Whenever an asset is overwritten, the current selfie is quite
+         //   likely no longer valid.
++        // dubna: but a compiled list is written just after its list was loaded
++        // or stored, and says nothing new.
++        if ( cached && details.assetKey.startsWith('compiled/') ) { return; }
+         this.selfieManager.destroy();
+         return;
+     }
