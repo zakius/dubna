@@ -168,6 +168,8 @@ A repo is released when:
 - oganesson or tennessine: main's tip is the commit of the newest `v` release tag (git -C <checkout> describe --tags --match 'v*' origin/main, or gh release list -R zakius/<repo> -L 1).
 - dubna's site: no commit since the newest release-* tag touches site/, and site/site.py check lists no release under "Releases not on the published site yet".
 
+To take a release back that is already out, follow `docs/rollback.md`. Only the maintainer decides that.
+
 When publication fails, rerun the same Actions run. Its runner can reuse packages after the acceptance gates only when the main commit, repository, run ID and file hashes match an earlier attempt. The last receipt per platform lives under `~/.local/state/superheavy/` on the trusted runner, outside the build trees. A new tag starts fresh.
 
 ## Every platform ships
