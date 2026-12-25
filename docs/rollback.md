@@ -9,7 +9,7 @@ Roll back when the release loses data, doesn't start or breaks a main path. For 
 ## Before you start
 
 1. Check that no release run is going: `gh run list -R zakius/<repo> --workflow release.yml -L 3`. Cancel a run that would publish the same change (`gh run cancel <id> -R zakius/<repo>`).
-2. Pause the nightly's rounds: `dubna/tools/rounds.py pause "rolling back <tag>"`. An open chain still ends with a release of main when main is past the last one, so merge the revert ("Then ship the fix") before that. The pause doesn't stop an update either: the daily chain and the hourly security check release main with a new Chromium by themselves. While the bad change is on main, keep them from it too: turn off the router's and the security stage's tasks in T3, and turn them on again after the revert.
+2. Pause the nightly's rounds: `dubna/tools/rounds.py pause "rolling back <tag>"`. An open chain still ends with a release of main when main is past the last one, so merge the revert ("Then ship the fix") before that. The pause doesn't stop an update either: the daily chain and the hourly security check release main with a new Chromium by themselves. While the bad change is on main, keep them from it too: turn off the router's task in T3 and stop the hourly check (`systemctl --user stop dubna-security-watch.timer`), and turn both on again after the revert.
 3. Don't rerun the bad release's own run afterwards: it would publish the release again.
 4. Set the two versions, as their GitHub releases name them without the `v`:
    ```sh
