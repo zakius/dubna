@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include <string>
+#include <vector>
 
 #include "base/types/expected.h"
 #include "extensions/browser/api/declarative_net_request/constants.h"
@@ -46,6 +47,11 @@ ParseResult ComputeFirefoxElementTypes(
     const api::declarative_net_request::Rule& rule,
     uint16_t* element_types,
     uint16_t* firefox_types);
+
+// Whether `rules`, which a Chrome extension's call adds, name only types that
+// Chromium has too, as HasOnlyChromiumMethods() (firefox_request_methods.h).
+bool HasOnlyChromiumTypes(
+    const std::vector<api::declarative_net_request::Rule>& rules);
 
 // Makes `rule`, a Chrome extension's static one as the generated parser read
 // it, an error if it names a type that only Firefox has. The parser takes those

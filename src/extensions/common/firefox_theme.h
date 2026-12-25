@@ -22,8 +22,9 @@ const base::DictValue* GetFirefoxTheme(const Extension& extension);
 // the system is dark; null for a theme without one.
 const base::DictValue* GetFirefoxDarkTheme(const Extension& extension);
 
-// Why Firefox refuses to load the theme, empty if it doesn't: a theme's
+// Why Firefox refuses to install the theme, empty if it doesn't: a theme's
 // manifest may only have a theme's keys, no background, permissions or button.
+// A theme that is installed already keeps loading.
 std::string FirefoxThemeError(const Extension& extension);
 
 // What ThemeHandler reads in place of that theme, null when there is none: the

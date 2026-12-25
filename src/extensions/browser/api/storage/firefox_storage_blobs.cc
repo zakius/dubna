@@ -372,8 +372,9 @@ ExtensionFunction::ResponseAction SettingsFunction::RunWithValidation() {
   }
   if (!call.blobs.empty()) {
     call.max_blob_bytes = MaxBlobBytes(*extension(), area);
-    if (auto* process =
-            content::RenderProcessHost::FromID(source_process_id())) {
+    // A process whose profile is closing can't be held, and is about to go.
+    auto* process = content::RenderProcessHost::FromID(source_process_id());
+    if (process && !process->AreRefCountsDisabled()) {
       call.process_hold = std::make_unique<ProcessHold>(*process);
     }
   }

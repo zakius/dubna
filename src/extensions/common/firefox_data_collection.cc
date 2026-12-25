@@ -200,7 +200,9 @@ std::unique_ptr<const PermissionSet> WithInstalledDataCollection(
   APIPermissionSet required;
   APIPermissionSet optional;
   ParseFirefoxDataCollection(extension, required, optional);
-  if (required.empty()) {
+  // Once a name was granted, the profile knows them, and one that is missing
+  // there is a new one that nobody agreed to.
+  if (required.empty() || !GetFirefoxDataCollection(*granted).empty()) {
     return granted;
   }
   return PermissionSet::CreateUnion(

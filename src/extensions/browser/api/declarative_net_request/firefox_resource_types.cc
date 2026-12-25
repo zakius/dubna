@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 #include <vector>
 
 #include "base/check.h"
@@ -153,6 +154,17 @@ ParseResult ComputeFirefoxElementTypes(const dnr_api::Rule& rule,
   *firefox_types =
       bits.firefox_types == all_firefox_types ? 0 : bits.firefox_types;
   return ParseResult::SUCCESS;
+}
+
+bool HasOnlyChromiumTypes(const std::vector<dnr_api::Rule>& rules) {
+  const auto has_firefox_type =
+      [](const std::optional<std::vector<dnr_api::ResourceType>>& types) {
+        return types && std::ranges::any_of(*types, &Find);
+      };
+  return std::ranges::none_of(rules, [&](const dnr_api::Rule& rule) {
+    return has_firefox_type(rule.condition.resource_types) ||
+           has_firefox_type(rule.condition.excluded_resource_types);
+  });
 }
 
 void KeepChromiumTypes(base::expected<dnr_api::Rule, std::u16string>& rule) {

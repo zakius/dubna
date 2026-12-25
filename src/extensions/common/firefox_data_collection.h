@@ -121,9 +121,8 @@ std::unique_ptr<const PermissionSet> CreateFirefoxDataCollectionSet(
 
 // `granted` and what the installed `extension` requires. An add-on that was
 // there before this browser knew these permissions keeps running, as in
-// Firefox: the browser disables one that requires more than was granted. The
-// user is asked before an update that wants more replaces the add-on
-// (firefox_xpi_installer.h), so nothing new gets past this.
+// Firefox: the browser disables one that requires more than was granted. Only a
+// set without any name is taken for one of that time.
 std::unique_ptr<const PermissionSet> WithInstalledDataCollection(
     const Extension& extension,
     std::unique_ptr<const PermissionSet> granted);

@@ -18,7 +18,8 @@ struct InstallWarning;
 // - Each property that Firefox's schema doesn't know in background,
 //   browser_action (Manifest V2) or action (Manifest V3), page_action, theme,
 //   each entry of commands, of content_scripts and of web_accessible_resources,
-//   and browser_specific_settings' gecko and gecko_android. Chromium ignores
+//   and browser_specific_settings' gecko and gecko_android, or applications'
+//   gecko (Manifest V2). Chromium ignores
 //   those properties quietly.
 // - A background without scripts, a page or a service worker, or with an empty
 //   list of scripts. The add-on loads without a background.

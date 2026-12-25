@@ -162,6 +162,15 @@ std::optional<std::string> FirefoxPermissionsRequestError(
   if (!IsFirefoxAddOn(extension)) {
     return std::nullopt;
   }
+  // Data collection is asked for with data_collection, by Firefox's names.
+  if (permissions.permissions &&
+      std::ranges::any_of(
+          *permissions.permissions, [](const std::string& name) {
+            return name.starts_with(kFirefoxDataCollectionPermission);
+          })) {
+    return base::StrCat({"'", kFirefoxDataCollectionPermission,
+                         "' is not a recognized permission."});
+  }
   if (!asked.unlisted_apis.empty()) {
     return base::StrCat({"Cannot request permission ",
                          (*asked.unlisted_apis.begin())->name(),

@@ -200,25 +200,26 @@ void WarnBrowserStyle(const base::DictValue& manifest,
   }
 }
 
-constexpr char kDataCollectionPath[] =
-    "browser_specific_settings.gecko.data_collection_permissions";
+constexpr std::string_view kDataCollectionKey = "data_collection_permissions";
 
 void WarnDataCollection(std::string_view path,
                         std::string_view text,
                         std::vector<InstallWarning>* warnings) {
   warnings->emplace_back(
       base::StrCat({"Reading manifest: Warning processing ", path, ": ", text}),
-      kDataCollectionPath);
+      path);
 }
 
 // Firefox's schema drops each value of the list `key`, "required" or
-// "optional", that is neither a kind of data nor `other`, and warns of it.
+// "optional", of `declared` at the manifest's `parent`, that is neither a kind
+// of data nor `other`, and warns of it.
 void WarnDataCollectionValues(const base::DictValue& declared,
+                              std::string_view parent,
                               std::string_view key,
                               std::string_view other,
                               std::vector<InstallWarning>* warnings) {
   const base::ListValue* list = declared.FindList(key);
-  const std::string path = base::StrCat({kDataCollectionPath, ".", key});
+  const std::string path = base::StrCat({parent, ".", key});
   for (size_t i = 0; list && i < list->size(); ++i) {
     const std::string* name = (*list)[i].GetIfString();
     if (!name || *name == other ||
@@ -235,17 +236,21 @@ void WarnDataCollectionValues(const base::DictValue& declared,
   }
 }
 
-void WarnDataCollectionPermissions(const base::DictValue& manifest,
-                                   std::vector<InstallWarning>* warnings) {
-  const base::DictValue* declared =
-      manifest.FindDictByDottedPath(kDataCollectionPath);
+// Of the manifest's `gecko`, "browser_specific_settings.gecko" or the older
+// "applications.gecko".
+void WarnGecko(const base::DictValue& manifest,
+               std::string_view gecko,
+               std::vector<InstallWarning>* warnings) {
+  WarnUnexpectedAt(manifest, gecko, kGecko, warnings);
+  const std::string path = base::StrCat({gecko, ".", kDataCollectionKey});
+  const base::DictValue* declared = manifest.FindDictByDottedPath(path);
   if (!declared) {
     return;
   }
-  WarnUnexpected(*declared, kDataCollectionPath, kDataCollection, warnings);
-  WarnDataCollectionValues(*declared, "required", kFirefoxNoDataCollection,
-                           warnings);
-  WarnDataCollectionValues(*declared, "optional", kFirefoxTechnicalData,
+  WarnUnexpected(*declared, path, kDataCollection, warnings);
+  WarnDataCollectionValues(*declared, path, "required",
+                           kFirefoxNoDataCollection, warnings);
+  WarnDataCollectionValues(*declared, path, "optional", kFirefoxTechnicalData,
                            warnings);
   const base::ListValue* required = declared->FindList("required");
   if (required && required->contains(kFirefoxNoDataCollection) &&
@@ -255,7 +260,7 @@ void WarnDataCollectionPermissions(const base::DictValue& manifest,
                                      name.GetString());
       })) {
     WarnDataCollection(
-        base::StrCat({kDataCollectionPath, ".required"}),
+        base::StrCat({path, ".required"}),
         "Data collection permission \"none\" is ignored because other data "
         "collection permissions have been specified. Either remove \"none\" "
         "from the required list, or do not include other required data "
@@ -280,10 +285,12 @@ void AddFirefoxManifestWarnings(const Manifest& manifest,
     WarnUnsupported(value, kManifestV2Keys, manifest_version, warnings);
     WarnBrowserStyle(value, warnings);
   }
-  WarnUnexpectedAt(value, "browser_specific_settings.gecko", kGecko, warnings);
+  WarnGecko(value, "browser_specific_settings.gecko", warnings);
   WarnUnexpectedAt(value, "browser_specific_settings.gecko_android",
                    kGeckoAndroid, warnings);
-  WarnDataCollectionPermissions(value, warnings);
+  if (manifest_version < 3) {
+    WarnGecko(value, "applications.gecko", warnings);
+  }
   WarnUnexpectedAt(value, "background", kBackground, warnings);
   WarnEmptyBackground(value, warnings);
   // Firefox's schema has browser_action up to Manifest V2 and action from V3.

@@ -11605,16 +11605,10 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handler_helpers.h"
-@@ -242,6 +244,18 @@ bool ThemeHandler::Parse(Extension* extension, std::u16string* error) {
+@@ -242,6 +244,12 @@ bool ThemeHandler::Parse(Extension* extension, std::u16string* error) {
      *error = errors::kInvalidTheme;
      return false;
    }
-+  // Firefox add-ons (dubna): a theme is only a theme (firefox_theme.h).
-+  if (std::string firefox_error = FirefoxThemeError(*extension);
-+      !firefox_error.empty()) {
-+    *error = base::UTF8ToUTF16(firefox_error);
-+    return false;
-+  }
 +  // Firefox add-ons (dubna): of Firefox's theme, only what Chromium reads.
 +  std::optional<base::DictValue> firefox_theme =
 +      FirefoxThemeForChromium(*extension);
@@ -11624,6 +11618,18 @@
    std::unique_ptr<ThemeInfo> theme_info(new ThemeInfo);
    std::vector<std::string> image_warnings;
    if (!LoadImages(*extension, *theme_dict, error, &image_warnings,
+@@ -269,6 +277,11 @@ bool ThemeHandler::Parse(Extension* extension, std::u16string* error) {
+ bool ThemeHandler::Validate(const Extension& extension,
+                             std::string* error,
+                             std::vector<InstallWarning>* warnings) const {
++  // Firefox add-ons (dubna): a theme is only a theme (firefox_theme.h).
++  *error = FirefoxThemeError(extension);
++  if (!error->empty()) {
++    return false;
++  }
+   // Validate that theme images exist.
+   if (extension.is_theme()) {
+     const ThemeInfo::ThemeImages* theme_images =
 --- a/chrome/common/extensions/permissions/chrome_api_permissions.cc
 +++ b/chrome/common/extensions/permissions/chrome_api_permissions.cc
 @@ -9,6 +9,7 @@
@@ -13631,17 +13637,18 @@
  #include "base/time/time.h"
  #include "content/public/browser/browser_task_traits.h"
  #include "content/public/browser/browser_thread.h"
-@@ -23,6 +24,9 @@
+@@ -23,6 +24,10 @@
  #include "extensions/browser/api/declarative_net_request/composite_matcher.h"
  #include "extensions/browser/api/declarative_net_request/constants.h"
  #include "extensions/browser/api/declarative_net_request/file_backed_ruleset_source.h"
 +#include "extensions/browser/api/declarative_net_request/firefox_match_outcome.h"
 +#include "extensions/browser/api/declarative_net_request/firefox_request_methods.h"
++#include "extensions/browser/api/declarative_net_request/firefox_resource_types.h"
 +#include "extensions/browser/api/declarative_net_request/firefox_rules.h"
  #include "extensions/browser/api/declarative_net_request/prefs_helper.h"
  #include "extensions/browser/api/declarative_net_request/request_action.h"
  #include "extensions/browser/api/declarative_net_request/request_params.h"
-@@ -44,6 +48,7 @@
+@@ -44,6 +49,7 @@
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension_features.h"
  #include "extensions/common/extension_id.h"
@@ -13649,7 +13656,7 @@
  
  namespace extensions {
  
-@@ -150,6 +155,18 @@ DeclarativeNetRequestUpdateDynamicRulesFunction::Run() {
+@@ -150,6 +156,19 @@ DeclarativeNetRequestUpdateDynamicRulesFunction::Run() {
    DCHECK(rules_monitor_service);
    DCHECK(extension());
  
@@ -13662,13 +13669,14 @@
 +    }
 +  } else {
 +    EXTENSION_FUNCTION_VALIDATE(
-+        declarative_net_request::HasOnlyChromiumMethods(rules_to_add));
++        declarative_net_request::HasOnlyChromiumMethods(rules_to_add) &&
++        declarative_net_request::HasOnlyChromiumTypes(rules_to_add));
 +  }
 +
    auto callback = base::BindOnce(
        &DeclarativeNetRequestUpdateDynamicRulesFunction::OnDynamicRulesUpdated,
        this);
-@@ -256,6 +273,19 @@ DeclarativeNetRequestUpdateSessionRulesFunction::Run() {
+@@ -256,6 +275,20 @@ DeclarativeNetRequestUpdateSessionRulesFunction::Run() {
    auto* rules_monitor_service =
        declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
@@ -13682,13 +13690,14 @@
 +    }
 +  } else {
 +    EXTENSION_FUNCTION_VALIDATE(
-+        declarative_net_request::HasOnlyChromiumMethods(rules_to_add));
++        declarative_net_request::HasOnlyChromiumMethods(rules_to_add) &&
++        declarative_net_request::HasOnlyChromiumTypes(rules_to_add));
 +  }
 +
    rules_monitor_service->UpdateSessionRules(
        *extension(), std::move(rule_ids_to_remove), std::move(rules_to_add),
        base::BindOnce(&DeclarativeNetRequestUpdateSessionRulesFunction::
-@@ -393,6 +423,11 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
+@@ -393,6 +426,11 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
        declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
  
@@ -13700,7 +13709,7 @@
    std::vector<std::string> public_ids;
    declarative_net_request::CompositeMatcher* matcher =
        rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
-@@ -407,6 +442,14 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
+@@ -407,6 +445,14 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
        DCHECK(!id.empty());
        return id[0] == declarative_net_request::kReservedRulesetIDPrefix;
      });
@@ -13715,7 +13724,7 @@
    }
  
    return RespondNow(
-@@ -437,6 +480,12 @@ DeclarativeNetRequestUpdateStaticRulesFunction::Run() {
+@@ -437,6 +483,12 @@ DeclarativeNetRequestUpdateStaticRulesFunction::Run() {
          params->options.ruleset_id)));
    }
  
@@ -13728,7 +13737,7 @@
    RuleIdsToUpdate rule_ids_to_update(params->options.disable_rule_ids,
                                       params->options.enable_rule_ids);
  
-@@ -677,8 +726,12 @@ DeclarativeNetRequestIsRegexSupportedFunction::Run() {
+@@ -677,8 +729,12 @@ DeclarativeNetRequestIsRegexSupportedFunction::Run() {
                   declarative_net_request::CreateRE2Options(is_case_sensitive,
                                                             require_capturing));
  
@@ -13742,7 +13751,7 @@
      result.is_supported = true;
    } else {
      result.is_supported = false;
-@@ -702,6 +755,11 @@ DeclarativeNetRequestGetAvailableStaticRuleCountFunction::Run() {
+@@ -702,6 +758,11 @@ DeclarativeNetRequestGetAvailableStaticRuleCountFunction::Run() {
        declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
  
@@ -13754,7 +13763,7 @@
    declarative_net_request::CompositeMatcher* composite_matcher =
        rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
            extension_id());
-@@ -789,9 +847,12 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -789,9 +850,12 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
          url::Origin::Create(std::move(top_level_frame_url));
    }
  
@@ -13770,7 +13779,7 @@
  
    // If enabled, parse response headers from function args into
    // `response_headers`.
-@@ -812,7 +873,7 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -812,7 +876,7 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
  
    declarative_net_request::RequestParams request_params(
        url, initiator, top_level_frame_origin, params->request.type, method,
@@ -13779,7 +13788,7 @@
  
    // Set up the rule matcher.
  
-@@ -821,6 +882,27 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -821,6 +885,27 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
    DCHECK(rules_monitor_service);
    DCHECK(extension());
  
@@ -25517,7 +25526,7 @@
        if (!extensionRegistration.isAllowedOnTarget(inspectedURL)) {
          this.#pendingExtensions.push(extensionInfo);
          return;
-@@ -1680,6 +1725,58 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+@@ -1680,6 +1725,61 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
      return true;
    }
  
@@ -25549,12 +25558,15 @@
 +    Components.Linkifier.Linkifier.unregisterLinkHandler(
 +        {title: extension.name, origin, handler: () => {}, shouldHandleOpenResource: () => false});
 +
-+    // Its pages get no answer from here on, and its headers and user agent go as those of an extension that isn't
-+    // allowed on the page.
++    // Its pages get no answer from here on.
 +    this.registeredExtensions.delete(origin);
-+    const inspectedURL = SDK.TargetManager.TargetManager.instance().primaryPageTarget()?.inspectedURL();
-+    this.clearExtensionHeaders(inspectedURL);
-+    this.clearExtensionUserAgentOverride(inspectedURL);
++    if (this.extraHeaders.delete(origin)) {
++      this.syncExtraHeaders();
++    }
++    if (this.userAgentOverrideOwner === origin) {
++      this.userAgentOverrideOwner = null;
++      SDK.NetworkManager.MultitargetNetworkManager.instance().setUserAgentOverride('', null);
++    }
 +
 +    for (const [id, view] of extension.views) {
 +      this.clientObjects.delete(id);
@@ -25576,7 +25588,7 @@
    private registerExtension(origin: Platform.DevToolsPath.UrlString, port: MessagePort): void {
      if (!this.registeredExtensions.has(origin)) {
        if (origin !== window.location.origin) {  // Just ignore inspector frames.
-@@ -1878,6 +1975,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+@@ -1878,6 +1978,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
        return this.status.E_FAILED('Permission denied');
      }
  
@@ -25586,7 +25598,7 @@
      void context
          .evaluate({
            expression,
-@@ -1891,6 +1991,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
+@@ -1891,6 +1994,9 @@ export class ExtensionServer extends Common.ObjectWrapper.ObjectWrapper<EventTyp
          .then(onEvaluate);
  
      function onEvaluate(result: SDK.RuntimeModel.EvaluationResult): void {
