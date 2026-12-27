@@ -28,10 +28,9 @@ class DocumentInput final : public GarbageCollected<DocumentInput>,
 void DidReceiveUserActivation(
     Frame& frame,
     mojom::blink::UserActivationNotificationType type) {
-  // An extension holds the activation of a click in a page for 5 s and passes
-  // it on with the script it injects and the messages it sends: uBlock Origin
-  // injects its scriptlets into the tab a middle-click opens with the click's
-  // activation. A new app window's script runs with it too (kWebScriptExec).
+  // An extension can pass a click's activation to another page through
+  // a message or an injected script (kWebScriptExec). The new page hasn't
+  // received input, even if it has transient activation.
   using Type = mojom::blink::UserActivationNotificationType;
   switch (type) {
     case Type::kExtensionEvent:

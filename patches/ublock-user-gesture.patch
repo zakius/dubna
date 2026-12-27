@@ -1,5 +1,5 @@
 # A click that reached the built-in uBlock Origin may have come from another
-# tab. Neither a script injection nor a message to a content script should
+# tab. Neither a script injection nor a message to a script or frame should
 # activate the receiving page. CSS injections carry no user activation.
 # Apply after firefox-add-ons.patch.
 --- a/extensions/browser/api/execute_code_function.cc
@@ -18,13 +18,16 @@
    }
 --- a/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
 +++ b/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
-@@ -652,6 +652,11 @@
+@@ -652,6 +652,14 @@
      ScriptContext* script_context) {
    std::unique_ptr<blink::WebScopedWindowFocusAllowedIndicator>
        allow_window_focus;
-+  if (message.user_gesture() &&
-+      script_context->context_type() == mojom::ContextType::kContentScript &&
-+      IsBuiltInUBlockOrigin(script_context->extension())) {
++  // The picker is an extension frame. Activating it also activates its
++  // embedding page, even though no content script receives this message.
++  if (message.user_gesture() && script_context->web_frame() &&
++      IsBuiltInUBlockOrigin(script_context->extension()) &&
++      (script_context->context_type() == mojom::ContextType::kContentScript ||
++       !script_context->web_frame()->IsOutermostMainFrame())) {
 +    message.set_user_gesture(false);
 +  }
    if (message.user_gesture() && script_context->web_frame()) {
