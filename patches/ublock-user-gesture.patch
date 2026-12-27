@@ -3,12 +3,13 @@
 # carry no user activation. Apply after firefox-add-ons.patch.
 --- a/extensions/browser/api/execute_code_function.cc
 +++ b/extensions/browser/api/execute_code_function.cc
-@@ -138,13 +138,16 @@
+@@ -138,13 +138,17 @@
      // Firefox add-ons (dubna): Firefox's does (firefox_execute_code.h).
      const bool is_firefox_add_on =
          extension() && IsFirefoxAddOn(*extension());
 +    const bool is_ublock =
-+        extension() && Manifest::IsUBlockComponent(extension()->id());
++        extension() && extension()->location() == mojom::ManifestLocation::kComponent &&
++        Manifest::IsUBlockComponent(extension()->id());
      injection = mojom::CodeInjection::NewJs(mojom::JSInjection::New(
          std::move(sources), mojom::ExecutionWorld::kIsolated,
          /*world_id=*/std::nullopt,
