@@ -1,0 +1,33 @@
+# Reddit's bot filter answers Chromium 159's page loads with "blocked by network security" or a
+# captcha: since 159 removed the Reduce Accept-Language code, Accept-Language comes after
+# Accept-Encoding instead of before Accept. Stock Chrome for Testing 159 is refused too, and any
+# page load with the header moved, or with a reload's Cache-Control, is let in (2026-12-26). Page
+# loads from reddit.com get the header before Accept, its value unchanged; other sites get
+# Chromium's order. Drop this once Reddit lets stock Chromium in.
+--- a/net/url_request/url_request_http_job.cc
++++ b/net/url_request/url_request_http_job.cc
+@@ -775,6 +775,24 @@
+     std::string accept_language =
+         http_user_agent_settings_->GetAcceptLanguage();
+     if (!accept_language.empty()) {
++      // dubna: reddit.com refuses a page load whose Accept-Language comes last.
++      if (request()->url().DomainIs("reddit.com") &&
++          request()->isolation_info().request_type() ==
++              IsolationInfo::RequestType::kMainFrame &&
++          !request_info_.extra_headers.HasHeader(
++              HttpRequestHeaders::kAcceptLanguage)) {
++        HttpRequestHeaders headers;
++        for (const auto& header :
++             request_info_.extra_headers.GetHeaderVector()) {
++          if (base::EqualsCaseInsensitiveASCII(header.key,
++                                               HttpRequestHeaders::kAccept)) {
++            headers.SetHeader(HttpRequestHeaders::kAcceptLanguage,
++                              accept_language);
++          }
++          headers.SetHeader(header.key, header.value);
++        }
++        request_info_.extra_headers = std::move(headers);
++      }
+       request_info_.extra_headers.SetHeaderIfMissing(
+           HttpRequestHeaders::kAcceptLanguage, accept_language);
+     }
