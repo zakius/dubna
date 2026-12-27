@@ -17,6 +17,7 @@
 #include "chrome/browser/sessions/session_service_lookup.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
+#include "chrome/browser/ui/tabs/tab_muted_utils.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/tab_groups/tab_group_id.h"
 #include "content/public/browser/navigation_controller.h"
@@ -91,6 +92,13 @@ namespace extensions {
   content::WebContents& original = *tab.GetContents();
   std::unique_ptr<content::WebContents> duplicate = original.Clone();
   content::WebContents* const contents = duplicate.get();
+  // A copy of a muted tab is muted too, for the same reason.
+  if (original.IsAudioMuted()) {
+    const auto* const mute = LastMuteMetadata::FromWebContents(&original);
+    if (mute && mute->reason != TabMutedReason::kNone) {
+      SetTabAudioMuted(contents, true, mute->reason, mute->extension_id);
+    }
+  }
   int add_types = AddTabTypes::ADD_INHERIT_OPENER;
   if (!properties || properties->active.value_or(true)) {
     add_types |= AddTabTypes::ADD_ACTIVE;

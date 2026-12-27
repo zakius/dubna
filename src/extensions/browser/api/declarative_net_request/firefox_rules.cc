@@ -14,6 +14,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
+#include "extensions/browser/api/declarative_net_request/firefox_request_methods.h"
 #include "extensions/browser/api/declarative_net_request/rules_monitor_service.h"
 #include "extensions/browser/extension_function.h"
 #include "extensions/common/api/declarative_net_request/constants.h"
@@ -204,6 +205,9 @@ MaybeError ConditionError(const dnr_api::Rule& rule, bool session_rules) {
   }
   if (Overlap(condition.request_methods, condition.excluded_request_methods)) {
     return "requestMethods and excludedRequestMethods should not overlap";
+  }
+  if (!HasLowercaseMethods(condition)) {
+    return "request methods must be in lower case";
   }
   if (!session_rules && (condition.tab_ids || condition.excluded_tab_ids)) {
     return "tabIds and excludedTabIds can only be specified in session rules";

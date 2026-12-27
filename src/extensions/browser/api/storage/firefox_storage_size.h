@@ -25,7 +25,9 @@ namespace extensions {
 // a key counted 0 bytes. The value here is the one this browser keeps. JSON's
 // types get the size of Firefox's clone. A stored clone
 // (firefox_storage_clone.h) is V8's, more compact than Firefox's, and counts
-// its own bytes: the browser doesn't read them.
+// its own bytes: the browser doesn't read them. The content of its Blobs counts
+// too, which Firefox leaves out: here it is in the same storage, and in the
+// browser's memory for storage.session.
 size_t FirefoxStorageItemSize(std::string_view key, const base::Value& value);
 
 // The sizes of the items in `result` together.

@@ -17,15 +17,18 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_user_data.h"
 #include "extensions/browser/extension_function.h"
+#include "extensions/browser/extension_registry.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/manifest_handlers/web_accessible_resources_info.h"
 #include "third_party/blink/public/common/web_preferences/web_preferences.h"
 #include "ui/base/base_window.h"
 #include "ui/display/display.h"
 #include "ui/display/screen.h"
 #include "ui/gfx/geometry/rect.h"
 #include "url/gurl.h"
+#include "url/origin.h"
 
 #if !BUILDFLAG(IS_ANDROID)
 #include "chrome/browser/ui/browser_window.h"
@@ -58,6 +61,22 @@ class ScriptsMayClose : public content::WebContentsUserData<ScriptsMayClose> {
 };
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(ScriptsMayClose);
+
+// Whether `url` is a page of another add-on, or of none, that `extension` may
+// not open from a list of URLs.
+bool IsOtherAddOnsOwnPage(const ExtensionFunction& function, const GURL& url) {
+  const Extension& extension = *function.extension();
+  if (!url.SchemeIs(kExtensionScheme) || url.host() == extension.id()) {
+    return false;
+  }
+  const Extension* const other =
+      ExtensionRegistry::Get(function.browser_context())
+          ->enabled_extensions()
+          .GetByID(std::string(url.host()));
+  const url::Origin origin = extension.origin();
+  return !other || !WebAccessibleResourcesInfo::IsResourceWebAccessible(
+                       other, std::string(url.path()), &origin);
+}
 
 gfx::Rect WorkAreaFor(const gfx::Rect& bounds) {
   return display::Screen::Get()->GetDisplayMatching(bounds).work_area();
@@ -128,6 +147,13 @@ std::optional<std::string> PrepareFirefoxWindow(
              (create_data->type == api::windows::CreateType::kPopup ||
               create_data->type == api::windows::CreateType::kPanel)) {
     urls.push_back(chrome::ChromeUINewTabURLAsGURL());
+  }
+  if (create_data->url && create_data->url->as_strings) {
+    for (const GURL& url : urls) {
+      if (IsOtherAddOnsOwnPage(function, url)) {
+        return "Illegal URL: " + url.spec();
+      }
+    }
   }
   PlaceNewWindow(function, *create_data);
   return std::nullopt;

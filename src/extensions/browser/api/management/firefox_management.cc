@@ -12,6 +12,7 @@
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_set.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/firefox_data_collection.h"
 #include "extensions/common/firefox_gecko_id.h"
 #include "extensions/common/manifest.h"
 #include "extensions/common/manifest_constants.h"
@@ -85,6 +86,8 @@ bool IsSetEnabledRefused(const Extension* caller, const Extension& target) {
 void SetFirefoxExtensionInfo(const Extension* caller,
                              const Extension& target,
                              api::management::ExtensionInfo& info) {
+  // Not a permission that an add-on asks for by a name.
+  std::erase(info.permissions, kFirefoxDataCollectionPermission);
   if (!caller || !IsFirefoxAddOn(*caller)) {
     return;
   }

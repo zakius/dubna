@@ -32,6 +32,7 @@
 #include "base/base64.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/logging.h"
 #include "base/strings/escape.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
@@ -60,8 +61,10 @@
 #include "extensions/common/extension_resource.h"
 #include "extensions/common/file_util.h"
 #include "extensions/common/firefox_theme.h"
+#include "extensions/common/manifest.h"
 #include "net/base/data_url.h"
 #include "services/data_decoder/public/cpp/decode_image.h"
+#include "third_party/blink/public/mojom/devtools/console_message.mojom.h"
 #include "third_party/re2/src/re2/re2.h"
 #include "ui/color/color_id.h"
 #include "ui/color/color_provider.h"
@@ -223,6 +226,102 @@ std::optional<ui::ColorProviderKey::ColorMode> ColorMode(
     }
   }
   return std::nullopt;
+}
+
+// The keys that Firefox knows in each part of a theme
+// (LightweightThemeManager.sys.mjs).
+constexpr std::string_view kKnownColors[] = {
+    "frame",
+    "frame_inactive",
+    "tab_background_text",
+    "toolbar",
+    "toolbar_text",
+    "bookmark_text",
+    "icons",
+    "icons_attention",
+    "tab_background_separator",
+    "tab_loading",
+    "tab_text",
+    "tab_line",
+    "tab_selected",
+    "toolbar_field",
+    "toolbar_field_text",
+    "toolbar_field_border",
+    "toolbar_field_focus",
+    "toolbar_field_text_focus",
+    "toolbar_field_border_focus",
+    "toolbar_top_separator",
+    "toolbar_bottom_separator",
+    "toolbar_vertical_separator",
+    "button_background_hover",
+    "button_background_active",
+    "popup",
+    "popup_text",
+    "popup_border",
+    "popup_highlight",
+    "popup_highlight_text",
+    "ntp_background",
+    "ntp_card_background",
+    "ntp_text",
+    "sidebar",
+    "sidebar_border",
+    "sidebar_text",
+    "sidebar_highlight",
+    "sidebar_highlight_text",
+    "toolbar_field_highlight",
+    "toolbar_field_highlight_text",
+};
+constexpr std::string_view kKnownImages[] = {"additional_backgrounds",
+                                             "theme_frame"};
+constexpr std::string_view kBackgroundLists[] = {
+    "additional_backgrounds_alignment", "additional_backgrounds_tiling",
+    "additional_backgrounds_size"};
+constexpr std::string_view kKnownProperties[] = {
+    "backgrounds_area", "color_scheme", "content_color_scheme"};
+
+// Firefox's warnings of a theme: its unknown keys, and lists that don't fit the
+// images they are for.
+std::vector<std::string> Warnings(const base::DictValue& details) {
+  std::vector<std::string> warnings;
+  const base::DictValue* images = details.FindDict("images");
+  const base::ListValue* backgrounds =
+      images ? images->FindList("additional_backgrounds") : nullptr;
+  const size_t count = backgrounds ? backgrounds->size() : 0;
+  const auto check = [&](const char* part,
+                         base::span<const std::string_view> known) {
+    const base::DictValue* keys = details.FindDict(part);
+    if (!keys) {
+      return;
+    }
+    for (const auto [key, value] : *keys) {
+      if (value.is_none() || (value.is_string() && value.GetString().empty()) ||
+          std::ranges::contains(known, key)) {
+        continue;
+      }
+      if (std::string_view(part) != "properties" ||
+          !std::ranges::contains(kBackgroundLists, key)) {
+        warnings.push_back(base::StrCat(
+            {"Unrecognized theme property found: ", part, ".", key}));
+      } else if (count == 0) {
+        warnings.push_back(base::StrCat(
+            {"The '", key,
+             "' property takes effect only when one or more additional "
+             "background images are specified using the "
+             "'additional_backgrounds' property."}));
+      } else if (value.is_list() && value.GetList().size() != count) {
+        warnings.push_back(base::StrCat(
+            {"The amount of values specified for '", key, "' (",
+             base::NumberToString(value.GetList().size()),
+             ") is not equal to the amount of additional background images (",
+             base::NumberToString(count),
+             "), which may lead to unexpected results."}));
+      }
+    }
+  };
+  check("images", kKnownImages);
+  check("colors", kKnownColors);
+  check("properties", kKnownProperties);
+  return warnings;
 }
 
 // Makes `details` as Firefox gives them back: with null for what the add-on
@@ -878,6 +977,16 @@ void ThemeAPI::UpdateOwnTheme() {
     themes.own = std::move(theme);
   });
   if (!same_theme) {
+    // chrome://extensions, which shows the warnings of other add-ons, has no
+    // themes, so an unpacked one's are in the browser's log.
+    if (Manifest::IsUnpackedLocation(extension->location())) {
+      for (const base::DictValue* part : {manifest_theme, dark_theme}) {
+        for (const std::string& warning :
+             part ? Warnings(*part) : std::vector<std::string>()) {
+          LOG(WARNING) << extension->name() << ": " << warning;
+        }
+      }
+    }
     DispatchAddOnTheme(std::move(details), std::nullopt);
   }
 }
@@ -1023,7 +1132,11 @@ ExtensionFunction::ResponseAction ThemeUpdateFunction::Run() {
     return RespondNow(Error(std::move(error)));
   }
   if (ThemeAPI* api = ThemeAPI::GetFactoryInstance()->Get(browser_context())) {
-    api->Update(*extension(), window_id, args()[1].GetDict().Clone());
+    const base::DictValue& details = args()[1].GetDict();
+    for (const std::string& warning : Warnings(details)) {
+      WriteToConsole(blink::mojom::ConsoleMessageLevel::kWarning, warning);
+    }
+    api->Update(*extension(), window_id, details.Clone());
   }
 #endif
   return RespondNow(NoArguments());

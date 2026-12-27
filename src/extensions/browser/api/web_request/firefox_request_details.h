@@ -9,6 +9,7 @@
 
 #include "base/values.h"
 #include "content/public/browser/content_browser_client.h"
+#include "extensions/common/api/declarative_net_request.h"
 #include "extensions/common/api/web_request/web_request_resource_type.h"
 #include "extensions/common/extension_id.h"
 
@@ -26,7 +27,8 @@ struct ResourceRequest;
 // Firefox add-ons (dubna's webextensions/README.md): what Firefox's webRequest
 // events say about a request besides Chromium's details: cookieStoreId,
 // incognito, thirdParty, urlClassification, originUrl, documentUrl,
-// frameAncestors, requestSize, responseSize and the type "json".
+// frameAncestors, requestSize, responseSize and Firefox's types, such as
+// "json".
 //
 // Every request of every page passes here, so only an event that a Firefox
 // add-on's listener matches has them made (WebRequestEventRouter's
@@ -62,12 +64,16 @@ GURL FirefoxOriginUrl(const network::ResourceRequest& request,
                       content::ContentBrowserClient::URLLoaderFactoryType type);
 
 // WebRequestInfo's `firefox_type`: the type of `request` for Firefox add-ons
-// where it isn't Chromium's `type`. Chromium calls each module a script. In
-// Firefox a JSON module is "json", and a text module "other". WEBBUNDLE stands
-// for "json", as in firefox_web_request.js: Firefox has no web bundles.
-std::optional<WebRequestResourceType> FirefoxRequestType(
+// where it isn't Chromium's `type`. Their declarativeNetRequest rules match it
+// too, and its enum has the types of both browsers.
+std::optional<api::declarative_net_request::ResourceType> FirefoxRequestType(
     const network::ResourceRequest& request,
     WebRequestResourceType type);
+
+// The type to look for in the filter of a Firefox add-on's listener. WEBBUNDLE
+// stands for each type that only Firefox has: firefox_web_request.js puts it in
+// the filter and then tells them apart.
+WebRequestResourceType FirefoxFilterType(const WebRequestInfo& info);
 
 // Whether the listeners of `extension_id` are a Firefox add-on's.
 bool IsFirefoxListenerExtension(content::BrowserContext* context,

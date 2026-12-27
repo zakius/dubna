@@ -1,0 +1,50 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#include "chrome/browser/extensions/firefox_page_overrides.h"
+
+#include "chrome/browser/extensions/settings_api_helpers.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/common/pref_names.h"
+#include "chrome/common/url_constants.h"
+#include "components/prefs/pref_service.h"
+#include "components/url_formatter/url_fixer.h"
+#include "extensions/browser/extension_registry.h"
+#include "extensions/common/constants.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/extension_set.h"
+#include "extensions/common/firefox_add_on.h"
+#include "extensions/common/manifest_handlers/incognito_info.h"
+#include "url/gurl.h"
+
+namespace extensions {
+
+std::optional<GURL> FirefoxPrivateHomePage(Profile& profile) {
+  const Extension* add_on =
+      GetExtensionOverridingHomepage(profile.GetOriginalProfile());
+  if (!add_on || !IsFirefoxAddOn(*add_on)) {
+    return std::nullopt;
+  }
+  // The private windows' prefs leave out the add-ons that aren't allowed there.
+  const PrefService& prefs = *profile.GetPrefs();
+  const GURL home = url_formatter::FixupURL(prefs.GetString(prefs::kHomePage));
+  if (prefs.GetBoolean(prefs::kHomePageIsNewTabPage) || !home.is_valid()) {
+    return chrome::ChromeUINewTabURLAsGURL();
+  }
+  if (home.SchemeIs(kExtensionScheme)) {
+    const Extension* owner =
+        ExtensionRegistry::Get(&profile)->enabled_extensions().GetByID(
+            home.GetHost());
+    if (!owner || !IncognitoInfo::IsSplitMode(owner)) {
+      return chrome::ChromeUINewTabURLAsGURL();
+    }
+  }
+  return home;
+}
+
+bool HasFirefoxNewTabPage(Profile& profile) {
+  const Extension* add_on = GetExtensionOverridingNewTabPage(&profile);
+  return add_on && IsFirefoxAddOn(*add_on);
+}
+
+}  // namespace extensions

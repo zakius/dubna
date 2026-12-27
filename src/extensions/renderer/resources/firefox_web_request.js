@@ -13,19 +13,13 @@ const kChromiumTypes = [
   'xmlhttprequest', 'ping', 'csp_report', 'media', 'websocket', 'webbundle',
   'other'
 ];
-// Firefox's other types. Chromium has the first two under another name, and no
-// request of those with null. The browser takes 'webbundle', which Firefox
-// lacks, for 'json' in a Firefox add-on's filter (firefox_request_details.h).
-const kFirefoxTypes = {
-  __proto__: null,
-  beacon: 'ping',
-  imageset: 'image',
-  json: 'webbundle',
-  speculative: null,
-  web_manifest: null,
-  xml_dtd: null,
-  xslt: null,
-};
+// Firefox's other types, but for imageset, which is an image here. For each of
+// them the browser takes 'webbundle', which Firefox lacks, in a Firefox
+// add-on's filter (FirefoxFilterType() in firefox_request_details.h), and
+// matchesFilter() tells them apart.
+const kFirefoxTypes = [
+  'beacon', 'json', 'speculative', 'web_manifest', 'xml_dtd', 'xslt'
+];
 
 function convertTypes(types) {
   const result = [];
@@ -33,24 +27,24 @@ function convertTypes(types) {
     const type = types[i];
     if ($Array.indexOf(kChromiumTypes, type) >= 0) {
       $Array.push(result, type);
-    } else if (typeof type === 'string' && type in kFirefoxTypes) {
-      if (kFirefoxTypes[type]) {
-        $Array.push(result, kFirefoxTypes[type]);
-      }
+    } else if (type === 'imageset') {
+      $Array.push(result, 'image');
+    } else if ($Array.indexOf(kFirefoxTypes, type) >= 0) {
+      $Array.push(result, 'webbundle');
     } else {
       console.warn(
           `Warning processing types: Error processing types.${i}: ` +
           `Invalid enumeration value ${$JSON.stringify(type)}`);
     }
   }
-  // An empty list would match every request. matchesFilter() leaves out the
-  // 'json' ones of this type.
+  // An empty list would match every request. matchesFilter() leaves out those
+  // of this type.
   return result.length ? result : ['webbundle'];
 }
 
 // Returns the type that convertTypes() has for the `type` of an event.
 function convertType(type) {
-  return type === 'json' ? 'webbundle' : type;
+  return $Array.indexOf(kFirefoxTypes, type) >= 0 ? 'webbundle' : type;
 }
 
 // Returns the `filter` to register with Chromium, without what
@@ -77,8 +71,9 @@ function matchesFilter(filter, details, windowId) {
           filter.incognito === details.incognito) &&
       (filter.tabId !== -1 || details.tabId === -1) &&
       (filter.windowId !== -1 || windowId === -1) &&
-      (details.type !== 'json' || !filter.types || !filter.types.length ||
-       $Array.indexOf(filter.types, 'json') >= 0);
+      (!filter.types || !filter.types.length ||
+       $Array.indexOf(kFirefoxTypes, details.type) < 0 ||
+       $Array.indexOf(filter.types, details.type) >= 0);
 }
 
 // Returns the `extraInfo` to register with Chromium, which hides Cookie,

@@ -331,7 +331,15 @@
           },
           {
             "name": "other"
-          }
+          },
+          {"name": "beacon", "firefox_only": true},
+          {"name": "imageset", "firefox_only": true},
+          {"name": "json", "firefox_only": true},
+          {"name": "object_subrequest", "firefox_only": true},
+          {"name": "speculative", "firefox_only": true},
+          {"name": "web_manifest", "firefox_only": true},
+          {"name": "xml_dtd", "firefox_only": true},
+          {"name": "xslt", "firefox_only": true}
         ]
       },
       {
@@ -815,7 +823,8 @@
           "requestMethods": {
             "type": "array",
             "items": {
-              "$ref": "RequestMethod"
+              "type": "string",
+              "chromium": {"type": null, "$ref": "RequestMethod"}
             },
             "name": "requestMethods",
             "optional": true,
@@ -824,7 +833,8 @@
           "excludedRequestMethods": {
             "type": "array",
             "items": {
-              "$ref": "RequestMethod"
+              "type": "string",
+              "chromium": {"type": null, "$ref": "RequestMethod"}
             },
             "name": "excludedRequestMethods",
             "optional": true,
@@ -1169,7 +1179,8 @@
             "description": "The initiator URL (if any) for the hypothetical request."
           },
           "method": {
-            "$ref": "RequestMethod",
+            "type": "string",
+            "chromium": {"type": null, "$ref": "RequestMethod"},
             "name": "method",
             "optional": true,
             "description": "Standard HTTP method of the hypothetical request. Defaults to \"get\" for HTTP requests and is ignored for non-HTTP requests."

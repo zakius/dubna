@@ -23,16 +23,13 @@ struct UnpackPermissionSetResult;
 // Firefox add-ons (dubna's webextensions/README.md): what permissions.* tells
 // an add-on, as in Firefox's ext-permissions.js. What a permission grants, the
 // prompt and the user gesture stay Chromium's. Each function leaves another
-// extension's values as they are.
-//
-// Firefox's prompts also ask the user for the add-on's data collection
-// permissions, and this browser's don't. So the user has never agreed to one:
-// getAll() and the events give none, contains() is false, and a request for
-// one ends as if the user said no.
+// extension's values as they are. firefox_data_collection.h has the data
+// collection permissions.
 
 // Makes `packed`, which the add-on gets for `set`, Firefox's: the permissions
 // and origins in the manifest's order, no origins of a Manifest V2 add-on's
-// content scripts, which aren't permissions there, and a data_collection.
+// content scripts, which aren't permissions there, and the data collection
+// permissions in a list of their own.
 void SetFirefoxPermissions(const Extension& extension,
                            const PermissionSet& set,
                            api::permissions::Permissions& packed);
@@ -43,9 +40,12 @@ void DropContentScriptOrigins(
     const Extension& extension,
     permissions_api_helpers::UnpackPermissionSetResult& asked);
 
-// Whether a call names a data collection permission.
-bool HasDataCollection(const Extension& extension,
-                       const api::permissions::Permissions& permissions);
+// Adds to `asked` the data collection permissions that a call names, sorted by
+// the manifest as the other permissions.
+void AddDataCollection(
+    const Extension& extension,
+    const api::permissions::Permissions& permissions,
+    permissions_api_helpers::UnpackPermissionSetResult& asked);
 
 // request(): why Firefox refuses it, if it does. `permissions` is what the
 // add-on passed, and `asked` the same, sorted by the manifest.

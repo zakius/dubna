@@ -23,10 +23,12 @@ class ScriptContext;
 // still puts an error's accessor on runtime itself and deletes it after the
 // callback, which shows the null again. It reads a lastError that is null and
 // not runtime's own as no error, where it would leave a value that script set.
-// Other extensions keep Chromium's undefined.
+// Other extensions keep Chromium's undefined. In Manifest V2 extension.lastError,
+// its older name, is the same.
 
 // Adds the null under `binding`, the API object of `api_name`, if it is
-// runtime in a Firefox add-on's page, worker or content script.
+// runtime, or extension in Manifest V2, in a Firefox add-on's page, worker or
+// content script.
 void AddFirefoxNullLastError(ScriptContext* script_context,
                              std::string_view api_name,
                              v8::Local<v8::Object> binding);

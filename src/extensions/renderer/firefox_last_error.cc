@@ -24,7 +24,10 @@ void AddFirefoxNullLastError(ScriptContext* script_context,
                              std::string_view api_name,
                              v8::Local<v8::Object> binding) {
   const Extension* extension = script_context->extension();
-  if (api_name != "runtime" || !extension || !IsFirefoxAddOn(*extension)) {
+  // Manifest V3 has no extension.lastError.
+  if (!extension || !IsFirefoxAddOn(*extension) ||
+      (api_name != "runtime" &&
+       (api_name != "extension" || extension->manifest_version() >= 3))) {
     return;
   }
   v8::Isolate* isolate = script_context->isolate();

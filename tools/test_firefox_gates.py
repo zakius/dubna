@@ -4,7 +4,7 @@
 committed patch in one way and expects the check to name it."""
 import unittest
 
-from firefox_gates import PATCH, check, chromium_view
+from firefox_gates import PATCH, check, chromium_view, gated_helpers
 
 PATCH_TEXT = PATCH.read_text()
 
@@ -45,6 +45,17 @@ class FirefoxGatesTest(unittest.TestCase):
         self.assertTrue(any('network_prediction_transformer.cc' in p and 'applies to every' in p
                             for p in problems), problems)
         self.assertTrue(any('no hunk matches' in p for p in problems), problems)
+
+    def test_common_helpers(self):
+        helpers = gated_helpers()
+        self.assertIn('AddFirefoxNullLastError', helpers)
+        # Gated functions of src/ call these, which don't name the gate themselves.
+        self.assertFalse(helpers & {'StrCat', 'BindOnce', 'Get', 'if'})
+        problems = broken(
+            '+        static_cast<int>(prefetch::NetworkPredictionOptions::kStandard));',
+            '+        base::StrCat({"a", "b"}));')
+        self.assertTrue(any('network_prediction_transformer.cc' in p and 'applies to every' in p
+                            for p in problems), problems)
 
     def test_chromium_view(self):
         node = {'properties': {

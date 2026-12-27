@@ -28,6 +28,7 @@
 #include "extensions/renderer/script_context.h"
 #include "gin/arguments.h"
 #include "gin/converter.h"
+#include "third_party/blink/public/mojom/blob/serialized_blob.mojom.h"
 #include "v8/include/v8-container.h"
 #include "v8/include/v8-context.h"
 #include "v8/include/v8-exception.h"
@@ -103,10 +104,11 @@ std::optional<base::Value> ToFirefoxSyncValue(v8::Local<v8::Context> context,
 }
 
 // `items`, an object of the add-on's, as the values that `area` stores, or
-// nullopt if it can't store one.
+// nullopt if it can't store one. Adds the Blobs in them to `blobs`.
 std::optional<base::DictValue> ToStoredItems(v8::Local<v8::Context> context,
                                              v8::Local<v8::Object> items,
-                                             std::string_view area) {
+                                             std::string_view area,
+                                             FirefoxStorageBlobs& blobs) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   // What a getter throws refuses the call too.
   v8::TryCatch try_catch(isolate);
@@ -123,8 +125,9 @@ std::optional<base::DictValue> ToStoredItems(v8::Local<v8::Context> context,
       return std::nullopt;
     }
     std::optional<base::Value> value =
-        KeepsFirefoxStorageClones(area) ? ToFirefoxStorageValue(context, item)
-                                        : ToFirefoxSyncValue(context, item);
+        KeepsFirefoxStorageClones(area)
+            ? ToFirefoxStorageValue(context, item, blobs)
+            : ToFirefoxSyncValue(context, item);
     if (!value) {
       return std::nullopt;
     }
@@ -134,8 +137,10 @@ std::optional<base::DictValue> ToStoredItems(v8::Local<v8::Context> context,
   return stored;
 }
 
-// get()'s result modifier. `defaults` are stored values, as `result`'s are.
+// get()'s result modifier. `defaults` are stored values, as `result`'s are, but
+// have their Blobs in `blobs`.
 binding::V8ArgumentList RestoreItems(base::DictValue defaults,
+                                     FirefoxStorageBlobs blobs,
                                      const binding::V8ArgumentList& result,
                                      v8::Local<v8::Context> context,
                                      binding::AsyncResponseType type) {
@@ -144,8 +149,18 @@ binding::V8ArgumentList RestoreItems(base::DictValue defaults,
   }
   binding::V8ArgumentList items =
       AddDefaults(std::move(defaults), {}, result, context, type);
-  RestoreFirefoxStorageClones(context, items[0].As<v8::Object>());
+  RestoreFirefoxStorageClones(context, items[0].As<v8::Object>(),
+                              std::move(blobs));
   return items;
+}
+
+// set()'s result modifier when its items have `blobs`, which the browser must
+// still find when it starts to read them.
+binding::V8ArgumentList KeepBlobs(FirefoxStorageBlobs blobs,
+                                  const binding::V8ArgumentList& result,
+                                  v8::Local<v8::Context> context,
+                                  binding::AsyncResponseType type) {
+  return result;
 }
 
 }  // namespace
@@ -174,8 +189,9 @@ bool HandleFirefoxStorageCall(v8::Local<v8::Context> context,
                          !arguments[0]->IsArray() &&
                          !arguments[0]->IsFunction();
   std::optional<base::DictValue> items;
+  FirefoxStorageBlobs blobs;
   if (has_items) {
-    items = ToStoredItems(context, arguments[0].As<v8::Object>(), area);
+    items = ToStoredItems(context, arguments[0].As<v8::Object>(), area, blobs);
     // A getter may have removed the call's frame.
     if (!binding::IsContextValid(context)) {
       return true;
@@ -218,9 +234,13 @@ bool HandleFirefoxStorageCall(v8::Local<v8::Context> context,
       request_arguments[0] = base::Value(std::move(keys));
       defaults = *std::move(items);
     }
-    result_modifier = base::BindOnce(&RestoreItems, std::move(defaults));
+    result_modifier =
+        base::BindOnce(&RestoreItems, std::move(defaults), std::move(blobs));
   } else if (items) {
     request_arguments[0] = base::Value(*std::move(items));
+    if (!blobs.empty()) {
+      result_modifier = base::BindOnce(&KeepBlobs, std::move(blobs));
+    }
   }
   request_arguments.Insert(request_arguments.begin(), base::Value(area));
 

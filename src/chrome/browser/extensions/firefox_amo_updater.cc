@@ -22,19 +22,25 @@
 #include "base/memory/weak_ptr.h"
 #include "base/strings/escape.h"
 #include "base/strings/strcat.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/supports_user_data.h"
 #include "base/time/time.h"
 #include "base/values.h"
 #include "base/version.h"
+#include "build/build_config.h"
+#include "chrome/browser/extensions/api/developer_private/developer_private_api.h"
+#include "chrome/browser/extensions/api/developer_private/developer_private_event_router.h"
 #include "chrome/browser/extensions/firefox_update_manifest.h"
 #include "chrome/browser/extensions/firefox_xpi_installer.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/grit/oganesson_strings.h"
 #include "components/browser_traffic/browser_traffic.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/storage_partition.h"
 #include "extensions/browser/delayed_install_manager.h"
 #include "extensions/browser/extension_file_task_runner.h"
+#include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/updater/extension_downloader_types.h"
 #include "extensions/browser/updater/extension_update_data.h"
@@ -53,9 +59,17 @@
 #include "services/network/public/cpp/simple_url_loader.h"
 #include "services/network/public/mojom/fetch_api.mojom-shared.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
+#include "ui/base/l10n/l10n_util.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 #include "url/url_constants.h"
+
+#if BUILDFLAG(IS_ANDROID)
+#include "base/json/values_util.h"
+#include "chrome/browser/ui/extensions/firefox_update_notice_android.h"
+#else
+#include "chrome/browser/extensions/firefox_update_notice.h"
+#endif
 
 namespace extensions {
 
@@ -69,6 +83,19 @@ constexpr size_t kMaxAnswerSize = 1024 * 1024;
 
 // Firefox's (AddonUpdateChecker.sys.mjs).
 constexpr base::TimeDelta kAnswerTimeout = base::Minutes(1);
+
+// The extension pref with the version of an update whose permissions the user
+// refused.
+constexpr char kRefusedUpdatePref[] = "firefox_refused_update";
+
+#if BUILDFLAG(IS_ANDROID)
+// The extension pref with the update that the user was last told about: its
+// "version", and the "time" of that. Android ends and starts the browser many
+// times a day, and each start checks: the user hears of an update, and the
+// browser downloads it, only once in kOfferInterval.
+constexpr char kOfferedUpdatePref[] = "firefox_offered_update";
+constexpr base::TimeDelta kOfferInterval = base::Days(1);
+#endif
 
 constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
     net::DefineNetworkTrafficAnnotation("firefox_add_on_updates", R"(
@@ -142,6 +169,8 @@ class AmoUpdater : public base::SupportsUserData::Data {
     const auto [it, is_new] = updates_.try_emplace(add_on.id());
     Update& update = it->second;
     update.install_immediately |= params.install_immediately;
+    update.asked_by_user |=
+        params.fetch_priority == DownloadFetchPriority::kForeground;
     update.callers.push_back({params.update_found_callback, std::move(done)});
     if (!is_new) {
       return;
@@ -170,6 +199,16 @@ class AmoUpdater : public base::SupportsUserData::Data {
                             kMaxAnswerSize);
   }
 
+  // The notice of the update of `installed` that waits for the user, or null.
+  FirefoxUpdateNotice* GetNotice(const Extension& installed) {
+    const auto it = notices_.find(installed.id());
+    // The one of an update that has just installed lives a moment longer.
+    return it != notices_.end() && it->second &&
+                   it->second->update()->version() > installed.version()
+               ? it->second.get()
+               : nullptr;
+  }
+
  private:
   struct Caller {
     UpdateFoundCallback update_found;
@@ -185,6 +224,9 @@ class AmoUpdater : public base::SupportsUserData::Data {
     // The update's file's, "sha256:…", or empty.
     std::string hash;
     bool install_immediately = false;
+    bool asked_by_user = false;
+    // The new version whose permissions the user accepted, or null.
+    scoped_refptr<const Extension> accepted;
     std::vector<Caller> callers;
     std::unique_ptr<network::SimpleURLLoader> loader;
   };
@@ -253,10 +295,16 @@ class AmoUpdater : public base::SupportsUserData::Data {
         delayed->FinishDelayedInstallationIfReady(id,
                                                   /*install_immediately=*/true);
       }
+      // One that waited for the user isn't offered any more.
+      RemoveNotice(id);
       Finish(id);
       return;
     }
-    if (!MayLoad(update, found->url)) {
+    if (!MayLoad(update, found->url) ||
+        IsUpToUser(id, update, found->version)) {
+      if (update.asked_by_user) {
+        RepeatMessage(id);
+      }
       Finish(id);
       return;
     }
@@ -272,6 +320,42 @@ class AmoUpdater : public base::SupportsUserData::Data {
         .DownloadToTempFile(LoaderFactory().get(),
                             base::BindOnce(&AmoUpdater::OnDownloaded,
                                            base::Unretained(this), id));
+  }
+
+  // Whether `version` of the add-on needs permissions that the user hasn't
+  // decided on yet, or has refused. Then it isn't downloaded again.
+  bool IsUpToUser(const ExtensionId& id,
+                  const Update& update,
+                  const base::Version& version) {
+    if (update.accepted) {
+      return false;
+    }
+    const Extension* installed =
+        ExtensionRegistry::Get(profile_)->GetInstalledExtension(id);
+    const FirefoxUpdateNotice* notice =
+        installed ? GetNotice(*installed) : nullptr;
+    if (notice && notice->update()->version() == version) {
+      return true;
+    }
+    if (update.asked_by_user) {
+      return false;
+    }
+    const ExtensionPrefs* prefs = ExtensionPrefs::Get(profile_);
+#if BUILDFLAG(IS_ANDROID)
+    if (const base::DictValue* offered =
+            prefs->ReadPrefAsDict(id, kOfferedUpdatePref)) {
+      const std::string* offered_version = offered->FindString("version");
+      const std::optional<base::Time> time =
+          base::ValueToTime(offered->Find("time"));
+      if (offered_version && *offered_version == version.GetString() && time &&
+          (base::Time::Now() - *time).magnitude() < kOfferInterval) {
+        return true;
+      }
+    }
+#endif
+    std::string refused;
+    return prefs->ReadPrefAsString(id, kRefusedUpdatePref, &refused) &&
+           refused == version.GetString();
   }
 
   void OnDownloaded(const ExtensionId& id, base::FilePath xpi) {
@@ -301,10 +385,104 @@ class AmoUpdater : public base::SupportsUserData::Data {
       return;
     }
     const Update& update = updates_.at(id);
-    InstallXpiUpdate(profile_, xpi, update.gecko_id, update.version,
-                     update.install_immediately,
-                     base::BindOnce(&AmoUpdater::OnInstalled,
-                                    weak_factory_.GetWeakPtr(), id, xpi));
+    InstallXpiUpdate(
+        profile_, xpi, update.gecko_id, update.version,
+        update.install_immediately, update.accepted,
+        base::BindOnce(&AmoUpdater::ShowNotice, weak_factory_.GetWeakPtr(), id),
+        base::BindOnce(&AmoUpdater::OnInstalled, weak_factory_.GetWeakPtr(), id,
+                       xpi));
+  }
+
+  void ShowNotice(const ExtensionId& id,
+                  scoped_refptr<const Extension> new_version) {
+    // That of an earlier version.
+    RemoveNotice(id);
+    // Accepting is about this version, also if a later one takes the notice's
+    // place before the answer arrives.
+    notices_[id] = FirefoxUpdateNotice::Show(
+        profile_, new_version,
+        base::BindRepeating(&AmoUpdater::InstallAccepted,
+                            weak_factory_.GetWeakPtr(), id, new_version),
+        base::BindRepeating(&AmoUpdater::OnRefused, weak_factory_.GetWeakPtr(),
+                            id));
+#if BUILDFLAG(IS_ANDROID)
+    if (notices_[id]->ShowMessage()) {
+      ExtensionPrefs::Get(profile_)->UpdateExtensionPref(
+          id, kOfferedUpdatePref,
+          base::Value(base::DictValue()
+                          .Set("version", new_version->version().GetString())
+                          .Set("time", base::TimeToValue(base::Time::Now()))));
+    }
+#endif
+    RefreshExtensionsPage(id);
+  }
+
+  // On Android the notice's message goes away by itself. Shows it again if the
+  // update of `id` still waits for the user. The desktop's menu item stays.
+  void RepeatMessage(const ExtensionId& id) {
+#if BUILDFLAG(IS_ANDROID)
+    const Extension* installed =
+        ExtensionRegistry::Get(profile_)->GetInstalledExtension(id);
+    if (FirefoxUpdateNotice* notice =
+            installed ? GetNotice(*installed) : nullptr) {
+      notice->ShowMessage();
+    }
+#endif
+  }
+
+  void RemoveNotice(const ExtensionId& id) {
+    const auto notice = notices_.extract(id);
+    if (notice && notice.mapped()) {
+      notice.mapped()->Remove();
+      RefreshExtensionsPage(id);
+    }
+  }
+
+  // Checks for the update again, so that it installs as any other. The notice
+  // goes away once it has: without a connection, the user can try again.
+  void InstallAccepted(const ExtensionId& id,
+                       scoped_refptr<const Extension> accepted) {
+    if (const auto it = updates_.find(id); it != updates_.end()) {
+      // The check in progress may have given its update to the installer
+      // already, without `accepted`.
+      it->second.callers.push_back(
+          {UpdateFoundCallback(),
+           base::BindOnce(&AmoUpdater::InstallAccepted,
+                          weak_factory_.GetWeakPtr(), id, accepted)});
+      return;
+    }
+    const Extension* installed =
+        ExtensionRegistry::Get(profile_)->GetInstalledExtension(id);
+    if (!installed || installed->version() >= accepted->version()) {
+      return;
+    }
+    ExtensionUpdater::CheckParams params;
+    params.fetch_priority = DownloadFetchPriority::kForeground;
+    params.install_immediately = true;
+    Check(*installed, params,
+          base::BindOnce(&AmoUpdater::RepeatMessage, weak_factory_.GetWeakPtr(),
+                         id));
+    updates_.at(id).accepted = std::move(accepted);
+  }
+
+  void OnRefused(const ExtensionId& id) {
+    const auto it = notices_.find(id);
+    if (it == notices_.end() || !it->second) {
+      return;
+    }
+    ExtensionPrefs::Get(profile_)->UpdateExtensionPref(
+        id, kRefusedUpdatePref,
+        base::Value(it->second->update()->version().GetString()));
+    RemoveNotice(id);
+  }
+
+  void RefreshExtensionsPage(const ExtensionId& id) {
+    // Null while no page listens.
+    if (DeveloperPrivateEventRouter* router =
+            DeveloperPrivateAPI::Get(profile_)
+                ->developer_private_event_router()) {
+      router->OnExtensionConfigurationChanged(id);
+    }
   }
 
   void OnInstalled(const ExtensionId& id, const base::FilePath& xpi) {
@@ -324,6 +502,8 @@ class AmoUpdater : public base::SupportsUserData::Data {
 
   const raw_ptr<Profile> profile_;
   std::map<ExtensionId, Update> updates_;
+  // Null once the add-on updated or is gone.
+  std::map<ExtensionId, base::WeakPtr<FirefoxUpdateNotice>> notices_;
   base::WeakPtrFactory<AmoUpdater> weak_factory_{this};
 };
 
@@ -395,6 +575,26 @@ void UpdateFirefoxAddOnsNow(Profile* profile, base::OnceClosure done) {
   params.install_immediately = true;
   params.callback = std::move(done);
   CheckInstalled(profile, std::move(params));
+}
+
+void AddWaitingUpdateWarning(content::BrowserContext* context,
+                             const Extension& installed,
+                             std::vector<std::string>& warnings) {
+  FirefoxUpdateNotice* notice =
+      AmoUpdater::Get(Profile::FromBrowserContext(context))
+          .GetNotice(installed);
+  if (!notice) {
+    return;
+  }
+#if BUILDFLAG(IS_ANDROID)
+  // The warning is about the message, which may have gone.
+  notice->ShowMessage();
+  constexpr int kWarning = IDS_FIREFOX_UPDATE_WAITING_ANDROID;
+#else
+  constexpr int kWarning = IDS_FIREFOX_UPDATE_WAITING;
+#endif
+  warnings.push_back(l10n_util::GetStringFUTF8(
+      kWarning, base::UTF8ToUTF16(notice->update()->GetVersionForDisplay())));
 }
 
 }  // namespace extensions

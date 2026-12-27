@@ -18,7 +18,8 @@ struct InstallWarning;
 // - Each property that Firefox's schema doesn't know in background,
 //   browser_action (Manifest V2) or action (Manifest V3), page_action, theme,
 //   each entry of commands, of content_scripts and of web_accessible_resources,
-//   and browser_specific_settings' gecko and gecko_android. Chromium ignores
+//   and browser_specific_settings' gecko and gecko_android, or applications'
+//   gecko (Manifest V2). Chromium ignores
 //   those properties quietly.
 // - A background without scripts, a page or a service worker, or with an empty
 //   list of scripts. The add-on loads without a background.
@@ -31,8 +32,8 @@ struct InstallWarning;
 //   ignores: Firefox's warning replaces Chromium's.
 //
 // Takes away Chromium's warning on Linux that chrome_settings_overrides isn't
-// for this platform, when the add-on only brings a search engine with it, which
-// works (firefox_search_engines.h).
+// for this platform: its search engine (firefox_search_engines.h) and home page
+// (firefox_settings_overrides.h) work.
 //
 // Other extensions keep Chromium's warnings.
 void AddFirefoxManifestWarnings(const Manifest& manifest,

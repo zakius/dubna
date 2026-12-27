@@ -4,6 +4,7 @@
 #include "chrome/browser/themes/firefox_window_themes.h"
 
 #include <algorithm>
+#include <string_view>
 #include <utility>
 
 #include "base/functional/bind.h"
@@ -11,6 +12,7 @@
 #include "base/memory/ref_counted_memory.h"
 #include "base/no_destructor.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/browser/profiles/profile.h"
@@ -34,7 +36,6 @@
 #include "ui/gfx/color_utils.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size_conversions.h"
-#include "ui/gfx/geometry/size_f.h"
 #include "ui/gfx/image/canvas_image_source.h"
 #include "ui/views/view.h"
 #include "ui/views/widget/widget.h"
@@ -46,8 +47,10 @@ using TP = ThemeProperties;
 
 const char kUserDataKey[] = "firefox_window_themes";
 
-// Firefox's toolbar over the frame, when a theme gives it no colour.
+// Firefox's toolbar over the frame, and its address bar over the toolbar, when
+// a theme gives them no colour.
 constexpr SkColor kDefaultToolbar = SkColorSetARGB(0x66, 0xFF, 0xFF, 0xFF);
+constexpr SkColor kDefaultField = SkColorSetARGB(0xCC, 0xFF, 0xFF, 0xFF);
 
 bool Readable(SkColor text, SkColor background) {
   return color_utils::GetContrastRatio(
@@ -75,6 +78,34 @@ ui::ColorTransform WhereReadable(SkColor color) {
       color);
 }
 
+// `color` over `background`, or what the browser has there where it wouldn't be
+// readable: a theme's text may come without its background, or the background
+// may be left out above.
+ui::ColorTransform WhereReadableOn(SkColor color, ui::ColorId background) {
+  return base::BindRepeating(
+      [](SkColor color, ui::ColorId background, SkColor browsers,
+         const ui::ColorMixer& mixer) {
+        const SkColor behind = mixer.GetResultColor(background);
+        return Readable(color, behind)
+                   ? color_utils::GetResultingPaintColor(color, behind)
+                   : browsers;
+      },
+      color, background);
+}
+
+// Chromium's dimmed text and icons of the address bar, from its text.
+SkColor Dimmed(SkColor text, SkColor background) {
+  return color_utils::BlendForMinContrast(
+             text, text,
+             color_utils::BlendForMinContrast(background, background).color)
+      .color;
+}
+SkColor IconOn(SkColor text, SkColor background) {
+  return color_utils::BlendForMinContrast(
+             color_utils::DeriveDefaultIconColor(text), background)
+      .color;
+}
+
 // The colours that have only to be put in their place.
 constexpr struct {
   const char* name;
@@ -94,6 +125,8 @@ constexpr struct {
       kColorBookmarkBarSeparatorChromeRefresh}},
     {"toolbar_field_border",
      {kColorLocationBarBorder, kColorLocationBarBorderOnMismatch}},
+    {"toolbar_field_border_focus",
+     {kColorLocationBarFocusRing, kColorLocationBarFocusRing}},
     {"ntp_card_background",
      {kColorNewTabPageMostVisitedTileBackground,
       kColorNewTabPageMostVisitedTileBackground}},
@@ -154,6 +187,25 @@ std::vector<std::string> Strings(const base::ListValue* list) {
     }
   }
   return result;
+}
+
+// A width or height of properties.additional_backgrounds_size for a box of
+// `whole`: a percentage or pixels. Null for `auto` and for CSS's other units,
+// which no theme needs.
+std::optional<float> CssLength(std::string_view text, float whole) {
+  double value = 0;
+  if (text.ends_with("%")) {
+    text.remove_suffix(1);
+    return base::StringToDouble(text, &value)
+               ? std::make_optional<float>(whole * value / 100)
+               : std::nullopt;
+  }
+  if (text.ends_with("px")) {
+    text.remove_suffix(2);
+    return base::StringToDouble(text, &value) ? std::make_optional<float>(value)
+                                              : std::nullopt;
+  }
+  return std::nullopt;
 }
 
 // Null for an incognito window, which keeps its own look, as with the user's
@@ -240,25 +292,50 @@ FirefoxThemeSupplier::FirefoxThemeSupplier(
     }
   }
 
+  // The find bar has the toolbar's colours and the address bar's field.
+  const SkColor bar_text = color_utils::GetResultingPaintColor(
+      toolbar_text.value_or(color_utils::GetColorWithMaxContrast(toolbar)),
+      toolbar);
+  more_colors_[kColorFindBarBackground] = toolbar;
+  more_colors_[kColorFindBarMatchCount] = bar_text;
+  more_colors_[kColorFindBarButtonIcon] = bar_text;
+  more_colors_[kColorFindBarButtonIconDisabled] =
+      color_utils::AlphaBlend(bar_text, toolbar, kDisabledText);
+
   // Behind the address bar's list, and behind its field in use.
   SkColor list = toolbar;
-  if (const auto field_given = given("toolbar_field")) {
+  const auto focus_given = given("toolbar_field_focus");
+  if (given("toolbar_field") || focus_given) {
+    const SkColor field_given = given("toolbar_field").value_or(kDefaultField);
     const SkColor field =
-        color_utils::GetResultingPaintColor(*field_given, toolbar);
-    const SkColor text =
-        given("toolbar_field_text")
-            .value_or(color_utils::GetColorWithMaxContrast(field));
+        color_utils::GetResultingPaintColor(field_given, toolbar);
+    const SkColor field_text = text_on("toolbar_field_text", field);
     // What the address bar's colours come from.
     more_colors_[kColorToolbarBackgroundSubtleEmphasis] = field;
-    SetColor(TP::COLOR_OMNIBOX_TEXT, text);
-    // In Chromium the list has the field's text colour, and a field in use the
-    // list's background, so Firefox's colour for these counts only where that
-    // text is readable.
-    list = color_utils::GetResultingPaintColor(
-        given("toolbar_field_focus").value_or(field), field);
-    if (!Readable(text, list)) {
-      list = field;
+    more_colors_[kColorLocationBarText] = field_text;
+    more_colors_[kColorLocationBarTextDimmed] = Dimmed(field_text, field);
+    more_colors_[kColorOmniboxActionIcon] = IconOn(field_text, field);
+    more_colors_[kColorFindBarTextfieldBackground] = field;
+    more_colors_[kColorFindBarForeground] = field_text;
+
+    // The field in use, whose colours its list has too. As in Firefox, it is
+    // at least 90% opaque, and black or white is the text on one made so.
+    constexpr SkAlpha kMinAlpha = 0xE6;
+    std::optional<SkColor> focus_text = given("toolbar_field_text_focus");
+    SkColor focus = focus_given.value_or(field_given);
+    if (SkColorGetA(focus) < kMinAlpha) {
+      focus = SkColorSetA(focus, kMinAlpha);
+      focus_text = color_utils::GetColorWithMaxContrast(
+          SkColorSetA(focus, SK_AlphaOPAQUE));
     }
+    list = color_utils::GetResultingPaintColor(focus, field);
+    if (!focus_text && focus_given && !Readable(field_text, list)) {
+      // The theme says nothing of the text there, which it may not know of.
+      focus_text = color_utils::GetColorWithMaxContrast(list);
+    }
+    const SkColor text = focus_text.value_or(field_text);
+    SetColor(TP::COLOR_OMNIBOX_TEXT, text);
+    more_colors_[kColorOmniboxTextDimmed] = Dimmed(text, list);
     SetColor(TP::COLOR_OMNIBOX_BACKGROUND, list);
   }
   if (const auto highlight = given("popup_highlight")) {
@@ -290,9 +367,12 @@ FirefoxThemeSupplier::FirefoxThemeSupplier(
     }
   }
   if (const auto sidebar = given("sidebar")) {
-    backgrounds_[kColorSidePanelContentBackground] =
-        color_utils::GetResultingPaintColor(*sidebar, toolbar);
+    for (const ui::ColorId id :
+         {kColorSidePanelContentBackground, kColorSidePanelCardBackground}) {
+      backgrounds_[id] = color_utils::GetResultingPaintColor(*sidebar, toolbar);
+    }
   }
+  sidebar_text_ = given("sidebar_text");
 
   if (const auto ntp = given("ntp_background")) {
     const SkColor color = SkColorSetA(*ntp, SK_AlphaOPAQUE);
@@ -378,6 +458,8 @@ void FirefoxThemeSupplier::SetImages(const base::DictValue& details,
       css_list("additional_backgrounds_alignment", "right top");
   const std::vector<std::string> tilings =
       css_list("additional_backgrounds_tiling", "no-repeat");
+  const std::vector<std::string> sizes =
+      css_list("additional_backgrounds_size", "auto");
   placements_.clear();
   for (size_t i = 0; i < images_.size(); ++i) {
     // Without theme_frame, the lists are of the images after its place.
@@ -394,7 +476,8 @@ void FirefoxThemeSupplier::SetImages(const base::DictValue& details,
          .y = fraction("top", "bottom"),
          .repeat_x = tiling == "repeat" || tiling == "repeat-x",
          .repeat_y = tiling == "repeat" || tiling == "repeat-y",
-         .fills = image_values_[i].is_dict()});
+         .fills = image_values_[i].is_dict(),
+         .size = sizes[place % sizes.size()]});
   }
 }
 
@@ -460,6 +543,37 @@ gfx::ImageSkia FirefoxThemeSupplier::FrameImage(int id,
       window.width(), images_on_toolbars_ ? toolbars_bottom : window.height());
 }
 
+// static
+gfx::SizeF FirefoxThemeSupplier::ShownSize(const FirefoxThemeImage& image,
+                                           const Placement& placement,
+                                           const gfx::Rect& box) {
+  // CSS's background-size.
+  const std::vector<std::string_view> words = base::SplitStringPiece(
+      placement.size, " ", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
+  const std::optional<float> width =
+      words.empty() ? std::nullopt : CssLength(words[0], box.width());
+  const std::optional<float> height =
+      words.size() < 2 ? std::nullopt : CssLength(words[1], box.height());
+  if (placement.fills) {
+    return gfx::SizeF(width.value_or(box.width()),
+                      height.value_or(box.height()));
+  }
+  gfx::SizeF size(image.image.size());
+  if (width || height) {
+    const float ratio = size.width() / size.height();
+    return gfx::SizeF(width ? *width : *height * ratio,
+                      height ? *height : *width / ratio);
+  }
+  const float scale_x = box.width() / size.width();
+  const float scale_y = box.height() / size.height();
+  if (placement.size == "cover") {
+    size.Scale(std::max(scale_x, scale_y));
+  } else if (image.fits || placement.size == "contain") {
+    size.Scale(std::min(scale_x, scale_y));
+  }
+  return size;
+}
+
 void FirefoxThemeSupplier::PaintImages(gfx::Canvas& canvas,
                                        const gfx::Rect& box) const {
   canvas.Save();
@@ -470,12 +584,9 @@ void FirefoxThemeSupplier::PaintImages(gfx::Canvas& canvas,
     if (image.isNull()) {
       continue;
     }
-    gfx::SizeF size(image.size());
-    if (placement.fills) {
-      size = gfx::SizeF(box.size());
-    } else if (images_[i].fits) {
-      size.Scale(
-          std::min(box.width() / size.width(), box.height() / size.height()));
+    const gfx::SizeF size = ShownSize(images_[i], placement, box);
+    if (size.IsEmpty()) {
+      continue;
     }
     const gfx::Point origin(
         box.x() + base::ClampRound((box.width() - size.width()) * placement.x),
@@ -554,6 +665,14 @@ void FirefoxThemeSupplier::AddColorMixers(
       ui::kColorSysStateHoverOnSubtle, ui::kColorDropdownBackground);
   for (const auto& [id, color] : backgrounds_) {
     mixer[id] = WhereReadable(color);
+  }
+  if (sidebar_text_) {
+    for (const auto& [id, alpha] :
+         {std::pair(kColorSidePanelCardPrimaryForeground, kText),
+          std::pair(kColorSidePanelCardSecondaryForeground, kSubtleText)}) {
+      mixer[id] = WhereReadableOn(SkColorSetA(*sidebar_text_, alpha),
+                                  kColorSidePanelContentBackground);
+    }
   }
 }
 

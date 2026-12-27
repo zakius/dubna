@@ -85,8 +85,11 @@ class Turn {
   // go on. If not, Run() runs again when the calls before it have ended.
   bool HasCome(ExtensionFunction& function);
 
+  // Lets the next call run before `function` has answered.
+  void End();
+
  private:
-  // The add-on's line, or empty before HasCome().
+  // The add-on's line, or empty before HasCome() and after End().
   std::string line_;
 };
 

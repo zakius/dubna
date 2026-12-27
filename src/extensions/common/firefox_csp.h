@@ -34,6 +34,13 @@ const base::Value* AcceptedFirefoxCSP(Extension& extension,
 // (nsScriptSecurityManager::ContentSecurityPolicyPermitsJSAction()).
 void AllowFirefoxWebAssembly(const Extension& extension, std::string& csp);
 
+// Adds upgrade-insecure-requests to `default_csp`, the policy of `extension`'s
+// pages when its manifest has none, if it is a Firefox add-on in Manifest V3.
+// Firefox's default policy has it there and Chromium's doesn't: http: and ws:
+// requests of the pages go out as https: and wss:, but for those to localhost.
+void UpgradeFirefoxInsecureRequests(const Extension& extension,
+                                    std::string& default_csp);
+
 }  // namespace extensions
 
 #endif  // EXTENSIONS_COMMON_FIREFOX_CSP_H_

@@ -18,6 +18,8 @@
 #include "net/cookies/cookie_change_dispatcher.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 
+class ExtensionFunction;
+
 namespace content {
 class BrowserContext;
 class StoragePartition;
@@ -30,17 +32,16 @@ class StoragePartition;
 // partition. Other extensions keep Chromium's two stores.
 namespace extensions::firefox_cookie_stores {
 
-// The cookie manager of a Firefox add-on's store `store_id`, for a function
-// that runs in `context` with `include_incognito` as its access to private
-// windows. An empty `store_id` is the function's own store, which it then
-// names. The private store needs no private window open, as in Firefox: its
-// profile starts if it hasn't. Null when the add-on gets no cookies there,
-// with `error` as Firefox's: when the add-on may not reach the private store,
-// or when the store doesn't exist and `refuse_unknown` is set (cookies.set());
-// else `error` stays empty, as get(), getAll() and remove() find nothing in a
-// store that doesn't exist.
-network::mojom::CookieManager* ParseStore(content::BrowserContext* context,
-                                          bool include_incognito,
+// The cookie manager of a Firefox add-on's store `store_id`, for `function`. An
+// empty `store_id` is the function's own store, which it then names: the
+// private one for a popup or sidebar in a private window too
+// (extensions/browser/firefox_private_page.h). The private store needs no
+// private window open, as in Firefox: its profile starts if it hasn't. Null
+// when the add-on gets no cookies there, with `error` as Firefox's: when the
+// add-on may not reach the private store, or when the store doesn't exist and
+// `refuse_unknown` is set (cookies.set()); else `error` stays empty, as get(),
+// getAll() and remove() find nothing in a store that doesn't exist.
+network::mojom::CookieManager* ParseStore(ExtensionFunction& function,
                                           bool refuse_unknown,
                                           std::string& store_id,
                                           std::string& error);

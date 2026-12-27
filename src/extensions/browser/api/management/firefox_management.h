@@ -43,7 +43,8 @@ inline constexpr char kFirefoxSetEnabledError[] =
     "enterprise policy";
 
 // Makes `info`, what `caller` gets about `target`, Firefox's: a shortName only
-// from the manifest, and a homepageUrl only when there is one.
+// from the manifest, and a homepageUrl only when there is one. Every caller's
+// goes without the internal permission of firefox_data_collection.h.
 void SetFirefoxExtensionInfo(const Extension* caller,
                              const Extension& target,
                              api::management::ExtensionInfo& info);

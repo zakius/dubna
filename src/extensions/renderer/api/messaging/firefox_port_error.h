@@ -37,10 +37,11 @@ std::string_view FirefoxPostMessageError(v8::Local<v8::Context> context,
 // `error` is why a one-time message of `channel_type`, sent in `context`, got
 // no reply. A Firefox add-on's runtime.sendNativeMessage() fails with
 // Firefox's text when the application exits without a reply, which isn't an
-// error on a port.
-void SetFirefoxNativeReplyError(v8::Local<v8::Context> context,
-                                mojom::ChannelType channel_type,
-                                std::string& error);
+// error on a port. Its message to a Chrome extension, which Chromium gives none
+// as they serialize messages differently, fails as if nothing listened.
+void SetFirefoxNoReplyError(v8::Local<v8::Context> context,
+                            mojom::ChannelType channel_type,
+                            std::string& error);
 
 // `error` is what a one-time message's sender gets from a runtime.onMessage
 // listener in `context` that threw, rejected or answered with something that

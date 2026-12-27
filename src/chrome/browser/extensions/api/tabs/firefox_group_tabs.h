@@ -58,6 +58,10 @@ class FirefoxGroupedTabs {
   std::vector<tabs::TabHandle> from_right_;
 };
 
+// Whether Arrange() moves a group now. In Firefox a new group is made where it
+// stays, so add-ons get no tabGroups.onMoved for it.
+bool IsArrangingFirefoxGroup();
+
 }  // namespace extensions
 
 #endif  // CHROME_BROWSER_EXTENSIONS_API_TABS_FIREFOX_GROUP_TABS_H_
