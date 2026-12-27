@@ -1,25 +1,32 @@
 # A click that reached the built-in uBlock Origin may have come from another
-# tab. Don't give the page it scripts that click's privileges. CSS injections
-# carry no user activation. Apply after firefox-add-ons.patch.
+# tab. Neither a script injection nor a message to a content script should
+# activate the receiving page. CSS injections carry no user activation.
+# Apply after firefox-add-ons.patch.
 --- a/extensions/browser/api/execute_code_function.cc
 +++ b/extensions/browser/api/execute_code_function.cc
-@@ -138,13 +138,17 @@
-     // Firefox add-ons (dubna): Firefox's does (firefox_execute_code.h).
-     const bool is_firefox_add_on =
-         extension() && IsFirefoxAddOn(*extension());
-+    const bool is_ublock =
-+        extension() && extension()->location() == mojom::ManifestLocation::kComponent &&
-+        Manifest::IsUBlockComponent(extension()->id());
-     injection = mojom::CodeInjection::NewJs(mojom::JSInjection::New(
-         std::move(sources), mojom::ExecutionWorld::kIsolated,
+@@ -143,8 +143,9 @@
          /*world_id=*/std::nullopt,
          wants_result ? blink::mojom::WantResultOption::kWantResult
                       : blink::mojom::WantResultOption::kNoResult,
 -        user_gesture() ? blink::mojom::UserActivationOption::kActivate
 -                       : blink::mojom::UserActivationOption::kDoNotActivate,
-+        user_gesture() && !is_ublock
++        user_gesture() && !IsBundledUBlock(extension())
 +            ? blink::mojom::UserActivationOption::kActivate
 +            : blink::mojom::UserActivationOption::kDoNotActivate,
          is_firefox_add_on ? blink::mojom::PromiseResultOption::kAwait
                            : blink::mojom::PromiseResultOption::kDoNotWait));
    }
+--- a/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
++++ b/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
+@@ -652,6 +652,11 @@
+     ScriptContext* script_context) {
+   std::unique_ptr<blink::WebScopedWindowFocusAllowedIndicator>
+       allow_window_focus;
++  if (message.user_gesture() &&
++      script_context->context_type() == mojom::ContextType::kContentScript &&
++      IsBundledUBlock(script_context->extension())) {
++    message.set_user_gesture(false);
++  }
+   if (message.user_gesture() && script_context->web_frame()) {
+     bool sender_is_privileged = message.from_privileged_context();
+     bool receiver_is_privileged =
