@@ -36,10 +36,14 @@ bool IsFirefoxAddOnManifest(const base::DictValue& manifest) {
          manifest.FindDictByDottedPath("applications.gecko");
 }
 
+bool IsBuiltInUBlockOrigin(const Extension* extension) {
+  return extension &&
+         extension->location() == mojom::ManifestLocation::kComponent &&
+         Manifest::IsUBlockComponent(extension->id());
+}
+
 bool HasFirefoxResponseFilters(const Extension& extension) {
-  return IsFirefoxAddOn(extension) ||
-         (extension.location() == mojom::ManifestLocation::kComponent &&
-          Manifest::IsUBlockComponent(extension.id()));
+  return IsFirefoxAddOn(extension) || IsBuiltInUBlockOrigin(&extension);
 }
 
 }  // namespace extensions
