@@ -45,7 +45,7 @@ bool IsFirefoxAddOn(const base::DictValue& manifest,
 bool IsFirefoxAddOnManifest(const base::DictValue& manifest);
 
 // A folder loaded with uBlock Origin's public key can have the same ID.
-bool IsBundledUBlock(const Extension* extension);
+bool IsBuiltInUBlockOrigin(const Extension* extension);
 
 // Firefox add-ons and the built-in Chromium build of uBlock Origin have
 // webRequest.filterResponseData() (dubna#90).

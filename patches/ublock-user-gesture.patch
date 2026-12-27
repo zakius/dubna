@@ -10,7 +10,7 @@
                       : blink::mojom::WantResultOption::kNoResult,
 -        user_gesture() ? blink::mojom::UserActivationOption::kActivate
 -                       : blink::mojom::UserActivationOption::kDoNotActivate,
-+        user_gesture() && !IsBundledUBlock(extension())
++        user_gesture() && !IsBuiltInUBlockOrigin(extension())
 +            ? blink::mojom::UserActivationOption::kActivate
 +            : blink::mojom::UserActivationOption::kDoNotActivate,
          is_firefox_add_on ? blink::mojom::PromiseResultOption::kAwait
@@ -24,7 +24,7 @@
        allow_window_focus;
 +  if (message.user_gesture() &&
 +      script_context->context_type() == mojom::ContextType::kContentScript &&
-+      IsBundledUBlock(script_context->extension())) {
++      IsBuiltInUBlockOrigin(script_context->extension())) {
 +    message.set_user_gesture(false);
 +  }
    if (message.user_gesture() && script_context->web_frame()) {
