@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 
+#include "base/callback_list.h"
 #include "base/values.h"
 #include "content/public/browser/content_browser_client.h"
 #include "extensions/common/api/declarative_net_request.h"
@@ -40,6 +41,14 @@ struct WebRequestInfo;
 
 // Whether a Firefox add-on may see webRequest's events in `context`.
 bool HasFirefoxWebRequest(content::BrowserContext* context);
+
+// A document's first subresources can reach webRequest before the renderer's
+// commit acknowledgement. Queue the factory binding on the navigation in
+// that case, so webRequest and proxy.onRequest see the new document's ID.
+base::OnceClosureList* FirefoxPendingDocument(
+    content::ContentBrowserClient::URLLoaderFactoryType type,
+    int process_id,
+    int routing_id);
 
 // The cookieStoreId of the storage partition that `info`'s request is made in,
 // as far as the browser can tell before the network service has it.
