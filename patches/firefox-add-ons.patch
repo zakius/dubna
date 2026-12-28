@@ -26965,7 +26965,27 @@
      int result = WebRequestEventRouter::Get(factory_->browser_context_)
                       ->OnHeadersReceived(
                           factory_->browser_context_, &info_.value(),
-@@ -1799,6 +1958,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
+@@ -1615,8 +1774,17 @@
+       base::BindOnce(&WebRequestProxyingURLLoaderFactory::OnTargetFactoryError,
+                      base::Unretained(this)));
+ 
+-  proxy_receivers_.Add(this, std::move(loader_receiver),
+-                       navigation_response_task_runner_);
++  // Firefox add-ons (dubna): firefox_request_details.h. For document
++  // subresources Clone uses the same task runner as the initial receiver.
++  if (auto* pending = FirefoxPendingDocument(
++          loader_factory_type_, render_process_id_, frame_routing_id_)) {
++    pending->AddUnsafe(base::BindOnce(&WebRequestProxyingURLLoaderFactory::Clone,
++                                      weak_factory_.GetWeakPtr(),
++                                      std::move(loader_receiver)));
++  } else {
++    proxy_receivers_.Add(this, std::move(loader_receiver),
++                         navigation_response_task_runner_);
++  }
+   proxy_receivers_.set_disconnect_handler(base::BindRepeating(
+       &WebRequestProxyingURLLoaderFactory::OnProxyBindingError,
+       base::Unretained(this)));
+@@ -1799,6 +1967,33 @@ void WebRequestProxyingURLLoaderFactory::OnDNRExtensionUnloaded(
    }
  }
  

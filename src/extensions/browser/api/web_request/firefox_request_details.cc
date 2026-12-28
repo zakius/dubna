@@ -90,6 +90,24 @@ class NavigationOrigin
 
 NAVIGATION_HANDLE_USER_DATA_KEY_IMPL(NavigationOrigin);
 
+// The navigation ends at commit or cancellation. On cancellation the
+// renderer closes the factory pipe, and a destroyed factory's weak
+// callback does nothing.
+class PendingDocument
+    : public content::NavigationHandleUserData<PendingDocument> {
+ public:
+  explicit PendingDocument(content::NavigationHandle&) {}
+  ~PendingDocument() override { bindings.Notify(); }
+
+  base::OnceClosureList bindings;
+
+ private:
+  friend content::NavigationHandleUserData<PendingDocument>;
+  NAVIGATION_HANDLE_USER_DATA_KEY_DECL();
+};
+
+NAVIGATION_HANDLE_USER_DATA_KEY_IMPL(PendingDocument);
+
 void SetUrl(base::DictValue& details, const char* key, const GURL& url) {
   if (url.is_valid()) {
     details.Set(key, url.spec());
@@ -173,6 +191,40 @@ bool HasFirefoxWebRequest(content::BrowserContext* context) {
     }
   }
   return false;
+}
+
+base::OnceClosureList* FirefoxPendingDocument(
+    content::ContentBrowserClient::URLLoaderFactoryType type,
+    int process_id,
+    int routing_id) {
+  if (type != content::ContentBrowserClient::URLLoaderFactoryType::
+                  kDocumentSubResource) {
+    return nullptr;
+  }
+  auto* frame = content::RenderFrameHost::FromID(process_id, routing_id);
+  if (!frame) {
+    return nullptr;
+  }
+  content::NavigationHandle* newest = nullptr;
+  for (auto handle : frame->GetPendingCommitCrossDocumentNavigations()) {
+    if (handle->IsWaitingToCommit() &&
+        (!newest || newest->NavigationStart() < handle->NavigationStart())) {
+      newest = &*handle;
+    }
+  }
+  if (!newest) {
+    return nullptr;
+  }
+  for (const auto& extension :
+       ExtensionRegistry::Get(frame->GetBrowserContext())->enabled_extensions()) {
+    const auto* permissions = extension->permissions_data();
+    if (IsFirefoxAddOn(*extension) &&
+        (permissions->HasAPIPermission(mojom::APIPermissionID::kWebRequest) ||
+         permissions->HasAPIPermission(mojom::APIPermissionID::kProxy))) {
+      return &PendingDocument::GetOrCreateForNavigationHandle(*newest)->bindings;
+    }
+  }
+  return nullptr;
 }
 
 std::string FirefoxCookieStoreOf(const WebRequestInfo& info,
