@@ -31,11 +31,6 @@ namespace extensions {
 class Extension;
 class InstallPromptData;
 
-// An unsigned package can claim any ID. Never deliver OAuth callbacks to it,
-// including while it starts up, before OnInstalled has written the pref.
-bool IsSignedFirefoxXpi(content::BrowserContext* context,
-                        const Extension& extension);
-
 // Firefox add-ons (dubna's webextensions/README.md): when `item` is a
 // Firefox add-on, a .xpi, downloaded after a user gesture, installs it and
 // returns true. A valid AMO signature (firefox_xpi_signature.h) has a

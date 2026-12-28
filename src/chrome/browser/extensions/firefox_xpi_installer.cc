@@ -207,7 +207,8 @@ void OnInstalled(base::WeakPtr<Profile> profile,
   }
   ExtensionPrefs::Get(profile.get())
       ->UpdateExtensionPref(
-          extension_id, kUnsignedPref, base::Value(is_unsigned));
+          extension_id, kUnsignedPref,
+          is_unsigned ? std::optional(base::Value(true)) : std::nullopt);
 }
 
 // Without a signature, any site could serve a .xpi of an installed add-on's
@@ -284,6 +285,9 @@ void InstallUnzipped(scoped_refptr<CrxInstaller> installer,
       // of its ID may have installed while the prompt was open.
       installer->set_firefox_install_check(
           base::BindOnce(&UnsignedOverVerified, profile, extension_id));
+    } else {
+      installer->set_creation_flags(installer->creation_flags() |
+                                    Extension::SIGNED_FIREFOX_XPI);
     }
     installer->AddInstallerCallback(base::BindOnce(
         &OnInstalled, profile, extension_id, checked->is_unsigned));
@@ -433,6 +437,8 @@ void UpdateUnzipped(base::WeakPtr<Profile> profile,
   installer->set_grant_permissions(grant_permissions);
   installer->set_expected_version(version, /*fail_install_if_unexpected=*/true);
   installer->set_install_immediately(install_immediately);
+  installer->set_creation_flags(installer->creation_flags() |
+                                Extension::SIGNED_FIREFOX_XPI);
   installer->AddInstallerCallback(base::BindOnce(
       &OnInstalled, profile, extension_id, /*is_unsigned=*/false));
   installer->AddInstallerCallback(base::BindOnce(
@@ -526,18 +532,6 @@ bool IsXpiFromGesture(const download::DownloadItem& item,
 }
 
 }  // namespace
-
-bool IsSignedFirefoxXpi(content::BrowserContext* context,
-                        const Extension& extension) {
-  // Installs predating verification have no pref. Only an explicit false
-  // written after a verified install or update proves the package was signed.
-  bool is_unsigned = true;
-  return !Manifest::IsUnpackedLocation(extension.location()) &&
-         !UnsignedInstalls().contains(extension.id()) &&
-         ExtensionPrefs::Get(context)->ReadPrefAsBoolean(
-             extension.id(), kUnsignedPref, &is_unsigned) &&
-         !is_unsigned;
-}
 
 void AddUnsignedXpiWarning(const Extension* extension,
                            InstallPromptData& prompt) {

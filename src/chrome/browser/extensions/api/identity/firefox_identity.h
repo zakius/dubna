@@ -7,7 +7,6 @@
 #include "url/gurl.h"
 
 namespace content {
-class BrowserContext;
 class NavigationHandle;
 class NavigationThrottleRegistry;
 class WebContents;
@@ -17,8 +16,7 @@ namespace extensions {
 class Extension;
 
 // Sets the one callback this flow can return, or gives the API error.
-const char* InitFirefoxRedirect(content::BrowserContext* context,
-                                const Extension& extension,
+const char* InitFirefoxRedirect(const Extension& extension,
                                 const GURL& provider,
                                 GURL& callback);
 

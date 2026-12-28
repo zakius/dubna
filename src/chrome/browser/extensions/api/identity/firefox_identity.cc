@@ -7,7 +7,6 @@
 #include <string>
 
 #include "base/supports_user_data.h"
-#include "chrome/browser/extensions/firefox_xpi_installer.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_throttle.h"
 #include "content/public/browser/navigation_throttle_registry.h"
@@ -63,11 +62,12 @@ class FirefoxIdentityThrottle : public content::NavigationThrottle {
 
 }  // namespace
 
-const char* InitFirefoxRedirect(content::BrowserContext* context,
-                                const Extension& extension,
+const char* InitFirefoxRedirect(const Extension& extension,
                                 const GURL& provider,
                                 GURL& callback) {
-  if (!IsSignedFirefoxXpi(context, extension)) {
+  // An unsigned add-on can claim any ID and keep running while a signed
+  // update waits. Only the running package's own flags prove its signature.
+  if (!(extension.creation_flags() & Extension::SIGNED_FIREFOX_XPI)) {
     return "Sign-in requires a signed Firefox add-on";
   }
   const GURL base(FirefoxRedirectUrl(*extension.manifest()->value()));

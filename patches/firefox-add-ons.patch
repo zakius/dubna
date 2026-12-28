@@ -19564,6 +19564,19 @@
        if (accelerator.key_code() == ui::VKEY_UNKNOWN) {
          if (error->empty()) {
            *error = ErrorUtils::FormatErrorMessageUTF16(
+--- a/extensions/common/extension.h
++++ b/extensions/common/extension.h
+@@ -127,6 +127,10 @@
+     // Chrome DevTools Protocol.
+     INSTALLED_VIA_CDP = 1 << 15,
+ 
++    // Firefox add-ons (dubna): the XPI installer verified this package's
++    // AMO signature and matched the certificate to its Gecko ID.
++    SIGNED_FIREFOX_XPI = 1 << 16,
++
+     // When adding new flags, make sure to update kInitFromValueFlagBits.
+   };
+ 
 --- a/extensions/common/extension.cc
 +++ b/extensions/common/extension.cc
 @@ -34,6 +34,9 @@
@@ -19590,6 +19603,15 @@
    // If there is a path, we generate the ID from it. This is useful for
    // development mode, because it keeps the ID stable across restarts and
    // reloading the extension.
+@@ -201,7 +211,7 @@
+ 
+ }  // namespace
+ 
+-const int Extension::kInitFromValueFlagBits = 16;
++const int Extension::kInitFromValueFlagBits = 17;
+ 
+ const char Extension::kMimeType[] = "application/x-chrome-extension";
+ 
 @@ -330,6 +340,8 @@ bool Extension::ResourceMatches(const URLPatternSet& pattern_set,
  }
  
@@ -28066,7 +28088,7 @@
  
 +  if (IsFirefoxAddOn(*extension())) {
 +    if (const char* error = InitFirefoxRedirect(
-+            browser_context(), *extension(), auth_url, firefox_redirect_)) {
++            *extension(), auth_url, firefox_redirect_)) {
 +      return RespondNow(ExtensionFunction::Error(error));
 +    }
 +  }
