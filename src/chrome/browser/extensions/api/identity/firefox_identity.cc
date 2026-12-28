@@ -80,7 +80,7 @@ const char* InitFirefoxRedirect(content::BrowserContext* context,
   const GURL loopback("http://127.0.0.1/mozoauth2/" +
                       std::string(base.host().substr(0, 40)));
   if (!callback.spec().starts_with(base.spec()) &&
-      callback.GetWithoutRef() != loopback) {
+      !callback.spec().starts_with(loopback.spec())) {
     return "redirect_uri not allowed";
   }
   return nullptr;
