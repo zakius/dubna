@@ -1,0 +1,152 @@
+// Copyright 2026 The oganesson Authors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
+
+#include "extensions/renderer/firefox_urls.h"
+
+#include <tuple>
+
+#include "extensions/common/extension.h"
+#include "extensions/common/firefox_add_on.h"
+#include "extensions/renderer/get_script_context.h"
+#include "extensions/renderer/script_context.h"
+#include "gin/converter.h"
+#include "v8/include/v8-container.h"
+#include "v8/include/v8-context.h"
+#include "v8/include/v8-isolate.h"
+#include "v8/include/v8-object.h"
+
+namespace extensions {
+namespace {
+
+// Match an exact origin or an absolute path on it. Never rewrite a host
+// prefix, an embedded URL, or user data in messages, storage or scripts.
+void Translate(std::string& value,
+               std::string_view from,
+               std::string_view to) {
+  if (value.starts_with(from) &&
+      (value.size() == from.size() || value[from.size()] == '/')) {
+    value.replace(0, from.size(), to);
+  }
+}
+
+void Resolve(base::Value& value, const std::string& id) {
+  if (value.is_string()) {
+    Translate(value.GetString(), "moz-extension://" + id,
+              "chrome-extension://" + id);
+  } else if (value.is_list()) {
+    for (auto& item : value.GetList()) {
+      if (item.is_string()) {
+        Resolve(item, id);
+      }
+    }
+  }
+}
+
+void Show(v8::Local<v8::Context> context,
+          v8::Local<v8::Value> value,
+          const std::string& id,
+          int depth) {
+  if (!value->IsObject() || depth > 4) {
+    return;
+  }
+  if (value->IsArray()) {
+    auto array = value.As<v8::Array>();
+    for (uint32_t i = 0; i < array->Length(); ++i) {
+      v8::Local<v8::Value> item;
+      if (array->Get(context, i).ToLocal(&item)) {
+        Show(context, item, id, depth + 1);
+      }
+    }
+    return;
+  }
+  auto object = value.As<v8::Object>();
+  auto* isolate = v8::Isolate::GetCurrent();
+  for (const char* field : {"url", "pendingUrl", "favIconUrl", "origin",
+                            "documentUrl", "documentOrigin", "originUrl",
+                            "initiator", "redirectUrl", "pageUrl", "frameUrl",
+                            "srcUrl", "linkUrl", "tab", "tabs", "window"}) {
+    auto key = gin::StringToSymbol(isolate, field);
+    v8::Local<v8::Value> item;
+    if (!object->HasOwnProperty(context, key).FromMaybe(false) ||
+        !object->Get(context, key).ToLocal(&item)) {
+      continue;
+    }
+    if (item->IsObject()) {
+      Show(context, item, id, depth + 1);
+    } else if (item->IsString()) {
+      std::string url = gin::V8ToString(isolate, item);
+      if (url.starts_with("chrome-extension://")) {
+        Translate(url, "chrome-extension://" + id, "moz-extension://" + id);
+        std::ignore = object->CreateDataProperty(context, key,
+                                                  gin::StringToV8(isolate, url));
+      }
+    }
+  }
+}
+
+}  // namespace
+
+std::string FirefoxSenderURL(const ScriptContext& context, std::string url) {
+  const Extension* extension = context.extension();
+  if (extension && IsFirefoxAddOn(*extension)) {
+    Translate(url, "chrome-extension://" + extension->id(),
+              "moz-extension://" + extension->id());
+  }
+  return url;
+}
+
+void ResolveFirefoxURLs(const ScriptContext& context,
+                        std::string_view method,
+                        base::ListValue& args) {
+  const Extension* extension = context.extension();
+  if (!extension || !IsFirefoxAddOn(*extension)) {
+    return;
+  }
+  // These arguments have already passed the API signature parser. Convert
+  // only URL slots, before the browser applies its ordinary permission checks.
+  for (auto& arg : args) {
+    auto* dict = arg.GetIfDict();
+    if (!dict) {
+      continue;
+    }
+    if (method == "tabs.create" || method == "tabs.update" ||
+        method == "tabs.query" || method == "windows.create" ||
+        method == "downloads.download" || method == "sidebarAction.setPanel" ||
+        method == "action.setPopup" || method == "browserAction.setPopup" ||
+        method == "pageAction.setPopup" || method == "runtime.getContexts" ||
+        method == "webRequestInternal.eventHandled") {
+      for (const char* field : {"url", "popup", "panel", "documentUrls",
+                                "documentOrigins", "redirectUrl"}) {
+        if (auto* value = dict->Find(field)) {
+          Resolve(*value, extension->id());
+        }
+      }
+    }
+  }
+}
+
+void ShowFirefoxURLs(v8::Local<v8::Context> context,
+                     std::string_view name,
+                     const v8::LocalVector<v8::Value>& values) {
+  if (!name.starts_with("tabs.") && !name.starts_with("windows.") &&
+      !name.starts_with("sessions.") && !name.starts_with("webNavigation.") &&
+      !name.starts_with("webRequest.") && name != "runtime.getContexts" &&
+      name != "contextMenus.onClicked" && name != "contextMenus.onShown" &&
+      name != "action.onClicked" && name != "browserAction.onClicked" &&
+      name != "pageAction.onClicked") {
+    return;
+  }
+  if (name == "tabs.sendMessage" || name == "tabs.sendRequest" ||
+      name == "tabs.executeScript") {
+    return;
+  }
+  const auto* script_context = GetScriptContextFromV8Context(context);
+  if (!script_context || !script_context->extension()) {
+    return;
+  }
+  for (auto value : values) {
+    Show(context, value, script_context->extension()->id(), 0);
+  }
+}
+
+}  // namespace extensions
