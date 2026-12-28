@@ -28192,3 +28192,25 @@
    if (network_delegate()) {
      OnCallToDelegate(NetLogEventType::NETWORK_DELEGATE_BEFORE_URL_REQUEST);
      int error = network_delegate()->NotifyBeforeURLRequest(
+--- a/services/network/network_context.cc
++++ b/services/network/network_context.cc
+@@ -2693,7 +2693,9 @@
+        !IsHostResolutionForNetworkRestrictionsIdAndHostAllowed(
+            optional_parameters->network_restrictions_id.value(), *host,
+            network_anonymization_key));
+-  if (is_network_disallowed_for_restrictions_id) {
++  // DNS speculation can precede the Firefox sign-in navigation throttle.
++  if (is_network_disallowed_for_restrictions_id ||
++      url.DomainIs("extensions.allizom.org")) {
+     mojo::Remote<mojom::ResolveHostClient> remote_response_client(
+         std::move(response_client));
+     remote_response_client->OnComplete(
+@@ -3025,7 +3027,7 @@
+ 
+   // |PreconnectSockets| may receive arguments from the renderer, which is not
+   // guaranteed to validate them.
+-  if (num_streams == 0) {
++  if (num_streams == 0 || url.DomainIs("extensions.allizom.org")) {
+     return;
+   }
+ 
