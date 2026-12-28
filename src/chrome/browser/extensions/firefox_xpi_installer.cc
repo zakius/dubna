@@ -528,6 +528,13 @@ bool IsXpiFromGesture(const download::DownloadItem& item,
 
 }  // namespace
 
+bool IsSignedFirefoxXpi(content::BrowserContext* context,
+                        const Extension& extension) {
+  return !Manifest::IsUnpackedLocation(extension.location()) &&
+         !UnsignedInstalls().contains(extension.id()) &&
+         !IsUnsignedXpi(context, extension.id());
+}
+
 void AddUnsignedXpiWarning(const Extension* extension,
                            InstallPromptData& prompt) {
   if (!extension || prompt.type() != InstallPromptData::INSTALL_PROMPT ||
