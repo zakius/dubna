@@ -19073,7 +19073,7 @@
 +          "data_collection": {
 +            "firefox_only": true,
 +            "type": "array",
-+            "items": {"type": "string"},
++            "items": {"type": "string", "firefox_data_collection": true},
 +            "optional": true,
 +            "description": "Firefox add-ons (dubna): Firefox's data collection permissions."
            }
@@ -21939,8 +21939,9 @@
  };
 --- a/extensions/renderer/bindings/argument_spec.cc
 +++ b/extensions/renderer/bindings/argument_spec.cc
-@@ -16,6 +16,8 @@
+@@ -16,6 +16,9 @@
  #include "content/public/renderer/v8_value_converter.h"
++#include "extensions/common/firefox_data_collection.h"
  #include "extensions/renderer/bindings/api_invocation_errors.h"
  #include "extensions/renderer/bindings/api_type_reference_map.h"
 +#include "extensions/renderer/bindings/firefox_safe_integer.h"
@@ -21948,7 +21949,7 @@
  #include "gin/converter.h"
  #include "gin/data_object_builder.h"
  #include "gin/dictionary.h"
-@@ -85,6 +87,14 @@ ArgumentSpec::ArgumentSpec(const base::DictValue& dict) {
+@@ -85,6 +88,14 @@ ArgumentSpec::ArgumentSpec(const base::DictValue& dict) {
      name_ = *name;
  
    InitializeType(dict);
@@ -21963,7 +21964,20 @@
  }
  
  ArgumentSpec::ArgumentSpec(ArgumentType type) : type_(type) {}
-@@ -278,12 +288,29 @@ bool ArgumentSpec::ParseArgument(v8::Local<v8::Context> context,
+@@ -181,6 +192,12 @@
+     // Technically, there's no reason enums couldn't be other objects (e.g.
+     // numbers), but right now they seem to be exclusively strings. We could
+     // always update this if need be.
++    // Firefox add-ons (dubna): validate before dispatch, using the manifest's names.
++    if (dict.FindBool("firefox_data_collection").value_or(false)) {
++      for (auto name : kFirefoxCommonDataCollection)
++        enum_values_.emplace(name);
++      enum_values_.emplace(kFirefoxTechnicalData);
++    }
+     if (const base::ListValue* enums = dict.FindList("enum")) {
+       CHECK(!enums->empty());
+       for (const base::Value& value : *enums) {
+@@ -278,12 +295,29 @@ bool ArgumentSpec::ParseArgument(v8::Local<v8::Context> context,
                                   std::optional<base::Value>* out_value,
                                   v8::Local<v8::Value>* v8_out_value,
                                   std::string* error) const {

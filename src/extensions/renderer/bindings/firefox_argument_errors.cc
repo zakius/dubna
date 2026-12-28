@@ -127,6 +127,10 @@ std::string FirefoxValueError(std::string_view error,
     return base::StrCat({"Expected ", type, " instead of ", json});
   }
   if (base::StartsWith(error, "Value must be one of ")) {
+    if (path.size() == 2 && path.front() == "data_collection") {
+      return base::StrCat({"Value ", json, " must either: ",
+                           error.substr(std::string_view("Value must ").size())});
+    }
     return base::StrCat({"Invalid enumeration value ", json});
   }
   return std::string(error);
