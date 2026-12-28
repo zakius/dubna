@@ -207,8 +207,7 @@ void OnInstalled(base::WeakPtr<Profile> profile,
   }
   ExtensionPrefs::Get(profile.get())
       ->UpdateExtensionPref(
-          extension_id, kUnsignedPref,
-          is_unsigned ? std::optional(base::Value(true)) : std::nullopt);
+          extension_id, kUnsignedPref, base::Value(is_unsigned));
 }
 
 // Without a signature, any site could serve a .xpi of an installed add-on's
@@ -530,9 +529,14 @@ bool IsXpiFromGesture(const download::DownloadItem& item,
 
 bool IsSignedFirefoxXpi(content::BrowserContext* context,
                         const Extension& extension) {
+  // Installs predating verification have no pref. Only an explicit false
+  // written after a verified install or update proves the package was signed.
+  bool is_unsigned = true;
   return !Manifest::IsUnpackedLocation(extension.location()) &&
          !UnsignedInstalls().contains(extension.id()) &&
-         !IsUnsignedXpi(context, extension.id());
+         ExtensionPrefs::Get(context)->ReadPrefAsBoolean(
+             extension.id(), kUnsignedPref, &is_unsigned) &&
+         !is_unsigned;
 }
 
 void AddUnsignedXpiWarning(const Extension* extension,
