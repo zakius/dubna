@@ -378,6 +378,7 @@
   "extensions/renderer/bindings/api_event_handler.cc#f4c763d2068b": "Reachable only through menus.onShown, the only event that gets a tab added,, which only Firefox add-ons' schema has (firefox_schema_view.h)",
   "extensions/renderer/bindings/api_last_error.cc#5d6a6e9116c8": "Only a Firefox add-on's runtime has the null lastError this reads (firefox_last_error.h); other extensions' have none",
   "extensions/renderer/bindings/api_request_handler.cc#cfed9e228b85": "FilterResults() takes the \"firefox_only\" properties out of what other extensions get, which is how their results stay Chromium's; the rest of it returns at once outside a Firefox add-on (IsFirefoxContext())",
+  "extensions/renderer/bindings/argument_spec.cc#31c4d77c6bc0": "Only the items of permissions.data_collection carry firefox_data_collection. The property is firefox_only, so ChromiumView removes it before other extensions parse arguments",
   "extensions/renderer/bindings/event_emitter.cc#73191c9d78b1": "Plumbing: the windows of a filter's windowId, which only Firefox add-ons' filter has (firefox_update_filter.h)",
   "extensions/renderer/bindings/event_emitter.cc#b77d90e2a2c2": "firefox_update_filters_ holds the filters of tabs.onUpdated, which only a Firefox add-on's addListener() takes; empty for others",
   "extensions/renderer/bindings/event_emitter.cc#d5c2554c694a": "Arguments() returns nothing without a Firefox add-on's filters, and FirefoxSendResponse leaves the arguments as they are outside a Firefox add-on (IsFirefoxContext())",
