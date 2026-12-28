@@ -6,7 +6,9 @@
 #include <set>
 #include <string>
 
+#include "base/hash/sha1.h"
 #include "base/no_destructor.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/synchronization/lock.h"
 #include "base/thread_annotations.h"
@@ -73,6 +75,15 @@ std::string_view GeckoId(const base::DictValue& manifest) {
     }
   }
   return std::string_view();
+}
+
+std::string FirefoxRedirectUrl(const base::DictValue& manifest) {
+  const auto id = GeckoId(manifest);
+  if (id.empty()) {
+    return {};
+  }
+  return "https://" + base::HexEncodeLower(base::SHA1HashString(id)) +
+         ".extensions.allizom.org/";
 }
 
 base::DictValue FirefoxRuntimeManifest(const base::DictValue& manifest) {

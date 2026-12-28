@@ -285,6 +285,9 @@ void InstallUnzipped(scoped_refptr<CrxInstaller> installer,
       // of its ID may have installed while the prompt was open.
       installer->set_firefox_install_check(
           base::BindOnce(&UnsignedOverVerified, profile, extension_id));
+    } else {
+      installer->set_creation_flags(installer->creation_flags() |
+                                    Extension::SIGNED_FIREFOX_XPI);
     }
     installer->AddInstallerCallback(base::BindOnce(
         &OnInstalled, profile, extension_id, checked->is_unsigned));
@@ -434,6 +437,8 @@ void UpdateUnzipped(base::WeakPtr<Profile> profile,
   installer->set_grant_permissions(grant_permissions);
   installer->set_expected_version(version, /*fail_install_if_unexpected=*/true);
   installer->set_install_immediately(install_immediately);
+  installer->set_creation_flags(installer->creation_flags() |
+                                Extension::SIGNED_FIREFOX_XPI);
   installer->AddInstallerCallback(base::BindOnce(
       &OnInstalled, profile, extension_id, /*is_unsigned=*/false));
   installer->AddInstallerCallback(base::BindOnce(

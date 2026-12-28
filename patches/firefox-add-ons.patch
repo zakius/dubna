@@ -455,7 +455,8 @@
  bool ChromeContentBrowserClient::HandleExternalProtocol(
 --- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 +++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-@@ -192,6 +192,11 @@
+@@ -192,6 +192,12 @@
++#include "chrome/browser/extensions/api/identity/firefox_identity.h"
  #include "extensions/browser/extensions_browser_client.h"
  #endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  
@@ -467,10 +468,11 @@
  #if BUILDFLAG(ENABLE_WEBUI_NTP)
  #include "chrome/browser/ui/search/chrome_search_navigation_throttle.h"
  #include "chrome/browser/ui/search/new_tab_page_navigation_throttle.h"
-@@ -397,6 +402,13 @@ void CreateAndAddChromeThrottlesForNavigation(
+@@ -397,6 +402,14 @@ void CreateAndAddChromeThrottlesForNavigation(
      registry.AddThrottle(
          std::make_unique<extensions::ExtensionNavigationThrottle>(registry));
  
++    extensions::AddFirefoxIdentityThrottle(registry);
 +#if BUILDFLAG(ENABLE_EXTENSIONS)
 +    // Firefox add-ons (dubna): a website in an add-on's sidebar.
 +    extensions::FirefoxSidebarNavigationThrottle::MaybeCreateAndAdd(registry);
@@ -820,7 +822,7 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -105,6 +114,27 @@ source_set("extensions") {
+@@ -105,6 +114,29 @@ source_set("extensions") {
      "api/downloads/download_extension_errors.h",
      "api/downloads/downloads_api.cc",
      "api/downloads/downloads_api.h",
@@ -844,6 +846,8 @@
 +    "api/downloads/firefox_remove_file.cc",
 +    "api/downloads/firefox_remove_file.h",
 +    "api/downloads/firefox_save_dialog.cc",
++    "api/identity/firefox_identity.cc",
++    "api/identity/firefox_identity.h",
 +    "api/downloads/firefox_save_dialog.h",
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
@@ -19560,6 +19564,19 @@
        if (accelerator.key_code() == ui::VKEY_UNKNOWN) {
          if (error->empty()) {
            *error = ErrorUtils::FormatErrorMessageUTF16(
+--- a/extensions/common/extension.h
++++ b/extensions/common/extension.h
+@@ -127,6 +127,10 @@
+     // Chrome DevTools Protocol.
+     INSTALLED_VIA_CDP = 1 << 15,
+ 
++    // Firefox add-ons (dubna): the XPI installer verified this package's
++    // AMO signature and matched the certificate to its Gecko ID.
++    SIGNED_FIREFOX_XPI = 1 << 16,
++
+     // When adding new flags, make sure to update kInitFromValueFlagBits.
+   };
+ 
 --- a/extensions/common/extension.cc
 +++ b/extensions/common/extension.cc
 @@ -34,6 +34,9 @@
@@ -19586,6 +19603,15 @@
    // If there is a path, we generate the ID from it. This is useful for
    // development mode, because it keeps the ID stable across restarts and
    // reloading the extension.
+@@ -201,7 +211,7 @@
+ 
+ }  // namespace
+ 
+-const int Extension::kInitFromValueFlagBits = 16;
++const int Extension::kInitFromValueFlagBits = 17;
+ 
+ const char Extension::kMimeType[] = "application/x-chrome-extension";
+ 
 @@ -330,6 +340,8 @@ bool Extension::ResourceMatches(const URLPatternSet& pattern_set,
  }
  
@@ -28025,3 +28051,188 @@
        }
      ]
    }
+--- a/chrome/browser/extensions/api/identity/identity_launch_web_auth_flow_function.h
++++ b/chrome/browser/extensions/api/identity/identity_launch_web_auth_flow_function.h
+@@ -77,6 +77,7 @@
+   // WebAuthFlow::Delegate implementation.
+   void OnAuthFlowFailure(WebAuthFlow::Failure failure) override;
+   void OnAuthFlowURLChange(const GURL& redirect_url) override;
++  void OnNavigationFinished(content::NavigationHandle* handle) override;
+   void OnAuthFlowTitleChange(const std::string& title) override {}
+ 
+   // Helper to initialize allowed redirect URLs.
+@@ -84,6 +85,7 @@
+                              const base::ListValue* redirect_urls);
+ 
+   std::unique_ptr<WebAuthFlow> auth_flow_;
++  GURL firefox_redirect_;
+   GURL default_origin_;
+   std::vector<GURL> final_redirect_urls_;
+   std::unique_ptr<LaunchWebAuthFlowDelegate> delegate_;
+--- a/chrome/browser/extensions/api/identity/identity_launch_web_auth_flow_function.cc
++++ b/chrome/browser/extensions/api/identity/identity_launch_web_auth_flow_function.cc
+@@ -3,6 +3,10 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/extensions/api/identity/identity_launch_web_auth_flow_function.h"
++
++#include "chrome/browser/extensions/api/identity/firefox_identity.h"
++#include "content/public/browser/navigation_handle.h"
++#include "extensions/common/firefox_add_on.h"
+ 
+ #include <algorithm>
+ #include <memory>
+@@ -134,6 +138,13 @@
+     return RespondNow(ExtensionFunction::Error(ErrorToString(error)));
+   }
+ 
++  if (IsFirefoxAddOn(*extension())) {
++    if (const char* error = InitFirefoxRedirect(
++            *extension(), auth_url, firefox_redirect_)) {
++      return RespondNow(ExtensionFunction::Error(error));
++    }
++  }
++
+   WebAuthFlow::Mode mode =
+       params->details.interactive && *params->details.interactive
+           ? WebAuthFlow::INTERACTIVE
+@@ -276,6 +287,13 @@
+   Error error = WebAuthFlowFailureToError(failure);
+ 
+   RecordHistogramFunctionResult(error);
++  if (firefox_redirect_.is_valid() && failure == WebAuthFlow::INTERACTION_REQUIRED) {
++    return CompleteAsyncRun(ExtensionFunction::Error("Requires user interaction"));
++  }
++  if (firefox_redirect_.is_valid() && failure == WebAuthFlow::WINDOW_CLOSED) {
++    return CompleteAsyncRun(
++        ExtensionFunction::Error("User cancelled or denied access."));
++  }
+   CompleteAsyncRun(ExtensionFunction::Error(ErrorToString(error)));
+ }
+ 
+@@ -300,6 +318,10 @@
+ 
+ void IdentityLaunchWebAuthFlowFunction::OnAuthFlowURLChange(
+     const GURL& redirect_url) {
++  if (firefox_redirect_.is_valid()) {
++    WatchFirefoxRedirect(*auth_flow_->web_contents(), firefox_redirect_);
++    return;
++  }
+   if (ShouldInterceptRedirect(redirect_url, default_origin_,
+                               final_redirect_urls_)) {
+     RecordHistogramFunctionResult(
+@@ -308,6 +330,14 @@
+   }
+ }
+ 
++void IdentityLaunchWebAuthFlowFunction::OnNavigationFinished(
++    content::NavigationHandle* handle) {
++  if (firefox_redirect_.is_valid() && CaughtFirefoxRedirect(*handle)) {
++    RecordHistogramFunctionResult(Error::kNone);
++    CompleteAsyncRun(WithArguments(handle->GetURL().spec()));
++  }
++}
++
+ void IdentityLaunchWebAuthFlowFunction::CompleteAsyncRun(
+     ResponseValue response) {
+   Respond(std::move(response));
+--- a/extensions/renderer/process_info_native_handler.cc
++++ b/extensions/renderer/process_info_native_handler.cc
+@@ -6,6 +6,10 @@
+ 
+ #include "base/functional/bind.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/extension.h"
++#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_gecko_id.h"
++#include "extensions/common/manifest.h"
+ #include "extensions/renderer/script_context.h"
+ #include "gin/converter.h"
+ 
+@@ -22,6 +26,19 @@
+     args.GetReturnValue().Set(gin::StringToV8(args.GetIsolate(), extension_id));
+   };
+ 
++  RouteHandlerFunction(
++      "GetFirefoxRedirectURL",
++      base::BindRepeating(
++          [](ScriptContext* context,
++             const v8::FunctionCallbackInfo<v8::Value>& args) {
++            const Extension* extension = context->extension();
++            if (extension && IsFirefoxAddOn(*extension)) {
++              args.GetReturnValue().Set(gin::StringToV8(
++                  args.GetIsolate(),
++                  FirefoxRedirectUrl(*extension->manifest()->value())));
++            }
++          },
++          base::Unretained(context())));
+   RouteHandlerFunction("GetExtensionId",
+                        base::BindRepeating(get_extension_id, extension_id_));
+ }
+--- a/chrome/renderer/resources/extensions/identity_custom_bindings.js
++++ b/chrome/renderer/resources/extensions/identity_custom_bindings.js
+@@ -6,6 +6,26 @@
+ 
+ apiBridge.registerCustomHook(function(binding, id, contextType) {
+   const apiFunctions = binding.apiFunctions;
++  const redirect = requireNative('process').GetFirefoxRedirectURL();
++  if (redirect !== undefined) {
++    apiFunctions.setHandleRequest('getRedirectURL', function(path) {
++      if (!redirect) {
++        throw new Error('Missing Firefox add-on ID');
++      }
++      const url = new URL(redirect);
++      url.pathname = path || '';
++      return url.href;
++    });
++    apiFunctions.setUpdateArgumentsPreValidate(
++        'launchWebAuthFlow', function(details) {
++          const url = details && URL.parse(details.url);
++          if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
++            throw new TypeError('Type error for parameter details: invalid url');
++          }
++          return $Array.slice(arguments);
++        });
++    return;
++  }
+ 
+   apiFunctions.setHandleRequest('getRedirectURL', function(path) {
+     if (path === null || path === undefined) {
+--- a/net/url_request/url_request.cc
++++ b/net/url_request/url_request.cc
+@@ -644,6 +644,13 @@
+   load_timing_info_.request_start_time = response_info_.request_time;
+   load_timing_info_.request_start = base::TimeTicks::Now();
+ 
++  // Firefox OAuth callbacks are local. Fail closed even for subresources,
++  // abandoned windows and redirects after cancellation. Start runs per hop.
++  if (url().DomainIs("extensions.allizom.org")) {
++    StartJob(std::make_unique<URLRequestErrorJob>(this, ERR_BLOCKED_BY_CLIENT));
++    return;
++  }
++
+   if (network_delegate()) {
+     OnCallToDelegate(NetLogEventType::NETWORK_DELEGATE_BEFORE_URL_REQUEST);
+     int error = network_delegate()->NotifyBeforeURLRequest(
+--- a/services/network/network_context.cc
++++ b/services/network/network_context.cc
+@@ -2693,7 +2693,9 @@
+        !IsHostResolutionForNetworkRestrictionsIdAndHostAllowed(
+            optional_parameters->network_restrictions_id.value(), *host,
+            network_anonymization_key));
+-  if (is_network_disallowed_for_restrictions_id) {
++  // DNS speculation can precede the Firefox sign-in navigation throttle.
++  if (is_network_disallowed_for_restrictions_id ||
++      url.DomainIs("extensions.allizom.org")) {
+     mojo::Remote<mojom::ResolveHostClient> remote_response_client(
+         std::move(response_client));
+     remote_response_client->OnComplete(
+@@ -3025,7 +3027,7 @@
+ 
+   // |PreconnectSockets| may receive arguments from the renderer, which is not
+   // guaranteed to validate them.
+-  if (num_streams == 0) {
++  if (num_streams == 0 || url.DomainIs("extensions.allizom.org")) {
+     return;
+   }
+ 

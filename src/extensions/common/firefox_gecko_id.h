@@ -4,6 +4,7 @@
 #ifndef EXTENSIONS_COMMON_FIREFOX_GECKO_ID_H_
 #define EXTENSIONS_COMMON_FIREFOX_GECKO_ID_H_
 
+#include <string>
 #include <string_view>
 
 #include "base/files/file_path.h"
@@ -23,6 +24,9 @@ ExtensionId ExtensionIdFromGeckoId(std::string_view gecko_id);
 // The Gecko ID in `manifest`, in browser_specific_settings.gecko.id or the
 // older applications.gecko.id, if Firefox would take it, or empty.
 std::string_view GeckoId(const base::DictValue& manifest);
+
+// Firefox identity.getRedirectURL(), without a path. Empty without a Gecko ID.
+std::string FirefoxRedirectUrl(const base::DictValue& manifest);
 
 // The extension ID from the Gecko ID in `manifest`, for the add-on in the
 // folder `path`, or empty. Empty too for a folder that KeepFolderId() named.
