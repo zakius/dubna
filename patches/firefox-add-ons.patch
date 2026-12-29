@@ -28746,16 +28746,25 @@
  #include "third_party/blink/renderer/core/script/classic_script.h"
  
  #include "third_party/blink/public/web/web_script_source.h"
-@@ -185,7 +186,7 @@
-   const ReferrerScriptInfo referrer_info(BaseUrl(), FetchOptions());
+@@ -182,10 +183,15 @@
+ 
+ v8::Local<v8::Data> ClassicScript::CreateHostDefinedOptions(
+     v8::Isolate* isolate) const {
+-  const ReferrerScriptInfo referrer_info(BaseUrl(), FetchOptions());
++  const KURL visible(FirefoxURLForScript(SourceUrl().GetString()));
++  // An injected script has no explicit base. Keep its actual source
++  // for relative imports even when V8 shows a Firefox script name.
++  const ReferrerScriptInfo referrer_info(
++      BaseUrl().IsNull() && visible != SourceUrl() ? SourceUrl() : BaseUrl(),
++      FetchOptions());
  
    v8::Local<v8::Data> host_defined_options =
 -      referrer_info.ToV8HostDefinedOptions(isolate, SourceUrl());
-+      referrer_info.ToV8HostDefinedOptions(isolate, KURL(FirefoxURLForScript(SourceUrl().GetString())));
++      referrer_info.ToV8HostDefinedOptions(isolate, visible);
  
    return host_defined_options;
  }
-@@ -202,7 +203,7 @@
+@@ -202,7 +208,7 @@
    // start at 1 only for historic reasons now. I guess we could change it, but
    // there's not much benefit doing so.
    return v8::ScriptOrigin(
@@ -29231,3 +29240,41 @@
    }
    if (!Charset().IsValid()) {
      return KURL(BaseURL(), url);
+--- a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
++++ b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
+@@ -23,6 +23,7 @@
+  * THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_initializer.h"
+ 
+ #include <algorithm>
+@@ -794,7 +795,7 @@
+   // 6. Return « Record { [[Key]]: "url", [[Value]]: urlString }, Record {
+   // [[Key]]: "resolve", [[Value]]: resolveFunction } ». [spec text]
+   v8::Local<v8::String> url_key = V8String(isolate, "url");
+-  v8::Local<v8::String> url_value = V8String(isolate, host_meta.Url());
++  v8::Local<v8::String> url_value = V8String(isolate, FirefoxURLForScript(host_meta.Url()));
+ 
+   v8::Local<v8::String> resolve_key = V8String(isolate, "resolve");
+   v8::Local<v8::Function> resolve_value =
+--- a/third_party/blink/renderer/core/script/module_import_meta.cc
++++ b/third_party/blink/renderer/core/script/module_import_meta.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/script/module_import_meta.h"
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/native_value_traits.h"
+@@ -38,7 +39,7 @@
+   }
+ 
+   return ScriptValue(
+-      isolate, ToV8Traits<IDLString>::ToV8(script_state, result.GetString()));
++      isolate, ToV8Traits<IDLString>::ToV8(script_state, FirefoxURLForScript(result.GetString())));
+ }
+ 
+ void ModuleImportMeta::Resolve::Trace(Visitor* visitor) const {
