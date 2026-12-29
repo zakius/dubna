@@ -103,6 +103,12 @@ void SetFirefoxNavigator(const ScriptContext& script_context) {
   }
 }
 
+void RegisterFirefoxAddOn(const Extension& extension) {
+  if (IsFirefoxAddOn(extension)) {
+    blink::AddFirefoxAddOn(blink::WebString::FromUtf8(extension.id()));
+  }
+}
+
 void SetFirefoxWorkerNavigator(v8::Local<v8::Context> context) {
   scoped_refptr<const Extension> extension = FirefoxAddOnOfWorker(context);
   if (extension) {

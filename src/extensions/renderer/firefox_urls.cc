@@ -57,7 +57,8 @@ void Show(v8::Local<v8::Context> context,
           v8::Local<v8::Value> value,
           const std::string& id,
           int depth) {
-  if (!value->IsObject() || depth > 4) {
+  // Deep enough for any tree of bookmark folders, and still an end.
+  if (!value->IsObject() || depth > 200) {
     return;
   }
   if (value->IsArray()) {

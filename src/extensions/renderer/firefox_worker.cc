@@ -3,6 +3,8 @@
 
 #include "extensions/renderer/firefox_worker.h"
 
+#include <string>
+
 #include "base/memory/scoped_refptr.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/extension.h"
@@ -25,7 +27,8 @@ scoped_refptr<const Extension> FirefoxAddOnOfWorker(
   v8::MicrotasksScope microtasks_scope(
       context, v8::MicrotasksScope::kDoNotRunMicrotasks);
   // No script has run yet, so `origin` is Blink's own: the add-on's for a
-  // worker of its page, also one from a blob: URL. A worklet has none.
+  // worker of its page, also one from a blob: URL. A worklet has none. It has
+  // the add-on's own scheme once SetFirefoxWorkerNavigator() ran.
   v8::Local<v8::Value> origin;
   if (!context->Global()
            ->Get(context, gin::StringToSymbol(isolate, "origin"))
@@ -33,7 +36,11 @@ scoped_refptr<const Extension> FirefoxAddOnOfWorker(
       !origin->IsString()) {
     return nullptr;
   }
-  const GURL url(gin::V8ToString(isolate, origin));
+  std::string text = gin::V8ToString(isolate, origin);
+  if (text.starts_with("moz-extension:")) {
+    text.replace(0, 3, "chrome");
+  }
+  const GURL url(text);
   if (!url.SchemeIs(kExtensionScheme)) {
     return nullptr;
   }

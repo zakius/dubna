@@ -361,14 +361,15 @@ void TranslateRedirects(const Extension& extension,
     if (!redirect) {
       continue;
     }
-    auto& url = redirect->url;
-    if (url && (*url == origin || url->starts_with(origin + "/"))) {
-      url->replace(0, from.size(), to);
+    for (auto* url : {&redirect->url, &redirect->regex_substitution}) {
+      if (*url && (**url == origin || (*url)->starts_with(origin + "/"))) {
+        (*url)->replace(0, from.size(), to);
+      }
     }
-    // A transform with no host inherits the request host. Only translate
-    // when the rule explicitly names this extension.
+    // The scheme alone is valid too. Another add-on's host keeps its scheme.
     auto& transform = redirect->transform;
-    if (transform && transform->host == extension.id() &&
+    if (transform &&
+        (!transform->host || transform->host == extension.id()) &&
         transform->scheme == from) {
       transform->scheme = to;
     }

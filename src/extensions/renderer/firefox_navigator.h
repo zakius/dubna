@@ -8,6 +8,7 @@
 
 namespace extensions {
 
+class Extension;
 class ScriptContext;
 
 // Firefox add-ons (dubna's webextensions/README.md): many add-ons choose
@@ -18,6 +19,9 @@ class ScriptContext;
 // Web pages, content scripts and the User-Agent header of every request, the
 // add-on's too, keep Chromium's: a website sees one browser. Only what the
 // add-on itself sends of its navigator names Firefox.
+
+// Lets Blink resolve the add-on's own moz-extension: addresses in its documents.
+void RegisterFirefoxAddOn(const Extension& extension);
 
 // Does so in `script_context`, if it is a Firefox add-on's page or background
 // service worker.

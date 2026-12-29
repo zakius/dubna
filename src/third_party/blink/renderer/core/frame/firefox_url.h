@@ -5,20 +5,57 @@
 #define THIRD_PARTY_BLINK_RENDERER_CORE_FRAME_FIREFOX_URL_H_
 
 #include "third_party/blink/renderer/core/core_export.h"
+#include "third_party/blink/renderer/platform/wtf/allocator/allocator.h"
+#include "third_party/blink/renderer/platform/wtf/text/atomic_string.h"
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
 
 namespace blink {
+class Attribute;
+class ContainerNode;
 class Document;
+class Element;
 
-// Only at the script boundary. Keep KURL, SecurityOrigin, permission checks,
-// network requests and cache keys in Chromium's real scheme.
+// Translate only where an add-on's own script hands a string over or gets one
+// back: these read the calling world, so they belong in functions that script
+// calls. Parsing, serialization, style recalculation and caches run in
+// whichever world happens to force them, and what they store is shared with
+// the page: a page could tell from it that an add-on is installed.
+// KURL, SecurityOrigin, permission checks, network requests and cache keys
+// always hold Chromium's real scheme.
 CORE_EXPORT String FirefoxURLForScript(const String& url);
 CORE_EXPORT String FirefoxURLForLoad(const String& url);
 String FirefoxPostMessageTarget(const String& origin);
 
-String FirefoxStyleURL(const String& url,
-                       const String& injected_by,
-                       const Document* document);
+// The same for text that holds URLs, such as CSS or a srcset.
+CORE_EXPORT String FirefoxTextForScript(const String& text);
+CORE_EXPORT String FirefoxTextForLoad(const String& text);
+// For CSS the browser injects for an add-on, without a script.
+String FirefoxTextForLoad(const String& text, const String& add_on);
+
+// An attribute's value, translated as a URL or as text by its name.
+AtomicString FirefoxAttributeForScript(const Element&, const Attribute&);
+AtomicString FirefoxAttributeForLoad(const Element&, const Attribute&);
+
+// Resolves the add-on's own address in one of its own documents, where markup
+// and style sheets have no calling script. Other documents get `url` back.
+String FirefoxURLForDocument(const Document&, const String& url);
+
+// A <style> element's text stays as it was written. The add-on whose script
+// wrote it is kept beside the element until the sheet is parsed.
+void FirefoxStyleWritten(Element& style);
+String FirefoxStyleText(const Element& style, const String& text);
+
+// A cloned <style> keeps its original's writer, whoever clones it.
+class FirefoxStyleClone {
+  STACK_ALLOCATED();
+
+ public:
+  FirefoxStyleClone(const ContainerNode& from, ContainerNode& to);
+  ~FirefoxStyleClone();
+
+ private:
+  const ContainerNode* const previous_;
+};
 
 }  // namespace blink
 

@@ -14,6 +14,10 @@ class WebString;
 // world gets its own ID, even when several add-ons share a document.
 BLINK_EXPORT void SetFirefoxURLContext(v8::Local<v8::Context> context,
                                        const WebString& id);
+
+// Called when a Firefox add-on loads in this renderer, so that its documents'
+// markup can resolve its own addresses before they have a script context.
+BLINK_EXPORT void AddFirefoxAddOn(const WebString& id);
 }  // namespace blink
 
 #endif  // THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_FIREFOX_URL_H_
