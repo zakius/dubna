@@ -151,9 +151,10 @@ void ResolveFirefoxURLs(const ScriptContext& context,
         method == "downloads.download" || method == "sidebarAction.setPanel" ||
         method == "action.setPopup" || method == "browserAction.setPopup" ||
         method == "pageAction.setPopup" || method == "runtime.getContexts" ||
+        method == "declarativeNetRequest.testMatchOutcome" ||
         method == "webRequestInternal.eventHandled") {
       for (const char* field : {"url", "popup", "panel", "documentUrls",
-                                "documentOrigins", "redirectUrl"}) {
+                                "documentOrigins", "redirectUrl", "initiator"}) {
         if (auto* value = dict->Find(field)) {
           Resolve(*value, extension->id());
         }
