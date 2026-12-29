@@ -5,9 +5,12 @@
 
 #include "third_party/blink/public/platform/web_string.h"
 #include "third_party/blink/public/web/web_firefox_url.h"
+#include "third_party/blink/renderer/core/dom/document.h"
+#include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_context_data.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
 #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
 
 namespace blink {
@@ -84,6 +87,27 @@ String FirefoxURLForLoad(const String& url) {
     }
   }
   return url;
+}
+
+String FirefoxStyleURL(const String& url,
+                       const String& injected_by,
+                       const Document* document) {
+  // insertCSS and manifest sheets have no JS caller. The injector supplies
+  // its ID on this sheet only, never on a document shared with the web.
+  if (!injected_by.empty()) {
+    if (url.starts_with("blob:")) {
+      return StrCat({"blob:", FirefoxStyleURL(url.substr(5), injected_by, document)});
+    }
+    return Translate(url, StrCat({"moz-extension://", injected_by}),
+                     StrCat({"chrome-extension://", injected_by}));
+  }
+  // An add-on page can load a stylesheet without any script on the stack.
+  // Use its own parser's world, never a stylesheet's (spoofable) base URL.
+  if (document && document->domWindow() &&
+      document->domWindow()->GetSecurityOrigin()->Protocol() == "chrome-extension") {
+    return document->CompleteURL(url).GetString();
+  }
+  return FirefoxURLForLoad(url);
 }
 
 }  // namespace blink

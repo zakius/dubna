@@ -23281,7 +23281,7 @@
  #include "extensions/renderer/scripts_run_info.h"
  #include "extensions/renderer/trace_util.h"
  #include "third_party/blink/public/platform/web_isolated_world_info.h"
-@@ -176,6 +181,14 @@ ScriptInjection::InjectionResult ScriptInjection::TryToInject(
+@@ -176,6 +181,14 @@
        NotifyWillNotInject(ScriptInjector::InjectFailureReason::kNotAllowed);
        return InjectionResult::kFinished;  // We're done.
      case PermissionsData::PageAccess::kWithheld:
@@ -23296,7 +23296,7 @@
        RequestPermissionFromBrowser(std::move(async_updated_callback));
        return InjectionResult::kWaiting;  // Wait around for permission.
      case PermissionsData::PageAccess::kAllowed:
-@@ -250,6 +263,13 @@ ScriptInjection::InjectionResult ScriptInjection::Inject(
+@@ -250,6 +263,13 @@
      return InjectionResult::kFinished;
    }
  
@@ -23310,7 +23310,7 @@
    if (should_inject_js)
      InjectJs(&(scripts_run_info->executing_scripts[host_id().id]),
               &(scripts_run_info->num_js));
-@@ -305,7 +325,10 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
+@@ -305,7 +325,10 @@
  
    // We limit the number of user script worlds that may be active on a given
    // document. Check if this is within bounds.
@@ -23322,7 +23322,7 @@
      const std::set<std::optional<std::string>>* active_user_script_worlds =
          frame_helper->GetActiveUserScriptWorlds(host_string_id);
  
-@@ -360,6 +383,37 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
+@@ -360,6 +383,37 @@
                        ChromeTrackEvent::kChromeExtensionScriptInjection,
                        ScriptInjectionForTracing(execution_world, world_id));
  
@@ -23360,6 +23360,18 @@
    render_frame_->GetWebFrame()->RequestExecuteScript(
        blink_world_id, sources, injector_->IsUserGesture(), execution_option,
        blink::mojom::LoadEventBlockingOption::kBlock,
+@@ -452,7 +506,10 @@
+       case mojom::CSSInjection::Operation::kAdd:
+         web_frame->GetDocument().InsertStyleSheet(
+             source.code, &source.key, blink_css_origin,
+-            blink::BackForwardCacheAware::kPossiblyDisallow);
++            blink::BackForwardCacheAware::kPossiblyDisallow,
++            IsFirefoxAddOnHost(host_id())
++                ? blink::WebString::FromUtf8(host_id().id)
++                : blink::WebString());
+         break;
+     }
+   }
 --- a/extensions/renderer/script_injection_manager.cc
 +++ b/extensions/renderer/script_injection_manager.cc
 @@ -81,6 +81,10 @@ class ScriptInjectionManager::RFOHelper : public content::RenderFrameObserver {
@@ -29073,3 +29085,104 @@
  }
  
  XMLHttpRequestUpload* XMLHttpRequest::upload() {
+--- a/third_party/blink/public/web/web_document.h
++++ b/third_party/blink/public/web/web_document.h
+@@ -153,7 +153,8 @@
+       const WebString& source_code,
+       const WebStyleSheetKey* = nullptr,
+       WebCssOrigin = WebCssOrigin::kAuthor,
+-      BackForwardCacheAware = BackForwardCacheAware::kAllow);
++      BackForwardCacheAware = BackForwardCacheAware::kAllow,
++      const WebString& firefox_add_on = WebString());
+ 
+   // Removes the CSS which was previously inserted by a call to
+   // InsertStyleSheet().
+--- a/third_party/blink/renderer/core/exported/web_document.cc
++++ b/third_party/blink/renderer/core/exported/web_document.cc
+@@ -283,7 +283,8 @@
+     const WebString& source_code,
+     const WebStyleSheetKey* key,
+     WebCssOrigin origin,
+-    BackForwardCacheAware back_forward_cache_aware) {
++    BackForwardCacheAware back_forward_cache_aware,
++    const WebString& firefox_add_on) {
+   Document* document = Unwrap<Document>();
+   DCHECK(document);
+   if (back_forward_cache_aware == BackForwardCacheAware::kPossiblyDisallow) {
+@@ -291,8 +292,9 @@
+         SchedulingPolicy::Feature::kInjectedStyleSheet,
+         {SchedulingPolicy::DisableBackForwardCache()});
+   }
+-  auto* parsed_sheet = MakeGarbageCollected<StyleSheetContents>(
+-      MakeGarbageCollected<CSSParserContext>(*document));
++  auto* context = MakeGarbageCollected<CSSParserContext>(*document);
++  context->SetFirefoxAddOn(firefox_add_on);
++  auto* parsed_sheet = MakeGarbageCollected<StyleSheetContents>(context);
+   parsed_sheet->ParseString(source_code);
+   const WebStyleSheetKey& injection_key =
+       key && !key->IsNull() ? *key : GenerateStyleSheetKey();
+--- a/third_party/blink/renderer/core/css/parser/css_parser_context.h
++++ b/third_party/blink/renderer/core/css/parser/css_parser_context.h
+@@ -99,6 +99,7 @@
+ 
+   void SetIsAdRelated() { is_ad_related_ = true; }
+ 
++  void SetFirefoxAddOn(const String& id) { firefox_add_on_ = id; }
+   KURL CompleteURL(const String& url) const;
+ 
+   // Like CompleteURL(), but if `url` is empty a null KURL is returned.
+@@ -151,6 +152,7 @@
+   friend class ParserModeOverridingScope;
+ 
+   KURL base_url_;
++  String firefox_add_on_;
+ 
+   const Member<const DOMWrapperWorld> world_;
+ 
+--- a/third_party/blink/renderer/core/css/parser/css_parser_context.cc
++++ b/third_party/blink/renderer/core/css/parser/css_parser_context.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/parser/css_parser_context.h"
+ 
+ #include "third_party/blink/renderer/core/css/css_custom_ident_value.h"
+@@ -48,6 +49,7 @@
+                        use_counter_document,
+                        other->resource_fetch_restriction_) {
+   is_ad_related_ = other->is_ad_related_;
++  firefox_add_on_ = other->firefox_add_on_;
+ }
+ 
+ CSSParserContext::CSSParserContext(const CSSParserContext* other,
+@@ -67,6 +69,7 @@
+                        use_counter_document,
+                        other->resource_fetch_restriction_) {
+   is_ad_related_ = other->is_ad_related_;
++  firefox_add_on_ = other->firefox_add_on_;
+ }
+ 
+ CSSParserContext::CSSParserContext(CSSParserMode mode,
+@@ -164,6 +167,7 @@
+ bool CSSParserContext::operator==(const CSSParserContext& other) const {
+   return base_url_ == other.base_url_ && origin_clean_ == other.origin_clean_ &&
+          charset_ == other.charset_ && mode_ == other.mode_ &&
++         firefox_add_on_ == other.firefox_add_on_ &&
+          is_ad_related_ == other.is_ad_related_ &&
+          is_html_document_ == other.is_html_document_ &&
+          secure_context_mode_ == other.secure_context_mode_ &&
+@@ -204,6 +208,12 @@
+ KURL CSSParserContext::CompleteURL(const String& url) const {
+   if (url.IsNull()) {
+     return KURL();
++  }
++  if (url.starts_with("moz-extension://") ||
++      url.starts_with("blob:moz-extension://")) {
++    String resolved = FirefoxStyleURL(url, firefox_add_on_, GetDocument());
++    return Charset().IsValid() ? KURL(BaseURL(), resolved, Charset())
++                               : KURL(BaseURL(), resolved);
+   }
+   if (!Charset().IsValid()) {
+     return KURL(BaseURL(), url);

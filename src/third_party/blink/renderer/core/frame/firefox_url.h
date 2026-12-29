@@ -8,11 +8,16 @@
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
 
 namespace blink {
+class Document;
 
 // Only at the script boundary. Keep KURL, SecurityOrigin, permission checks,
 // network requests and cache keys in Chromium's real scheme.
 CORE_EXPORT String FirefoxURLForScript(const String& url);
 CORE_EXPORT String FirefoxURLForLoad(const String& url);
+
+String FirefoxStyleURL(const String& url,
+                       const String& injected_by,
+                       const Document* document);
 
 }  // namespace blink
 
