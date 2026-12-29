@@ -5,9 +5,11 @@
 
 #include <tuple>
 
+#include "base/strings/utf_string_conversions.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/renderer/get_script_context.h"
+#include "extensions/renderer/renderer_extension_registry.h"
 #include "extensions/renderer/script_context.h"
 #include "gin/converter.h"
 #include "v8/include/v8-container.h"
@@ -94,6 +96,20 @@ void Show(v8::Local<v8::Context> context,
 }
 
 }  // namespace
+
+std::u16string FirefoxConsoleSource(const std::u16string& source) {
+  if (!source.starts_with(u"moz-extension://")) {
+    return source;
+  }
+  std::u16string real = u"chrome" + source.substr(3);
+  auto extension = RendererExtensionRegistry::Get()
+                       ->GetRefCountedExtensionOrAppByURL(GURL(real));
+  if (extension && IsFirefoxAddOn(*extension) &&
+      real.starts_with(base::UTF8ToUTF16(extension->url().spec()))) {
+    return real;
+  }
+  return source;
+}
 
 std::string FirefoxSenderURL(const ScriptContext& context, std::string url) {
   const Extension* extension = context.extension();

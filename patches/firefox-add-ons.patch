@@ -25903,7 +25903,7 @@
  #include "chrome/renderer/process_state.h"
  #include "chrome/renderer/supervised_user/supervised_user_error_page_controller_delegate_impl.h"
  #include "chrome/renderer/tab_context_decryption_token_extension.h"
-@@ -223,12 +224,15 @@
+@@ -223,12 +224,16 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/context_data.h"
  #include "extensions/common/extension_urls.h"
@@ -25916,6 +25916,7 @@
  #include "extensions/renderer/dispatcher.h"
 +#include "extensions/renderer/firefox_dump.h"
 +#include "extensions/renderer/firefox_navigator.h"
++#include "extensions/renderer/firefox_urls.h"
  #include "extensions/renderer/renderer_extension_registry.h"
  #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom.h"
  #include "third_party/blink/public/web/web_settings.h"
@@ -25929,7 +25930,17 @@
    auto content_settings_delegate =
        std::make_unique<ChromeContentSettingsAgentDelegate>(render_frame);
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
-@@ -1662,6 +1669,16 @@ void ChromeContentRendererClient::WillDestroyServiceWorkerContextOnWorkerThread(
+@@ -1487,7 +1495,8 @@
+ bool ChromeContentRendererClient::ShouldReportDetailedMessageForSource(
+     const std::u16string& source) {
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+-  return extensions::IsSourceFromAnExtension(source);
++  return extensions::IsSourceFromAnExtension(source) ||
++         extensions::FirefoxConsoleSource(source) != source;
+ #else
+   return false;
+ #endif
+@@ -1662,6 +1671,16 @@ void ChromeContentRendererClient::WillDestroyServiceWorkerContextOnWorkerThread(
  #endif
  }
  
@@ -28976,3 +28987,70 @@
  }
  
  void CSPHashReportBody::BuildJSONValue(V8ObjectBuilder& builder) const {
+--- a/extensions/renderer/extensions_render_frame_observer.cc
++++ b/extensions/renderer/extensions_render_frame_observer.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "extensions/renderer/firefox_urls.h"
+ #include "extensions/renderer/extensions_render_frame_observer.h"
+ 
+ #include <stddef.h>
+@@ -131,10 +132,13 @@
+       source,
+       stack_trace_string,
+       line_number);
++  for (auto& frame : stack_trace) {
++    frame.source = FirefoxConsoleSource(frame.source);
++  }
+   ExtensionFrameHelper::Get(render_frame())
+       ->GetLocalFrameHost()
+-      ->DetailedConsoleMessageAdded(trimmed_message, source, stack_trace,
+-                                    level);
++      ->DetailedConsoleMessageAdded(trimmed_message, FirefoxConsoleSource(source),
++                                    stack_trace, level);
+ }
+ 
+ void ExtensionsRenderFrameObserver::OnDestruct() {
+--- a/extensions/renderer/script_context.cc
++++ b/extensions/renderer/script_context.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "extensions/renderer/firefox_urls.h"
+ #include "extensions/renderer/script_context.h"
+ 
+ #include <algorithm>
+@@ -544,7 +545,9 @@
+         isolate(), v8_frame->GetFunctionName(), "<anonymous>");
+     std::string source =
+         ToStringOrDefault(isolate(), v8_frame->GetScriptName(), "<anonymous>");
+-    GURL source_url(source);
++    GURL source_url(source.starts_with("moz-extension://")
++                        ? base::UTF16ToUTF8(FirefoxConsoleSource(base::UTF8ToUTF16(source)))
++                        : source);
+     if (source_url.SchemeIs(kExtensionScheme)) {
+       source = source_url.PathForRequest();
+     }
+--- a/extensions/renderer/resources/uncaught_exception_handler.js
++++ b/extensions/renderer/resources/uncaught_exception_handler.js
+@@ -73,6 +73,7 @@
+   return message;
+ }
+ 
++const firefoxStack = requireNative('web_request_natives').IsFirefoxAddOn();
+ function filterExtensionStackTrace(stack) {
+   if (!stack) {
+     return '';
+@@ -81,7 +82,8 @@
+   // extension, to not confuse extension developers with internal details.
+   stack = $String.split(stack, '\n');
+   stack = $Array.filter(stack, function(line) {
+-    return $String.indexOf(line, 'chrome-extension://') >= 0;
++    return $String.indexOf(line, 'chrome-extension://') >= 0 ||
++        (firefoxStack && $String.indexOf(line, 'moz-extension://') >= 0);
+   });
+   return $Array.join(stack, '\n');
+ }

@@ -14,6 +14,8 @@
 namespace extensions {
 class ScriptContext;
 
+// Only for forwarding errors to Chromium's extension error console.
+std::u16string FirefoxConsoleSource(const std::u16string& source);
 std::string FirefoxSenderURL(const ScriptContext& context, std::string url);
 void ResolveFirefoxURLs(const ScriptContext& context,
                         std::string_view method,
