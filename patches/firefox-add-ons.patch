@@ -23034,7 +23034,7 @@
 +// add-on's page may not load ("chrome:", "javascript:"), or undefined.
 +function illegalFirefoxIconUrl(paths) {
 +  const allowed =
-+      ['blob:', 'chrome-extension:', 'data:', 'http:', 'https:'];
++      ['blob:', 'chrome-extension:', 'moz-extension:', 'data:', 'http:', 'https:'];
 +  for (const path of paths) {
 +    const url = URL.parse(path, self.location.href);
 +    if (!url || !allowed.includes(url.protocol)) {
@@ -23152,7 +23152,7 @@
          payload.instanceId, payload.awaitResponse);
  
      for (let i = 0; i < matchingIds.length; ++i) {
-@@ -278,6 +292,12 @@ function createEventDispatchHandler(eventName) {
+@@ -278,6 +292,15 @@ function createEventDispatchHandler(eventName) {
        if (!listener) {
          continue;
        }
@@ -23163,6 +23163,9 @@
 +        continue;
 +      }
        let filteredDetails = getFilteredDetails(details, listener);
++      if (firefoxWebRequest) {
++        firefoxWebRequest.showURLs(filteredDetails);
++      }
  
        if (listener.isBlocking) {
 @@ -457,8 +477,18 @@ WebRequestEventImpl.prototype.addListener = function(
@@ -28433,7 +28436,15 @@
  #include "third_party/blink/renderer/core/dom/document.h"
  
  #include <algorithm>
-@@ -5098,6 +5099,10 @@
+@@ -390,6 +391,7 @@
+ #include "third_party/blink/renderer/platform/bindings/exception_messages.h"
+ #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+ #include "third_party/blink/renderer/platform/bindings/script_forbidden_scope.h"
++#include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+ #include "third_party/blink/renderer/platform/bindings/script_state.h"
+ #include "third_party/blink/renderer/platform/bindings/source_location.h"
+ #include "third_party/blink/renderer/platform/bindings/v8_dom_wrapper.h"
+@@ -5098,6 +5100,10 @@
    write(string, EnteredDOMWindow(isolate), exception_state);
  }
  
@@ -28444,11 +28455,21 @@
  KURL Document::urlForBinding() const {
    if (!Url().IsNull()) {
      return Url();
-@@ -7852,7 +7857,8 @@
+@@ -7852,7 +7858,18 @@
  KURL Document::CompleteURL(
      const StringView& url,
      const CompleteURLPreloadStatus preload_status) const {
 -  return CompleteURLWithOverride(url.ToString(), base_url_, preload_status);
++  // An extension's own parser can load a script from markup without
++  // any JavaScript on the stack, including in an inherited blob document.
++  if (url.starts_with("moz-extension://") && GetFrame() && domWindow() &&
++      domWindow()->GetSecurityOrigin()->Protocol() == "chrome-extension") {
++    if (auto* state = ToScriptStateForMainWorld(GetFrame())) {
++      ScriptState::Scope scope(state);
++      return CompleteURLWithOverride(FirefoxURLForLoad(url.ToString()),
++                                     base_url_, preload_status);
++    }
++  }
 +  return CompleteURLWithOverride(FirefoxURLForLoad(url.ToString()), base_url_,
 +                                 preload_status);
  }
@@ -28691,3 +28712,31 @@
  }
  
  JSModuleScript* JSModuleScript::CreateForTest(
+--- a/third_party/blink/renderer/core/fileapi/url_file_api.cc
++++ b/third_party/blink/renderer/core/fileapi/url_file_api.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/fileapi/url_file_api.h"
+ 
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+@@ -32,7 +33,7 @@
+   // as well as the behavior of DOM storage in PDF processes (where localStorage
+   // returns null instead of throwing) and to avoid breaking extensions or
+   // scripts that do not expect createObjectURL to throw an exception.
+-  return URL::CreatePublicURL(execution_context, blob);
++  return FirefoxURLForScript(URL::CreatePublicURL(execution_context, blob));
+ }
+ 
+ // static
+@@ -41,7 +42,7 @@
+   ExecutionContext* execution_context = ExecutionContext::From(script_state);
+   DCHECK(execution_context);
+ 
+-  revokeObjectURL(execution_context, url_string);
++  revokeObjectURL(execution_context, FirefoxURLForLoad(url_string));
+ }
+ 
+ // static

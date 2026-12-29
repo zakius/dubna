@@ -63,6 +63,9 @@ void SetFirefoxURLContext(v8::Local<v8::Context> context, const WebString& id) {
 }
 
 String FirefoxURLForScript(const String& url) {
+  if (url.starts_with("blob:chrome-extension://")) {
+    return StrCat({"blob:", FirefoxURLForScript(url.substr(5))});
+  }
   if (url.starts_with("chrome-extension://")) {
     if (auto* addon = CurrentAddOn()) {
       return Translate(url, addon->real, addon->visible);
@@ -72,6 +75,9 @@ String FirefoxURLForScript(const String& url) {
 }
 
 String FirefoxURLForLoad(const String& url) {
+  if (url.starts_with("blob:moz-extension://")) {
+    return StrCat({"blob:", FirefoxURLForLoad(url.substr(5))});
+  }
   if (url.starts_with("moz-extension://")) {
     if (auto* addon = CurrentAddOn()) {
       return Translate(url, addon->visible, addon->real);

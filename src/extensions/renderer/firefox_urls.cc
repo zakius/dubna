@@ -23,6 +23,14 @@ namespace {
 void Translate(std::string& value,
                std::string_view from,
                std::string_view to) {
+  if (value.starts_with("blob:")) {
+    std::string inner = value.substr(5);
+    if (inner.starts_with(from)) {
+      Translate(inner, from, to);
+      value = "blob:" + inner;
+    }
+    return;
+  }
   if (value.starts_with(from) &&
       (value.size() == from.size() || value[from.size()] == '/')) {
     value.replace(0, from.size(), to);
@@ -75,7 +83,8 @@ void Show(v8::Local<v8::Context> context,
       Show(context, item, id, depth + 1);
     } else if (item->IsString()) {
       std::string url = gin::V8ToString(isolate, item);
-      if (url.starts_with("chrome-extension://")) {
+      if (url.starts_with("chrome-extension://") ||
+          url.starts_with("blob:chrome-extension://")) {
         Translate(url, "chrome-extension://" + id, "moz-extension://" + id);
         std::ignore = object->CreateDataProperty(context, key,
                                                   gin::StringToV8(isolate, url));
