@@ -29716,3 +29716,161 @@
    std::tie(was_first_of_kind, filter_id) =
        listener_tracker_->AddFilteredListener(context_owner_id_, event_name_,
                                               std::move(filter_dict),
+--- a/third_party/blink/renderer/core/html/forms/html_form_element.idl
++++ b/third_party/blink/renderer/core/html/forms/html_form_element.idl
+@@ -26,7 +26,7 @@
+ ] interface HTMLFormElement : HTMLElement {
+     [HTMLConstructor] constructor();
+     [CEReactions, Reflect=accept_charset] attribute DOMString acceptCharset;
+-    [CEReactions, URL] attribute USVString action;
++    [CEReactions, URL, ImplementedAs=actionForScript] attribute USVString action;
+     [CEReactions, Reflect, ReflectOnly=("on","off"), ReflectMissing="on", ReflectInvalid="on"] attribute DOMString autocomplete;
+     [CEReactions] attribute DOMString enctype;
+     [CEReactions] attribute DOMString encoding;
+--- a/third_party/blink/renderer/core/html/forms/html_form_element.h
++++ b/third_party/blink/renderer/core/html/forms/html_form_element.h
+@@ -25,6 +25,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_HTML_FORMS_HTML_FORM_ELEMENT_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_HTML_FORMS_HTML_FORM_ELEMENT_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "base/functional/callback.h"
+ #include "base/unguessable_token.h"
+ #include "third_party/blink/public/common/tokens/tokens.h"
+@@ -84,6 +85,8 @@
+   HTMLElement* item(unsigned index);
+ 
+   String action() const;
++  String actionForScript() const { return FirefoxURLForScript(action()); }
++  void setActionForScript(const AtomicString& value) { setAction(value); }
+   void setAction(const AtomicString&);
+ 
+   String enctype() const { return attributes_.EncodingType(); }
+--- a/third_party/blink/renderer/core/css/style_sheet.idl
++++ b/third_party/blink/renderer/core/css/style_sheet.idl
+@@ -24,7 +24,7 @@
+     Exposed=Window
+ ] interface StyleSheet {
+     readonly attribute DOMString type;
+-    readonly attribute DOMString? href;
++    [ImplementedAs=hrefForScript] readonly attribute DOMString? href;
+     // TODO(foolip): ownerNode should be (Element or ProcessingInstruction).
+     readonly attribute Node? ownerNode;
+     readonly attribute StyleSheet? parentStyleSheet;
+--- a/third_party/blink/renderer/core/css/style_sheet.h
++++ b/third_party/blink/renderer/core/css/style_sheet.h
+@@ -21,6 +21,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_CSS_STYLE_SHEET_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_CSS_STYLE_SHEET_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+ #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
+ #include "third_party/blink/renderer/platform/wtf/forward.h"
+@@ -45,6 +46,7 @@
+   virtual Node* ownerNode() const = 0;
+   virtual StyleSheet* parentStyleSheet() const { return nullptr; }
+   virtual String href() const = 0;
++  String hrefForScript() const { return FirefoxURLForScript(href()); }
+   virtual String title() const = 0;
+   virtual MediaList* media() { return nullptr; }
+   virtual String type() const = 0;
+--- a/third_party/blink/renderer/core/css/css_url_data.cc
++++ b/third_party/blink/renderer/core/css/css_url_data.cc
+@@ -18,6 +18,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/css_url_data.h"
+ 
+ #include "services/network/public/mojom/referrer_policy.mojom-blink.h"
+@@ -234,7 +235,7 @@
+ }
+ 
+ String CSSUrlData::CssText() const {
+-  return SerializeURI(relative_url_, modifiers_);
++  return SerializeURI(FirefoxURLForScript(relative_url_), modifiers_);
+ }
+ 
+ bool CSSUrlData::operator==(const CSSUrlData& other) const {
+--- a/third_party/blink/renderer/core/timing/performance_entry.idl
++++ b/third_party/blink/renderer/core/timing/performance_entry.idl
+@@ -32,7 +32,7 @@
+ 
+ [Exposed=(Window,Worker)]
+ interface PerformanceEntry {
+-    readonly attribute DOMString name;
++    [ImplementedAs=nameForScript] readonly attribute DOMString name;
+     readonly attribute DOMString entryType;
+     readonly attribute DOMHighResTimeStamp startTime;
+     readonly attribute DOMHighResTimeStamp duration;
+--- a/third_party/blink/renderer/core/timing/performance_entry.h
++++ b/third_party/blink/renderer/core/timing/performance_entry.h
+@@ -90,6 +90,7 @@
+   };
+ 
+   const AtomicString& name() const { return name_; }
++  String nameForScript() const;
+   uint64_t navigationId() const;
+   // source() will return null if the PerformanceEntry did not originate from a
+   // Window context.
+--- a/third_party/blink/renderer/core/timing/performance_entry.cc
++++ b/third_party/blink/renderer/core/timing/performance_entry.cc
+@@ -28,6 +28,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/timing/performance_entry.h"
+ 
+ #include "base/atomic_sequence_num.h"
+@@ -185,8 +186,16 @@
+   return result.ToScriptObject();
+ }
+ 
++String PerformanceEntry::nameForScript() const {
++  // Marks and measures can have arbitrary names, including URL-shaped text.
++  if (IsResource() || EntryTypeEnum() == kNavigation) {
++    return FirefoxURLForScript(name());
++  }
++  return name();
++}
++
+ void PerformanceEntry::BuildJSONValue(V8ObjectBuilder& builder) const {
+-  builder.AddString("name", name());
++  builder.AddString("name", nameForScript());
+   builder.AddString("entryType", entryType());
+   builder.AddNumber("startTime", startTime());
+   builder.AddNumber("duration", duration());
+--- a/third_party/blink/renderer/core/timing/performance.cc
++++ b/third_party/blink/renderer/core/timing/performance.cc
+@@ -181,7 +181,7 @@
+   if (!maybe_name) {
+     return true;
+   }
+-  return entry->name() == maybe_name;
++  return entry->nameForScript() == maybe_name;
+ }
+ 
+ void NotifyParserResume(Document* document, bool is_resumed_by_user_timing) {
+@@ -607,7 +607,7 @@
+   std::copy_if(entries->begin(), entries->end(),
+                std::back_inserter(filtered_entries),
+                [&](const PerformanceEntry* entry) {
+-                 return entry->name() == maybe_name;
++                 return entry->nameForScript() == maybe_name;
+                });
+   return filtered_entries;
+ }
+--- a/third_party/blink/renderer/core/timing/performance_observer_entry_list.cc
++++ b/third_party/blink/renderer/core/timing/performance_observer_entry_list.cc
+@@ -60,7 +60,7 @@
+   }
+ 
+   for (const auto& entry : performance_entries_) {
+-    if (entry->name() == name &&
++    if (entry->nameForScript() == name &&
+         (entry_type.IsNull() || type == entry->EntryTypeEnum())) {
+       entries.push_back(entry);
+     }
