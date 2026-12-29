@@ -28938,3 +28938,17 @@
  const KURL& Node::baseURI() const {
    return GetDocument().BaseURL();
  }
+--- a/third_party/blink/renderer/core/frame/location_report_body.cc
++++ b/third_party/blink/renderer/core/frame/location_report_body.cc
+@@ -60,6 +60,11 @@
+   if (!source_file_url.IsValid()) {
+     return false;
+   }
++  // Firefox add-on script names are for display only. Suppress reports
++  // from them too without registering another privileged URL scheme.
++  if (source_file_url.ProtocolIs("moz-extension")) {
++    return true;
++  }
+   return CommonSchemeRegistry::IsExtensionScheme(
+       source_file_url.Protocol().Utf8());
+ }
