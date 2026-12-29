@@ -28584,13 +28584,13 @@
  #include "third_party/blink/renderer/core/dom/element.h"
  
  #include <algorithm>
-@@ -4251,6 +4252,24 @@
+@@ -4251,6 +4252,27 @@
    attribute_vector.Shrink(destination);
  }
  
 +String Element::getAttributeForScript(const AtomicString& name) const {
 +  const AtomicString& value = getAttribute(name);
-+  if (value.contains("chrome-extension://")) {
++  if (HasFirefoxURLs() && value.contains("chrome-extension://")) {
 +    const Attribute* item = AttributesWithoutUpdate().FindHinted(name, WeakLowercaseIfNecessary(name));
 +    if (item) {
 +      return FirefoxAttributeForScript(*this, *item);
@@ -28602,6 +28602,9 @@
 +String Element::getAttributeNSForScript(const AtomicString& ns,
 +                                        const AtomicString& name) const {
 +  const AtomicString& value = getAttributeNS(ns, name);
++  if (!HasFirefoxURLs()) {
++    return value;
++  }
 +  return FirefoxAttributeForScript(
 +      *this, Attribute(QualifiedName(g_null_atom, name, ns), value));
 +}
@@ -28609,28 +28612,30 @@
  void Element::ParserSetAttributes(
      const Vector<Attribute, kAttributePrealloc>& attribute_vector) {
    // We must start with a newly-created element.  If we don't, it would not be
-@@ -4263,6 +4282,20 @@
+@@ -4263,6 +4285,22 @@
    DCHECK_EQ(attribute_or_class_bloom_, 0u);
    EventDispatchForbiddenScope assert_no_event_dispatch;
  
 +  // A fragment parsed for a content script can be inserted or clicked
 +  // later, when the script is no longer on the stack. Resolve its own
 +  // addresses before sharing the attribute data with the document.
-+  for (const auto& attribute : attribute_vector) {
-+    if (FirefoxAttributeForLoad(*this, attribute) != attribute.Value()) {
-+      auto resolved = attribute_vector;
-+      for (auto& item : resolved) {
-+        item.SetValue(FirefoxAttributeForLoad(*this, item));
++  if (HasFirefoxURLs()) {
++    for (const auto& attribute : attribute_vector) {
++      if (FirefoxAttributeForLoad(*this, attribute) != attribute.Value()) {
++        auto resolved = attribute_vector;
++        for (auto& item : resolved) {
++          item.SetValue(FirefoxAttributeForLoad(*this, item));
++        }
++        ParserSetAttributes(resolved);
++        return;
 +      }
-+      ParserSetAttributes(resolved);
-+      return;
 +    }
 +  }
 +
    if (!attribute_vector.empty()) {
      if (ElementDataCache* cache = GetDocument().GetElementDataCache()) {
        element_data_ = cache->CachedShareableElementDataWithAttributes(
-@@ -10044,11 +10077,11 @@
+@@ -10044,11 +10082,11 @@
  }
  
  String Element::GetInnerHTMLString() const {
@@ -28644,7 +28649,7 @@
  }
  
  String Element::innerHTML() const {
-@@ -12080,7 +12113,7 @@
+@@ -12080,7 +12118,7 @@
    StringView stripped_value =
        StripLeadingAndTrailingHtmlSpaces(getAttribute(name));
    KURL url = GetDocument().CompleteURL(stripped_value);
@@ -28653,14 +28658,14 @@
  }
  
  KURL Element::GetURLAttributeAsKURL(const QualifiedName& name) const {
-@@ -14211,6 +14244,18 @@
+@@ -14211,6 +14249,18 @@
      const QualifiedName& name,
      const AtomicString& new_value,
      AttributeModificationReason reason) {
 +  // A content script can set src before inserting the frame. Resolve its
 +  // own URL now, while we still know the world responsible for the write.
 +  // Synchronizing a lazy attribute or cloning one writes nothing.
-+  if (reason == AttributeModificationReason::kDirectly &&
++  if (HasFirefoxURLs() && reason == AttributeModificationReason::kDirectly &&
 +      new_value.length() > 16) {
 +    const AtomicString resolved =
 +        FirefoxAttributeForLoad(*this, Attribute(name, new_value));
@@ -29054,16 +29059,15 @@
      readonly attribute RequestCredentials credentials;
 --- a/third_party/blink/renderer/core/fetch/request.h
 +++ b/third_party/blink/renderer/core/fetch/request.h
-@@ -5,6 +5,8 @@
+@@ -5,6 +5,7 @@
  #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_FETCH_REQUEST_H_
  #define THIRD_PARTY_BLINK_RENDERER_CORE_FETCH_REQUEST_H_
  
 +#include "third_party/blink/renderer/core/frame/firefox_url.h"
-+#include "third_party/blink/renderer/core/frame/firefox_url.h"
  #include <optional>
  
  #include "services/network/public/mojom/fetch_api.mojom-blink-forward.h"
-@@ -78,9 +80,11 @@
+@@ -78,9 +79,11 @@
    // From Request.idl:
    String method() const;
    const KURL& url() const;
@@ -30102,7 +30106,7 @@
      return;
    }
 +  String firefox_value;
-+  if (value.contains("moz-extension://")) {
++  if (HasFirefoxURLs() && value.contains("moz-extension://")) {
 +    firefox_value = FirefoxTextForLoad(value.ToString());
 +    value = firefox_value;
 +  }
@@ -30715,3 +30719,25 @@
          if (subvalues.empty()) {
            return CSSStyleValueVector();
          }
+--- a/extensions/browser/api/messaging/message_service_bindings.cc
++++ b/extensions/browser/api/messaging/message_service_bindings.cc
+@@ -355,6 +355,19 @@
+     return true;
+   }
+ 
++  // moz-extension: is only what a Firefox add-on's scripts are shown in place
++  // of chrome-extension: (firefox_urls.h), alone or in a blob: URL. An honest
++  // renderer sends its document's or worker's real URL. The check below would
++  // take the unknown scheme for a URL of the frame's own origin, and the add-on
++  // would read its own page's address in sender.url.
++  const GURL shown_url =
++      source_url.SchemeIsBlob() ? GURL(source_url.GetContent()) : source_url;
++  if (shown_url.SchemeIs("moz-extension")) {
++    bad_message::ReceivedBadMessage(&process,
++                                    bad_message::EMF_INVALID_SOURCE_URL);
++    return false;
++  }
++
+   // Verify `source_url` via ChildProcessSecurityPolicy::HostsOrigin.
+   //
+   // TODO(crbug.com/40915015): Stop partially/not-100%-correctly

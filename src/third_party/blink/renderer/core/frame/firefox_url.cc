@@ -11,6 +11,7 @@
 #include "third_party/blink/renderer/core/html/html_element.h"
 #include "third_party/blink/renderer/core/html_names.h"
 #include "third_party/blink/renderer/core/svg/svg_element.h"
+#include "third_party/blink/renderer/core/svg/svg_uri_reference.h"
 #include "third_party/blink/renderer/core/svg_names.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_context_data.h"
@@ -107,6 +108,14 @@ bool HoldsURLs(const QualifiedName& name) {
          name == html_names::kSrcdocAttr;
 }
 
+// SVG's own list, IsURLAttribute(), has only the elements whose link can run
+// script; an <image> or a <use> loads its href as well.
+bool IsURL(const Element& element, const Attribute& attribute) {
+  return element.IsURLAttribute(attribute) ||
+         (element.IsSVGElement() &&
+          SVGURIReference::IsKnownAttribute(attribute.GetName()));
+}
+
 bool StartsWith(const String& url, const char* scheme) {
   return url.starts_with(scheme) ||
          (url.starts_with("blob:") && StringView(url, 5).starts_with(scheme));
@@ -129,6 +138,8 @@ const ContainerNode* g_cloned_style = nullptr;
 
 }  // namespace
 
+std::atomic_bool g_firefox_urls = false;
+
 void AddFirefoxAddOn(const WebString& id) {
   AddOns().insert(id);
 }
@@ -139,6 +150,7 @@ void SetFirefoxURLContext(v8::Local<v8::Context> context, const WebString& id) {
       !state->PerContextData()->GetData(kFirefoxURLKey)) {
     state->PerContextData()->AddData(kFirefoxURLKey,
                                      MakeGarbageCollected<FirefoxURL>(id));
+    g_firefox_urls = true;
   }
 }
 
@@ -177,7 +189,7 @@ String FirefoxPostMessageTarget(const String& origin) {
   return origin;
 }
 
-String FirefoxTextForScript(const String& text) {
+String TranslateFirefoxTextForScript(const String& text) {
   if (text.contains("chrome-extension://")) {
     if (auto* addon = CurrentAddOn()) {
       return TranslateText(text, addon->real, addon->visible);
@@ -186,7 +198,7 @@ String FirefoxTextForScript(const String& text) {
   return text;
 }
 
-String FirefoxTextForLoad(const String& text) {
+String TranslateFirefoxTextForLoad(const String& text) {
   if (text.contains("moz-extension://")) {
     if (auto* addon = CurrentAddOn()) {
       return TranslateText(text, addon->visible, addon->real);
@@ -206,11 +218,13 @@ String FirefoxTextForLoad(const String& text, const String& add_on) {
 AtomicString FirefoxAttributeForScript(const Element& element,
                                        const Attribute& attribute) {
   const AtomicString& value = attribute.Value();
+  if (!HasFirefoxURLs()) {
+    return value;
+  }
   if (HoldsURLs(attribute.GetName())) {
     return AtomicString(FirefoxTextForScript(value));
   }
-  if (StartsWith(value, "chrome-extension://") &&
-      element.IsURLAttribute(attribute)) {
+  if (StartsWith(value, "chrome-extension://") && IsURL(element, attribute)) {
     return AtomicString(FirefoxURLForScript(value));
   }
   return value;
@@ -222,8 +236,7 @@ AtomicString FirefoxAttributeForLoad(const Element& element,
   if (HoldsURLs(attribute.GetName())) {
     return AtomicString(FirefoxTextForLoad(value));
   }
-  if (StartsWith(value, "moz-extension://") &&
-      element.IsURLAttribute(attribute)) {
+  if (StartsWith(value, "moz-extension://") && IsURL(element, attribute)) {
     return AtomicString(FirefoxURLForLoad(value));
   }
   return value;
@@ -246,7 +259,7 @@ String FirefoxURLForDocument(const Document& document, const String& url) {
 }
 
 void FirefoxStyleWritten(Element& style) {
-  if (g_cloned_style == &style) {
+  if (!HasFirefoxURLs() || g_cloned_style == &style) {
     return;
   }
   if (auto* addon = CurrentAddOn()) {
@@ -265,7 +278,8 @@ String FirefoxStyleText(const Element& style, const String& text) {
 FirefoxStyleClone::FirefoxStyleClone(const ContainerNode& from,
                                      ContainerNode& to)
     : previous_(g_cloned_style) {
-  const auto* element = DynamicTo<Element>(to);
+  const auto* element =
+      HasFirefoxURLs() ? DynamicTo<Element>(to) : nullptr;
   if (!element || !(element->HasTagName(html_names::kStyleTag) ||
                     element->HasTagName(svg_names::kStyleTag))) {
     return;

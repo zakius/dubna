@@ -4,6 +4,8 @@
 #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_FRAME_FIREFOX_URL_H_
 #define THIRD_PARTY_BLINK_RENDERER_CORE_FRAME_FIREFOX_URL_H_
 
+#include <atomic>
+
 #include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/platform/wtf/allocator/allocator.h"
 #include "third_party/blink/renderer/platform/wtf/text/atomic_string.h"
@@ -14,6 +16,13 @@ class Attribute;
 class ContainerNode;
 class Document;
 class Element;
+
+// Whether this process ever had an add-on's script context. Most processes have
+// none, and the functions that hot DOM and CSS paths call ask this first.
+CORE_EXPORT extern std::atomic_bool g_firefox_urls;
+inline bool HasFirefoxURLs() {
+  return g_firefox_urls.load(std::memory_order_relaxed);
+}
 
 // Translate only where an add-on's own script hands a string over or gets one
 // back: these read the calling world, so they belong in functions that script
@@ -27,8 +36,14 @@ CORE_EXPORT String FirefoxURLForLoad(const String& url);
 String FirefoxPostMessageTarget(const String& origin);
 
 // The same for text that holds URLs, such as CSS or a srcset.
-CORE_EXPORT String FirefoxTextForScript(const String& text);
-CORE_EXPORT String FirefoxTextForLoad(const String& text);
+CORE_EXPORT String TranslateFirefoxTextForScript(const String& text);
+CORE_EXPORT String TranslateFirefoxTextForLoad(const String& text);
+inline String FirefoxTextForScript(const String& text) {
+  return HasFirefoxURLs() ? TranslateFirefoxTextForScript(text) : text;
+}
+inline String FirefoxTextForLoad(const String& text) {
+  return HasFirefoxURLs() ? TranslateFirefoxTextForLoad(text) : text;
+}
 // For CSS the browser injects for an add-on, without a script.
 String FirefoxTextForLoad(const String& text, const String& add_on);
 

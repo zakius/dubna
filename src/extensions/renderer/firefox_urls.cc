@@ -5,6 +5,7 @@
 
 #include <tuple>
 
+#include "base/memory/stack_allocated.h"
 #include "base/strings/utf_string_conversions.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
@@ -53,51 +54,79 @@ void Resolve(base::Value& value, const std::string& id) {
   }
 }
 
-void Show(v8::Local<v8::Context> context,
-          v8::Local<v8::Value> value,
-          const std::string& id,
-          int depth) {
-  // Deep enough for any tree of bookmark folders, and still an end.
-  if (!value->IsObject() || depth > 200) {
-    return;
+// The fields of the APIs' results that hold a URL, a list of URLs, or objects
+// with such fields.
+constexpr const char* kFields[] = {
+    "url",         "pendingUrl",     "favIconUrl", "origin",
+    "documentUrl", "documentOrigin", "originUrl",  "initiator",
+    "redirectUrl", "pageUrl",        "frameUrl",   "srcUrl",
+    "linkUrl",     "tab",            "tabs",       "window",
+    "finalUrl",    "referrer",       "optionsUrl", "homepageUrl",
+    "icons",       "children",       "urls",       "current",
+    "previous",    "theme",          "images",     "theme_frame",
+    "additional_backgrounds"};
+
+class Shower {
+  STACK_ALLOCATED();
+
+ public:
+  Shower(v8::Local<v8::Context> context, const std::string& id)
+      : isolate_(v8::Isolate::GetCurrent()),
+        context_(context),
+        keys_(isolate_),
+        real_("chrome-extension://" + id),
+        shown_("moz-extension://" + id) {
+    for (const char* field : kFields) {
+      keys_.push_back(gin::StringToSymbol(isolate_, field));
+    }
   }
-  if (value->IsArray()) {
-    auto array = value.As<v8::Array>();
-    for (uint32_t i = 0; i < array->Length(); ++i) {
-      v8::Local<v8::Value> item;
-      if (array->Get(context, i).ToLocal(&item)) {
-        Show(context, item, id, depth + 1);
+
+  void Show(v8::Local<v8::Value> value, int depth) {
+    // Deep enough for any tree of bookmark folders, and still an end.
+    if (!value->IsObject() || depth > 200) {
+      return;
+    }
+    auto object = value.As<v8::Object>();
+    if (value->IsArray()) {
+      const uint32_t length = value.As<v8::Array>()->Length();
+      for (uint32_t i = 0; i < length; ++i) {
+        ShowItem(object, v8::Integer::NewFromUnsigned(isolate_, i), depth);
+      }
+      return;
+    }
+    for (auto key : keys_) {
+      if (object->HasOwnProperty(context_, key).FromMaybe(false)) {
+        ShowItem(object, key, depth);
       }
     }
-    return;
   }
-  auto object = value.As<v8::Object>();
-  auto* isolate = v8::Isolate::GetCurrent();
-  for (const char* field : {"url", "pendingUrl", "favIconUrl", "origin",
-                            "documentUrl", "documentOrigin", "originUrl",
-                            "initiator", "redirectUrl", "pageUrl", "frameUrl",
-                            "srcUrl", "linkUrl", "tab", "tabs", "window",
-                            "finalUrl", "referrer", "optionsUrl", "homepageUrl",
-                            "icons", "children", "urls", "current", "previous"}) {
-    auto key = gin::StringToSymbol(isolate, field);
+
+ private:
+  void ShowItem(v8::Local<v8::Object> object,
+                v8::Local<v8::Value> key,
+                int depth) {
     v8::Local<v8::Value> item;
-    if (!object->HasOwnProperty(context, key).FromMaybe(false) ||
-        !object->Get(context, key).ToLocal(&item)) {
-      continue;
+    if (!object->Get(context_, key).ToLocal(&item)) {
+      return;
     }
-    if (item->IsObject()) {
-      Show(context, item, id, depth + 1);
-    } else if (item->IsString()) {
-      std::string url = gin::V8ToString(isolate, item);
-      if (url.starts_with("chrome-extension://") ||
-          url.starts_with("blob:chrome-extension://")) {
-        Translate(url, "chrome-extension://" + id, "moz-extension://" + id);
-        std::ignore = object->CreateDataProperty(context, key,
-                                                  gin::StringToV8(isolate, url));
-      }
+    if (!item->IsString()) {
+      Show(item, depth + 1);
+      return;
+    }
+    const std::string real = gin::V8ToString(isolate_, item);
+    std::string shown = real;
+    Translate(shown, real_, shown_);
+    if (shown != real) {
+      std::ignore = object->Set(context_, key, gin::StringToV8(isolate_, shown));
     }
   }
-}
+
+  v8::Isolate* const isolate_;
+  const v8::Local<v8::Context> context_;
+  v8::LocalVector<v8::String> keys_;
+  const std::string real_;
+  const std::string shown_;
+};
 
 }  // namespace
 
@@ -198,6 +227,7 @@ void ShowFirefoxURLs(v8::Local<v8::Context> context,
       !name.starts_with("sessions.") && !name.starts_with("webNavigation.") &&
       !name.starts_with("downloads.") && !name.starts_with("management.") &&
       !name.starts_with("history.") && !name.starts_with("bookmarks.") &&
+      !name.starts_with("theme.") &&
       name != "commands.onCommand" && name != "runtime.getContexts" &&
       name != "contextMenus.onClicked" && name != "contextMenus.onShown" &&
       name != "action.onClicked" && name != "browserAction.onClicked" &&
@@ -212,8 +242,9 @@ void ShowFirefoxURLs(v8::Local<v8::Context> context,
   if (!script_context || !script_context->extension()) {
     return;
   }
+  Shower shower(context, script_context->extension()->id());
   for (auto value : values) {
-    Show(context, value, script_context->extension()->id(), 0);
+    shower.Show(value, 0);
   }
 }
 
