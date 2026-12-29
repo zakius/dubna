@@ -29683,3 +29683,15 @@
      // use parent styleheet's URL as the base URL
      abs_url = KURL(parent_style_sheet_->BaseURL(), str_href_);
    } else {
+--- a/third_party/blink/renderer/controller/javascript_call_stack_collector.cc
++++ b/third_party/blink/renderer/controller/javascript_call_stack_collector.cc
+@@ -43,7 +43,8 @@
+     return true;
+   }
+ 
+-  return !CommonSchemeRegistry::IsExtensionScheme(url.Protocol().Ascii());
++  return !url.ProtocolIs("moz-extension") &&
++         !CommonSchemeRegistry::IsExtensionScheme(url.Protocol().Ascii());
+ }
+ 
+ // Gathers and formats the call stack in a format that's
