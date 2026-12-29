@@ -29054,3 +29054,22 @@
    });
    return $Array.join(stack, '\n');
  }
+--- a/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.cc
++++ b/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.cc
+@@ -21,6 +21,7 @@
+  *  Boston, MA 02110-1301 USA
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/xmlhttprequest/xml_http_request.h"
+ 
+ #include <memory>
+@@ -543,7 +544,7 @@
+   KURL response_url(response_.ResponseUrl());
+   if (!response_url.IsNull())
+     response_url.RemoveFragmentIdentifier();
+-  return response_url.GetString();
++  return FirefoxURLForScript(response_url.GetString());
+ }
+ 
+ XMLHttpRequestUpload* XMLHttpRequest::upload() {
