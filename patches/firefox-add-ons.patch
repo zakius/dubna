@@ -28540,10 +28540,39 @@
  #include "third_party/blink/renderer/core/dom/element.h"
  
  #include <algorithm>
-@@ -4263,6 +4264,24 @@
+@@ -4251,6 +4252,27 @@
+   attribute_vector.Shrink(destination);
+ }
+ 
++String Element::getAttributeForScript(const AtomicString& name) const {
++  const AtomicString& value = getAttribute(name);
++  if (value.starts_with("chrome-extension://")) {
++    const Attribute* item = AttributesWithoutUpdate().FindHinted(name, WeakLowercaseIfNecessary(name));
++    if (item && IsURLAttribute(*item)) {
++      return FirefoxURLForScript(value);
++    }
++  }
++  return value;
++}
++
++String Element::getAttributeNSForScript(const AtomicString& ns,
++                                        const AtomicString& name) const {
++  const AtomicString& value = getAttributeNS(ns, name);
++  if (value.starts_with("chrome-extension://") &&
++      IsURLAttribute(Attribute(QualifiedName(g_null_atom, name, ns), value))) {
++    return FirefoxURLForScript(value);
++  }
++  return value;
++}
++
+ void Element::ParserSetAttributes(
+     const Vector<Attribute, kAttributePrealloc>& attribute_vector) {
+   // We must start with a newly-created element.  If we don't, it would not be
+@@ -4262,6 +4284,24 @@
+   DCHECK(!HasChildren());
    DCHECK_EQ(attribute_or_class_bloom_, 0u);
    EventDispatchForbiddenScope assert_no_event_dispatch;
- 
++
 +  // A fragment parsed for a content script can be inserted or clicked
 +  // later, when the script is no longer on the stack. Resolve its own
 +  // addresses before sharing the attribute data with the document.
@@ -28561,11 +28590,10 @@
 +      return;
 +    }
 +  }
-+
+ 
    if (!attribute_vector.empty()) {
      if (ElementDataCache* cache = GetDocument().GetElementDataCache()) {
-       element_data_ = cache->CachedShareableElementDataWithAttributes(
-@@ -12080,7 +12099,7 @@
+@@ -12080,7 +12120,7 @@
    StringView stripped_value =
        StripLeadingAndTrailingHtmlSpaces(getAttribute(name));
    KURL url = GetDocument().CompleteURL(stripped_value);
@@ -28574,7 +28602,7 @@
  }
  
  KURL Element::GetURLAttributeAsKURL(const QualifiedName& name) const {
-@@ -14209,8 +14228,14 @@
+@@ -14209,8 +14249,14 @@
  ALWAYS_INLINE void Element::SetAttributeInternal(
      wtf_size_t index,
      const QualifiedName& name,
@@ -29278,3 +29306,132 @@
  }
  
  void ModuleImportMeta::Resolve::Trace(Visitor* visitor) const {
+--- a/third_party/blink/renderer/core/dom/element.idl
++++ b/third_party/blink/renderer/core/dom/element.idl
+@@ -59,8 +59,8 @@
+     [Affects=Nothing] boolean hasAttributes();
+     [SameObject, PerWorldBindings, ImplementedAs=attributesForBindings] readonly attribute NamedNodeMap attributes;
+     [Affects=Nothing, ImplementedAs=getAttributeNamesForBindings] sequence<DOMString> getAttributeNames();
+-    [Affects=Nothing] DOMString? getAttribute(DOMString name);
+-    [Affects=Nothing] DOMString? getAttributeNS(DOMString? namespaceURI, DOMString localName);
++    [Affects=Nothing, ImplementedAs=getAttributeForScript] DOMString? getAttribute(DOMString name);
++    [Affects=Nothing, ImplementedAs=getAttributeNSForScript] DOMString? getAttributeNS(DOMString? namespaceURI, DOMString localName);
+     [RaisesException, CEReactions] undefined setAttribute(DOMString name, DOMString value);
+     [RaisesException, CEReactions] undefined setAttribute(DOMString name, TrustedType value);
+     [RaisesException, CEReactions] undefined setAttributeNS(DOMString? namespaceURI, DOMString name, DOMString value);
+--- a/third_party/blink/renderer/core/dom/element.h
++++ b/third_party/blink/renderer/core/dom/element.h
+@@ -495,6 +495,8 @@
+   // Ignores namespace.
+   bool HasAttributeIgnoringNamespace(const AtomicString& local_name) const;
+ 
++  String getAttributeForScript(const AtomicString& name) const;
++  String getAttributeNSForScript(const AtomicString& ns, const AtomicString& name) const;
+   const AtomicString& getAttribute(const AtomicString& local_name) const {
+     return GetAttributeHinted(local_name, WeakLowercaseIfNecessary(local_name));
+   }
+--- a/third_party/blink/renderer/core/editing/serializers/markup_accumulator.cc
++++ b/third_party/blink/renderer/core/editing/serializers/markup_accumulator.cc
+@@ -23,6 +23,7 @@
+  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/editing/serializers/markup_accumulator.h"
+ 
+ #include <ranges>
+@@ -415,6 +416,9 @@
+ void MarkupAccumulator::AppendAttribute(const Element& element,
+                                         const Attribute& attribute) {
+   String value = formatter_.ResolveUrlIfNeeded(element, attribute);
++  if (value.starts_with("chrome-extension://") && element.IsURLAttribute(attribute)) {
++    value = FirefoxURLForScript(value);
++  }
+   if (SerializeAsHtml()) {
+     MarkupFormatter::AppendAttributeAsHtml(attribute, value, markup_);
+   } else {
+--- a/third_party/blink/renderer/core/css/selector_checker.cc
++++ b/third_party/blink/renderer/core/css/selector_checker.cc
+@@ -27,6 +27,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/selector_checker.h"
+ 
+ #include <algorithm>
+@@ -1385,7 +1386,8 @@
+ 
+ static bool AnyAttributeMatches(Element& element,
+                                 CSSSelector::MatchType match,
+-                                const CSSSelector& selector) {
++                                const CSSSelector& selector,
++                                bool querying) {
+   const QualifiedName& selector_attr = selector.Attribute();
+   // Should not be possible from the CSS grammar.
+   DCHECK_NE(selector_attr.LocalName(), CSSSelector::UniversalSelectorAtom());
+@@ -1452,6 +1454,16 @@
+         << element.AttributeOrClassBloomFilter();
+ #endif
+ 
++    if (querying && match != CSSSelector::kAttributeSet &&
++        attribute_item.Value().starts_with("chrome-extension://") &&
++        element.IsURLAttribute(attribute_item)) {
++      Attribute visible(attribute_item.GetName(),
++                        AtomicString(FirefoxURLForScript(attribute_item.Value())));
++      if (AttributeValueMatches(visible, match, selector_value, case_insensitive)) {
++        return true;
++      }
++      continue;
++    }
+     if (AttributeValueMatches(attribute_item, match, selector_value,
+                               case_insensitive)) {
+       return true;
+@@ -1555,7 +1567,7 @@
+     case CSSSelector::kAttributeContain:
+     case CSSSelector::kAttributeBegin:
+     case CSSSelector::kAttributeEnd:
+-      return AnyAttributeMatches(element, selector.Match(), selector);
++      return AnyAttributeMatches(element, selector.Match(), selector, mode_ == kQueryingRules);
+ 
+     case CSSSelector::kPseudoClass:
+       return CheckPseudoClass(context, result);
+--- a/third_party/blink/renderer/core/css/selector_query.cc
++++ b/third_party/blink/renderer/core/css/selector_query.cc
+@@ -24,6 +24,7 @@
+  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/selector_query.h"
+ 
+ #include <memory>
+@@ -219,12 +220,18 @@
+ }
+ 
+ // TODO(sesse): Reduce the duplication against SelectorChecker.
+-static bool AttributeValueMatchesExact(const Attribute& attribute_item,
++static bool AttributeValueMatchesExact(const Element& element,
++                                       const Attribute& attribute_item,
+                                        const AtomicString& selector_value,
+                                        bool case_insensitive) {
+   const AtomicString& value = attribute_item.Value();
+   if (value.IsNull()) {
+     return false;
++  }
++  if (value.starts_with("chrome-extension://") && element.IsURLAttribute(attribute_item)) {
++    const String visible = FirefoxURLForScript(value);
++    return selector_value == visible ||
++           (case_insensitive && EqualIgnoringAsciiCase(selector_value, visible));
+   }
+   return selector_value == value ||
+          (case_insensitive && EqualIgnoringAsciiCase(selector_value, value));
+@@ -315,7 +322,7 @@
+           continue;
+         }
+       }
+-      if (AttributeValueMatchesExact(attribute_item, compound.attr_value,
++      if (AttributeValueMatchesExact(element, attribute_item, compound.attr_value,
+                                      compound.attr_case_insensitive)) {
+         match_attr = true;
+         break;
