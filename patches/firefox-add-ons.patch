@@ -29670,3 +29670,16 @@
        return true;
    }
    return false;
+--- a/third_party/blink/renderer/core/css/style_rule_import.cc
++++ b/third_party/blink/renderer/core/css/style_rule_import.cc
+@@ -161,7 +161,9 @@
+   }
+ 
+   KURL abs_url;
+-  if (!parent_style_sheet_->BaseURL().IsNull()) {
++  if (str_href_.starts_with("moz-extension://")) {
++    abs_url = parent_style_sheet_->ParserContext()->CompleteURL(str_href_);
++  } else if (!parent_style_sheet_->BaseURL().IsNull()) {
+     // use parent styleheet's URL as the base URL
+     abs_url = KURL(parent_style_sheet_->BaseURL(), str_href_);
+   } else {
