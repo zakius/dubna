@@ -137,9 +137,11 @@ void ResolveFirefoxURLs(const ScriptContext& context,
 void ShowFirefoxURLs(v8::Local<v8::Context> context,
                      std::string_view name,
                      const v8::LocalVector<v8::Value>& values) {
+  // webRequest uses the original URL to match listeners in the renderer.
+  // firefox_web_request.js converts only the copy delivered to each listener.
   if (!name.starts_with("tabs.") && !name.starts_with("windows.") &&
       !name.starts_with("sessions.") && !name.starts_with("webNavigation.") &&
-      !name.starts_with("webRequest.") && name != "runtime.getContexts" &&
+      name != "runtime.getContexts" &&
       name != "contextMenus.onClicked" && name != "contextMenus.onShown" &&
       name != "action.onClicked" && name != "browserAction.onClicked" &&
       name != "pageAction.onClicked") {

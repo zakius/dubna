@@ -65,9 +65,12 @@ function realPattern(pattern) {
 }
 
 function showURLs(details) {
-  for (const field of ['url', 'documentUrl', 'originUrl', 'redirectUrl']) {
+  for (const field of ['url', 'documentUrl', 'originUrl', 'redirectUrl', 'initiator']) {
     const value = details[field];
-    if (typeof value === 'string' && $String.indexOf(value, internalURL) === 0) {
+    if (value === 'chrome-extension://' + extensionId) {
+      details[field] = 'moz-extension://' + extensionId;
+    } else if (typeof value === 'string' &&
+               $String.indexOf(value, internalURL) === 0) {
       details[field] = ownURL + $String.slice(value, internalURL.length);
     }
   }
