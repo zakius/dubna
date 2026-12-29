@@ -28903,25 +28903,38 @@
      [RuntimeCallStatsCounter=NodeName] readonly attribute DOMString nodeName;
  
 -    readonly attribute USVString baseURI;
-+    [ImplementedAs=scriptURL] readonly attribute USVString baseURI;
++    [ImplementedAs=baseURIForScript] readonly attribute USVString baseURI;
  
      [Measure] readonly attribute boolean isConnected;
      [PerWorldBindings] readonly attribute Document? ownerDocument;
 --- a/third_party/blink/renderer/core/dom/node.h
 +++ b/third_party/blink/renderer/core/dom/node.h
-@@ -26,6 +26,7 @@
- #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_DOM_NODE_H_
- #define THIRD_PARTY_BLINK_RENDERER_CORE_DOM_NODE_H_
- 
-+#include "third_party/blink/renderer/core/frame/firefox_url.h"
- #include <array>
- #include <climits>
- #include <concepts>
-@@ -342,6 +343,7 @@
+@@ -342,6 +342,7 @@
    };
  
    const KURL& baseURI() const;
-+  String scriptURL() const { return FirefoxURLForScript(baseURI().GetString()); }
++  String baseURIForScript() const;
  
    Node* insertBefore(Node* new_child, Node* ref_child, ExceptionState&);
    Node* insertBefore(Node* new_child, Node* ref_child);
+--- a/third_party/blink/renderer/core/dom/node.cc
++++ b/third_party/blink/renderer/core/dom/node.cc
+@@ -24,6 +24,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/dom/node.h"
+ 
+ #include <algorithm>
+@@ -2231,6 +2232,10 @@
+   return doc == this ? nullptr : doc;
+ }
+ 
++String Node::baseURIForScript() const {
++  return FirefoxURLForScript(baseURI().GetString());
++}
++
+ const KURL& Node::baseURI() const {
+   return GetDocument().BaseURL();
+ }
