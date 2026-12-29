@@ -82,6 +82,10 @@ void SetNavigator(v8::Local<v8::Context> context) {
 
 void SetFirefoxNavigator(const ScriptContext& script_context) {
   const Extension* owner = script_context.extension();
+  if (!owner && script_context.context_type() != mojom::ContextType::kContentScript &&
+      script_context.context_type() != mojom::ContextType::kUserScript) {
+    owner = script_context.effective_extension();
+  }
   if (owner && IsFirefoxAddOn(*owner)) {
     blink::SetFirefoxURLContext(script_context.v8_context(),
                                 blink::WebString::FromUtf8(owner->id()));
