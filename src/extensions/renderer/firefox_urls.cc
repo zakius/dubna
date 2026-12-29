@@ -118,6 +118,18 @@ void ResolveFirefoxURLs(const ScriptContext& context,
     if (!dict) {
       continue;
     }
+    if (method == "tabs.executeScript" || method == "tabs.insertCSS" ||
+        method == "tabs.removeCSS") {
+      if (auto* file = dict->Find("file")) {
+        Resolve(*file, extension->id());
+      }
+    }
+    if (method == "scripting.executeScript" || method == "scripting.insertCSS" ||
+        method == "scripting.removeCSS") {
+      if (auto* files = dict->Find("files")) {
+        Resolve(*files, extension->id());
+      }
+    }
     if (method == "tabs.create" || method == "tabs.update" ||
         method == "tabs.query" || method == "windows.create" ||
         method == "downloads.download" || method == "sidebarAction.setPanel" ||

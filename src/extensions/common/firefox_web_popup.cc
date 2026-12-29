@@ -23,4 +23,12 @@ bool IsFirefoxWebSidebar(const Extension& extension, const GURL& url) {
   return url.SchemeIsHTTPOrHTTPS() && IsFirefoxAddOn(extension);
 }
 
+// A sidebar can also show a web page. Leave those addresses alone.
+std::string FirefoxActionURL(const Extension& extension, const GURL& url) {
+  if (IsFirefoxAddOn(extension) && url.spec().starts_with(extension.url().spec())) {
+    return "moz-extension:" + url.spec().substr(url.scheme().size() + 1);
+  }
+  return url.spec();
+}
+
 }  // namespace extensions

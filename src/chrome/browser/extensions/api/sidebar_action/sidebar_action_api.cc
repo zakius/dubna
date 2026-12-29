@@ -23,6 +23,7 @@
 #include "chrome/browser/ui/side_panel/side_panel_registry.h"
 #include "chrome/browser/ui/side_panel/side_panel_ui.h"
 #include "extensions/browser/extension_action.h"
+#include "extensions/common/firefox_web_popup.h"
 #include "extensions/browser/icon_util.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/extension.h"
@@ -190,10 +191,9 @@ ExtensionFunction::ResponseAction SidebarActionSetPanelFunction::RunWithDetails(
 
 ExtensionFunction::ResponseAction SidebarActionGetPanelFunction::RunWithDetails(
     const base::DictValue& details) {
-  return RespondNow(
-      WithArguments(FirefoxSidebars::Get(browser_context())
-                        ->GetValues(*extension(), window_id_, tab_id_)
-                        .panel->spec()));
+  const auto values = FirefoxSidebars::Get(browser_context())
+                          ->GetValues(*extension(), window_id_, tab_id_);
+  return RespondNow(WithArguments(FirefoxActionURL(*extension(), *values.panel)));
 }
 
 ExtensionFunction::ResponseAction SidebarActionIsOpenFunction::Run() {

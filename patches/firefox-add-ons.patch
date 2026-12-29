@@ -1974,6 +1974,17 @@
        return RespondNow(Error(manifest_errors::kInvalidExtensionPopupPath));
      }
    }
+@@ -435,8 +469,8 @@
+ ExtensionFunction::ResponseAction
+ ExtensionActionGetPopupFunction::RunExtensionAction() {
+-  return RespondNow(
+-      WithArguments(extension_action_->GetPopupUrl(tab_id_).spec()));
++  return RespondNow(WithArguments(FirefoxActionURL(
++      *extension(), extension_action_->GetPopupUrl(tab_id_))));
+ }
+ 
+ ExtensionFunction::ResponseAction
+ ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
 @@ -464,7 +498,9 @@ ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
  ExtensionFunction::ResponseAction
  ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
@@ -28741,3 +28752,176 @@
  }
  
  // static
+--- a/third_party/blink/renderer/core/frame/history.cc
++++ b/third_party/blink/renderer/core/frame/history.cc
+@@ -23,6 +23,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/frame/history.h"
+ 
+ #include <optional>
+@@ -300,7 +301,7 @@
+   if (url_string.IsNull() || url_string.empty()) {
+     return DomWindow()->Url();
+   }
+-  return KURL(DomWindow()->BaseURL(), url_string);
++  return KURL(DomWindow()->BaseURL(), FirefoxURLForLoad(url_string));
+ }
+ 
+ void History::StateObjectAdded(scoped_refptr<SerializedScriptValue> data,
+--- a/third_party/blink/renderer/core/navigation_api/navigation_api.cc
++++ b/third_party/blink/renderer/core/navigation_api/navigation_api.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/navigation_api/navigation_api.h"
+ 
+ #include <memory>
+@@ -485,7 +486,7 @@
+ NavigationResult* NavigationApi::navigate(ScriptState* script_state,
+                                           const String& url,
+                                           NavigationNavigateOptions* options) {
+-  KURL completed_url = KURL(window_->BaseURL(), url);
++  KURL completed_url = KURL(window_->BaseURL(), FirefoxURLForLoad(url));
+   if (!completed_url.IsValid()) {
+     return EarlyErrorResult(
+         script_state, DOMExceptionCode::kSyntaxError,
+--- a/third_party/blink/renderer/core/navigation_api/navigate_event.cc
++++ b/third_party/blink/renderer/core/navigation_api/navigate_event.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/navigation_api/navigate_event.h"
+ 
+ #include "base/functional/bind.h"
+@@ -333,7 +334,7 @@
+     return;
+   }
+ 
+-  KURL url = KURL(DomWindow()->BaseURL(), url_string);
++  KURL url = KURL(DomWindow()->BaseURL(), FirefoxURLForLoad(url_string));
+   if (!url.IsValid()) {
+     exception_state.ThrowDOMException(
+         DOMExceptionCode::kSyntaxError,
+--- a/third_party/blink/renderer/core/navigation_api/navigation_history_entry.idl
++++ b/third_party/blink/renderer/core/navigation_api/navigation_history_entry.idl
+@@ -8,7 +8,7 @@
+ ] interface NavigationHistoryEntry : EventTarget {
+   readonly attribute DOMString key;
+   readonly attribute DOMString id;
+-  readonly attribute USVString? url;
++  [ImplementedAs=scriptURL] readonly attribute USVString? url;
+   readonly attribute long long index;
+   readonly attribute boolean sameDocument;
+ 
+--- a/third_party/blink/renderer/core/navigation_api/navigation_history_entry.h
++++ b/third_party/blink/renderer/core/navigation_api/navigation_history_entry.h
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_NAVIGATION_API_NAVIGATION_HISTORY_ENTRY_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_NAVIGATION_API_NAVIGATION_HISTORY_ENTRY_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+ #include "third_party/blink/renderer/core/dom/events/event_target.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context_lifecycle_observer.h"
+@@ -35,6 +36,7 @@
+   String key() const;
+   String id() const;
+   KURL url();
++  String scriptURL() { return FirefoxURLForScript(url().GetString()); }
+   int64_t index();
+   bool sameDocument() const;
+ 
+--- a/third_party/blink/renderer/core/navigation_api/navigation_destination.idl
++++ b/third_party/blink/renderer/core/navigation_api/navigation_destination.idl
+@@ -8,7 +8,7 @@
+ ] interface NavigationDestination {
+   readonly attribute DOMString key;
+   readonly attribute DOMString id;
+-  readonly attribute USVString url;
++  [ImplementedAs=scriptURL] readonly attribute USVString url;
+   readonly attribute long long index;
+   readonly attribute boolean sameDocument;
+   [CallWith=Isolate] any getState();
+--- a/third_party/blink/renderer/core/navigation_api/navigation_destination.h
++++ b/third_party/blink/renderer/core/navigation_api/navigation_destination.h
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_NAVIGATION_API_NAVIGATION_DESTINATION_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_NAVIGATION_API_NAVIGATION_DESTINATION_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_value.h"
+ #include "third_party/blink/renderer/bindings/core/v8/serialization/serialized_script_value.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+@@ -30,6 +31,7 @@
+   String key() const { return entry_ ? entry_->key() : String(); }
+   String id() const { return entry_ ? entry_->id() : String(); }
+   const KURL& url() const { return dispatch_params_->url; }
++  String scriptURL() const { return FirefoxURLForScript(url().GetString()); }
+   int64_t index() const { return entry_ ? entry_->index() : -1; }
+   bool sameDocument() const {
+     return dispatch_params_->event_type != NavigateEventType::kCrossDocument;
+--- a/third_party/blink/renderer/core/fetch/request.idl
++++ b/third_party/blink/renderer/core/fetch/request.idl
+@@ -52,7 +52,7 @@
+ ] interface Request {
+     [CallWith=ScriptState, RaisesException] constructor(RequestInfo input, optional RequestInit init = {});
+     readonly attribute ByteString method;
+-    readonly attribute USVString url;
++    [ImplementedAs=scriptURL] readonly attribute USVString url;
+     [ImplementedAs=getHeaders, SameObject] readonly attribute Headers headers;
+     readonly attribute RequestDestination destination;
+     readonly attribute DOMString referrer;
+--- a/third_party/blink/renderer/core/fetch/request.h
++++ b/third_party/blink/renderer/core/fetch/request.h
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_FETCH_REQUEST_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_FETCH_REQUEST_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include <optional>
+ 
+ #include "services/network/public/mojom/fetch_api.mojom-blink-forward.h"
+@@ -78,6 +79,7 @@
+   // From Request.idl:
+   String method() const;
+   const KURL& url() const;
++  String scriptURL() const { return FirefoxURLForScript(url().GetString()); }
+   Headers* getHeaders() const { return headers_.Get(); }
+   V8RequestDestination destination() const;
+   String referrer() const;
+--- a/third_party/blink/renderer/core/dom/node.idl
++++ b/third_party/blink/renderer/core/dom/node.idl
+@@ -38,7 +38,7 @@
+     [ImplementedAs=getNodeType] readonly attribute unsigned short nodeType;
+     [RuntimeCallStatsCounter=NodeName] readonly attribute DOMString nodeName;
+ 
+-    readonly attribute USVString baseURI;
++    [ImplementedAs=scriptURL] readonly attribute USVString baseURI;
+ 
+     [Measure] readonly attribute boolean isConnected;
+     [PerWorldBindings] readonly attribute Document? ownerDocument;
+--- a/third_party/blink/renderer/core/dom/node.h
++++ b/third_party/blink/renderer/core/dom/node.h
+@@ -26,6 +26,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_DOM_NODE_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_DOM_NODE_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include <array>
+ #include <climits>
+ #include <concepts>
+@@ -342,6 +343,7 @@
+   };
+ 
+   const KURL& baseURI() const;
++  String scriptURL() const { return FirefoxURLForScript(baseURI().GetString()); }
+ 
+   Node* insertBefore(Node* new_child, Node* ref_child, ExceptionState&);
+   Node* insertBefore(Node* new_child, Node* ref_child);

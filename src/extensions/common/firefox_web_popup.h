@@ -4,6 +4,8 @@
 #ifndef EXTENSIONS_COMMON_FIREFOX_WEB_POPUP_H_
 #define EXTENSIONS_COMMON_FIREFOX_WEB_POPUP_H_
 
+#include <string>
+
 class GURL;
 
 namespace extensions {
@@ -25,6 +27,9 @@ bool IsFirefoxWebPopup(const Extension& extension, const GURL& url);
 // setPanel() or a navigation of the sidebar's page. As in Firefox, an add-on of
 // either manifest version may.
 bool IsFirefoxWebSidebar(const Extension& extension, const GURL& url);
+
+// The address returned by getPopup() or getPanel().
+std::string FirefoxActionURL(const Extension& extension, const GURL& url);
 
 }  // namespace extensions
 
