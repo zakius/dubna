@@ -13671,7 +13671,7 @@
  
  namespace extensions {
  
-@@ -150,6 +156,19 @@ DeclarativeNetRequestUpdateDynamicRulesFunction::Run() {
+@@ -150,6 +156,19 @@
    DCHECK(rules_monitor_service);
    DCHECK(extension());
  
@@ -13679,7 +13679,7 @@
 +  if (IsFirefoxAddOn(*extension())) {
 +    if (std::optional<std::string> error =
 +            declarative_net_request::PrepareFirefoxRules(
-+                rules_to_add, /*session_rules=*/false)) {
++                *extension(), rules_to_add, /*session_rules=*/false)) {
 +      return RespondNow(Error(std::move(*error)));
 +    }
 +  } else {
@@ -13691,7 +13691,17 @@
    auto callback = base::BindOnce(
        &DeclarativeNetRequestUpdateDynamicRulesFunction::OnDynamicRulesUpdated,
        this);
-@@ -256,6 +275,20 @@ DeclarativeNetRequestUpdateSessionRulesFunction::Run() {
+@@ -221,6 +240,9 @@
+     FilterRules(read_json_result.rules, *params.filter);
+   }
+ 
++  if (IsFirefoxAddOn(*extension())) {
++    declarative_net_request::ShowFirefoxRedirects(*extension(), read_json_result.rules);
++  }
+   Respond(ArgumentList(
+       dnr_api::GetDynamicRules::Results::Create(read_json_result.rules)));
+ }
+@@ -256,6 +278,20 @@
    auto* rules_monitor_service =
        declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
@@ -13700,7 +13710,7 @@
 +  if (IsFirefoxAddOn(*extension())) {
 +    if (std::optional<std::string> error =
 +            declarative_net_request::PrepareFirefoxRules(
-+                rules_to_add, /*session_rules=*/true)) {
++                *extension(), rules_to_add, /*session_rules=*/true)) {
 +      return RespondNow(Error(std::move(*error)));
 +    }
 +  } else {
@@ -13712,7 +13722,17 @@
    rules_monitor_service->UpdateSessionRules(
        *extension(), std::move(rule_ids_to_remove), std::move(rules_to_add),
        base::BindOnce(&DeclarativeNetRequestUpdateSessionRulesFunction::
-@@ -393,6 +426,11 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
+@@ -297,6 +333,9 @@
+     FilterRules(rules, *params->filter);
+   }
+ 
++  if (IsFirefoxAddOn(*extension())) {
++    declarative_net_request::ShowFirefoxRedirects(*extension(), rules);
++  }
+   return RespondNow(
+       ArgumentList(dnr_api::GetSessionRules::Results::Create(rules)));
+ }
+@@ -393,6 +432,11 @@
        declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
  
@@ -13724,7 +13744,7 @@
    std::vector<std::string> public_ids;
    declarative_net_request::CompositeMatcher* matcher =
        rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
-@@ -407,6 +445,14 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
+@@ -407,6 +451,14 @@
        DCHECK(!id.empty());
        return id[0] == declarative_net_request::kReservedRulesetIDPrefix;
      });
@@ -13739,20 +13759,20 @@
    }
  
    return RespondNow(
-@@ -437,6 +483,12 @@ DeclarativeNetRequestUpdateStaticRulesFunction::Run() {
+@@ -435,6 +487,12 @@
+     return RespondNow(Error(ErrorUtils::FormatErrorMessage(
+         declarative_net_request::kInvalidRulesetIDError,
          params->options.ruleset_id)));
-   }
- 
++  }
++
 +  // Firefox add-ons (dubna)
 +  if (IsFirefoxAddOn(*extension())) {
 +    declarative_net_request::DropIdsInBothLists(
 +        params->options.disable_rule_ids, params->options.enable_rule_ids);
-+  }
-+
-   RuleIdsToUpdate rule_ids_to_update(params->options.disable_rule_ids,
-                                      params->options.enable_rule_ids);
+   }
  
-@@ -677,8 +729,12 @@ DeclarativeNetRequestIsRegexSupportedFunction::Run() {
+   RuleIdsToUpdate rule_ids_to_update(params->options.disable_rule_ids,
+@@ -677,8 +735,12 @@
                   declarative_net_request::CreateRE2Options(is_case_sensitive,
                                                             require_capturing));
  
@@ -13766,19 +13786,19 @@
      result.is_supported = true;
    } else {
      result.is_supported = false;
-@@ -702,6 +758,11 @@ DeclarativeNetRequestGetAvailableStaticRuleCountFunction::Run() {
+@@ -701,6 +763,11 @@
+   auto* rules_monitor_service =
        declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
- 
++
 +  // Firefox add-ons (dubna)
 +  if (declarative_net_request::RunsAfterFirefoxRulesetsLoad(this)) {
 +    return RespondLater();
 +  }
-+
+ 
    declarative_net_request::CompositeMatcher* composite_matcher =
        rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
-           extension_id());
-@@ -789,9 +850,12 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -789,9 +856,12 @@
          url::Origin::Create(std::move(top_level_frame_url));
    }
  
@@ -13794,7 +13814,7 @@
  
    // If enabled, parse response headers from function args into
    // `response_headers`.
-@@ -812,7 +876,7 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -812,7 +882,7 @@
  
    declarative_net_request::RequestParams request_params(
        url, initiator, top_level_frame_origin, params->request.type, method,
@@ -13803,10 +13823,11 @@
  
    // Set up the rule matcher.
  
-@@ -821,6 +885,27 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -820,6 +890,27 @@
+       declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
    DCHECK(extension());
- 
++
 +  // Firefox add-ons (dubna)
 +  if (declarative_net_request::RunsAfterFirefoxRulesetsLoad(this)) {
 +    return RespondLater();
@@ -13827,10 +13848,9 @@
 +            params->options &&
 +                params->options->include_other_extensions.value_or(false)))));
 +  }
-+
+ 
    declarative_net_request::CompositeMatcher* matcher =
        rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
-           extension_id());
 --- a/extensions/browser/api/declarative_net_request/extension_url_pattern_index_matcher.cc
 +++ b/extensions/browser/api/declarative_net_request/extension_url_pattern_index_matcher.cc
 @@ -194,7 +194,8 @@ const flat_rule::UrlRule* ExtensionUrlPatternIndexMatcher::GetMatchingRule(
