@@ -28952,3 +28952,27 @@
    return CommonSchemeRegistry::IsExtensionScheme(
        source_file_url.Protocol().Utf8());
  }
+--- a/third_party/blink/renderer/core/frame/csp/content_security_policy.cc
++++ b/third_party/blink/renderer/core/frame/csp/content_security_policy.cc
+@@ -1462,7 +1462,8 @@
+   // we should at least stop spamming reporting endpoints. See
+   // https://crbug.com/524356 for detail.
+   if (source_location &&
+-      ShouldBypassContentSecurityPolicy(KURL(source_location->Url())) &&
++      (ShouldBypassContentSecurityPolicy(KURL(source_location->Url())) ||
++       ProtocolIs(source_location->Url(), "moz-extension")) &&
+       !ShouldBypassContentSecurityPolicy(relevant_delegate->Url())) {
+     return;
+   }
+--- a/third_party/blink/renderer/core/frame/csp/csp_hash_report_body.cc
++++ b/third_party/blink/renderer/core/frame/csp/csp_hash_report_body.cc
+@@ -12,7 +12,8 @@
+   // In production, extension URLs are stripped to just their scheme by
+   // ContentSecurityPolicy::StripURLForUseInReport. Thus, we can just check if
+   // the subresource_url_ string is a registered extension scheme.
+-  return CommonSchemeRegistry::IsExtensionScheme(subresource_url_.Utf8());
++  return subresource_url_ == "moz-extension" ||
++         CommonSchemeRegistry::IsExtensionScheme(subresource_url_.Utf8());
+ }
+ 
+ void CSPHashReportBody::BuildJSONValue(V8ObjectBuilder& builder) const {
