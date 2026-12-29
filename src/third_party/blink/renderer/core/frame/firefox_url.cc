@@ -29,13 +29,17 @@ class FirefoxURL final : public GarbageCollected<FirefoxURL>,
   const String visible;
 };
 
-FirefoxURL* CurrentAddOn() {
+FirefoxURL* CurrentAddOn(bool incumbent = false) {
   auto* isolate = v8::Isolate::TryGetCurrent();
   if (!isolate || !isolate->InContext()) {
     return nullptr;
   }
   v8::HandleScope scope(isolate);
-  auto* state = ScriptState::MaybeFrom(isolate, isolate->GetCurrentContext());
+  auto context = incumbent ? isolate->GetIncumbentContext() : isolate->GetCurrentContext();
+  if (context.IsEmpty()) {
+    return nullptr;
+  }
+  auto* state = ScriptState::MaybeFrom(isolate, context);
   if (!state || !state->PerContextData()) {
     return nullptr;
   }
@@ -87,6 +91,17 @@ String FirefoxURLForLoad(const String& url) {
     }
   }
   return url;
+}
+
+String FirefoxPostMessageTarget(const String& origin) {
+  // postMessage belongs to the target window. Use the sending world,
+  // just as DOMWindow::postMessage uses the incumbent window as source.
+  if (origin.starts_with("moz-extension://")) {
+    if (auto* addon = CurrentAddOn(/*incumbent=*/true)) {
+      return Translate(origin, addon->visible, addon->real);
+    }
+  }
+  return origin;
 }
 
 String FirefoxStyleURL(const String& url,

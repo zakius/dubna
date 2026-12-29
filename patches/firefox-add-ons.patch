@@ -28732,7 +28732,7 @@
      return nullptr;
    scoped_refptr<const SecurityOrigin> target =
 -      SecurityOrigin::CreateFromString(target_origin);
-+      SecurityOrigin::CreateFromString(FirefoxURLForLoad(target_origin));
++      SecurityOrigin::CreateFromString(FirefoxPostMessageTarget(target_origin));
    // It doesn't make sense target a postMessage at an opaque origin
    // because there's no way to represent an opaque origin in a string.
    if (target->IsOpaque()) {

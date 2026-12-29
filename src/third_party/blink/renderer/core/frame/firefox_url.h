@@ -14,6 +14,7 @@ class Document;
 // network requests and cache keys in Chromium's real scheme.
 CORE_EXPORT String FirefoxURLForScript(const String& url);
 CORE_EXPORT String FirefoxURLForLoad(const String& url);
+String FirefoxPostMessageTarget(const String& origin);
 
 String FirefoxStyleURL(const String& url,
                        const String& injected_by,
