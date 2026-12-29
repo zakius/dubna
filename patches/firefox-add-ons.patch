@@ -28520,7 +28520,32 @@
  #include "third_party/blink/renderer/core/dom/element.h"
  
  #include <algorithm>
-@@ -12080,7 +12081,7 @@
+@@ -4263,6 +4264,24 @@
+   DCHECK_EQ(attribute_or_class_bloom_, 0u);
+   EventDispatchForbiddenScope assert_no_event_dispatch;
+ 
++  // A fragment parsed for a content script can be inserted or clicked
++  // later, when the script is no longer on the stack. Resolve its own
++  // addresses before sharing the attribute data with the document.
++  for (const auto& attribute : attribute_vector) {
++    if (attribute.Value().starts_with("moz-extension://") &&
++        IsURLAttribute(attribute) &&
++        FirefoxURLForLoad(attribute.Value()) != attribute.Value()) {
++      auto resolved = attribute_vector;
++      for (auto& item : resolved) {
++        if (IsURLAttribute(item)) {
++          item.SetValue(AtomicString(FirefoxURLForLoad(item.Value())));
++        }
++      }
++      ParserSetAttributes(resolved);
++      return;
++    }
++  }
++
+   if (!attribute_vector.empty()) {
+     if (ElementDataCache* cache = GetDocument().GetElementDataCache()) {
+       element_data_ = cache->CachedShareableElementDataWithAttributes(
+@@ -12080,7 +12099,7 @@
    StringView stripped_value =
        StripLeadingAndTrailingHtmlSpaces(getAttribute(name));
    KURL url = GetDocument().CompleteURL(stripped_value);
@@ -28529,7 +28554,7 @@
  }
  
  KURL Element::GetURLAttributeAsKURL(const QualifiedName& name) const {
-@@ -14209,8 +14210,14 @@
+@@ -14209,8 +14228,14 @@
  ALWAYS_INLINE void Element::SetAttributeInternal(
      wtf_size_t index,
      const QualifiedName& name,
