@@ -28344,6 +28344,14 @@
  }
  
  String Location::protocol() const {
+@@ -137,6 +138,7 @@
+   if (!ancestor_origins_list_ ||
+       !RuntimeEnabledFeatures::AncestorOriginsStoredOnDocumentEnabled()) {
+     ancestor_origins_list_ = MakeGarbageCollected<DOMStringList>();
++    ancestor_origins_list_->SetContainsOrigins();
+     for (Frame* frame = dom_window_->GetFrame()->Tree().Parent(); frame;
+          frame = frame->Tree().Parent()) {
+       ancestor_origins_list_->Append(
 --- a/third_party/blink/renderer/core/url/url_utils_read_only.cc
 +++ b/third_party/blink/renderer/core/url/url_utils_read_only.cc
 @@ -24,6 +24,7 @@
@@ -28471,9 +28479,26 @@
      readonly attribute DOMString compatMode;
  
      readonly attribute DOMString characterSet;
+@@ -93,7 +93,7 @@
+ 
+     [PutForwards=href, LegacyUnforgeable] readonly attribute Location? location;
+     [RaisesException=Setter] attribute USVString domain;
+-    readonly attribute USVString referrer;
++    [ImplementedAs=referrerForScript] readonly attribute USVString referrer;
+     [CallWith=ScriptState, LogActivity=GetterOnly, RaisesException, RuntimeCallStatsCounter=DocumentCookie] attribute DOMString cookie;
+     readonly attribute DOMString lastModified;
+     readonly attribute DocumentReadyState readyState;
 --- a/third_party/blink/renderer/core/dom/document.h
 +++ b/third_party/blink/renderer/core/dom/document.h
-@@ -1024,6 +1024,7 @@
+@@ -30,6 +30,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_DOM_DOCUMENT_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_DOM_DOCUMENT_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include <memory>
+ #include <optional>
+ 
+@@ -1024,6 +1025,7 @@
  
    // Bind the url to document.url, if unavailable bind to about:blank.
    KURL urlForBinding() const;
@@ -28481,6 +28506,14 @@
  
    // To understand how these concepts relate to one another, please see the
    // comments surrounding their declaration.
+@@ -1374,6 +1376,7 @@
+   const base::Uuid& base_auction_nonce();
+ 
+   const AtomicString& referrer() const;
++  String referrerForScript() const { return FirefoxURLForScript(referrer()); }
+ 
+   String domain() const;
+   void setDomain(const String& new_domain, ExceptionState&);
 --- a/third_party/blink/renderer/core/dom/document.cc
 +++ b/third_party/blink/renderer/core/dom/document.cc
 @@ -27,6 +27,7 @@
@@ -28974,7 +29007,7 @@
      return dispatch_params_->event_type != NavigateEventType::kCrossDocument;
 --- a/third_party/blink/renderer/core/fetch/request.idl
 +++ b/third_party/blink/renderer/core/fetch/request.idl
-@@ -52,7 +52,7 @@
+@@ -52,10 +52,10 @@
  ] interface Request {
      [CallWith=ScriptState, RaisesException] constructor(RequestInfo input, optional RequestInit init = {});
      readonly attribute ByteString method;
@@ -28982,18 +29015,23 @@
 +    [ImplementedAs=scriptURL] readonly attribute USVString url;
      [ImplementedAs=getHeaders, SameObject] readonly attribute Headers headers;
      readonly attribute RequestDestination destination;
-     readonly attribute DOMString referrer;
+-    readonly attribute DOMString referrer;
++    [ImplementedAs=referrerForScript] readonly attribute DOMString referrer;
+     [ImplementedAs=getReferrerPolicy] readonly attribute ReferrerPolicy referrerPolicy;
+     readonly attribute RequestMode mode;
+     readonly attribute RequestCredentials credentials;
 --- a/third_party/blink/renderer/core/fetch/request.h
 +++ b/third_party/blink/renderer/core/fetch/request.h
-@@ -5,6 +5,7 @@
+@@ -5,6 +5,8 @@
  #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_FETCH_REQUEST_H_
  #define THIRD_PARTY_BLINK_RENDERER_CORE_FETCH_REQUEST_H_
  
 +#include "third_party/blink/renderer/core/frame/firefox_url.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
  #include <optional>
  
  #include "services/network/public/mojom/fetch_api.mojom-blink-forward.h"
-@@ -78,6 +79,7 @@
+@@ -78,9 +80,11 @@
    // From Request.idl:
    String method() const;
    const KURL& url() const;
@@ -29001,6 +29039,10 @@
    Headers* getHeaders() const { return headers_.Get(); }
    V8RequestDestination destination() const;
    String referrer() const;
++  String referrerForScript() const { return FirefoxURLForScript(referrer()); }
+   V8ReferrerPolicy getReferrerPolicy() const;
+   V8RequestMode mode() const;
+   V8RequestCredentials credentials() const;
 --- a/third_party/blink/renderer/core/dom/node.idl
 +++ b/third_party/blink/renderer/core/dom/node.idl
 @@ -38,7 +38,7 @@
@@ -29435,3 +29477,196 @@
                                       compound.attr_case_insensitive)) {
          match_attr = true;
          break;
+--- a/third_party/blink/renderer/core/html/html_image_element.idl
++++ b/third_party/blink/renderer/core/html/html_image_element.idl
+@@ -40,7 +40,7 @@
+     readonly attribute unsigned long naturalWidth;
+     readonly attribute unsigned long naturalHeight;
+     readonly attribute boolean complete;
+-    readonly attribute DOMString currentSrc;
++    [ImplementedAs=currentSrcForScript] readonly attribute DOMString currentSrc;
+     [CEReactions, Reflect, ReflectOnly=("","no-referrer","origin","no-referrer-when-downgrade","origin-when-cross-origin","unsafe-url","same-origin","strict-origin","strict-origin-when-cross-origin"), ReflectMissing="", ReflectInvalid=""] attribute DOMString referrerPolicy;
+     [CEReactions, Reflect, ReflectOnly=("async", "sync", "auto"), ReflectMissing="auto", ReflectInvalid="auto"] attribute DOMString decoding;
+     [CEReactions, MeasureAs=PriorityHints, Reflect, ReflectOnly=("low", "auto", "high"), ReflectMissing="auto", ReflectInvalid="auto"] attribute DOMString fetchPriority;
+--- a/third_party/blink/renderer/core/html/html_image_element.h
++++ b/third_party/blink/renderer/core/html/html_image_element.h
+@@ -24,6 +24,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_HTML_HTML_IMAGE_ELEMENT_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_HTML_HTML_IMAGE_ELEMENT_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include <optional>
+ 
+ #include "base/types/strong_alias.h"
+@@ -102,6 +103,7 @@
+   TargetBoxSize AutoSizesSize() const;
+ 
+   const String& currentSrc() const;
++  String currentSrcForScript() const { return FirefoxURLForScript(currentSrc()); }
+ 
+   HTMLMapElement* GetImageMap() const;
+   bool IsServerMap() const;
+--- a/third_party/blink/renderer/modules/service_worker/service_worker.idl
++++ b/third_party/blink/renderer/modules/service_worker/service_worker.idl
+@@ -51,7 +51,7 @@
+     [CallWith=ScriptState, RaisesException] void postMessage(any message, sequence<object> transfer);
+     [CallWith=ScriptState, RaisesException] void postMessage(any message, optional PostMessageOptions options = {});
+ 
+-    readonly attribute USVString scriptURL;
++    [ImplementedAs=scriptURLForScript] readonly attribute USVString scriptURL;
+     readonly attribute ServiceWorkerState  state;
+ 
+     attribute EventHandler onstatechange;
+--- a/third_party/blink/renderer/modules/service_worker/service_worker.h
++++ b/third_party/blink/renderer/modules/service_worker/service_worker.h
+@@ -31,6 +31,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_MODULES_SERVICE_WORKER_SERVICE_WORKER_H_
+ #define THIRD_PARTY_BLINK_RENDERER_MODULES_SERVICE_WORKER_SERVICE_WORKER_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include <memory>
+ 
+ #include "third_party/blink/public/mojom/service_worker/service_worker_object.mojom-blink.h"
+@@ -86,6 +87,7 @@
+                    ExceptionState&);
+ 
+   String scriptURL() const;
++  String scriptURLForScript() const { return FirefoxURLForScript(scriptURL()); }
+   V8ServiceWorkerState state() const;
+   DEFINE_ATTRIBUTE_EVENT_LISTENER(statechange, kStatechange)
+ 
+--- a/third_party/blink/renderer/modules/service_worker/service_worker_registration.idl
++++ b/third_party/blink/renderer/modules/service_worker/service_worker_registration.idl
+@@ -20,7 +20,7 @@
+     readonly attribute ServiceWorker? active;
+     readonly attribute NavigationPreloadManager navigationPreload;
+ 
+-    readonly attribute USVString scope;
++    [ImplementedAs=scopeForScript] readonly attribute USVString scope;
+     readonly attribute ServiceWorkerUpdateViaCache updateViaCache;
+ 
+     [CallWith=ScriptState, RaisesException] Promise<ServiceWorkerRegistration> update();
+--- a/third_party/blink/renderer/modules/service_worker/service_worker_registration.h
++++ b/third_party/blink/renderer/modules/service_worker/service_worker_registration.h
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_MODULES_SERVICE_WORKER_SERVICE_WORKER_REGISTRATION_H_
+ #define THIRD_PARTY_BLINK_RENDERER_MODULES_SERVICE_WORKER_SERVICE_WORKER_REGISTRATION_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/public/mojom/service_worker/service_worker_registration.mojom-blink.h"
+ #include "third_party/blink/public/platform/modules/service_worker/web_service_worker_registration_object_info.h"
+ #include "third_party/blink/renderer/bindings/core/v8/active_script_wrappable.h"
+@@ -67,6 +68,7 @@
+   NavigationPreloadManager* navigationPreload();
+ 
+   String scope() const;
++  String scopeForScript() const { return FirefoxURLForScript(scope()); }
+   V8ServiceWorkerUpdateViaCache updateViaCache() const;
+ 
+   int64_t RegistrationId() const { return registration_id_; }
+--- a/third_party/blink/renderer/modules/service_worker/client.idl
++++ b/third_party/blink/renderer/modules/service_worker/client.idl
+@@ -13,7 +13,7 @@
+     Exposed=ServiceWorker,
+     ImplementedAs=ServiceWorkerClient
+ ] interface Client {
+-    readonly attribute USVString url;
++    [ImplementedAs=urlForScript] readonly attribute USVString url;
+     readonly attribute DOMString id;
+     readonly attribute ClientType type;
+     [CallWith=ScriptState, RaisesException] void postMessage(any message, sequence<object> transfer);
+--- a/third_party/blink/renderer/modules/service_worker/service_worker_client.h
++++ b/third_party/blink/renderer/modules/service_worker/service_worker_client.h
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_MODULES_SERVICE_WORKER_SERVICE_WORKER_CLIENT_H_
+ #define THIRD_PARTY_BLINK_RENDERER_MODULES_SERVICE_WORKER_SERVICE_WORKER_CLIENT_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/public/mojom/service_worker/service_worker_client.mojom-blink.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
+ #include "third_party/blink/renderer/modules/modules_export.h"
+@@ -28,6 +29,7 @@
+ 
+   // Client.idl
+   String url() const { return url_; }
++  String urlForScript() const { return FirefoxURLForScript(url()); }
+   V8ClientType type() const;
+   V8ContextFrameType frameType(ScriptState*) const;
+   String id() const { return uuid_; }
+--- a/third_party/blink/renderer/core/events/hash_change_event.idl
++++ b/third_party/blink/renderer/core/events/hash_change_event.idl
+@@ -24,6 +24,6 @@
+     Exposed=Window
+ ] interface HashChangeEvent : Event {
+     constructor(DOMString type, optional HashChangeEventInit eventInitDict = {});
+-    readonly attribute DOMString oldURL;
+-    readonly attribute DOMString newURL;
++    [ImplementedAs=oldURLForScript] readonly attribute DOMString oldURL;
++    [ImplementedAs=newURLForScript] readonly attribute DOMString newURL;
+ };
+--- a/third_party/blink/renderer/core/events/hash_change_event.h
++++ b/third_party/blink/renderer/core/events/hash_change_event.h
+@@ -21,6 +21,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_EVENTS_HASH_CHANGE_EVENT_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_EVENTS_HASH_CHANGE_EVENT_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_hash_change_event_init.h"
+ #include "third_party/blink/renderer/core/dom/events/event.h"
+ #include "third_party/blink/renderer/core/event_interface_names.h"
+@@ -66,7 +67,9 @@
+       new_url_ = initializer->newURL();
+   }
+ 
++  String oldURLForScript() const { return FirefoxURLForScript(old_url_); }
+   const String& oldURL() const { return old_url_; }
++  String newURLForScript() const { return FirefoxURLForScript(new_url_); }
+   const String& newURL() const { return new_url_; }
+ 
+   bool IsUserInitiated() const {
+--- a/third_party/blink/renderer/core/dom/dom_string_list.h
++++ b/third_party/blink/renderer/core/dom/dom_string_list.h
+@@ -45,6 +45,7 @@
+   void clear() { strings_.clear(); }
+   void Append(const String& string) { strings_.push_back(string); }
+   void Sort();
++  void SetContainsOrigins() { contains_origins_ = true; }
+ 
+   // Implements the IDL.
+   uint32_t length() const { return strings_.size(); }
+@@ -56,6 +57,7 @@
+ 
+  private:
+   Vector<String> strings_;
++  bool contains_origins_ = false;
+ };
+ 
+ }  // namespace blink
+--- a/third_party/blink/renderer/core/dom/dom_string_list.cc
++++ b/third_party/blink/renderer/core/dom/dom_string_list.cc
+@@ -23,6 +23,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/dom/dom_string_list.h"
+ 
+ #include <algorithm>
+@@ -32,7 +33,7 @@
+ String DOMStringList::item(uint32_t index) const {
+   if (index >= strings_.size())
+     return String();
+-  return strings_[index];
++  return contains_origins_ ? FirefoxURLForScript(strings_[index]) : strings_[index];
+ }
+ 
+ bool DOMStringList::contains(const String& string) const {
+@@ -40,7 +41,7 @@
+   // algorithm is preferred over maintaining an additional structure just for
+   // lookups.
+   for (const auto& item : strings_) {
+-    if (item == string)
++    if ((contains_origins_ ? FirefoxURLForScript(item) : item) == string)
+       return true;
+   }
+   return false;
