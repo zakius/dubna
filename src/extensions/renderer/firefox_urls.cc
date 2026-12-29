@@ -8,6 +8,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/renderer/bindings/firefox_schema_view.h"
 #include "extensions/renderer/get_script_context.h"
 #include "extensions/renderer/renderer_extension_registry.h"
 #include "extensions/renderer/script_context.h"
@@ -148,8 +149,25 @@ void ResolveFirefoxURLs(const ScriptContext& context,
         Resolve(*files, extension->id());
       }
     }
+    if (method == "tabs.query") {
+      auto resolve = [&](base::Value& pattern) {
+        if (pattern.is_string()) {
+          pattern.GetString() = firefox_schema_view::ResolvePattern(
+              pattern.GetString(), extension->id());
+        }
+      };
+      if (auto* url = dict->Find("url")) {
+        if (url->is_list()) {
+          for (auto& pattern : url->GetList()) {
+            resolve(pattern);
+          }
+        } else {
+          resolve(*url);
+        }
+      }
+    }
     if (method == "tabs.create" || method == "tabs.update" ||
-        method == "tabs.query" || method == "windows.create" ||
+        method == "windows.create" ||
         method == "downloads.download" || method == "downloads.search" ||
         method == "bookmarks.create" || method == "bookmarks.update" ||
         method == "bookmarks.search" || method == "history.addUrl" ||

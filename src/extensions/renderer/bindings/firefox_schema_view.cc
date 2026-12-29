@@ -3,6 +3,8 @@
 
 #include "extensions/renderer/bindings/firefox_schema_view.h"
 
+#include <utility>
+
 #include "extensions/renderer/bindings/firefox_cookie_partition_keys.h"
 #include "extensions/renderer/bindings/firefox_document_ids.h"
 #include "extensions/renderer/bindings/firefox_scripting_results.h"
@@ -16,6 +18,7 @@ constexpr char kFirefoxOnly[] = "firefox_only";
 constexpr char kChromium[] = "chromium";
 
 AddOnCheck g_add_on_check = nullptr;
+ContextOwner g_context_owner = nullptr;
 ResultFilter g_result_filter = nullptr;
 
 }  // namespace
@@ -86,8 +89,59 @@ base::DictValue ChromiumView(const base::DictValue& node) {
   return dict;
 }
 
-void SetAddOnCheck(AddOnCheck check) {
+void SetAddOnCheck(AddOnCheck check, ContextOwner owner) {
   g_add_on_check = check;
+  g_context_owner = owner;
+}
+
+std::string ResolvePattern(std::string text, const std::string& id) {
+  if (text.starts_with("moz-extension://" + id + "/")) {
+    text.replace(0, 3, "chrome");
+  } else if (text.starts_with("moz-extension://*/")) {
+    text.replace(0, std::string_view("moz-extension://*").size(),
+                 "chrome-extension://" + id);
+  }
+  return text;
+}
+
+std::string ResolvePattern(std::string text, v8::Local<v8::Context> context) {
+  if (!text.starts_with("moz-extension://") || !IsFirefoxContext(context)) {
+    return text;
+  }
+  return ResolvePattern(std::move(text), g_context_owner(context));
+}
+
+void ResolveNavigationFilter(base::DictValue& filter, const std::string& id) {
+  auto* urls = filter.FindList("url");
+  if (!urls) {
+    return;
+  }
+  const std::string origin = "moz-extension://" + id;
+  for (auto& item : *urls) {
+    if (!item.is_dict()) {
+      continue;
+    }
+    auto& condition = item.GetDict();
+    for (const char* field : {"urlPrefix", "urlEquals", "urlContains", "urlSuffix"}) {
+      auto* value = condition.FindString(field);
+      if (value && (*value == origin || value->starts_with(origin + "/"))) {
+        value->replace(0, 3, "chrome");
+      }
+    }
+    auto* schemes = condition.FindList("schemes");
+    if (schemes && schemes->size() == 1 && (*schemes)[0] == "moz-extension" &&
+        !condition.contains("hostEquals")) {
+      condition.Set("hostEquals", id);
+    }
+    const auto* host = condition.FindString("hostEquals");
+    if (schemes && host && *host == id) {
+      for (auto& scheme : *schemes) {
+        if (scheme == "moz-extension") {
+          scheme = base::Value("chrome-extension");
+        }
+      }
+    }
+  }
 }
 
 bool IsFirefoxContext(v8::Local<v8::Context> context) {

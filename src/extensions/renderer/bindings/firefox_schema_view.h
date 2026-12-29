@@ -4,6 +4,7 @@
 #ifndef EXTENSIONS_RENDERER_BINDINGS_FIREFOX_SCHEMA_VIEW_H_
 #define EXTENSIONS_RENDERER_BINDINGS_FIREFOX_SCHEMA_VIEW_H_
 
+#include <string>
 #include <string_view>
 
 #include "base/values.h"
@@ -43,7 +44,13 @@ bool IsFirefoxOnly(const base::Value& node);
 // add-on's context. The bindings don't see extensions, so the bindings system
 // sets the check (IsFirefoxAddOnContext); until then, no context is.
 using AddOnCheck = bool (*)(v8::Local<v8::Context> context);
-void SetAddOnCheck(AddOnCheck check);
+using ContextOwner = std::string (*)(v8::Local<v8::Context> context);
+void SetAddOnCheck(AddOnCheck check, ContextOwner owner);
+
+// Only for Firefox URL filters. Chromium matches against real addresses.
+std::string ResolvePattern(std::string text, const std::string& id);
+std::string ResolvePattern(std::string text, v8::Local<v8::Context> context);
+void ResolveNavigationFilter(base::DictValue& filter, const std::string& id);
 bool IsFirefoxContext(v8::Local<v8::Context> context);
 
 // Removes from `values`, the results of the function `name` ("tabs.query") or

@@ -285,7 +285,9 @@ std::optional<Update> ReadUpdate(v8::Local<v8::Context> context,
   update.window_id = OwnInteger(context, tab, "windowId");
   update.cookie_store_id = OwnString(context, tab, "cookieStoreId");
   // A tab whose URL the add-on may not see has none, and matches no URL.
-  update.url = GURL(OwnString(context, tab, "url").value_or(std::string()));
+  // FilterResults has already presented the URL to this add-on.
+  update.url = GURL(firefox_schema_view::ResolvePattern(
+      OwnString(context, tab, "url").value_or(std::string()), context));
   update.changes = changes;
   v8::Local<v8::Array> names;
   if (changes->GetOwnPropertyNames(context).ToLocal(&names)) {
@@ -417,10 +419,10 @@ std::optional<FirefoxUpdateFilters::Filter> FirefoxUpdateFilters::Read(
     filter.urls.emplace();
     for (const std::string& text : *patterns) {
       // Firefox builds the patterns after addListener() has returned, so one
-      // that doesn't parse throws nothing there: it matches no URL. So do
-      // Firefox's own schemes here, such as moz-extension:.
+      // that doesn't parse throws nothing there: it matches no URL.
       URLPattern pattern(URLPattern::SCHEME_ALL);
-      if (pattern.Parse(text) == URLPattern::ParseResult::kSuccess) {
+      if (pattern.Parse(firefox_schema_view::ResolvePattern(text, context)) ==
+          URLPattern::ParseResult::kSuccess) {
         filter.urls->push_back(std::move(pattern));
       }
     }

@@ -22651,7 +22651,7 @@
 +      messaging_service_(this) {
 +  // Firefox add-ons (dubna): what the schemas mark is theirs alone
 +  // (firefox_schema_view.h).
-+  firefox_schema_view::SetAddOnCheck(&IsFirefoxAddOnContext);
++  firefox_schema_view::SetAddOnCheck(&IsFirefoxAddOnContext, &GetContextOwner);
 +  firefox_schema_view::SetResultFilter(&RemoveFirefoxOnlyResults);
 +}
  
@@ -29695,3 +29695,24 @@
  }
  
  // Gathers and formats the call stack in a format that's
+--- a/extensions/renderer/bindings/api_event_listeners.cc
++++ b/extensions/renderer/bindings/api_event_listeners.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "extensions/renderer/bindings/api_event_listeners.h"
++#include "extensions/renderer/bindings/firefox_schema_view.h"
+ 
+ #include <algorithm>
+ #include <memory>
+@@ -336,6 +337,10 @@
+   int filter_id = -1;
+   bool was_first_of_kind = false;
+   LazilySetContextOwner(context);
++  if (event_name_.starts_with("webNavigation.") &&
++      firefox_schema_view::IsFirefoxContext(context)) {
++    firefox_schema_view::ResolveNavigationFilter(filter_dict, context_owner_id_);
++  }
+   std::tie(was_first_of_kind, filter_id) =
+       listener_tracker_->AddFilteredListener(context_owner_id_, event_name_,
+                                              std::move(filter_dict),
