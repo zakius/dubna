@@ -74,7 +74,9 @@ void Show(v8::Local<v8::Context> context,
   for (const char* field : {"url", "pendingUrl", "favIconUrl", "origin",
                             "documentUrl", "documentOrigin", "originUrl",
                             "initiator", "redirectUrl", "pageUrl", "frameUrl",
-                            "srcUrl", "linkUrl", "tab", "tabs", "window"}) {
+                            "srcUrl", "linkUrl", "tab", "tabs", "window",
+                            "finalUrl", "referrer", "optionsUrl", "homepageUrl",
+                            "icons", "children", "urls", "current", "previous"}) {
     auto key = gin::StringToSymbol(isolate, field);
     v8::Local<v8::Value> item;
     if (!object->HasOwnProperty(context, key).FromMaybe(false) ||
@@ -148,13 +150,18 @@ void ResolveFirefoxURLs(const ScriptContext& context,
     }
     if (method == "tabs.create" || method == "tabs.update" ||
         method == "tabs.query" || method == "windows.create" ||
-        method == "downloads.download" || method == "sidebarAction.setPanel" ||
+        method == "downloads.download" || method == "downloads.search" ||
+        method == "bookmarks.create" || method == "bookmarks.update" ||
+        method == "bookmarks.search" || method == "history.addUrl" ||
+        method == "history.deleteUrl" || method == "history.getVisits" ||
+        method == "sidebarAction.setPanel" ||
         method == "action.setPopup" || method == "browserAction.setPopup" ||
         method == "pageAction.setPopup" || method == "runtime.getContexts" ||
         method == "declarativeNetRequest.testMatchOutcome" ||
         method == "webRequestInternal.eventHandled") {
       for (const char* field : {"url", "popup", "panel", "documentUrls",
-                                "documentOrigins", "redirectUrl", "initiator"}) {
+                                "documentOrigins", "redirectUrl", "initiator",
+                                "topLevelFrameUrl", "finalUrl"}) {
         if (auto* value = dict->Find(field)) {
           Resolve(*value, extension->id());
         }
@@ -170,7 +177,9 @@ void ShowFirefoxURLs(v8::Local<v8::Context> context,
   // firefox_web_request.js converts only the copy delivered to each listener.
   if (!name.starts_with("tabs.") && !name.starts_with("windows.") &&
       !name.starts_with("sessions.") && !name.starts_with("webNavigation.") &&
-      name != "runtime.getContexts" &&
+      !name.starts_with("downloads.") && !name.starts_with("management.") &&
+      !name.starts_with("history.") && !name.starts_with("bookmarks.") &&
+      name != "commands.onCommand" && name != "runtime.getContexts" &&
       name != "contextMenus.onClicked" && name != "contextMenus.onShown" &&
       name != "action.onClicked" && name != "browserAction.onClicked" &&
       name != "pageAction.onClicked") {

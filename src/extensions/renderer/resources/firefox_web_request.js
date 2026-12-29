@@ -65,6 +65,13 @@ function realPattern(pattern) {
 }
 
 function showURLs(details) {
+  if ($Array.isArray(details.frameAncestors)) {
+    for (const ancestor of details.frameAncestors) {
+      if ($String.indexOf(ancestor.url, internalURL) === 0) {
+        ancestor.url = ownURL + $String.slice(ancestor.url, internalURL.length);
+      }
+    }
+  }
   for (const field of ['url', 'documentUrl', 'originUrl', 'redirectUrl', 'initiator']) {
     const value = details[field];
     if (value === 'chrome-extension://' + extensionId) {
