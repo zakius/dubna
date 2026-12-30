@@ -12861,7 +12861,15 @@
    // throughout the navigation.
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
-@@ -2840,8 +2840,11 @@ RenderFrameHostImpl::~RenderFrameHostImpl() {
+@@ -347,6 +347,7 @@
+ #include "ui/events/event_constants.h"
+ #include "ui/gfx/geometry/point_conversions.h"
+ #include "ui/gfx/geometry/rect_conversions.h"
++#include "url/firefox_url.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+ #include "url/url_constants.h"
+@@ -2840,8 +2841,11 @@
  
    MaybeResetBoostRenderProcessForLoading();
  
@@ -12874,6 +12882,14 @@
      // The main frame RenderWidgetHost sets is_discarding of RenderWidgetHost to
      // true at DiscardFrame(). However, the is_discarding state is not reset if
      // the renderer process terminates before sending a response to
+@@ -11069,6 +11073,7 @@
+   bool no_javascript_access = false;
+ 
+   // Filter out URLs to which navigation is disallowed from this context.
++  params->target_url = url::ResolveFirefoxURL(params->target_url);
+   GetProcess()->FilterURL(false, &params->target_url);
+ 
+   bool is_accepted_popup_disposition =
 --- a/content/browser/renderer_host/render_widget_host_impl.h
 +++ b/content/browser/renderer_host/render_widget_host_impl.h
 @@ -828,6 +828,9 @@ class CONTENT_EXPORT RenderWidgetHostImpl
@@ -22305,7 +22321,24 @@
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/isolated_world_manager.h"
  #include "extensions/renderer/module_system.h"
-@@ -864,6 +869,12 @@
+@@ -115,6 +120,7 @@
+ #include "v8/include/v8-function.h"
+ #include "v8/include/v8-object.h"
+ #include "v8/include/v8-primitive.h"
++#include "url/firefox_url.h"
+ 
+ using blink::WebDocument;
+ using blink::WebSecurityPolicy;
+@@ -321,6 +327,8 @@
+   // Extension resources are HTTP-like and safe to expose to the fetch API. The
+   // rules for the fetch API are consistent with XHR.
+   WebSecurityPolicy::RegisterURLSchemeAsSupportingFetchAPI(extension_scheme);
++  WebSecurityPolicy::RegisterURLSchemeAsSupportingFetchAPI(
++      WebString::FromAscii(url::kFirefoxAddOnScheme));
+ 
+   // Register WebSecurityPolicy allowlists for the file:// scheme.
+   WebString file_scheme(WebString::FromAscii(url::kFileScheme));
+@@ -864,6 +872,12 @@
              IDR_EXTENSION_CSS);
      frame->GetDocument().InsertStyleSheet(WebString::FromUtf8(extension_css));
    }
@@ -22318,7 +22351,7 @@
  }
  
  void Dispatcher::RunScriptsAtDocumentStart(content::RenderFrame* render_frame) {
-@@ -1053,6 +1064,8 @@
+@@ -1053,6 +1067,8 @@
      unloaded_extensions_.erase(extension->id());
  
      ExtensionsRendererClient::Get()->OnExtensionLoaded(*extension);
@@ -22327,7 +22360,7 @@
  
      // Resume service worker if it is suspended.
      {
-@@ -1310,6 +1323,9 @@
+@@ -1310,6 +1326,9 @@
    CHECK(event_args);
    DispatchEventHelper(*params->host_id, params->event_name, event_args->data,
                        std::move(params->filtering_info));
@@ -22337,7 +22370,7 @@
    std::move(callback).Run(event_has_listener_in_background_context);
  }
  
-@@ -1339,6 +1355,8 @@
+@@ -1339,6 +1358,8 @@
  }
  
  void Dispatcher::ShouldSuspend(ShouldSuspendCallback callback) {
@@ -25476,7 +25509,29 @@
                                    selected_frame, data);
 --- a/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
 +++ b/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
-@@ -2667,7 +2667,13 @@ void ResourceFetcher::HandleLoaderFinish(Resource* resource,
+@@ -99,6 +99,7 @@
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/agent_group_scheduler.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/thread_scheduler.h"
++#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
+ #include "third_party/blink/renderer/platform/weborigin/known_ports.h"
+ #include "third_party/blink/renderer/platform/weborigin/origin_access_entry.h"
+ #include "third_party/blink/renderer/platform/weborigin/reporting_disposition.h"
+@@ -1385,6 +1386,13 @@
+ 
+   uint64_t identifier = CreateUniqueIdentifier();
+   ResourceRequest& resource_request = params.MutableResourceRequest();
++  // Before every check, cache and preload lookup. An archive has its files at
++  // the addresses that the page wrote.
++  if (!archive_) {
++    resource_request.SetUrl(ResolveFirefoxURL(
++        resource_request.Url(),
++        *properties_->GetFetchClientSettingsObject().GetSecurityOrigin()));
++  }
+   resource_request.SetInspectorId(identifier);
+   resource_request.SetFromOriginDirtyStyleSheet(
+       params.IsFromOriginDirtyStyleSheet());
+@@ -2667,7 +2675,13 @@
  
    PendingResourceTimingInfo info = resource_timing_info_map_.Take(resource);
    if (!info.is_null()) {
@@ -28805,11 +28860,11 @@
      return g_empty_string;
    if (!response_url->HasFragmentIdentifier())
 -    return *response_url;
-+    return FirefoxURLForScript(response_url->GetString());
++    return FirefoxResponseURLForScript(*response_url);
    KURL url(*response_url);
    url.RemoveFragmentIdentifier();
 -  return url;
-+  return FirefoxURLForScript(url.GetString());
++  return FirefoxResponseURLForScript(url);
  }
  
  bool Response::redirected() const {
@@ -29284,7 +29339,7 @@
    if (!response_url.IsNull())
      response_url.RemoveFragmentIdentifier();
 -  return response_url.GetString();
-+  return FirefoxURLForScript(response_url.GetString());
++  return FirefoxResponseURLForScript(response_url);
  }
  
  XMLHttpRequestUpload* XMLHttpRequest::upload() {
@@ -30741,3 +30796,202 @@
    // Verify `source_url` via ChildProcessSecurityPolicy::HostsOrigin.
    //
    // TODO(crbug.com/40915015): Stop partially/not-100%-correctly
+--- a/url/BUILD.gn
++++ b/url/BUILD.gn
+@@ -21,6 +21,8 @@
+ 
+ component("url") {
+   sources = [
++    "firefox_url.cc",
++    "firefox_url.h",
+     "gurl.cc",
+     "gurl.h",
+     "gurl_debug.cc",
+--- a/third_party/blink/renderer/platform/BUILD.gn
++++ b/third_party/blink/renderer/platform/BUILD.gn
+@@ -1640,6 +1640,8 @@
+     "video_capture/video_capturer_source.h",
+     "web_test_support.cc",
+     "web_test_support.h",
++    "weborigin/firefox_add_ons.cc",
++    "weborigin/firefox_add_ons.h",
+     "weborigin/known_ports.cc",
+     "weborigin/known_ports.h",
+     "weborigin/kurl.cc",
+--- a/net/url_request/redirect_info.cc
++++ b/net/url_request/redirect_info.cc
+@@ -11,6 +11,7 @@
+ #include "base/strings/string_split.h"
+ #include "base/strings/string_util.h"
+ #include "net/url_request/url_request_job.h"
++#include "url/firefox_url.h"
+ 
+ namespace net {
+ 
+@@ -97,6 +98,9 @@
+   } else {
+     redirect_info.new_url = new_location;
+   }
++  // Here every redirect passes, a server's, a service worker's and an add-on's,
++  // before anything reads or checks where it goes.
++  redirect_info.new_url = url::ResolveFirefoxURL(redirect_info.new_url);
+ 
+   redirect_info.insecure_scheme_was_upgraded = insecure_scheme_was_upgraded;
+   redirect_info.is_signed_exchange_fallback_redirect =
+--- a/components/download/public/common/download_url_parameters.cc
++++ b/components/download/public/common/download_url_parameters.cc
+@@ -7,6 +7,7 @@
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+ 
+ #include "base/types/pass_key.h"
++#include "url/firefox_url.h"
+ 
+ namespace download {
+ 
+@@ -46,7 +47,7 @@
+       initiator_(std::move(initiator)),
+       render_process_host_id_(render_process_host_id),
+       render_frame_host_routing_id_(render_frame_host_routing_id),
+-      url_(url),
++      url_(url::ResolveFirefoxURL(url)),
+       do_not_prompt_for_login_(false),
+       cross_origin_redirects_(network::mojom::RedirectMode::kFollow),
+       fetch_error_body_(false),
+--- a/content/browser/renderer_host/ipc_utils.cc
++++ b/content/browser/renderer_host/ipc_utils.cc
+@@ -31,6 +31,7 @@
+ #include "third_party/blink/public/mojom/navigation/navigation_params.mojom.h"
+ #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
+ #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
++#include "url/firefox_url.h"
+ 
+ namespace content {
+ 
+@@ -247,7 +248,7 @@
+   ChildProcessId process_id = process->GetID();
+ 
+   // Verify |params.url| and populate |out_validated_url|.
+-  *out_validated_url = params->url;
++  *out_validated_url = url::ResolveFirefoxURL(params->url);
+   process->FilterURL(false, out_validated_url);
+ 
+   // Verify |params.blob_url_token| and populate |out_blob_url_loader_factory|.
+--- a/content/browser/renderer_host/navigation_controller_impl.cc
++++ b/content/browser/renderer_host/navigation_controller_impl.cc
+@@ -123,6 +123,7 @@
+ #include "third_party/blink/public/mojom/navigation/navigation_params.mojom.h"
+ #include "third_party/blink/public/mojom/navigation/prefetched_signed_exchange_info.mojom.h"
+ #include "third_party/blink/public/mojom/runtime_feature_state/runtime_feature.mojom.h"
++#include "url/firefox_url.h"
+ #include "url/url_constants.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+@@ -457,9 +458,11 @@
+   // remove "view-source:" from the beginning of the URL to get the URL that
+   // will actually be loaded. This real URL won't be shown to the user, just
+   // used internally.
+-  *url_to_load = *virtual_url = original_url;
++  *url_to_load = *virtual_url = url::ResolveFirefoxURL(original_url);
+   BrowserURLHandlerImpl::GetInstance()->RewriteURLIfNecessary(
+       url_to_load, browser_context, reverse_on_redirect);
++  // What was inside view-source:.
++  *url_to_load = url::ResolveFirefoxURL(*url_to_load);
+ }
+ 
+ #if DCHECK_IS_ON()
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -93,6 +93,7 @@
+ #include "ui/base/page_transition_types.h"
+ #include "ui/display/display.h"
+ #include "ui/display/screen.h"
++#include "url/firefox_url.h"
+ #include "url/url_constants.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+@@ -842,6 +843,7 @@
+   }
+ 
+   RewriteFirefoxAboutURL(&params->url);
++  params->url = url::ResolveFirefoxURL(params->url);
+ 
+   // Open System Apps in their standalone window if necessary.
+   // TODO(crbug.com/40136163): Remove this code after we integrate with intent
+--- a/chrome/browser/autocomplete/chrome_autocomplete_scheme_classifier.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_scheme_classifier.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/profiles/profile_io_data.h"
+ #include "components/custom_handlers/protocol_handler_registry.h"
+ #include "content/public/common/url_constants.h"
++#include "url/firefox_url.h"
+ #include "url/url_util.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -68,6 +69,7 @@
+        base::EqualsCaseInsensitiveASCII(scheme, content::kHeliumUIScheme) ||
+        base::EqualsCaseInsensitiveASCII(scheme, content::kViewSourceScheme) ||
+        base::EqualsCaseInsensitiveASCII(scheme, url::kTraceScheme) ||
++       base::EqualsCaseInsensitiveASCII(scheme, url::kFirefoxAddOnScheme) ||
+        base::EqualsCaseInsensitiveASCII(scheme, url::kJavaScriptScheme) ||
+        base::EqualsCaseInsensitiveASCII(scheme, url::kDataScheme))) {
+     return metrics::OmniboxInputType::URL;
+--- a/chrome/common/chrome_content_client.cc
++++ b/chrome/common/chrome_content_client.cc
+@@ -58,6 +58,7 @@
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/resource/resource_bundle.h"
+ #include "ui/base/resource/resource_scale_factor.h"
++#include "url/firefox_url.h"
+ #include "url/url_constants.h"
+ 
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX) || \
+@@ -256,6 +257,11 @@
+   schemes->cors_enabled_schemes.push_back(extensions::kExtensionScheme);
+ 
+   schemes->csp_bypassing_schemes.push_back(extensions::kExtensionScheme);
++
++  // Blink asks about the scheme before the load that resolves the address, and
++  // a page must get the same answer for both.
++  schemes->cors_enabled_schemes.push_back(url::kFirefoxAddOnScheme);
++  schemes->csp_bypassing_schemes.push_back(url::kFirefoxAddOnScheme);
+ #endif
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+--- a/third_party/blink/renderer/core/loader/frame_loader.cc
++++ b/third_party/blink/renderer/core/loader/frame_loader.cc
+@@ -141,6 +141,7 @@
+ #include "third_party/blink/renderer/platform/network/network_utils.h"
+ #include "third_party/blink/renderer/platform/runtime_feature_state/runtime_feature_state_override_context.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/frame_scheduler.h"
++#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
+ #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ #include "third_party/blink/renderer/platform/weborigin/security_policy.h"
+ #include "third_party/blink/renderer/platform/wtf/text/string_utf8_adaptor.h"
+@@ -721,6 +722,7 @@
+       script_injector_host = extension_script_tracker->ExtensionScriptInStack();
+     }
+   }
++  resource_request.SetUrl(ResolveFirefoxURL(resource_request.Url()));
+   const KURL& url = resource_request.Url();
+   LocalDOMWindow* origin_window = request.GetOriginWindow();
+ 
+--- a/third_party/blink/renderer/core/fetch/fetch_manager.cc
++++ b/third_party/blink/renderer/core/fetch/fetch_manager.cc
+@@ -108,6 +108,7 @@
+ #include "third_party/blink/renderer/platform/network/http_names.h"
+ #include "third_party/blink/renderer/platform/network/network_utils.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
++#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
+ #include "third_party/blink/renderer/platform/weborigin/kurl.h"
+ #include "third_party/blink/renderer/platform/weborigin/scheme_registry.h"
+ #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+@@ -674,7 +675,8 @@
+       integrity_verifier_(nullptr),
+       request_started_time_(base::TimeTicks::Now()) {
+   DCHECK(World());
+-  url_list_.push_back(fetch_request_data->Url());
++  url_list_.push_back(ResolveFirefoxURL(
++      fetch_request_data->Url(), *execution_context->GetSecurityOrigin()));
+ }
+ 
+ FetchManager::Loader::~Loader() {

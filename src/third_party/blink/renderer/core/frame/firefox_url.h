@@ -16,9 +16,12 @@ class Attribute;
 class ContainerNode;
 class Document;
 class Element;
+class KURL;
 
 // Whether this process ever had an add-on's script context. Most processes have
-// none, and the functions that hot DOM and CSS paths call ask this first.
+// none, and the functions that hot DOM and CSS paths call ask this first. So a
+// page can measure that some Firefox add-on runs a script in its process, but
+// not which one; that is accepted, since such a script is easy to notice anyway.
 CORE_EXPORT extern std::atomic_bool g_firefox_urls;
 inline bool HasFirefoxURLs() {
   return g_firefox_urls.load(std::memory_order_relaxed);
@@ -29,11 +32,19 @@ inline bool HasFirefoxURLs() {
 // calls. Parsing, serialization, style recalculation and caches run in
 // whichever world happens to force them, and what they store is shared with
 // the page: a page could tell from it that an add-on is installed.
-// KURL, SecurityOrigin, permission checks, network requests and cache keys
-// always hold Chromium's real scheme.
+// SecurityOrigin, permission checks, network requests and cache keys always
+// hold Chromium's real scheme. An address in the shown scheme that got past
+// these functions, such as a web page's own, is resolved where its load starts:
+// url/firefox_url.h.
 CORE_EXPORT String FirefoxURLForScript(const String& url);
 CORE_EXPORT String FirefoxURLForLoad(const String& url);
 String FirefoxPostMessageTarget(const String& origin);
+
+// The address that a response came from. A web page asked for an add-on's file
+// at the address the add-on gave out, which may have been a server's redirect,
+// and finds that address here, as in Firefox. A page that has the response
+// knows that the add-on is installed.
+CORE_EXPORT String FirefoxResponseURLForScript(const KURL& url);
 
 // The same for text that holds URLs, such as CSS or a srcset.
 CORE_EXPORT String TranslateFirefoxTextForScript(const String& text);

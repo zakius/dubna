@@ -7,22 +7,24 @@
 #include "third_party/blink/public/web/web_firefox_url.h"
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/dom/element.h"
+#include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/html/html_element.h"
 #include "third_party/blink/renderer/core/html_names.h"
 #include "third_party/blink/renderer/core/svg/svg_element.h"
 #include "third_party/blink/renderer/core/svg/svg_uri_reference.h"
 #include "third_party/blink/renderer/core/svg_names.h"
+#include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_context_data.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
+#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
+#include "third_party/blink/renderer/platform/weborigin/kurl.h"
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
-#include "third_party/blink/renderer/platform/wtf/hash_set.h"
 #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
 #include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
-#include "third_party/blink/renderer/platform/wtf/text/string_hash.h"
 
 namespace blink {
 namespace {
@@ -57,6 +59,20 @@ FirefoxURL* CurrentAddOn(bool incumbent = false) {
     return nullptr;
   }
   return static_cast<FirefoxURL*>(state->PerContextData()->GetData(kFirefoxURLKey));
+}
+
+// Whether a page or its worker calls: neither an extension's content script nor
+// an extension's own page.
+bool IsWebPageScript() {
+  auto* isolate = v8::Isolate::TryGetCurrent();
+  if (!isolate || !isolate->InContext()) {
+    return false;
+  }
+  v8::HandleScope scope(isolate);
+  auto* state = ScriptState::MaybeFrom(isolate, isolate->GetCurrentContext());
+  const auto* context = state ? ExecutionContext::From(state) : nullptr;
+  return context && !state->World().IsIsolatedWorld() &&
+         context->GetSecurityOrigin()->Protocol() != "chrome-extension";
 }
 
 // Accept only an exact origin or a path below it. A port, credentials,
@@ -121,12 +137,6 @@ bool StartsWith(const String& url, const char* scheme) {
          (url.starts_with("blob:") && StringView(url, 5).starts_with(scheme));
 }
 
-// The add-ons loaded in this process. Main thread only, as documents are.
-HashSet<String>& AddOns() {
-  DEFINE_STATIC_LOCAL(HashSet<String>, add_ons, ());
-  return add_ons;
-}
-
 using StyleWriters = GCedHeapHashMap<WeakMember<const Node>, String>;
 StyleWriters& Writers() {
   DEFINE_STATIC_LOCAL(Persistent<StyleWriters>, writers,
@@ -141,7 +151,7 @@ const ContainerNode* g_cloned_style = nullptr;
 std::atomic_bool g_firefox_urls = false;
 
 void AddFirefoxAddOn(const WebString& id) {
-  AddOns().insert(id);
+  RememberFirefoxAddOn(id);
 }
 
 void SetFirefoxURLContext(v8::Local<v8::Context> context, const WebString& id) {
@@ -187,6 +197,16 @@ String FirefoxPostMessageTarget(const String& origin) {
     }
   }
   return origin;
+}
+
+String FirefoxResponseURLForScript(const KURL& url) {
+  const String id = url.Host().ToString();
+  if (url.ProtocolIs("chrome-extension") && IsFirefoxAddOn(id) &&
+      IsWebPageScript()) {
+    return Translate(url.GetString(), StrCat({"chrome-extension://", id}),
+                     StrCat({"moz-extension://", id}));
+  }
+  return FirefoxURLForScript(url.GetString());
 }
 
 String TranslateFirefoxTextForScript(const String& text) {
@@ -248,7 +268,7 @@ String FirefoxURLForDocument(const Document& document, const String& url) {
   }
   const auto* origin = document.domWindow()->GetSecurityOrigin();
   if (origin->Protocol() != "chrome-extension" ||
-      !AddOns().Contains(origin->Host())) {
+      !IsFirefoxAddOn(origin->Host())) {
     return url;
   }
   const bool blob = url.starts_with("blob:");
