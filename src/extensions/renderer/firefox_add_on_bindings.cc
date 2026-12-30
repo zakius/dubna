@@ -18,6 +18,7 @@
 #include "extensions/common/extension_api.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/renderer/bindings/firefox_schema_view.h"
+#include "extensions/renderer/firefox_urls.h"
 #include "extensions/renderer/get_script_context.h"
 #include "extensions/renderer/script_context.h"
 #include "gin/converter.h"
@@ -312,7 +313,11 @@ void RemoveFirefoxOnlyResults(v8::Local<v8::Context> context,
                               bool is_event,
                               const v8::LocalVector<v8::Value>& values) {
   const size_t dot = name.rfind('.');
-  if (dot == std::string_view::npos || IsFirefoxAddOnContext(context)) {
+  if (IsFirefoxAddOnContext(context)) {
+    ShowFirefoxURLs(context, name, values);
+    return;
+  }
+  if (dot == std::string_view::npos) {
     return;
   }
   const base::DictValue* schema = ExtensionAPI::GetSharedInstance()->GetSchema(

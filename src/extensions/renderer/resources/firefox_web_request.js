@@ -47,6 +47,42 @@ function convertType(type) {
   return $Array.indexOf(kFirefoxTypes, type) >= 0 ? 'webbundle' : type;
 }
 
+// Filters are matched against real request URLs. Even a wildcard on
+// Firefox's scheme may only name this add-on's own origin.
+const extensionId = requireNative('process').GetExtensionId();
+const ownURL = 'moz-extension://' + extensionId + '/';
+const internalURL = 'chrome-extension://' + extensionId + '/';
+
+function realPattern(pattern) {
+  if (typeof pattern === 'string') {
+    for (const prefix of [ownURL, 'moz-extension://*/']) {
+      if ($String.indexOf(pattern, prefix) === 0) {
+        return internalURL + $String.slice(pattern, prefix.length);
+      }
+    }
+  }
+  return pattern;
+}
+
+function showURLs(details) {
+  if ($Array.isArray(details.frameAncestors)) {
+    for (const ancestor of details.frameAncestors) {
+      if ($String.indexOf(ancestor.url, internalURL) === 0) {
+        ancestor.url = ownURL + $String.slice(ancestor.url, internalURL.length);
+      }
+    }
+  }
+  for (const field of ['url', 'documentUrl', 'originUrl', 'redirectUrl', 'initiator']) {
+    const value = details[field];
+    if (value === 'chrome-extension://' + extensionId) {
+      details[field] = 'moz-extension://' + extensionId;
+    } else if (typeof value === 'string' &&
+               $String.indexOf(value, internalURL) === 0) {
+      details[field] = ownURL + $String.slice(value, internalURL.length);
+    }
+  }
+}
+
 // Returns the `filter` to register with Chromium, without what
 // matchesFilter() checks. One that isn't valid is left to Chromium's checks.
 function convertFilter(filter) {
@@ -54,6 +90,9 @@ function convertFilter(filter) {
     return filter;
   }
   const result = $Object.assign({}, filter);
+  if ($Array.isArray(result.urls)) {
+    result.urls = $Array.map(result.urls, realPattern);
+  }
   if (typeof result.incognito === 'boolean') {
     delete result.incognito;
   }
@@ -123,6 +162,7 @@ function convertResponse(eventName, response, url) {
   return result;
 }
 
+exports.$set('showURLs', showURLs);
 exports.$set('convertExtraInfo', convertExtraInfo);
 exports.$set('convertFilter', convertFilter);
 exports.$set('convertResponse', convertResponse);

@@ -1,12 +1,12 @@
 {
- "date": "2026-12-28",
+ "date": "2026-12-30",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
  "commits": {
-  "oganesson": "87319c371874c3e3770ac5bbcc180d05da7bcb9c",
-  "dubna": "f010824534b371761910ecedb2257f6ea4fa33b7"
+  "oganesson": "de4cb3dd63033bf02ccda1daa5caf1d43e659aa3",
+  "dubna": "bdaac3983e5e76e8eeeee23251d4ed8aec443eb3"
  },
- "passing": 699,
- "ported": 715,
+ "passing": 701,
+ "ported": 718,
  "total": 770,
  "tests": {
   "browser/components/extensions/test/browser/browser_browserSetting_vertical_tabs.js": {
@@ -167,7 +167,7 @@
   "browser/components/extensions/test/browser/browser_ext_browserAction_pageAction_icon.js": {
    "port": "firefox/browser_ext_browserAction_pageAction_icon.py",
    "passed": false,
-   "error": "FAIL: test_01_details_objects (firefox.browser_ext_browserAction_pageAction_icon.BrowserActionPageActionIconHiDpiTest.test_01_details_objects): AssertionError: browser.test: browserActionImageURL of test 12 - Expected: chrome-extension://dljjohpohdkampbjalgfhagaannhfilk/data/a.png, Actual: data:imag",
+   "error": "FAIL: test_01_details_objects (firefox.browser_ext_browserAction_pageAction_icon.BrowserActionPageActionIconHiDpiTest.test_01_details_objects): AssertionError: browser.test: browserActionImageURL of test 12 - Expected: moz-extension://dobpgplbdaeeclkpnhoelonmllagbmdo/data/a.png, Actual: data:image/p",
    "passing": [
     "test_02_page_action_icon_loading_on_browser_action_themed_icon",
     "test_02_page_action_icon_loading_on_browser_action_themed_icon"
@@ -3420,6 +3420,25 @@
     "test_01_contentscript"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_executeScript_mozextension.html": {
+   "port": "firefox/test_ext_executeScript_mozextension.py",
+   "passed": false,
+   "error": "FAIL: test_contentScriptsAndUserScriptsRegister (firefox.test_ext_executeScript_mozextension.ExecuteScriptMozExtensionTest.test_contentScriptsAndUserScriptsRegister): AssertionError: browser.test: Function did not throw, expected error '/Error processing matches\\.0: Value \"moz-extension:\\/\\/\\*\\/\\*\" ",
+   "passing": [
+    "test_csp_sandbox_activeTab_mv2_executeScript",
+    "test_csp_sandbox_activeTab_mv3_executeScript",
+    "test_csp_sandbox_activeTab_mv3_userScripts_execute",
+    "test_csp_sandbox_mv2_executeScript",
+    "test_csp_sandbox_mv3_executeScript",
+    "test_csp_sandbox_mv3_userScripts_execute",
+    "test_executeScript_manifestV2",
+    "test_executeScript_manifestV2_activeTabPermission",
+    "test_executeScript_manifestV3",
+    "test_executeScript_manifestV3_activeTabPermission",
+    "test_executeScript_manifestV3_userScripts",
+    "test_executeScript_manifestV3_userScripts_activeTabPermission"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_extension_getViews.html": {
    "port": "firefox/test_ext_extension_getViews.py",
    "passed": true,
@@ -3450,6 +3469,33 @@
    "error": null,
    "passing": [
     "test_01_background"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_identity.html": {
+   "port": "firefox/test_ext_identity.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_auto303Redirect",
+    "test_autoRedirect",
+    "test_autoRedirect_noRedirectURI",
+    "test_badAuthURI",
+    "test_badRequestURI",
+    "test_cancel",
+    "test_delayed_update",
+    "test_dns",
+    "test_getRedirectURL",
+    "test_idle_suspend",
+    "test_ignore_unrelated_requests_with_redirect_uri",
+    "test_interaction",
+    "test_loopbackRedirectURI",
+    "test_noPermission",
+    "test_noRedirect",
+    "test_pre_verification_install",
+    "test_redirect_chain",
+    "test_requires_interaction",
+    "test_unsigned",
+    "test_wrong_callback"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_idle.html": {
@@ -4265,6 +4311,14 @@
     "test_02_storage_api_with_permissions"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_audio_mozextension.js": {
+   "port": "firefox/test_ext_audio_mozextension.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_audio_from_unpacked_moz_extension"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_background_api_injection.js": {
    "port": "firefox/test_ext_background_api_injection.py",
    "passed": true,
@@ -4792,7 +4846,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_03_cookies_iframes (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_03_cookies_iframes): AssertionError: timed out after 30s waiting for the message 'extfetch:example.com'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Failed to fetch\", source: chrome-extension://",
+   "error": "FAIL: test_03_cookies_iframes (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_03_cookies_iframes): AssertionError: timed out after 30s waiting for the message 'extfetch:example.com'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Failed to fetch\", source: moz-extension://epm",
    "passing": [
     "test_01_setup",
     "test_02_cookies_firstParty",
@@ -5027,7 +5081,8 @@
    "passed": true,
    "error": null,
    "passing": [
-    "test_01_navigate_main_frame"
+    "test_01_navigate_main_frame",
+    "test_redirect_to_runtime_url"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_redirect_transform.js": {
@@ -5405,7 +5460,21 @@
    "error": null,
    "passing": [
     "test_01_runtime_getURL",
-    "test_02_contentscript"
+    "test_02_contentscript",
+    "test_address_filters",
+    "test_address_round_trip",
+    "test_content_script_error_console",
+    "test_content_script_reports_are_private",
+    "test_css_from_content_script",
+    "test_css_urls",
+    "test_fragment_and_module",
+    "test_injection_files",
+    "test_no_page_property_has_the_real_scheme",
+    "test_page_state_is_independent_of_the_reading_world",
+    "test_post_message_to_another_window",
+    "test_request_response_url",
+    "test_resource_addresses",
+    "test_theme_images_and_removed_visits"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_i18n.js": {
@@ -6156,7 +6225,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_service_worker_messaging.js": {
    "port": "firefox/test_ext_service_worker_messaging.py",
    "passed": false,
-   "error": "FAIL: test_01_runtime_send_message (firefox.test_ext_service_worker_messaging.ServiceWorkerMessagingTest.test_01_runtime_send_message): AssertionError: browser.test: expected correct sender props - Expected: {\"id\":\"@test-messaging\",\"origin\":\"chrome-extension://bfbdighnljffdajocbloilbeaflgegla\",\"url\"",
+   "error": "FAIL: test_01_runtime_send_message (firefox.test_ext_service_worker_messaging.ServiceWorkerMessagingTest.test_01_runtime_send_message): AssertionError: browser.test: expected correct sender props - Expected: {\"id\":\"@test-messaging\",\"origin\":\"moz-extension://bfbdighnljffdajocbloilbeaflgegla\",\"url\":\"m",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_shadowdom.js": {

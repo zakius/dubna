@@ -1974,6 +1974,17 @@
        return RespondNow(Error(manifest_errors::kInvalidExtensionPopupPath));
      }
    }
+@@ -435,8 +469,8 @@
+ ExtensionFunction::ResponseAction
+ ExtensionActionGetPopupFunction::RunExtensionAction() {
+-  return RespondNow(
+-      WithArguments(extension_action_->GetPopupUrl(tab_id_).spec()));
++  return RespondNow(WithArguments(FirefoxActionURL(
++      *extension(), extension_action_->GetPopupUrl(tab_id_))));
+ }
+ 
+ ExtensionFunction::ResponseAction
+ ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
 @@ -464,7 +498,9 @@ ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
  ExtensionFunction::ResponseAction
  ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
@@ -6102,7 +6113,15 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/options_page_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -73,6 +79,9 @@
+@@ -66,6 +72,7 @@
+ #include "third_party/blink/public/common/chrome_debug_urls.h"
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+ #include "ui/base/page_transition_types.h"
++#include "url/firefox_url.h"
+ #include "url/gurl.h"
+ #include "url/url_constants.h"
+ 
+@@ -73,6 +80,9 @@
  #include "chrome/browser/ui/android/tab_model/tab_model.h"
  #include "chrome/browser/ui/android/tab_model/tab_model_list.h"
  #else
@@ -6112,7 +6131,7 @@
  #include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
  // nogncheck
  #include "chrome/browser/ui/navigator/browser_navigator_params.h"  // nogncheck
-@@ -434,15 +443,39 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
+@@ -434,15 +444,39 @@
                        tab_lifecycle_unit_external->GetTabState() ==
                            ::mojom::LifecycleUnitState::FROZEN;
  #endif  // BUILDFLAG(IS_ANDROID)
@@ -6152,7 +6171,7 @@
    NavigationEntry* pending_entry = contents->GetController().GetPendingEntry();
    if (pending_entry) {
      tab_object.pending_url = pending_entry->GetVirtualURL().spec();
-@@ -465,6 +498,21 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
+@@ -465,6 +499,21 @@
      }
    }
  
@@ -6174,7 +6193,7 @@
    ScrubTabForExtension(extension, contents, &tab_object, scrub_tab_behavior);
    return tab_object;
  }
-@@ -488,6 +536,12 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
+@@ -488,6 +537,12 @@
    ScrubTabBehavior behavior;
    behavior.committed_info = GetScrubTabBehaviorImpl(
        extension, context, contents->GetLastCommittedURL(), tab_id);
@@ -6187,7 +6206,7 @@
    NavigationEntry* entry = contents->GetController().GetPendingEntry();
    GURL pending_url;
    if (entry) {
-@@ -1127,6 +1181,14 @@ base::expected<GURL, std::string> ExtensionTabUtil::PrepareURLForNavigation(
+@@ -1127,6 +1182,14 @@
      content::BrowserContext* browser_context) {
    GURL url =
        ExtensionTabUtil::ResolvePossiblyRelativeURL(url_string, extension);
@@ -6202,6 +6221,17 @@
    // TODO(crbug.com/385086924): url_formatter::FixupURL transforms a URL
    // with a 'mailto' scheme into a URL with an HTTP scheme. This is a
    // mitigation pending a fix for the bug.
+@@ -1140,6 +1203,10 @@
+   // https://crbug.com/40155847.
+   url = url_formatter::FixupURL(url.spec());
+ 
++  // Firefox add-ons (dubna): the checks below and the callers' own see the
++  // add-on's real address (url/firefox_url.h).
++  url = url::ResolveFirefoxURL(url);
++
+   // Reject invalid URLs.
+   if (!url.is_valid()) {
+     return base::unexpected(
 --- a/chrome/browser/extensions/extension_view_host.cc
 +++ b/chrome/browser/extensions/extension_view_host.cc
 @@ -4,7 +4,10 @@
@@ -12850,7 +12880,15 @@
    // throughout the navigation.
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
-@@ -2840,8 +2840,11 @@ RenderFrameHostImpl::~RenderFrameHostImpl() {
+@@ -347,6 +347,7 @@
+ #include "ui/events/event_constants.h"
+ #include "ui/gfx/geometry/point_conversions.h"
+ #include "ui/gfx/geometry/rect_conversions.h"
++#include "url/firefox_url.h"
+ #include "url/gurl.h"
+ #include "url/origin.h"
+ #include "url/url_constants.h"
+@@ -2840,8 +2841,11 @@
  
    MaybeResetBoostRenderProcessForLoading();
  
@@ -12863,6 +12901,14 @@
      // The main frame RenderWidgetHost sets is_discarding of RenderWidgetHost to
      // true at DiscardFrame(). However, the is_discarding state is not reset if
      // the renderer process terminates before sending a response to
+@@ -11069,6 +11073,7 @@
+   bool no_javascript_access = false;
+ 
+   // Filter out URLs to which navigation is disallowed from this context.
++  params->target_url = url::ResolveFirefoxURL(params->target_url);
+   GetProcess()->FilterURL(false, &params->target_url);
+ 
+   bool is_accepted_popup_disposition =
 --- a/content/browser/renderer_host/render_widget_host_impl.h
 +++ b/content/browser/renderer_host/render_widget_host_impl.h
 @@ -828,6 +828,9 @@ class CONTENT_EXPORT RenderWidgetHostImpl
@@ -13660,7 +13706,7 @@
  
  namespace extensions {
  
-@@ -150,6 +156,19 @@ DeclarativeNetRequestUpdateDynamicRulesFunction::Run() {
+@@ -150,6 +156,19 @@
    DCHECK(rules_monitor_service);
    DCHECK(extension());
  
@@ -13668,7 +13714,7 @@
 +  if (IsFirefoxAddOn(*extension())) {
 +    if (std::optional<std::string> error =
 +            declarative_net_request::PrepareFirefoxRules(
-+                rules_to_add, /*session_rules=*/false)) {
++                *extension(), rules_to_add, /*session_rules=*/false)) {
 +      return RespondNow(Error(std::move(*error)));
 +    }
 +  } else {
@@ -13680,7 +13726,17 @@
    auto callback = base::BindOnce(
        &DeclarativeNetRequestUpdateDynamicRulesFunction::OnDynamicRulesUpdated,
        this);
-@@ -256,6 +275,20 @@ DeclarativeNetRequestUpdateSessionRulesFunction::Run() {
+@@ -221,6 +240,9 @@
+     FilterRules(read_json_result.rules, *params.filter);
+   }
+ 
++  if (IsFirefoxAddOn(*extension())) {
++    declarative_net_request::ShowFirefoxRedirects(*extension(), read_json_result.rules);
++  }
+   Respond(ArgumentList(
+       dnr_api::GetDynamicRules::Results::Create(read_json_result.rules)));
+ }
+@@ -256,6 +278,20 @@
    auto* rules_monitor_service =
        declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
@@ -13689,7 +13745,7 @@
 +  if (IsFirefoxAddOn(*extension())) {
 +    if (std::optional<std::string> error =
 +            declarative_net_request::PrepareFirefoxRules(
-+                rules_to_add, /*session_rules=*/true)) {
++                *extension(), rules_to_add, /*session_rules=*/true)) {
 +      return RespondNow(Error(std::move(*error)));
 +    }
 +  } else {
@@ -13701,7 +13757,17 @@
    rules_monitor_service->UpdateSessionRules(
        *extension(), std::move(rule_ids_to_remove), std::move(rules_to_add),
        base::BindOnce(&DeclarativeNetRequestUpdateSessionRulesFunction::
-@@ -393,6 +426,11 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
+@@ -297,6 +333,9 @@
+     FilterRules(rules, *params->filter);
+   }
+ 
++  if (IsFirefoxAddOn(*extension())) {
++    declarative_net_request::ShowFirefoxRedirects(*extension(), rules);
++  }
+   return RespondNow(
+       ArgumentList(dnr_api::GetSessionRules::Results::Create(rules)));
+ }
+@@ -393,6 +432,11 @@
        declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
  
@@ -13713,7 +13779,7 @@
    std::vector<std::string> public_ids;
    declarative_net_request::CompositeMatcher* matcher =
        rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
-@@ -407,6 +445,14 @@ DeclarativeNetRequestGetEnabledRulesetsFunction::Run() {
+@@ -407,6 +451,14 @@
        DCHECK(!id.empty());
        return id[0] == declarative_net_request::kReservedRulesetIDPrefix;
      });
@@ -13728,20 +13794,20 @@
    }
  
    return RespondNow(
-@@ -437,6 +483,12 @@ DeclarativeNetRequestUpdateStaticRulesFunction::Run() {
+@@ -435,6 +487,12 @@
+     return RespondNow(Error(ErrorUtils::FormatErrorMessage(
+         declarative_net_request::kInvalidRulesetIDError,
          params->options.ruleset_id)));
-   }
- 
++  }
++
 +  // Firefox add-ons (dubna)
 +  if (IsFirefoxAddOn(*extension())) {
 +    declarative_net_request::DropIdsInBothLists(
 +        params->options.disable_rule_ids, params->options.enable_rule_ids);
-+  }
-+
-   RuleIdsToUpdate rule_ids_to_update(params->options.disable_rule_ids,
-                                      params->options.enable_rule_ids);
+   }
  
-@@ -677,8 +729,12 @@ DeclarativeNetRequestIsRegexSupportedFunction::Run() {
+   RuleIdsToUpdate rule_ids_to_update(params->options.disable_rule_ids,
+@@ -677,8 +735,12 @@
                   declarative_net_request::CreateRE2Options(is_case_sensitive,
                                                             require_capturing));
  
@@ -13755,19 +13821,19 @@
      result.is_supported = true;
    } else {
      result.is_supported = false;
-@@ -702,6 +758,11 @@ DeclarativeNetRequestGetAvailableStaticRuleCountFunction::Run() {
+@@ -701,6 +763,11 @@
+   auto* rules_monitor_service =
        declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
- 
++
 +  // Firefox add-ons (dubna)
 +  if (declarative_net_request::RunsAfterFirefoxRulesetsLoad(this)) {
 +    return RespondLater();
 +  }
-+
+ 
    declarative_net_request::CompositeMatcher* composite_matcher =
        rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
-           extension_id());
-@@ -789,9 +850,12 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -789,9 +856,12 @@
          url::Origin::Create(std::move(top_level_frame_url));
    }
  
@@ -13783,7 +13849,7 @@
  
    // If enabled, parse response headers from function args into
    // `response_headers`.
-@@ -812,7 +876,7 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -812,7 +882,7 @@
  
    declarative_net_request::RequestParams request_params(
        url, initiator, top_level_frame_origin, params->request.type, method,
@@ -13792,10 +13858,11 @@
  
    // Set up the rule matcher.
  
-@@ -821,6 +885,27 @@ DeclarativeNetRequestTestMatchOutcomeFunction::Run() {
+@@ -820,6 +890,27 @@
+       declarative_net_request::RulesMonitorService::Get(browser_context());
    DCHECK(rules_monitor_service);
    DCHECK(extension());
- 
++
 +  // Firefox add-ons (dubna)
 +  if (declarative_net_request::RunsAfterFirefoxRulesetsLoad(this)) {
 +    return RespondLater();
@@ -13816,10 +13883,9 @@
 +            params->options &&
 +                params->options->include_other_extensions.value_or(false)))));
 +  }
-+
+ 
    declarative_net_request::CompositeMatcher* matcher =
        rules_monitor_service->ruleset_manager()->GetMatcherForExtension(
-           extension_id());
 --- a/extensions/browser/api/declarative_net_request/extension_url_pattern_index_matcher.cc
 +++ b/extensions/browser/api/declarative_net_request/extension_url_pattern_index_matcher.cc
 @@ -194,7 +194,8 @@ const flat_rule::UrlRule* ExtensionUrlPatternIndexMatcher::GetMatchingRule(
@@ -20986,7 +21052,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +327,77 @@ source_set("renderer") {
+@@ -244,6 +327,79 @@ source_set("renderer") {
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -21052,6 +21118,8 @@
 +    # Firefox add-ons (dubna): Firefox's user agent in the add-on's own pages.
 +    "firefox_navigator.cc",
 +    "firefox_navigator.h",
++    "firefox_urls.cc",
++    "firefox_urls.h",
 +    # Firefox add-ons (dubna): Element.openOrClosedShadowRoot.
 +    "firefox_shadow_root.cc",
 +    "firefox_shadow_root.h",
@@ -21265,7 +21333,15 @@
      // goes.
 --- a/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
 +++ b/extensions/renderer/api/messaging/native_renderer_messaging_service.cc
-@@ -15,6 +15,8 @@
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "extensions/renderer/firefox_urls.h"
+ #include "extensions/renderer/api/messaging/native_renderer_messaging_service.h"
+ 
+ #include <functional>
+@@ -15,6 +16,8 @@
  #include "base/memory/raw_ptr.h"
  #include "base/notreached.h"
  #include "base/supports_user_data.h"
@@ -21274,7 +21350,7 @@
  #include "content/public/common/content_constants.h"
  #include "content/public/renderer/render_frame.h"
  #include "content/public/renderer/v8_value_converter.h"
-@@ -22,17 +24,24 @@
+@@ -22,17 +25,24 @@
  #include "extensions/common/api/messaging/messaging_endpoint.h"
  #include "extensions/common/api/messaging/port_id.h"
  #include "extensions/common/features/feature.h"
@@ -21299,7 +21375,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/native_extension_bindings_system.h"
-@@ -48,6 +57,7 @@
+@@ -48,6 +58,7 @@
  #include "third_party/blink/public/web/web_document.h"
  #include "third_party/blink/public/web/web_local_frame.h"
  #include "third_party/blink/public/web/web_scoped_window_focus_allowed_indicator.h"
@@ -21307,10 +21383,12 @@
  #include "v8/include/cppgc/allocation.h"
  #include "v8/include/v8-context.h"
  #include "v8/include/v8-cppgc.h"
-@@ -107,6 +117,22 @@ class NativeRendererMessagingService::MessagePortScope
+@@ -105,6 +116,22 @@
+         messaging_service_->bindings_system_->delegate()->GetScriptContextSet(),
+         target_port_id, error,
          /*restrict_to_render_frame=*/GetRestrictToRenderFrame());
-   }
- 
++  }
++
 +  // Firefox add-ons (dubna): see Connect().
 +  void RefuseFirefoxNativePort(const PortId& port_id) {
 +    messaging_service_->DispatchOnDisconnect(
@@ -21325,12 +21403,10 @@
 +        ->request_handler()
 +        ->CompleteRequest(request_id, base::ListValue(),
 +                          "An unexpected error occurred");
-+  }
-+
+   }
+ 
    void DeliverMessage(extensions::Message message) override {
-     auto target_port_id = message_port_dispatchers_.current_context();
-     messaging_service_->DeliverMessage(
-@@ -394,6 +420,18 @@ GinPort* NativeRendererMessagingService::Connect(
+@@ -394,6 +421,18 @@
                                data->next_port_id++, is_opener, format);
    GinPort* port =
        CreatePort(script_context, channel_name, channel_type, port_id);
@@ -21349,7 +21425,7 @@
    scope->BindNewMessagePort(port_id, messsage_port, messsage_port_host);
  
    bindings_system_->GetIPCMessageSender()->SendOpenMessageChannel(
-@@ -418,6 +456,24 @@ v8::Local<v8::Promise> NativeRendererMessagingService::SendOneTimeMessage(
+@@ -418,6 +457,24 @@
  
    MessagePortScope* scope =
        GetMessagePortScope(script_context->GetRenderFrame());
@@ -21374,20 +21450,20 @@
    bool is_opener = true;
  
    // TODO(crbug.com/40321352): Instead of inferring the
-@@ -533,6 +589,12 @@ void NativeRendererMessagingService::DispatchOnConnectToScriptContext(
-     return;
-   }
- 
-+  // Firefox add-ons (dubna): firefox_devtools_page.h.
-+  if (info.source_endpoint.type == MessagingEndpoint::Type::kContentScript &&
-+      IsFirefoxDevToolsPage(*script_context)) {
+@@ -530,6 +587,12 @@
+   // happen when messages are sent to an entire process (rather than a single
+   // frame) as an optimization; otherwise the browser process filters this out.
+   if (script_context->context_id() == target_port_id.context_id) {
 +    return;
 +  }
 +
-   // First, determine the event we'll use to connect.
-   std::string target_extension_id = script_context->GetExtensionID();
-   std::string event_name = messaging_util::GetEventForChannel(
-@@ -674,7 +736,10 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
++  // Firefox add-ons (dubna): firefox_devtools_page.h.
++  if (info.source_endpoint.type == MessagingEndpoint::Type::kContentScript &&
++      IsFirefoxDevToolsPage(*script_context)) {
+     return;
+   }
+ 
+@@ -682,23 +745,35 @@
  
    gin::DataObjectBuilder sender_builder(isolate);
    if (info.source_endpoint.extension_id) {
@@ -21399,8 +21475,11 @@
    }
    if (info.source_endpoint.native_app_name) {
      sender_builder.Set("nativeApplication",
-@@ -684,13 +749,22 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
-     sender_builder.Set("url", info.source_url.spec());
+                        *info.source_endpoint.native_app_name);
+   }
+   if (!info.source_url.is_empty()) {
+-    sender_builder.Set("url", info.source_url.spec());
++    sender_builder.Set("url", FirefoxSenderURL(*script_context, info.source_url.spec()));
    }
    if (info.source_origin) {
 -    sender_builder.Set("origin", info.source_origin->Serialize());
@@ -21411,7 +21490,7 @@
 +        firefox_schema_view::IsFirefoxContext(v8_context);
 +    sender_builder.Set("origin", is_firefox_file
 +                                     ? "null"
-+                                     : info.source_origin->Serialize());
++                                     : FirefoxSenderURL(*script_context, info.source_origin->Serialize()));
    }
    if (source.frame_id >= 0) {
      sender_builder.Set("frameId", source.frame_id);
@@ -21424,7 +21503,7 @@
    }
    if (!source.document_lifecycle.empty()) {
      sender_builder.Set("documentLifecycle", source.document_lifecycle);
-@@ -698,9 +772,30 @@ void NativeRendererMessagingService::DispatchOnConnectToListeners(
+@@ -706,9 +781,30 @@
  
    const Extension* extension = script_context->extension();
    if (extension) {
@@ -21458,7 +21537,7 @@
      }
  
      const ExternallyConnectableInfo* externally_connectable =
-@@ -807,6 +902,10 @@ void NativeRendererMessagingService::DispatchOnDisconnectToListeners(
+@@ -815,6 +911,10 @@
      bindings_system_->api_system()->request_handler()->last_error()->SetError(
          v8_context, error_message);
    }
@@ -21469,7 +21548,7 @@
  
    port->DispatchOnDisconnect(v8_context);
    // Note: Arbitrary JS may have run; the context may now be deleted.
-@@ -858,6 +957,8 @@ GinPort* NativeRendererMessagingService::CreatePort(
+@@ -866,6 +966,8 @@
  
    v8::Local<v8::Object> port_object = port->GetWrapper(isolate).ToLocalChecked();
    data->ports[port_id].Reset(isolate, port_object);
@@ -21506,7 +21585,7 @@
 +  } else if (IsFirefoxAddOn(*extension)) {
 +    // Firefox add-ons (dubna): Firefox appends the path as it is, so "../" and
 +    // characters outside ASCII stay, and returns a URL of the add-on's own.
-+    std::string firefox_url = extension->url().spec();
++    std::string firefox_url = "moz-extension://" + extension->id() + "/";
 +    if (path.starts_with(firefox_url)) {
 +      firefox_url = path;
 +    } else {
@@ -22249,18 +22328,36 @@
  }  // namespace extensions
 --- a/extensions/renderer/dispatcher.cc
 +++ b/extensions/renderer/dispatcher.cc
-@@ -79,6 +79,10 @@
+@@ -79,6 +79,11 @@
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/extensions_renderer_api_provider.h"
  #include "extensions/renderer/extensions_renderer_client.h"
 +#include "extensions/renderer/firefox_browser_style.h"
 +#include "extensions/renderer/firefox_event_gesture.h"
 +#include "extensions/renderer/firefox_event_page_idle.h"
++#include "extensions/renderer/firefox_navigator.h"
 +#include "extensions/renderer/firefox_popup_width.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/isolated_world_manager.h"
  #include "extensions/renderer/module_system.h"
-@@ -864,6 +868,12 @@ void Dispatcher::DidCreateDocumentElement(blink::WebLocalFrame* frame) {
+@@ -115,6 +120,7 @@
+ #include "v8/include/v8-function.h"
+ #include "v8/include/v8-object.h"
+ #include "v8/include/v8-primitive.h"
++#include "url/firefox_url.h"
+ 
+ using blink::WebDocument;
+ using blink::WebSecurityPolicy;
+@@ -321,6 +327,8 @@
+   // Extension resources are HTTP-like and safe to expose to the fetch API. The
+   // rules for the fetch API are consistent with XHR.
+   WebSecurityPolicy::RegisterURLSchemeAsSupportingFetchAPI(extension_scheme);
++  WebSecurityPolicy::RegisterURLSchemeAsSupportingFetchAPI(
++      WebString::FromAscii(url::kFirefoxAddOnScheme));
+ 
+   // Register WebSecurityPolicy allowlists for the file:// scheme.
+   WebString file_scheme(WebString::FromAscii(url::kFileScheme));
+@@ -864,6 +872,12 @@
              IDR_EXTENSION_CSS);
      frame->GetDocument().InsertStyleSheet(WebString::FromUtf8(extension_css));
    }
@@ -22273,7 +22370,16 @@
  }
  
  void Dispatcher::RunScriptsAtDocumentStart(content::RenderFrame* render_frame) {
-@@ -1310,6 +1320,9 @@ void Dispatcher::DispatchEvent(mojom::DispatchEventParamsPtr params,
+@@ -1053,6 +1067,8 @@
+     unloaded_extensions_.erase(extension->id());
+ 
+     ExtensionsRendererClient::Get()->OnExtensionLoaded(*extension);
++    // Firefox add-ons (dubna): firefox_navigator.h.
++    RegisterFirefoxAddOn(*extension);
+ 
+     // Resume service worker if it is suspended.
+     {
+@@ -1310,6 +1326,9 @@
    CHECK(event_args);
    DispatchEventHelper(*params->host_id, params->event_name, event_args->data,
                        std::move(params->filtering_info));
@@ -22283,7 +22389,7 @@
    std::move(callback).Run(event_has_listener_in_background_context);
  }
  
-@@ -1339,6 +1352,8 @@ void Dispatcher::SetSessionInfo(version_info::Channel channel,
+@@ -1339,6 +1358,8 @@
  }
  
  void Dispatcher::ShouldSuspend(ShouldSuspendCallback callback) {
@@ -22538,7 +22644,15 @@
    // with the host's name and CSP.
 --- a/extensions/renderer/native_extension_bindings_system.cc
 +++ b/extensions/renderer/native_extension_bindings_system.cc
-@@ -27,6 +27,7 @@
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "extensions/renderer/firefox_urls.h"
+ #include "extensions/renderer/native_extension_bindings_system.h"
+ 
+ #include <algorithm>
+@@ -27,6 +28,7 @@
  #include "extensions/common/extension_features.h"
  #include "extensions/common/extension_id.h"
  #include "extensions/common/features/feature_provider.h"
@@ -22546,7 +22660,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/content_capabilities_handler.h"
  #include "extensions/common/manifest_handlers/devtools_page_handler.h"
-@@ -45,10 +46,21 @@
+@@ -45,10 +47,21 @@
  #include "extensions/renderer/bindings/api_binding_hooks.h"
  #include "extensions/renderer/bindings/api_binding_js_util.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -22568,7 +22682,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
-@@ -248,6 +260,10 @@ const base::DictValue& GetAPISchema(const std::string& api_name) {
+@@ -248,6 +261,10 @@
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
@@ -22579,7 +22693,7 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +276,11 @@ v8::Local<v8::Object> CreateRootBinding(v8::Local<v8::Context> context,
+@@ -260,6 +277,11 @@
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
@@ -22591,7 +22705,7 @@
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +571,12 @@ NativeExtensionBindingsSystem::NativeExtensionBindingsSystem(
+@@ -550,7 +572,12 @@
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -22599,13 +22713,13 @@
 +      messaging_service_(this) {
 +  // Firefox add-ons (dubna): what the schemas mark is theirs alone
 +  // (firefox_schema_view.h).
-+  firefox_schema_view::SetAddOnCheck(&IsFirefoxAddOnContext);
++  firefox_schema_view::SetAddOnCheck(&IsFirefoxAddOnContext, &GetContextOwner);
 +  firefox_schema_view::SetResultFilter(&RemoveFirefoxOnlyResults);
 +}
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +624,22 @@ void NativeExtensionBindingsSystem::DidCreateScriptContext(
+@@ -598,6 +625,22 @@
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
@@ -22628,7 +22742,7 @@
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -612,6 +654,10 @@ void NativeExtensionBindingsSystem::WillReleaseScriptContext(
+@@ -612,6 +655,10 @@
  
  void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      ScriptContext* context) {
@@ -22639,7 +22753,7 @@
    v8::Isolate* isolate = context->isolate();
    v8::HandleScope handle_scope(isolate);
    v8::Local<v8::Context> v8_context = context->v8_context();
-@@ -645,7 +691,9 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -645,7 +692,9 @@
    const Extension* extension = context->extension();
    // Create `browser` accessor if this is an extension script context.
    if (extension && extension->is_extension()) {
@@ -22650,7 +22764,7 @@
    } else if (is_webpage &&
               (CanWebpageContextConnectExternally(context) ||
                base::FeatureList::IsEnabled(
-@@ -663,8 +711,11 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -663,8 +712,11 @@
         set_accessor_on_browser](std::string_view accessor_name) {
          v8::Local<v8::String> api_name =
              gin::StringToSymbol(isolate, accessor_name);
@@ -22663,7 +22777,7 @@
          if (!chrome_success.IsJust() || !chrome_success.FromJust()) {
            return false;
          }
-@@ -678,7 +729,7 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -678,7 +730,7 @@
              return false;
            }
            v8::Maybe<bool> browser_success = (*browser)->SetLazyDataProperty(
@@ -22672,7 +22786,7 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +851,40 @@ void NativeExtensionBindingsSystem::UpdateBindingsForContext(
+@@ -800,6 +852,40 @@
      }
    }
  
@@ -22713,7 +22827,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1067,19 @@ void NativeExtensionBindingsSystem::BindingAccessor(
+@@ -982,6 +1068,19 @@
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -22733,7 +22847,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1129,23 @@ v8::Local<v8::Object> NativeExtensionBindingsSystem::GetAPIHelper(
+@@ -1031,11 +1130,23 @@
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -22760,6 +22874,14 @@
  
    v8::Maybe<bool> success =
        apis->CreateDataProperty(context, api_name, root_binding);
+@@ -1144,6 +1255,7 @@
+ 
+   auto params = mojom::RequestParams::New();
+   params->name = request->method_name;
++  ResolveFirefoxURLs(*script_context, params->name, request->arguments_list);
+   params->arguments = std::move(request->arguments_list);
+   params->extension_id = script_context->GetExtensionID();
+   params->source_url = url;
 --- a/extensions/renderer/programmatic_script_injector.cc
 +++ b/extensions/renderer/programmatic_script_injector.cc
 @@ -15,6 +15,8 @@
@@ -23005,7 +23127,7 @@
 +// add-on's page may not load ("chrome:", "javascript:"), or undefined.
 +function illegalFirefoxIconUrl(paths) {
 +  const allowed =
-+      ['blob:', 'chrome-extension:', 'data:', 'http:', 'https:'];
++      ['blob:', 'chrome-extension:', 'moz-extension:', 'data:', 'http:', 'https:'];
 +  for (const path of paths) {
 +    const url = URL.parse(path, self.location.href);
 +    if (!url || !allowed.includes(url.protocol)) {
@@ -23123,7 +23245,7 @@
          payload.instanceId, payload.awaitResponse);
  
      for (let i = 0; i < matchingIds.length; ++i) {
-@@ -278,6 +292,12 @@ function createEventDispatchHandler(eventName) {
+@@ -278,7 +292,16 @@ function createEventDispatchHandler(eventName) {
        if (!listener) {
          continue;
        }
@@ -23134,9 +23256,13 @@
 +        continue;
 +      }
        let filteredDetails = getFilteredDetails(details, listener);
++      if (firefoxWebRequest) {
++        firefoxWebRequest.showURLs(filteredDetails);
++      }
  
        if (listener.isBlocking) {
-@@ -457,8 +477,18 @@ WebRequestEventImpl.prototype.addListener = function(
+         // Blocking listener (return value).
+@@ -457,8 +480,18 @@ WebRequestEventImpl.prototype.addListener = function(
  // browser under the parent event and records it locally for dispatch matching.
  WebRequestEventImpl.prototype.addListenerContextDispatch_ = function(
      cb, opt_filter, opt_extraInfo) {
@@ -23237,7 +23363,7 @@
  #include "extensions/renderer/scripts_run_info.h"
  #include "extensions/renderer/trace_util.h"
  #include "third_party/blink/public/platform/web_isolated_world_info.h"
-@@ -176,6 +181,14 @@ ScriptInjection::InjectionResult ScriptInjection::TryToInject(
+@@ -176,6 +181,14 @@
        NotifyWillNotInject(ScriptInjector::InjectFailureReason::kNotAllowed);
        return InjectionResult::kFinished;  // We're done.
      case PermissionsData::PageAccess::kWithheld:
@@ -23252,7 +23378,7 @@
        RequestPermissionFromBrowser(std::move(async_updated_callback));
        return InjectionResult::kWaiting;  // Wait around for permission.
      case PermissionsData::PageAccess::kAllowed:
-@@ -250,6 +263,13 @@ ScriptInjection::InjectionResult ScriptInjection::Inject(
+@@ -250,6 +263,13 @@
      return InjectionResult::kFinished;
    }
  
@@ -23266,7 +23392,7 @@
    if (should_inject_js)
      InjectJs(&(scripts_run_info->executing_scripts[host_id().id]),
               &(scripts_run_info->num_js));
-@@ -305,7 +325,10 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
+@@ -305,7 +325,10 @@
  
    // We limit the number of user script worlds that may be active on a given
    // document. Check if this is within bounds.
@@ -23278,7 +23404,7 @@
      const std::set<std::optional<std::string>>* active_user_script_worlds =
          frame_helper->GetActiveUserScriptWorlds(host_string_id);
  
-@@ -360,6 +383,37 @@ void ScriptInjection::InjectJs(std::set<std::string>* executing_scripts,
+@@ -360,6 +383,37 @@
                        ChromeTrackEvent::kChromeExtensionScriptInjection,
                        ScriptInjectionForTracing(execution_world, world_id));
  
@@ -23316,6 +23442,18 @@
    render_frame_->GetWebFrame()->RequestExecuteScript(
        blink_world_id, sources, injector_->IsUserGesture(), execution_option,
        blink::mojom::LoadEventBlockingOption::kBlock,
+@@ -452,7 +506,10 @@
+       case mojom::CSSInjection::Operation::kAdd:
+         web_frame->GetDocument().InsertStyleSheet(
+             source.code, &source.key, blink_css_origin,
+-            blink::BackForwardCacheAware::kPossiblyDisallow);
++            blink::BackForwardCacheAware::kPossiblyDisallow,
++            IsFirefoxAddOnHost(host_id())
++                ? blink::WebString::FromUtf8(host_id().id)
++                : blink::WebString());
+         break;
+     }
+   }
 --- a/extensions/renderer/script_injection_manager.cc
 +++ b/extensions/renderer/script_injection_manager.cc
 @@ -81,6 +81,10 @@ class ScriptInjectionManager::RFOHelper : public content::RenderFrameObserver {
@@ -25190,7 +25328,7 @@
           GetDocument().GetStyleEngine().InspectorStyleSheets()) {
 --- a/third_party/blink/renderer/core/frame/build.gni
 +++ b/third_party/blink/renderer/core/frame/build.gni
-@@ -247,6 +247,10 @@ blink_core_sources_frame = [
+@@ -247,6 +247,12 @@ blink_core_sources_frame = [
    "window_properties.h",
    "window_or_worker_global_scope.cc",
    "window_or_worker_global_scope.h",
@@ -25198,6 +25336,8 @@
 +  "firefox_content_script.h",
 +  "firefox_popup_width.cc",
 +  "firefox_popup_width.h",
++  "firefox_url.cc",
++  "firefox_url.h",
  ]
  
  blink_core_tests_frame = [
@@ -25388,7 +25528,29 @@
                                    selected_frame, data);
 --- a/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
 +++ b/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
-@@ -2667,7 +2667,13 @@ void ResourceFetcher::HandleLoaderFinish(Resource* resource,
+@@ -99,6 +99,7 @@
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/agent_group_scheduler.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/thread_scheduler.h"
++#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
+ #include "third_party/blink/renderer/platform/weborigin/known_ports.h"
+ #include "third_party/blink/renderer/platform/weborigin/origin_access_entry.h"
+ #include "third_party/blink/renderer/platform/weborigin/reporting_disposition.h"
+@@ -1385,6 +1386,13 @@
+ 
+   uint64_t identifier = CreateUniqueIdentifier();
+   ResourceRequest& resource_request = params.MutableResourceRequest();
++  // Before every check, cache and preload lookup. An archive has its files at
++  // the addresses that the page wrote.
++  if (resource_request.Url().ProtocolIs("moz-extension") && !archive_) {
++    resource_request.SetUrl(ResolveFirefoxURL(
++        resource_request.Url(),
++        *properties_->GetFetchClientSettingsObject().GetSecurityOrigin()));
++  }
+   resource_request.SetInspectorId(identifier);
+   resource_request.SetFromOriginDirtyStyleSheet(
+       params.IsFromOriginDirtyStyleSheet());
+@@ -2667,7 +2675,13 @@
  
    PendingResourceTimingInfo info = resource_timing_info_map_.Take(resource);
    if (!info.is_null()) {
@@ -25857,7 +26019,7 @@
  #include "chrome/renderer/process_state.h"
  #include "chrome/renderer/supervised_user/supervised_user_error_page_controller_delegate_impl.h"
  #include "chrome/renderer/tab_context_decryption_token_extension.h"
-@@ -223,12 +224,15 @@
+@@ -223,12 +224,16 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/context_data.h"
  #include "extensions/common/extension_urls.h"
@@ -25870,6 +26032,7 @@
  #include "extensions/renderer/dispatcher.h"
 +#include "extensions/renderer/firefox_dump.h"
 +#include "extensions/renderer/firefox_navigator.h"
++#include "extensions/renderer/firefox_urls.h"
  #include "extensions/renderer/renderer_extension_registry.h"
  #include "third_party/blink/public/mojom/css/preferred_color_scheme.mojom.h"
  #include "third_party/blink/public/web/web_settings.h"
@@ -25883,7 +26046,17 @@
    auto content_settings_delegate =
        std::make_unique<ChromeContentSettingsAgentDelegate>(render_frame);
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
-@@ -1662,6 +1669,16 @@ void ChromeContentRendererClient::WillDestroyServiceWorkerContextOnWorkerThread(
+@@ -1487,7 +1495,8 @@
+ bool ChromeContentRendererClient::ShouldReportDetailedMessageForSource(
+     const std::u16string& source) {
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+-  return extensions::IsSourceFromAnExtension(source);
++  return extensions::IsSourceFromAnExtension(source) ||
++         extensions::FirefoxConsoleSource(source) != source;
+ #else
+   return false;
+ #endif
+@@ -1662,6 +1671,16 @@ void ChromeContentRendererClient::WillDestroyServiceWorkerContextOnWorkerThread(
  #endif
  }
  
@@ -28236,3 +28409,2630 @@
      return;
    }
  
+--- a/third_party/blink/renderer/core/frame/location.cc
++++ b/third_party/blink/renderer/core/frame/location.cc
+@@ -26,6 +26,7 @@
+  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/frame/location.h"
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/binding_security.h"
+@@ -94,7 +95,7 @@
+ }
+ 
+ String Location::href() const {
+-  return Url().StrippedForUseAsHref();
++  return FirefoxURLForScript(Url().StrippedForUseAsHref());
+ }
+ 
+ String Location::protocol() const {
+@@ -137,6 +138,7 @@
+   if (!ancestor_origins_list_ ||
+       !RuntimeEnabledFeatures::AncestorOriginsStoredOnDocumentEnabled()) {
+     ancestor_origins_list_ = MakeGarbageCollected<DOMStringList>();
++    ancestor_origins_list_->SetContainsOrigins();
+     for (Frame* frame = dom_window_->GetFrame()->Tree().Parent(); frame;
+          frame = frame->Tree().Parent()) {
+       ancestor_origins_list_->Append(
+@@ -286,7 +288,7 @@
+   if (!entered_document)
+     return;
+ 
+-  KURL completed_url = entered_document->CompleteURL(url);
++  KURL completed_url = entered_document->CompleteURL(FirefoxURLForLoad(url));
+   if (completed_url.IsNull())
+     return;
+ 
+--- a/third_party/blink/renderer/core/url/url_utils_read_only.cc
++++ b/third_party/blink/renderer/core/url/url_utils_read_only.cc
+@@ -24,6 +24,7 @@
+  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/url/url_utils_read_only.h"
+ 
+ #include "third_party/blink/renderer/platform/weborigin/known_ports.h"
+@@ -37,14 +38,14 @@
+   if (kurl.IsNull()) {
+     return Input();
+   }
+-  return kurl.GetString();
++  return FirefoxURLForScript(kurl.GetString());
+ }
+ 
+ String UrlUtilsReadOnly::origin(const KURL& kurl) {
+   if (kurl.IsNull()) {
+     return "";
+   }
+-  return SecurityOrigin::Create(kurl)->ToString();
++  return FirefoxURLForScript(SecurityOrigin::Create(kurl)->ToString());
+ }
+ 
+ String UrlUtilsReadOnly::host(const KURL& kurl) {
+--- a/third_party/blink/renderer/core/url/url_utils_read_only.h
++++ b/third_party/blink/renderer/core/url/url_utils_read_only.h
+@@ -27,6 +27,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_URL_URL_UTILS_READ_ONLY_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_URL_URL_UTILS_READ_ONLY_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+ #include "third_party/blink/renderer/platform/weborigin/kurl.h"
+ #include "third_party/blink/renderer/platform/wtf/forward.h"
+@@ -47,6 +48,10 @@
+   String origin() { return origin(Url()); }
+ 
+   static String protocol(const KURL& url) {
++    if (url.ProtocolIs("chrome-extension") &&
++        FirefoxURLForScript(url.GetString()).starts_with("moz-extension:")) {
++      return "moz-extension:";
++    }
+     return StrCat({url.Protocol(), ":"});
+   }
+   String protocol() { return protocol(Url()); }
+--- a/third_party/blink/renderer/core/url/url.cc
++++ b/third_party/blink/renderer/core/url/url.cc
+@@ -24,6 +24,7 @@
+  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/url/url.h"
+ 
+ #include <utility>
+@@ -50,7 +51,7 @@
+ URL* URL::Create(const String& url,
+                  const String& base,
+                  ExceptionState& exception_state) {
+-  KURL base_url(base);
++  KURL base_url(FirefoxURLForLoad(base));
+   if (!base_url.IsValid()) {
+     exception_state.ThrowTypeError("Invalid base URL");
+     return nullptr;
+@@ -62,7 +63,7 @@
+          const String& url,
+          const KURL& base,
+          ExceptionState& exception_state)
+-    : url_(base, url) {
++    : url_(base, FirefoxURLForLoad(url)) {
+   if (!url_.IsValid()) {
+     exception_state.ThrowTypeError("Invalid URL");
+   }
+@@ -84,7 +85,7 @@
+ 
+ // static
+ URL* URL::parse(const String& str) {
+-  KURL url(str);
++  KURL url(FirefoxURLForLoad(str));
+   if (!url.IsValid()) {
+     return nullptr;
+   }
+@@ -93,11 +94,11 @@
+ 
+ // static
+ URL* URL::parse(const String& str, const String& base) {
+-  KURL base_url(base);
++  KURL base_url(FirefoxURLForLoad(base));
+   if (!base_url.IsValid()) {
+     return nullptr;
+   }
+-  KURL url(base_url, str);
++  KURL url(base_url, FirefoxURLForLoad(str));
+   if (!url.IsValid()) {
+     return nullptr;
+   }
+@@ -111,12 +112,12 @@
+ 
+ // static
+ bool URL::canParse(const String& url, const String& base) {
+-  KURL base_url(base);
++  KURL base_url(FirefoxURLForLoad(base));
+   return base_url.IsValid() && KURL(base_url, url).IsValid();
+ }
+ 
+ void URL::setHref(const String& value, ExceptionState& exception_state) {
+-  KURL url(value);
++  KURL url(FirefoxURLForLoad(value));
+   if (!url.IsValid()) {
+     exception_state.ThrowTypeError("Invalid URL");
+     return;
+--- a/third_party/blink/renderer/core/dom/document.idl
++++ b/third_party/blink/renderer/core/dom/document.idl
+@@ -34,8 +34,8 @@
+ ] interface Document : Node {
+     [CallWith=Document] constructor();
+     [SameObject] readonly attribute DOMImplementation implementation;
+-    [ImplementedAs=urlForBinding] readonly attribute USVString URL;
+-    [ImplementedAs=urlForBinding] readonly attribute USVString documentURI;
++    [ImplementedAs=scriptURLForBinding] readonly attribute USVString URL;
++    [ImplementedAs=scriptURLForBinding] readonly attribute USVString documentURI;
+     readonly attribute DOMString compatMode;
+ 
+     readonly attribute DOMString characterSet;
+@@ -93,7 +93,7 @@
+ 
+     [PutForwards=href, LegacyUnforgeable] readonly attribute Location? location;
+     [RaisesException=Setter] attribute USVString domain;
+-    readonly attribute USVString referrer;
++    [ImplementedAs=referrerForScript] readonly attribute USVString referrer;
+     [CallWith=ScriptState, LogActivity=GetterOnly, RaisesException, RuntimeCallStatsCounter=DocumentCookie] attribute DOMString cookie;
+     readonly attribute DOMString lastModified;
+     readonly attribute DocumentReadyState readyState;
+--- a/third_party/blink/renderer/core/dom/document.h
++++ b/third_party/blink/renderer/core/dom/document.h
+@@ -30,6 +30,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_DOM_DOCUMENT_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_DOM_DOCUMENT_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include <memory>
+ #include <optional>
+ 
+@@ -1024,6 +1025,7 @@
+ 
+   // Bind the url to document.url, if unavailable bind to about:blank.
+   KURL urlForBinding() const;
++  String scriptURLForBinding() const;
+ 
+   // To understand how these concepts relate to one another, please see the
+   // comments surrounding their declaration.
+@@ -1374,6 +1376,7 @@
+   const base::Uuid& base_auction_nonce();
+ 
+   const AtomicString& referrer() const;
++  String referrerForScript() const { return FirefoxURLForScript(referrer()); }
+ 
+   String domain() const;
+   void setDomain(const String& new_domain, ExceptionState&);
+--- a/third_party/blink/renderer/core/dom/document.cc
++++ b/third_party/blink/renderer/core/dom/document.cc
+@@ -27,6 +27,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ 
+ #include <algorithm>
+@@ -390,6 +391,7 @@
+ #include "third_party/blink/renderer/platform/bindings/exception_messages.h"
+ #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+ #include "third_party/blink/renderer/platform/bindings/script_forbidden_scope.h"
++#include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+ #include "third_party/blink/renderer/platform/bindings/script_state.h"
+ #include "third_party/blink/renderer/platform/bindings/source_location.h"
+ #include "third_party/blink/renderer/platform/bindings/v8_dom_wrapper.h"
+@@ -5098,6 +5100,10 @@
+   write(string, EnteredDOMWindow(isolate), exception_state);
+ }
+ 
++String Document::scriptURLForBinding() const {
++  return FirefoxURLForScript(urlForBinding().GetString());
++}
++
+ KURL Document::urlForBinding() const {
+   if (!Url().IsNull()) {
+     return Url();
+@@ -7852,7 +7858,10 @@
+ KURL Document::CompleteURL(
+     const StringView& url,
+     const CompleteURLPreloadStatus preload_status) const {
+-  return CompleteURLWithOverride(url.ToString(), base_url_, preload_status);
++  // Firefox add-ons (dubna): only by the document itself, never by the calling
++  // world: attributes and styles are resolved lazily (firefox_url.h).
++  return CompleteURLWithOverride(FirefoxURLForDocument(*this, url.ToString()),
++                                 base_url_, preload_status);
+ }
+ 
+ KURL Document::CompleteURLWithOverride(
+--- a/third_party/blink/renderer/core/dom/element.cc
++++ b/third_party/blink/renderer/core/dom/element.cc
+@@ -24,6 +24,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/dom/element.h"
+ 
+ #include <algorithm>
+@@ -4251,6 +4252,27 @@
+   attribute_vector.Shrink(destination);
+ }
+ 
++String Element::getAttributeForScript(const AtomicString& name) const {
++  const AtomicString& value = getAttribute(name);
++  if (HasFirefoxURLs() && value.contains("chrome-extension://")) {
++    const Attribute* item = AttributesWithoutUpdate().FindHinted(name, WeakLowercaseIfNecessary(name));
++    if (item) {
++      return FirefoxAttributeForScript(*this, *item);
++    }
++  }
++  return value;
++}
++
++String Element::getAttributeNSForScript(const AtomicString& ns,
++                                        const AtomicString& name) const {
++  const AtomicString& value = getAttributeNS(ns, name);
++  if (!HasFirefoxURLs()) {
++    return value;
++  }
++  return FirefoxAttributeForScript(
++      *this, Attribute(QualifiedName(g_null_atom, name, ns), value));
++}
++
+ void Element::ParserSetAttributes(
+     const Vector<Attribute, kAttributePrealloc>& attribute_vector) {
+   // We must start with a newly-created element.  If we don't, it would not be
+@@ -4263,6 +4285,22 @@
+   DCHECK_EQ(attribute_or_class_bloom_, 0u);
+   EventDispatchForbiddenScope assert_no_event_dispatch;
+ 
++  // A fragment parsed for a content script can be inserted or clicked
++  // later, when the script is no longer on the stack. Resolve its own
++  // addresses before sharing the attribute data with the document.
++  if (HasFirefoxURLs()) {
++    for (const auto& attribute : attribute_vector) {
++      if (FirefoxAttributeForLoad(*this, attribute) != attribute.Value()) {
++        auto resolved = attribute_vector;
++        for (auto& item : resolved) {
++          item.SetValue(FirefoxAttributeForLoad(*this, item));
++        }
++        ParserSetAttributes(resolved);
++        return;
++      }
++    }
++  }
++
+   if (!attribute_vector.empty()) {
+     if (ElementDataCache* cache = GetDocument().GetElementDataCache()) {
+       element_data_ = cache->CachedShareableElementDataWithAttributes(
+@@ -10044,11 +10082,11 @@
+ }
+ 
+ String Element::GetInnerHTMLString() const {
+-  return CreateMarkup(this, kChildrenOnly);
++  return CreateMarkup(this, kChildrenOnly, ResolveUrls::kForScript);
+ }
+ 
+ String Element::GetOuterHTMLString() const {
+-  return CreateMarkup(this);
++  return CreateMarkup(this, kIncludeNode, ResolveUrls::kForScript);
+ }
+ 
+ String Element::innerHTML() const {
+@@ -12080,7 +12118,7 @@
+   StringView stripped_value =
+       StripLeadingAndTrailingHtmlSpaces(getAttribute(name));
+   KURL url = GetDocument().CompleteURL(stripped_value);
+-  return url.IsValid() ? url.GetString() : stripped_value.ToString();
++  return url.IsValid() ? FirefoxURLForScript(url.GetString()) : stripped_value.ToString();
+ }
+ 
+ KURL Element::GetURLAttributeAsKURL(const QualifiedName& name) const {
+@@ -14211,6 +14249,18 @@
+     const QualifiedName& name,
+     const AtomicString& new_value,
+     AttributeModificationReason reason) {
++  // A content script can set src before inserting the frame. Resolve its
++  // own URL now, while we still know the world responsible for the write.
++  // Synchronizing a lazy attribute or cloning one writes nothing.
++  if (HasFirefoxURLs() && reason == AttributeModificationReason::kDirectly &&
++      new_value.length() > 16) {
++    const AtomicString resolved =
++        FirefoxAttributeForLoad(*this, Attribute(name, new_value));
++    if (resolved != new_value) {
++      SetAttributeInternal(index, name, resolved, reason);
++      return;
++    }
++  }
+   if (new_value.IsNull()) {
+     if (index != kNotFound) {
+       RemoveAttributeInternal(index, reason);
+--- a/third_party/blink/renderer/core/frame/local_dom_window.cc
++++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
+@@ -24,6 +24,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ 
+ #include <memory>
+@@ -437,7 +438,7 @@
+ }
+ 
+ KURL LocalDOMWindow::CompleteURL(const String& url) const {
+-  return document()->CompleteURL(url);
++  return document()->CompleteURL(FirefoxURLForLoad(url));
+ }
+ 
+ void LocalDOMWindow::DisableEval(const String& error_message) {
+@@ -1926,7 +1927,7 @@
+ }
+ 
+ String LocalDOMWindow::origin() const {
+-  return GetSecurityOrigin()->ToString();
++  return FirefoxURLForScript(GetSecurityOrigin()->ToString());
+ }
+ 
+ Document* LocalDOMWindow::document() const {
+--- a/third_party/blink/renderer/core/workers/worker_global_scope.cc
++++ b/third_party/blink/renderer/core/workers/worker_global_scope.cc
+@@ -25,6 +25,7 @@
+  *
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/workers/worker_global_scope.h"
+ 
+ #include "base/feature_list.h"
+@@ -199,7 +200,7 @@
+   if (url.IsNull())
+     return KURL();
+   // Always use UTF-8 in Workers.
+-  return KURL(BaseURL(), url);
++  return KURL(BaseURL(), FirefoxURLForLoad(url));
+ }
+ 
+ const KURL& WorkerGlobalScope::BaseURL() const {
+@@ -281,7 +282,7 @@
+ }
+ 
+ String WorkerGlobalScope::origin() const {
+-  return GetSecurityOrigin()->ToString();
++  return FirefoxURLForScript(GetSecurityOrigin()->ToString());
+ }
+ 
+ void WorkerGlobalScope::importScripts(
+--- a/third_party/blink/renderer/core/events/message_event.cc
++++ b/third_party/blink/renderer/core/events/message_event.cc
+@@ -25,6 +25,7 @@
+  *
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/events/message_event.h"
+ 
+ #include <memory>
+@@ -431,7 +432,7 @@
+   } else if (origin_->IsLocal()) {
+     return "null";
+   }
+-  return origin_->ToString();
++  return FirefoxURLForScript(origin_->ToString());
+ }
+ 
+ const AtomicString& MessageEvent::InterfaceName() const {
+--- a/third_party/blink/renderer/bindings/core/v8/serialization/post_message_helper.cc
++++ b/third_party/blink/renderer/bindings/core/v8/serialization/post_message_helper.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/bindings/core/v8/serialization/post_message_helper.h"
+ 
+ #include "third_party/blink/public/mojom/messaging/delegated_capability.mojom-blink.h"
+@@ -119,7 +120,7 @@
+   if (target_origin == "*")
+     return nullptr;
+   scoped_refptr<const SecurityOrigin> target =
+-      SecurityOrigin::CreateFromString(target_origin);
++      SecurityOrigin::CreateFromString(FirefoxPostMessageTarget(target_origin));
+   // It doesn't make sense target a postMessage at an opaque origin
+   // because there's no way to represent an opaque origin in a string.
+   if (target->IsOpaque()) {
+--- a/third_party/blink/renderer/core/fetch/request.cc
++++ b/third_party/blink/renderer/core/fetch/request.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/fetch/request.h"
+ 
+ #include <optional>
+@@ -388,7 +389,7 @@
+   // "If |input| is a string, run these substeps:"
+   if (!input_request) {
+     // "Let |parsedURL| be the result of parsing |input| with |baseURL|."
+-    KURL parsed_url = KURL(base_url, input_string);
++    KURL parsed_url = KURL(base_url, FirefoxURLForLoad(input_string));
+     // "If |parsedURL| is failure, throw a TypeError."
+     if (!parsed_url.IsValid()) {
+       exception_state.ThrowTypeError(
+--- a/third_party/blink/renderer/core/fetch/response.cc
++++ b/third_party/blink/renderer/core/fetch/response.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/fetch/response.h"
+ 
+ #include <memory>
+@@ -489,10 +490,10 @@
+   if (!response_url)
+     return g_empty_string;
+   if (!response_url->HasFragmentIdentifier())
+-    return *response_url;
++    return FirefoxResponseURLForScript(*response_url);
+   KURL url(*response_url);
+   url.RemoveFragmentIdentifier();
+-  return url;
++  return FirefoxResponseURLForScript(url);
+ }
+ 
+ bool Response::redirected() const {
+--- a/third_party/blink/renderer/core/script/parsed_specifier.cc
++++ b/third_party/blink/renderer/core/script/parsed_specifier.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/script/parsed_specifier.h"
+ 
+ #include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
+@@ -22,7 +23,7 @@
+   //
+   // <spec label="import-specifier" step="2">Let url be the result of parsing
+   // specifier (with no base URL).</spec>
+-  KURL url(NullUrl(), specifier);
++  KURL url(NullUrl(), FirefoxURLForLoad(specifier));
+   if (url.IsValid()) {
+     // <spec label="import-specifier" step="4">If url’s scheme is either a fetch
+     // scheme or "std", then return url.</spec>
+--- a/third_party/blink/renderer/core/script/classic_script.cc
++++ b/third_party/blink/renderer/core/script/classic_script.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/script/classic_script.h"
+ 
+ #include "third_party/blink/public/web/web_script_source.h"
+@@ -182,10 +183,17 @@
+ 
+ v8::Local<v8::Data> ClassicScript::CreateHostDefinedOptions(
+     v8::Isolate* isolate) const {
+-  const ReferrerScriptInfo referrer_info(BaseUrl(), FetchOptions());
++  const KURL visible = SourceUrl().ProtocolIs("chrome-extension")
++                           ? KURL(FirefoxURLForScript(SourceUrl().GetString()))
++                           : SourceUrl();
++  // An injected script has no explicit base. Keep its actual source
++  // for relative imports even when V8 shows a Firefox script name.
++  const ReferrerScriptInfo referrer_info(
++      BaseUrl().IsNull() && visible != SourceUrl() ? SourceUrl() : BaseUrl(),
++      FetchOptions());
+ 
+   v8::Local<v8::Data> host_defined_options =
+-      referrer_info.ToV8HostDefinedOptions(isolate, SourceUrl());
++      referrer_info.ToV8HostDefinedOptions(isolate, visible);
+ 
+   return host_defined_options;
+ }
+@@ -202,7 +210,7 @@
+   // start at 1 only for historic reasons now. I guess we could change it, but
+   // there's not much benefit doing so.
+   return v8::ScriptOrigin(
+-      V8String(isolate, SourceUrl()), StartPosition().line_.ZeroBasedInt(),
++      V8String(isolate, FirefoxURLForScript(SourceUrl().GetString())), StartPosition().line_.ZeroBasedInt(),
+       StartPosition().column_.ZeroBasedInt(),
+       GetSanitizeScriptErrors() == SanitizeScriptErrors::kDoNotSanitize, -1,
+       source_map_url_or_null,
+--- a/third_party/blink/renderer/core/script/js_module_script.cc
++++ b/third_party/blink/renderer/core/script/js_module_script.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/script/js_module_script.h"
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/referrer_script_info.h"
+@@ -160,7 +161,7 @@
+   // |resource_is_shared_cross_origin| is always true and |resource_is_opaque|
+   // is always false because CORS is enforced to module scripts.
+   return v8::ScriptOrigin(
+-      V8String(isolate, params.SourceURL()),
++      V8String(isolate, FirefoxURLForScript(params.SourceURL().GetString())),
+       start_position.line_.ZeroBasedInt(),
+       start_position.column_.ZeroBasedInt(),
+       true,  // resource_is_shared_cross_origin
+@@ -169,7 +170,7 @@
+       false,  // resource_is_opaque
+       false,  // is_wasm
+       true,   // is_module
+-      referrer_info.ToV8HostDefinedOptions(isolate, params.SourceURL()));
++      referrer_info.ToV8HostDefinedOptions(isolate, KURL(FirefoxURLForScript(params.SourceURL().GetString()))));
+ }
+ 
+ JSModuleScript* JSModuleScript::CreateForTest(
+--- a/third_party/blink/renderer/core/fileapi/url_file_api.cc
++++ b/third_party/blink/renderer/core/fileapi/url_file_api.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/fileapi/url_file_api.h"
+ 
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+@@ -32,7 +33,7 @@
+   // as well as the behavior of DOM storage in PDF processes (where localStorage
+   // returns null instead of throwing) and to avoid breaking extensions or
+   // scripts that do not expect createObjectURL to throw an exception.
+-  return URL::CreatePublicURL(execution_context, blob);
++  return FirefoxURLForScript(URL::CreatePublicURL(execution_context, blob));
+ }
+ 
+ // static
+@@ -41,7 +42,7 @@
+   ExecutionContext* execution_context = ExecutionContext::From(script_state);
+   DCHECK(execution_context);
+ 
+-  revokeObjectURL(execution_context, url_string);
++  revokeObjectURL(execution_context, FirefoxURLForLoad(url_string));
+ }
+ 
+ // static
+--- a/third_party/blink/renderer/core/frame/history.cc
++++ b/third_party/blink/renderer/core/frame/history.cc
+@@ -23,6 +23,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/frame/history.h"
+ 
+ #include <optional>
+@@ -300,7 +301,7 @@
+   if (url_string.IsNull() || url_string.empty()) {
+     return DomWindow()->Url();
+   }
+-  return KURL(DomWindow()->BaseURL(), url_string);
++  return KURL(DomWindow()->BaseURL(), FirefoxURLForLoad(url_string));
+ }
+ 
+ void History::StateObjectAdded(scoped_refptr<SerializedScriptValue> data,
+--- a/third_party/blink/renderer/core/navigation_api/navigation_api.cc
++++ b/third_party/blink/renderer/core/navigation_api/navigation_api.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/navigation_api/navigation_api.h"
+ 
+ #include <memory>
+@@ -485,7 +486,7 @@
+ NavigationResult* NavigationApi::navigate(ScriptState* script_state,
+                                           const String& url,
+                                           NavigationNavigateOptions* options) {
+-  KURL completed_url = KURL(window_->BaseURL(), url);
++  KURL completed_url = KURL(window_->BaseURL(), FirefoxURLForLoad(url));
+   if (!completed_url.IsValid()) {
+     return EarlyErrorResult(
+         script_state, DOMExceptionCode::kSyntaxError,
+--- a/third_party/blink/renderer/core/navigation_api/navigate_event.cc
++++ b/third_party/blink/renderer/core/navigation_api/navigate_event.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/navigation_api/navigate_event.h"
+ 
+ #include "base/functional/bind.h"
+@@ -333,7 +334,7 @@
+     return;
+   }
+ 
+-  KURL url = KURL(DomWindow()->BaseURL(), url_string);
++  KURL url = KURL(DomWindow()->BaseURL(), FirefoxURLForLoad(url_string));
+   if (!url.IsValid()) {
+     exception_state.ThrowDOMException(
+         DOMExceptionCode::kSyntaxError,
+--- a/third_party/blink/renderer/core/navigation_api/navigation_history_entry.idl
++++ b/third_party/blink/renderer/core/navigation_api/navigation_history_entry.idl
+@@ -8,7 +8,7 @@
+ ] interface NavigationHistoryEntry : EventTarget {
+   readonly attribute DOMString key;
+   readonly attribute DOMString id;
+-  readonly attribute USVString? url;
++  [ImplementedAs=scriptURL] readonly attribute USVString? url;
+   readonly attribute long long index;
+   readonly attribute boolean sameDocument;
+ 
+--- a/third_party/blink/renderer/core/navigation_api/navigation_history_entry.h
++++ b/third_party/blink/renderer/core/navigation_api/navigation_history_entry.h
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_NAVIGATION_API_NAVIGATION_HISTORY_ENTRY_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_NAVIGATION_API_NAVIGATION_HISTORY_ENTRY_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+ #include "third_party/blink/renderer/core/dom/events/event_target.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context_lifecycle_observer.h"
+@@ -35,6 +36,7 @@
+   String key() const;
+   String id() const;
+   KURL url();
++  String scriptURL() { return FirefoxURLForScript(url().GetString()); }
+   int64_t index();
+   bool sameDocument() const;
+ 
+--- a/third_party/blink/renderer/core/navigation_api/navigation_destination.idl
++++ b/third_party/blink/renderer/core/navigation_api/navigation_destination.idl
+@@ -8,7 +8,7 @@
+ ] interface NavigationDestination {
+   readonly attribute DOMString key;
+   readonly attribute DOMString id;
+-  readonly attribute USVString url;
++  [ImplementedAs=scriptURL] readonly attribute USVString url;
+   readonly attribute long long index;
+   readonly attribute boolean sameDocument;
+   [CallWith=Isolate] any getState();
+--- a/third_party/blink/renderer/core/navigation_api/navigation_destination.h
++++ b/third_party/blink/renderer/core/navigation_api/navigation_destination.h
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_NAVIGATION_API_NAVIGATION_DESTINATION_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_NAVIGATION_API_NAVIGATION_DESTINATION_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_value.h"
+ #include "third_party/blink/renderer/bindings/core/v8/serialization/serialized_script_value.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+@@ -30,6 +31,7 @@
+   String key() const { return entry_ ? entry_->key() : String(); }
+   String id() const { return entry_ ? entry_->id() : String(); }
+   const KURL& url() const { return dispatch_params_->url; }
++  String scriptURL() const { return FirefoxURLForScript(url().GetString()); }
+   int64_t index() const { return entry_ ? entry_->index() : -1; }
+   bool sameDocument() const {
+     return dispatch_params_->event_type != NavigateEventType::kCrossDocument;
+--- a/third_party/blink/renderer/core/fetch/request.idl
++++ b/third_party/blink/renderer/core/fetch/request.idl
+@@ -52,10 +52,10 @@
+ ] interface Request {
+     [CallWith=ScriptState, RaisesException] constructor(RequestInfo input, optional RequestInit init = {});
+     readonly attribute ByteString method;
+-    readonly attribute USVString url;
++    [ImplementedAs=scriptURL] readonly attribute USVString url;
+     [ImplementedAs=getHeaders, SameObject] readonly attribute Headers headers;
+     readonly attribute RequestDestination destination;
+-    readonly attribute DOMString referrer;
++    [ImplementedAs=referrerForScript] readonly attribute DOMString referrer;
+     [ImplementedAs=getReferrerPolicy] readonly attribute ReferrerPolicy referrerPolicy;
+     readonly attribute RequestMode mode;
+     readonly attribute RequestCredentials credentials;
+--- a/third_party/blink/renderer/core/fetch/request.h
++++ b/third_party/blink/renderer/core/fetch/request.h
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_FETCH_REQUEST_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_FETCH_REQUEST_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include <optional>
+ 
+ #include "services/network/public/mojom/fetch_api.mojom-blink-forward.h"
+@@ -78,9 +79,11 @@
+   // From Request.idl:
+   String method() const;
+   const KURL& url() const;
++  String scriptURL() const { return FirefoxURLForScript(url().GetString()); }
+   Headers* getHeaders() const { return headers_.Get(); }
+   V8RequestDestination destination() const;
+   String referrer() const;
++  String referrerForScript() const { return FirefoxURLForScript(referrer()); }
+   V8ReferrerPolicy getReferrerPolicy() const;
+   V8RequestMode mode() const;
+   V8RequestCredentials credentials() const;
+--- a/third_party/blink/renderer/core/dom/node.idl
++++ b/third_party/blink/renderer/core/dom/node.idl
+@@ -38,7 +38,7 @@
+     [ImplementedAs=getNodeType] readonly attribute unsigned short nodeType;
+     [RuntimeCallStatsCounter=NodeName] readonly attribute DOMString nodeName;
+ 
+-    readonly attribute USVString baseURI;
++    [ImplementedAs=baseURIForScript] readonly attribute USVString baseURI;
+ 
+     [Measure] readonly attribute boolean isConnected;
+     [PerWorldBindings] readonly attribute Document? ownerDocument;
+@@ -52,7 +52,7 @@
+     [PerWorldBindings] readonly attribute Node? nextSibling;
+     [MeasureAs=NodeGetRootNode] Node getRootNode(optional GetRootNodeOptions options = {});
+ 
+-    [CEReactions, RaisesException=Setter] attribute DOMString? nodeValue;
++    [CEReactions, ImplementedAs=nodeValueForScript, RaisesException=Setter] attribute DOMString? nodeValue;
+ 
+     [CEReactions, ImplementedAs=textContentForBinding, RaisesException=Setter] attribute (DOMString or TrustedScript)? textContent;
+     [CEReactions] undefined normalize();
+--- a/third_party/blink/renderer/core/dom/node.h
++++ b/third_party/blink/renderer/core/dom/node.h
+@@ -222,6 +222,11 @@
+   virtual String nodeValue() const;
+   virtual void setNodeValue(const String&,
+                             ExceptionState& = ASSERT_NO_EXCEPTION);
++  String nodeValueForScript() const;
++  void setNodeValueForScript(const String& value,
++                             ExceptionState& exception_state) {
++    setNodeValue(value, exception_state);
++  }
+   ContainerNode* parentNode() const {
+     return reinterpret_cast<ContainerNode*>(
+         parent_or_shadow_host_node_.TryGetAs<ParentNodeTag>());
+@@ -342,6 +347,7 @@
+   };
+ 
+   const KURL& baseURI() const;
++  String baseURIForScript() const;
+ 
+   Node* insertBefore(Node* new_child, Node* ref_child, ExceptionState&);
+   Node* insertBefore(Node* new_child, Node* ref_child);
+--- a/third_party/blink/renderer/core/dom/node.cc
++++ b/third_party/blink/renderer/core/dom/node.cc
+@@ -24,6 +24,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/dom/node.h"
+ 
+ #include <algorithm>
+@@ -395,6 +396,11 @@
+   return String();
+ }
+ 
++String Node::nodeValueForScript() const {
++  auto* attr = DynamicTo<Attr>(this);
++  return attr ? attr->valueForScript() : nodeValue();
++}
++
+ void Node::setNodeValue(const String&, ExceptionState&) {
+   // By default, setting nodeValue has no effect.
+ }
+@@ -2231,6 +2237,10 @@
+   return doc == this ? nullptr : doc;
+ }
+ 
++String Node::baseURIForScript() const {
++  return FirefoxURLForScript(baseURI().GetString());
++}
++
+ const KURL& Node::baseURI() const {
+   return GetDocument().BaseURL();
+ }
+@@ -2486,6 +2496,9 @@
+ }
+ 
+ String Node::textContentForBinding() const {
++  if (auto* attr = DynamicTo<Attr>(this)) {
++    return attr->valueForScript();
++  }
+   return textContent();
+ }
+ 
+--- a/third_party/blink/renderer/core/frame/location_report_body.cc
++++ b/third_party/blink/renderer/core/frame/location_report_body.cc
+@@ -60,6 +60,11 @@
+   if (!source_file_url.IsValid()) {
+     return false;
+   }
++  // Firefox add-on script names are for display only. Suppress reports
++  // from them too without registering another privileged URL scheme.
++  if (source_file_url.ProtocolIs("moz-extension")) {
++    return true;
++  }
+   return CommonSchemeRegistry::IsExtensionScheme(
+       source_file_url.Protocol().Utf8());
+ }
+--- a/third_party/blink/renderer/core/frame/csp/content_security_policy.cc
++++ b/third_party/blink/renderer/core/frame/csp/content_security_policy.cc
+@@ -1462,7 +1462,8 @@
+   // we should at least stop spamming reporting endpoints. See
+   // https://crbug.com/524356 for detail.
+   if (source_location &&
+-      ShouldBypassContentSecurityPolicy(KURL(source_location->Url())) &&
++      (ShouldBypassContentSecurityPolicy(KURL(source_location->Url())) ||
++       ProtocolIs(source_location->Url(), "moz-extension")) &&
+       !ShouldBypassContentSecurityPolicy(relevant_delegate->Url())) {
+     return;
+   }
+--- a/third_party/blink/renderer/core/frame/csp/csp_hash_report_body.cc
++++ b/third_party/blink/renderer/core/frame/csp/csp_hash_report_body.cc
+@@ -12,7 +12,8 @@
+   // In production, extension URLs are stripped to just their scheme by
+   // ContentSecurityPolicy::StripURLForUseInReport. Thus, we can just check if
+   // the subresource_url_ string is a registered extension scheme.
+-  return CommonSchemeRegistry::IsExtensionScheme(subresource_url_.Utf8());
++  return subresource_url_ == "moz-extension" ||
++         CommonSchemeRegistry::IsExtensionScheme(subresource_url_.Utf8());
+ }
+ 
+ void CSPHashReportBody::BuildJSONValue(V8ObjectBuilder& builder) const {
+--- a/extensions/renderer/extensions_render_frame_observer.cc
++++ b/extensions/renderer/extensions_render_frame_observer.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "extensions/renderer/firefox_urls.h"
+ #include "extensions/renderer/extensions_render_frame_observer.h"
+ 
+ #include <stddef.h>
+@@ -131,10 +132,13 @@
+       source,
+       stack_trace_string,
+       line_number);
++  for (auto& frame : stack_trace) {
++    frame.source = FirefoxConsoleSource(frame.source);
++  }
+   ExtensionFrameHelper::Get(render_frame())
+       ->GetLocalFrameHost()
+-      ->DetailedConsoleMessageAdded(trimmed_message, source, stack_trace,
+-                                    level);
++      ->DetailedConsoleMessageAdded(trimmed_message, FirefoxConsoleSource(source),
++                                    stack_trace, level);
+ }
+ 
+ void ExtensionsRenderFrameObserver::OnDestruct() {
+--- a/extensions/renderer/script_context.cc
++++ b/extensions/renderer/script_context.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "extensions/renderer/firefox_urls.h"
+ #include "extensions/renderer/script_context.h"
+ 
+ #include <algorithm>
+@@ -544,7 +545,9 @@
+         isolate(), v8_frame->GetFunctionName(), "<anonymous>");
+     std::string source =
+         ToStringOrDefault(isolate(), v8_frame->GetScriptName(), "<anonymous>");
+-    GURL source_url(source);
++    GURL source_url(source.starts_with("moz-extension://")
++                        ? base::UTF16ToUTF8(FirefoxConsoleSource(base::UTF8ToUTF16(source)))
++                        : source);
+     if (source_url.SchemeIs(kExtensionScheme)) {
+       source = source_url.PathForRequest();
+     }
+--- a/extensions/renderer/resources/uncaught_exception_handler.js
++++ b/extensions/renderer/resources/uncaught_exception_handler.js
+@@ -73,6 +73,7 @@
+   return message;
+ }
+ 
++const firefoxStack = requireNative('web_request_natives').IsFirefoxAddOn();
+ function filterExtensionStackTrace(stack) {
+   if (!stack) {
+     return '';
+@@ -81,7 +82,8 @@
+   // extension, to not confuse extension developers with internal details.
+   stack = $String.split(stack, '\n');
+   stack = $Array.filter(stack, function(line) {
+-    return $String.indexOf(line, 'chrome-extension://') >= 0;
++    return $String.indexOf(line, 'chrome-extension://') >= 0 ||
++        (firefoxStack && $String.indexOf(line, 'moz-extension://') >= 0);
+   });
+   return $Array.join(stack, '\n');
+ }
+--- a/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.cc
++++ b/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.cc
+@@ -21,6 +21,7 @@
+  *  Boston, MA 02110-1301 USA
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/xmlhttprequest/xml_http_request.h"
+ 
+ #include <memory>
+@@ -543,7 +544,7 @@
+   KURL response_url(response_.ResponseUrl());
+   if (!response_url.IsNull())
+     response_url.RemoveFragmentIdentifier();
+-  return response_url.GetString();
++  return FirefoxResponseURLForScript(response_url);
+ }
+ 
+ XMLHttpRequestUpload* XMLHttpRequest::upload() {
+--- a/third_party/blink/public/web/web_document.h
++++ b/third_party/blink/public/web/web_document.h
+@@ -153,7 +153,8 @@
+       const WebString& source_code,
+       const WebStyleSheetKey* = nullptr,
+       WebCssOrigin = WebCssOrigin::kAuthor,
+-      BackForwardCacheAware = BackForwardCacheAware::kAllow);
++      BackForwardCacheAware = BackForwardCacheAware::kAllow,
++      const WebString& firefox_add_on = WebString());
+ 
+   // Removes the CSS which was previously inserted by a call to
+   // InsertStyleSheet().
+--- a/third_party/blink/renderer/core/exported/web_document.cc
++++ b/third_party/blink/renderer/core/exported/web_document.cc
+@@ -28,6 +28,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/public/web/web_document.h"
+ 
+ #include "base/containers/to_vector.h"
+@@ -283,7 +284,8 @@
+     const WebString& source_code,
+     const WebStyleSheetKey* key,
+     WebCssOrigin origin,
+-    BackForwardCacheAware back_forward_cache_aware) {
++    BackForwardCacheAware back_forward_cache_aware,
++    const WebString& firefox_add_on) {
+   Document* document = Unwrap<Document>();
+   DCHECK(document);
+   if (back_forward_cache_aware == BackForwardCacheAware::kPossiblyDisallow) {
+@@ -293,7 +295,7 @@
+   }
+   auto* parsed_sheet = MakeGarbageCollected<StyleSheetContents>(
+       MakeGarbageCollected<CSSParserContext>(*document));
+-  parsed_sheet->ParseString(source_code);
++  parsed_sheet->ParseString(FirefoxTextForLoad(source_code, firefox_add_on));
+   const WebStyleSheetKey& injection_key =
+       key && !key->IsNull() ? *key : GenerateStyleSheetKey();
+   DCHECK(!injection_key.IsEmpty());
+--- a/third_party/blink/renderer/core/css/parser/css_parser_context.cc
++++ b/third_party/blink/renderer/core/css/parser/css_parser_context.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/parser/css_parser_context.h"
+ 
+ #include "third_party/blink/renderer/core/css/css_custom_ident_value.h"
+@@ -205,6 +206,13 @@
+   if (url.IsNull()) {
+     return KURL();
+   }
++  if (const Document* document = GetDocument()) {
++    // Firefox add-ons (dubna): an add-on page's own sheet (firefox_url.h).
++    const String own = FirefoxURLForDocument(*document, url);
++    if (own != url) {
++      return KURL(BaseURL(), own);
++    }
++  }
+   if (!Charset().IsValid()) {
+     return KURL(BaseURL(), url);
+   }
+--- a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
++++ b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
+@@ -23,6 +23,7 @@
+  * THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_initializer.h"
+ 
+ #include <algorithm>
+@@ -794,7 +795,7 @@
+   // 6. Return « Record { [[Key]]: "url", [[Value]]: urlString }, Record {
+   // [[Key]]: "resolve", [[Value]]: resolveFunction } ». [spec text]
+   v8::Local<v8::String> url_key = V8String(isolate, "url");
+-  v8::Local<v8::String> url_value = V8String(isolate, host_meta.Url());
++  v8::Local<v8::String> url_value = V8String(isolate, FirefoxURLForScript(host_meta.Url()));
+ 
+   v8::Local<v8::String> resolve_key = V8String(isolate, "resolve");
+   v8::Local<v8::Function> resolve_value =
+--- a/third_party/blink/renderer/core/script/module_import_meta.cc
++++ b/third_party/blink/renderer/core/script/module_import_meta.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/script/module_import_meta.h"
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/native_value_traits.h"
+@@ -38,7 +39,7 @@
+   }
+ 
+   return ScriptValue(
+-      isolate, ToV8Traits<IDLString>::ToV8(script_state, result.GetString()));
++      isolate, ToV8Traits<IDLString>::ToV8(script_state, FirefoxURLForScript(result.GetString())));
+ }
+ 
+ void ModuleImportMeta::Resolve::Trace(Visitor* visitor) const {
+--- a/third_party/blink/renderer/core/dom/element.idl
++++ b/third_party/blink/renderer/core/dom/element.idl
+@@ -59,8 +59,8 @@
+     [Affects=Nothing] boolean hasAttributes();
+     [SameObject, PerWorldBindings, ImplementedAs=attributesForBindings] readonly attribute NamedNodeMap attributes;
+     [Affects=Nothing, ImplementedAs=getAttributeNamesForBindings] sequence<DOMString> getAttributeNames();
+-    [Affects=Nothing] DOMString? getAttribute(DOMString name);
+-    [Affects=Nothing] DOMString? getAttributeNS(DOMString? namespaceURI, DOMString localName);
++    [Affects=Nothing, ImplementedAs=getAttributeForScript] DOMString? getAttribute(DOMString name);
++    [Affects=Nothing, ImplementedAs=getAttributeNSForScript] DOMString? getAttributeNS(DOMString? namespaceURI, DOMString localName);
+     [RaisesException, CEReactions] undefined setAttribute(DOMString name, DOMString value);
+     [RaisesException, CEReactions] undefined setAttribute(DOMString name, TrustedType value);
+     [RaisesException, CEReactions] undefined setAttributeNS(DOMString? namespaceURI, DOMString name, DOMString value);
+--- a/third_party/blink/renderer/core/dom/element.h
++++ b/third_party/blink/renderer/core/dom/element.h
+@@ -495,6 +495,8 @@
+   // Ignores namespace.
+   bool HasAttributeIgnoringNamespace(const AtomicString& local_name) const;
+ 
++  String getAttributeForScript(const AtomicString& name) const;
++  String getAttributeNSForScript(const AtomicString& ns, const AtomicString& name) const;
+   const AtomicString& getAttribute(const AtomicString& local_name) const {
+     return GetAttributeHinted(local_name, WeakLowercaseIfNecessary(local_name));
+   }
+--- a/third_party/blink/renderer/core/css/selector_checker.cc
++++ b/third_party/blink/renderer/core/css/selector_checker.cc
+@@ -27,6 +27,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/selector_checker.h"
+ 
+ #include <algorithm>
+@@ -1385,7 +1386,8 @@
+ 
+ static bool AnyAttributeMatches(Element& element,
+                                 CSSSelector::MatchType match,
+-                                const CSSSelector& selector) {
++                                const CSSSelector& selector,
++                                bool querying) {
+   const QualifiedName& selector_attr = selector.Attribute();
+   // Should not be possible from the CSS grammar.
+   DCHECK_NE(selector_attr.LocalName(), CSSSelector::UniversalSelectorAtom());
+@@ -1452,6 +1454,15 @@
+         << element.AttributeOrClassBloomFilter();
+ #endif
+ 
++    if (querying && match != CSSSelector::kAttributeSet &&
++        attribute_item.Value().contains("chrome-extension://")) {
++      Attribute visible(attribute_item.GetName(),
++                        FirefoxAttributeForScript(element, attribute_item));
++      if (AttributeValueMatches(visible, match, selector_value, case_insensitive)) {
++        return true;
++      }
++      continue;
++    }
+     if (AttributeValueMatches(attribute_item, match, selector_value,
+                               case_insensitive)) {
+       return true;
+@@ -1555,7 +1566,7 @@
+     case CSSSelector::kAttributeContain:
+     case CSSSelector::kAttributeBegin:
+     case CSSSelector::kAttributeEnd:
+-      return AnyAttributeMatches(element, selector.Match(), selector);
++      return AnyAttributeMatches(element, selector.Match(), selector, mode_ == kQueryingRules);
+ 
+     case CSSSelector::kPseudoClass:
+       return CheckPseudoClass(context, result);
+--- a/third_party/blink/renderer/core/css/selector_query.cc
++++ b/third_party/blink/renderer/core/css/selector_query.cc
+@@ -24,6 +24,7 @@
+  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/selector_query.h"
+ 
+ #include <memory>
+@@ -219,13 +220,19 @@
+ }
+ 
+ // TODO(sesse): Reduce the duplication against SelectorChecker.
+-static bool AttributeValueMatchesExact(const Attribute& attribute_item,
++static bool AttributeValueMatchesExact(const Element& element,
++                                       const Attribute& attribute_item,
+                                        const AtomicString& selector_value,
+                                        bool case_insensitive) {
+   const AtomicString& value = attribute_item.Value();
+   if (value.IsNull()) {
+     return false;
+   }
++  if (value.contains("chrome-extension://")) {
++    const AtomicString visible = FirefoxAttributeForScript(element, attribute_item);
++    return selector_value == visible ||
++           (case_insensitive && EqualIgnoringAsciiCase(selector_value, visible));
++  }
+   return selector_value == value ||
+          (case_insensitive && EqualIgnoringAsciiCase(selector_value, value));
+ }
+@@ -315,7 +322,7 @@
+           continue;
+         }
+       }
+-      if (AttributeValueMatchesExact(attribute_item, compound.attr_value,
++      if (AttributeValueMatchesExact(element, attribute_item, compound.attr_value,
+                                      compound.attr_case_insensitive)) {
+         match_attr = true;
+         break;
+--- a/third_party/blink/renderer/core/html/html_image_element.idl
++++ b/third_party/blink/renderer/core/html/html_image_element.idl
+@@ -30,7 +30,7 @@
+ 
+     [CEReactions, Reflect] attribute DOMString alt;
+     [CEReactions, Reflect, URL] attribute USVString src;
+-    [CEReactions, Reflect] attribute DOMString srcset;
++    [CEReactions, ImplementedAs=srcsetForScript] attribute DOMString srcset;
+     [CEReactions, Reflect] attribute DOMString sizes;
+     [CEReactions, Reflect, ReflectOnly=("anonymous","use-credentials"), ReflectEmpty="anonymous", ReflectInvalid="anonymous"] attribute DOMString? crossOrigin;
+     [CEReactions, Reflect] attribute DOMString useMap;
+@@ -40,7 +40,7 @@
+     readonly attribute unsigned long naturalWidth;
+     readonly attribute unsigned long naturalHeight;
+     readonly attribute boolean complete;
+-    readonly attribute DOMString currentSrc;
++    [ImplementedAs=currentSrcForScript] readonly attribute DOMString currentSrc;
+     [CEReactions, Reflect, ReflectOnly=("","no-referrer","origin","no-referrer-when-downgrade","origin-when-cross-origin","unsafe-url","same-origin","strict-origin","strict-origin-when-cross-origin"), ReflectMissing="", ReflectInvalid=""] attribute DOMString referrerPolicy;
+     [CEReactions, Reflect, ReflectOnly=("async", "sync", "auto"), ReflectMissing="auto", ReflectInvalid="auto"] attribute DOMString decoding;
+     [CEReactions, MeasureAs=PriorityHints, Reflect, ReflectOnly=("low", "auto", "high"), ReflectMissing="auto", ReflectInvalid="auto"] attribute DOMString fetchPriority;
+--- a/third_party/blink/renderer/core/html/html_image_element.h
++++ b/third_party/blink/renderer/core/html/html_image_element.h
+@@ -24,6 +24,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_HTML_HTML_IMAGE_ELEMENT_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_HTML_HTML_IMAGE_ELEMENT_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include <optional>
+ 
+ #include "base/types/strong_alias.h"
+@@ -37,6 +38,7 @@
+ #include "third_party/blink/renderer/core/html/html_element.h"
+ #include "third_party/blink/renderer/core/html/html_image_loader.h"
+ #include "third_party/blink/renderer/core/html/parser/html_srcset_parser.h"
++#include "third_party/blink/renderer/core/html_names.h"
+ #include "third_party/blink/renderer/core/resize_observer/resize_observer.h"
+ #include "third_party/blink/renderer/platform/graphics/image_orientation.h"
+ #include "ui/gfx/geometry/size.h"
+@@ -102,6 +104,13 @@
+   TargetBoxSize AutoSizesSize() const;
+ 
+   const String& currentSrc() const;
++  String srcsetForScript() const {
++    return FirefoxTextForScript(FastGetAttribute(html_names::kSrcsetAttr));
++  }
++  void setSrcsetForScript(const AtomicString& value) {
++    setAttribute(html_names::kSrcsetAttr, value);
++  }
++  String currentSrcForScript() const { return FirefoxURLForScript(currentSrc()); }
+ 
+   HTMLMapElement* GetImageMap() const;
+   bool IsServerMap() const;
+--- a/third_party/blink/renderer/modules/service_worker/service_worker.idl
++++ b/third_party/blink/renderer/modules/service_worker/service_worker.idl
+@@ -51,7 +51,7 @@
+     [CallWith=ScriptState, RaisesException] void postMessage(any message, sequence<object> transfer);
+     [CallWith=ScriptState, RaisesException] void postMessage(any message, optional PostMessageOptions options = {});
+ 
+-    readonly attribute USVString scriptURL;
++    [ImplementedAs=scriptURLForScript] readonly attribute USVString scriptURL;
+     readonly attribute ServiceWorkerState  state;
+ 
+     attribute EventHandler onstatechange;
+--- a/third_party/blink/renderer/modules/service_worker/service_worker.h
++++ b/third_party/blink/renderer/modules/service_worker/service_worker.h
+@@ -31,6 +31,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_MODULES_SERVICE_WORKER_SERVICE_WORKER_H_
+ #define THIRD_PARTY_BLINK_RENDERER_MODULES_SERVICE_WORKER_SERVICE_WORKER_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include <memory>
+ 
+ #include "third_party/blink/public/mojom/service_worker/service_worker_object.mojom-blink.h"
+@@ -86,6 +87,7 @@
+                    ExceptionState&);
+ 
+   String scriptURL() const;
++  String scriptURLForScript() const { return FirefoxURLForScript(scriptURL()); }
+   V8ServiceWorkerState state() const;
+   DEFINE_ATTRIBUTE_EVENT_LISTENER(statechange, kStatechange)
+ 
+--- a/third_party/blink/renderer/modules/service_worker/service_worker_registration.idl
++++ b/third_party/blink/renderer/modules/service_worker/service_worker_registration.idl
+@@ -20,7 +20,7 @@
+     readonly attribute ServiceWorker? active;
+     readonly attribute NavigationPreloadManager navigationPreload;
+ 
+-    readonly attribute USVString scope;
++    [ImplementedAs=scopeForScript] readonly attribute USVString scope;
+     readonly attribute ServiceWorkerUpdateViaCache updateViaCache;
+ 
+     [CallWith=ScriptState, RaisesException] Promise<ServiceWorkerRegistration> update();
+--- a/third_party/blink/renderer/modules/service_worker/service_worker_registration.h
++++ b/third_party/blink/renderer/modules/service_worker/service_worker_registration.h
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_MODULES_SERVICE_WORKER_SERVICE_WORKER_REGISTRATION_H_
+ #define THIRD_PARTY_BLINK_RENDERER_MODULES_SERVICE_WORKER_SERVICE_WORKER_REGISTRATION_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/public/mojom/service_worker/service_worker_registration.mojom-blink.h"
+ #include "third_party/blink/public/platform/modules/service_worker/web_service_worker_registration_object_info.h"
+ #include "third_party/blink/renderer/bindings/core/v8/active_script_wrappable.h"
+@@ -67,6 +68,7 @@
+   NavigationPreloadManager* navigationPreload();
+ 
+   String scope() const;
++  String scopeForScript() const { return FirefoxURLForScript(scope()); }
+   V8ServiceWorkerUpdateViaCache updateViaCache() const;
+ 
+   int64_t RegistrationId() const { return registration_id_; }
+--- a/third_party/blink/renderer/modules/service_worker/client.idl
++++ b/third_party/blink/renderer/modules/service_worker/client.idl
+@@ -13,7 +13,7 @@
+     Exposed=ServiceWorker,
+     ImplementedAs=ServiceWorkerClient
+ ] interface Client {
+-    readonly attribute USVString url;
++    [ImplementedAs=urlForScript] readonly attribute USVString url;
+     readonly attribute DOMString id;
+     readonly attribute ClientType type;
+     [CallWith=ScriptState, RaisesException] void postMessage(any message, sequence<object> transfer);
+--- a/third_party/blink/renderer/modules/service_worker/service_worker_client.h
++++ b/third_party/blink/renderer/modules/service_worker/service_worker_client.h
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_MODULES_SERVICE_WORKER_SERVICE_WORKER_CLIENT_H_
+ #define THIRD_PARTY_BLINK_RENDERER_MODULES_SERVICE_WORKER_SERVICE_WORKER_CLIENT_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/public/mojom/service_worker/service_worker_client.mojom-blink.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
+ #include "third_party/blink/renderer/modules/modules_export.h"
+@@ -28,6 +29,7 @@
+ 
+   // Client.idl
+   String url() const { return url_; }
++  String urlForScript() const { return FirefoxURLForScript(url()); }
+   V8ClientType type() const;
+   V8ContextFrameType frameType(ScriptState*) const;
+   String id() const { return uuid_; }
+--- a/third_party/blink/renderer/core/events/hash_change_event.idl
++++ b/third_party/blink/renderer/core/events/hash_change_event.idl
+@@ -24,6 +24,6 @@
+     Exposed=Window
+ ] interface HashChangeEvent : Event {
+     constructor(DOMString type, optional HashChangeEventInit eventInitDict = {});
+-    readonly attribute DOMString oldURL;
+-    readonly attribute DOMString newURL;
++    [ImplementedAs=oldURLForScript] readonly attribute DOMString oldURL;
++    [ImplementedAs=newURLForScript] readonly attribute DOMString newURL;
+ };
+--- a/third_party/blink/renderer/core/events/hash_change_event.h
++++ b/third_party/blink/renderer/core/events/hash_change_event.h
+@@ -21,6 +21,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_EVENTS_HASH_CHANGE_EVENT_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_EVENTS_HASH_CHANGE_EVENT_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_hash_change_event_init.h"
+ #include "third_party/blink/renderer/core/dom/events/event.h"
+ #include "third_party/blink/renderer/core/event_interface_names.h"
+@@ -66,7 +67,9 @@
+       new_url_ = initializer->newURL();
+   }
+ 
++  String oldURLForScript() const { return FirefoxURLForScript(old_url_); }
+   const String& oldURL() const { return old_url_; }
++  String newURLForScript() const { return FirefoxURLForScript(new_url_); }
+   const String& newURL() const { return new_url_; }
+ 
+   bool IsUserInitiated() const {
+--- a/third_party/blink/renderer/core/dom/dom_string_list.h
++++ b/third_party/blink/renderer/core/dom/dom_string_list.h
+@@ -45,6 +45,7 @@
+   void clear() { strings_.clear(); }
+   void Append(const String& string) { strings_.push_back(string); }
+   void Sort();
++  void SetContainsOrigins() { contains_origins_ = true; }
+ 
+   // Implements the IDL.
+   uint32_t length() const { return strings_.size(); }
+@@ -56,6 +57,7 @@
+ 
+  private:
+   Vector<String> strings_;
++  bool contains_origins_ = false;
+ };
+ 
+ }  // namespace blink
+--- a/third_party/blink/renderer/core/dom/dom_string_list.cc
++++ b/third_party/blink/renderer/core/dom/dom_string_list.cc
+@@ -23,6 +23,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/dom/dom_string_list.h"
+ 
+ #include <algorithm>
+@@ -32,7 +33,7 @@
+ String DOMStringList::item(uint32_t index) const {
+   if (index >= strings_.size())
+     return String();
+-  return strings_[index];
++  return contains_origins_ ? FirefoxURLForScript(strings_[index]) : strings_[index];
+ }
+ 
+ bool DOMStringList::contains(const String& string) const {
+@@ -40,7 +41,7 @@
+   // algorithm is preferred over maintaining an additional structure just for
+   // lookups.
+   for (const auto& item : strings_) {
+-    if (item == string)
++    if ((contains_origins_ ? FirefoxURLForScript(item) : item) == string)
+       return true;
+   }
+   return false;
+--- a/third_party/blink/renderer/core/css/style_rule_import.cc
++++ b/third_party/blink/renderer/core/css/style_rule_import.cc
+@@ -161,7 +161,9 @@
+   }
+ 
+   KURL abs_url;
+-  if (!parent_style_sheet_->BaseURL().IsNull()) {
++  if (str_href_.starts_with("moz-extension://")) {
++    abs_url = parent_style_sheet_->ParserContext()->CompleteURL(str_href_);
++  } else if (!parent_style_sheet_->BaseURL().IsNull()) {
+     // use parent styleheet's URL as the base URL
+     abs_url = KURL(parent_style_sheet_->BaseURL(), str_href_);
+   } else {
+--- a/third_party/blink/renderer/controller/javascript_call_stack_collector.cc
++++ b/third_party/blink/renderer/controller/javascript_call_stack_collector.cc
+@@ -43,7 +43,8 @@
+     return true;
+   }
+ 
+-  return !CommonSchemeRegistry::IsExtensionScheme(url.Protocol().Ascii());
++  return !url.ProtocolIs("moz-extension") &&
++         !CommonSchemeRegistry::IsExtensionScheme(url.Protocol().Ascii());
+ }
+ 
+ // Gathers and formats the call stack in a format that's
+--- a/extensions/renderer/bindings/api_event_listeners.cc
++++ b/extensions/renderer/bindings/api_event_listeners.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "extensions/renderer/bindings/api_event_listeners.h"
++#include "extensions/renderer/bindings/firefox_schema_view.h"
+ 
+ #include <algorithm>
+ #include <memory>
+@@ -336,6 +337,10 @@
+   int filter_id = -1;
+   bool was_first_of_kind = false;
+   LazilySetContextOwner(context);
++  if (event_name_.starts_with("webNavigation.") &&
++      firefox_schema_view::IsFirefoxContext(context)) {
++    firefox_schema_view::ResolveNavigationFilter(filter_dict, context_owner_id_);
++  }
+   std::tie(was_first_of_kind, filter_id) =
+       listener_tracker_->AddFilteredListener(context_owner_id_, event_name_,
+                                              std::move(filter_dict),
+--- a/third_party/blink/renderer/core/html/forms/html_form_element.idl
++++ b/third_party/blink/renderer/core/html/forms/html_form_element.idl
+@@ -26,7 +26,7 @@
+ ] interface HTMLFormElement : HTMLElement {
+     [HTMLConstructor] constructor();
+     [CEReactions, Reflect=accept_charset] attribute DOMString acceptCharset;
+-    [CEReactions, URL] attribute USVString action;
++    [CEReactions, URL, ImplementedAs=actionForScript] attribute USVString action;
+     [CEReactions, Reflect, ReflectOnly=("on","off"), ReflectMissing="on", ReflectInvalid="on"] attribute DOMString autocomplete;
+     [CEReactions] attribute DOMString enctype;
+     [CEReactions] attribute DOMString encoding;
+--- a/third_party/blink/renderer/core/html/forms/html_form_element.h
++++ b/third_party/blink/renderer/core/html/forms/html_form_element.h
+@@ -25,6 +25,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_HTML_FORMS_HTML_FORM_ELEMENT_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_HTML_FORMS_HTML_FORM_ELEMENT_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "base/functional/callback.h"
+ #include "base/unguessable_token.h"
+ #include "third_party/blink/public/common/tokens/tokens.h"
+@@ -84,6 +85,8 @@
+   HTMLElement* item(unsigned index);
+ 
+   String action() const;
++  String actionForScript() const { return FirefoxURLForScript(action()); }
++  void setActionForScript(const AtomicString& value) { setAction(value); }
+   void setAction(const AtomicString&);
+ 
+   String enctype() const { return attributes_.EncodingType(); }
+--- a/third_party/blink/renderer/core/css/style_sheet.idl
++++ b/third_party/blink/renderer/core/css/style_sheet.idl
+@@ -24,7 +24,7 @@
+     Exposed=Window
+ ] interface StyleSheet {
+     readonly attribute DOMString type;
+-    readonly attribute DOMString? href;
++    [ImplementedAs=hrefForScript] readonly attribute DOMString? href;
+     // TODO(foolip): ownerNode should be (Element or ProcessingInstruction).
+     readonly attribute Node? ownerNode;
+     readonly attribute StyleSheet? parentStyleSheet;
+--- a/third_party/blink/renderer/core/css/style_sheet.h
++++ b/third_party/blink/renderer/core/css/style_sheet.h
+@@ -21,6 +21,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_CSS_STYLE_SHEET_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_CSS_STYLE_SHEET_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+ #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
+ #include "third_party/blink/renderer/platform/wtf/forward.h"
+@@ -45,6 +46,7 @@
+   virtual Node* ownerNode() const = 0;
+   virtual StyleSheet* parentStyleSheet() const { return nullptr; }
+   virtual String href() const = 0;
++  String hrefForScript() const { return FirefoxURLForScript(href()); }
+   virtual String title() const = 0;
+   virtual MediaList* media() { return nullptr; }
+   virtual String type() const = 0;
+--- a/third_party/blink/renderer/core/css/css_url_data.cc
++++ b/third_party/blink/renderer/core/css/css_url_data.cc
+@@ -25,6 +25,7 @@
+ #include "third_party/blink/renderer/core/css_value_keywords.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
++#include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/platform/weborigin/kurl.h"
+ #include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
+ #include "third_party/blink/renderer/platform/wtf/text/text_encoding.h"
+@@ -140,7 +141,10 @@
+   //
+   // Having the more spec-compliant behavior for the dangling markup edge case
+   // should be fine.
+-  KURL url = context.CompleteURL(relative_url_);
++  // Not the window's CompleteURL(), which reads the calling script's world.
++  const auto* window = DynamicTo<LocalDOMWindow>(context);
++  KURL url = window ? window->document()->CompleteURL(relative_url_)
++                    : context.CompleteURL(relative_url_);
+   // Manually propagate the dangling markup flag when resolving from a string
+   // that has already been canonicalized (and thus lost its newlines).
+   // This ensures that URLs that were originally flagged as dangling markup
+--- a/third_party/blink/renderer/core/timing/performance_entry.idl
++++ b/third_party/blink/renderer/core/timing/performance_entry.idl
+@@ -32,7 +32,7 @@
+ 
+ [Exposed=(Window,Worker)]
+ interface PerformanceEntry {
+-    readonly attribute DOMString name;
++    [ImplementedAs=nameForScript] readonly attribute DOMString name;
+     readonly attribute DOMString entryType;
+     readonly attribute DOMHighResTimeStamp startTime;
+     readonly attribute DOMHighResTimeStamp duration;
+--- a/third_party/blink/renderer/core/timing/performance_entry.h
++++ b/third_party/blink/renderer/core/timing/performance_entry.h
+@@ -90,6 +90,7 @@
+   };
+ 
+   const AtomicString& name() const { return name_; }
++  String nameForScript() const;
+   uint64_t navigationId() const;
+   // source() will return null if the PerformanceEntry did not originate from a
+   // Window context.
+--- a/third_party/blink/renderer/core/timing/performance_entry.cc
++++ b/third_party/blink/renderer/core/timing/performance_entry.cc
+@@ -28,6 +28,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/timing/performance_entry.h"
+ 
+ #include "base/atomic_sequence_num.h"
+@@ -185,8 +186,16 @@
+   return result.ToScriptObject();
+ }
+ 
++String PerformanceEntry::nameForScript() const {
++  // Marks and measures can have arbitrary names, including URL-shaped text.
++  if (IsResource() || EntryTypeEnum() == kNavigation) {
++    return FirefoxURLForScript(name());
++  }
++  return name();
++}
++
+ void PerformanceEntry::BuildJSONValue(V8ObjectBuilder& builder) const {
+-  builder.AddString("name", name());
++  builder.AddString("name", nameForScript());
+   builder.AddString("entryType", entryType());
+   builder.AddNumber("startTime", startTime());
+   builder.AddNumber("duration", duration());
+--- a/third_party/blink/renderer/core/timing/performance.cc
++++ b/third_party/blink/renderer/core/timing/performance.cc
+@@ -181,7 +181,7 @@
+   if (!maybe_name) {
+     return true;
+   }
+-  return entry->name() == maybe_name;
++  return entry->nameForScript() == maybe_name;
+ }
+ 
+ void NotifyParserResume(Document* document, bool is_resumed_by_user_timing) {
+@@ -607,7 +607,7 @@
+   std::copy_if(entries->begin(), entries->end(),
+                std::back_inserter(filtered_entries),
+                [&](const PerformanceEntry* entry) {
+-                 return entry->name() == maybe_name;
++                 return entry->nameForScript() == maybe_name;
+                });
+   return filtered_entries;
+ }
+--- a/third_party/blink/renderer/core/timing/performance_observer_entry_list.cc
++++ b/third_party/blink/renderer/core/timing/performance_observer_entry_list.cc
+@@ -60,7 +60,7 @@
+   }
+ 
+   for (const auto& entry : performance_entries_) {
+-    if (entry->name() == name &&
++    if (entry->nameForScript() == name &&
+         (entry_type.IsNull() || type == entry->EntryTypeEnum())) {
+       entries.push_back(entry);
+     }
+--- a/third_party/blink/renderer/core/loader/link_loader.cc
++++ b/third_party/blink/renderer/core/loader/link_loader.cc
+@@ -165,7 +165,7 @@
+     ResourceClient* link_client,
+     RenderBlockingBehavior render_blocking_behavior) {
+   ExecutionContext* context = document.GetExecutionContext();
+-  ResourceRequest resource_request(context->CompleteURL(params.href));
++  ResourceRequest resource_request(document.CompleteURL(params.href.GetString()));
+   resource_request.SetReferrerPolicy(params.referrer_policy);
+ 
+   mojom::blink::FetchPriorityHint fetch_priority_hint =
+--- a/third_party/blink/renderer/core/dom/shadow_root.cc
++++ b/third_party/blink/renderer/core/dom/shadow_root.cc
+@@ -149,7 +149,7 @@
+ }
+ 
+ String ShadowRoot::GetInnerHTMLString() const {
+-  return CreateMarkup(this, kChildrenOnly);
++  return CreateMarkup(this, kChildrenOnly, ResolveUrls::kForScript);
+ }
+ 
+ String ShadowRoot::innerHTML() const {
+--- a/third_party/blink/renderer/core/dom/container_node.cc
++++ b/third_party/blink/renderer/core/dom/container_node.cc
+@@ -21,6 +21,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/dom/container_node.h"
+ 
+ #include <algorithm>
+@@ -1551,6 +1552,7 @@
+                                         NodeCloningData& data,
+                                         CustomElementRegistry* registry) {
+   CHECK(data.Has(CloneOption::kIncludeDescendants));
++  FirefoxStyleClone firefox_style(node, *this);
+   for (const Node& child : NodeTraversal::ChildrenOf(node)) {
+     child.Clone(GetDocument(), data, this, registry);
+   }
+@@ -1988,7 +1990,7 @@
+   for (auto& shadow_root : options->shadowRoots()) {
+     shadow_root_inclusion.include_shadow_roots.insert(shadow_root);
+   }
+-  return CreateMarkup(this, kChildrenOnly, ResolveUrls::kNone,
++  return CreateMarkup(this, kChildrenOnly, ResolveUrls::kForScript,
+                       shadow_root_inclusion);
+ }
+ 
+--- a/third_party/blink/renderer/core/xml/xml_serializer.cc
++++ b/third_party/blink/renderer/core/xml/xml_serializer.cc
+@@ -28,7 +28,7 @@
+ 
+ String XMLSerializer::serializeToString(Node* root) {
+   DCHECK(root);
+-  MarkupAccumulator accumulator(ResolveUrls::kNone, SerializationType::kXml,
++  MarkupAccumulator accumulator(ResolveUrls::kForScript, SerializationType::kXml,
+                                 ShadowRootInclusion());
+   return accumulator.SerializeNodes<EditingStrategy>(*root, kIncludeNode);
+ }
+--- a/third_party/blink/renderer/core/editing/serializers/create_markup_options.h
++++ b/third_party/blink/renderer/core/editing/serializers/create_markup_options.h
+@@ -12,7 +12,8 @@
+ 
+ class Node;
+ 
+-enum class ResolveUrls { kNone, kAll, kNonLocal };
++// kForScript: for the calling script to read (dubna's firefox_url.h).
++enum class ResolveUrls { kNone, kAll, kNonLocal, kForScript };
+ 
+ class CORE_EXPORT CreateMarkupOptions final {
+   STACK_ALLOCATED();
+--- a/third_party/blink/renderer/core/editing/serializers/markup_formatter.cc
++++ b/third_party/blink/renderer/core/editing/serializers/markup_formatter.cc
+@@ -25,6 +25,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/editing/serializers/markup_formatter.h"
+ 
+ #include "base/memory/raw_ptr_exclusion.h"
+@@ -179,6 +180,9 @@
+         return element.GetDocument().CompleteURL(value).GetString();
+       break;
+ 
++    case ResolveUrls::kForScript:
++      return FirefoxAttributeForScript(element, attribute);
++
+     case ResolveUrls::kNone:
+       break;
+   }
+--- a/third_party/blink/renderer/core/css/style_element.cc
++++ b/third_party/blink/renderer/core/css/style_element.cc
+@@ -18,6 +18,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/style_element.h"
+ 
+ #include "third_party/blink/public/common/features.h"
+@@ -155,6 +156,7 @@
+ 
+ StyleElement::ProcessingResult StyleElement::FinishParsingChildren(
+     Element& element) {
++  FirefoxStyleWritten(element);
+   ProcessingResult result = Process(element);
+   has_finished_parsing_children_ = true;
+   return result;
+@@ -271,7 +273,7 @@
+             ? TextPosition::MinimumPosition()
+             : start_position_;
+     new_sheet = document.GetStyleEngine().CreateSheet(
+-        element, text, start_position, pending_sheet_type_,
++        element, FirefoxStyleText(element, text), start_position, pending_sheet_type_,
+         render_blocking_behavior_);
+     new_sheet->SetMediaQueries(media_queries);
+     loading_ = false;
+--- a/third_party/blink/renderer/core/html/html_style_element.cc
++++ b/third_party/blink/renderer/core/html/html_style_element.cc
+@@ -21,6 +21,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/html/html_style_element.h"
+ 
+ #include "base/task/single_thread_task_runner.h"
+@@ -88,6 +89,9 @@
+ 
+ void HTMLStyleElement::ChildrenChanged(const ChildrenChange& change) {
+   HTMLElement::ChildrenChanged(change);
++  if (!change.IsChildRemoval()) {
++    FirefoxStyleWritten(*this);
++  }
+   if (StyleElement::ChildrenChanged(*this) ==
+       StyleElement::kProcessingFatalError)
+     NotifyLoadedSheetAndAllCriticalSubresources(
+--- a/third_party/blink/renderer/core/svg/svg_style_element.cc
++++ b/third_party/blink/renderer/core/svg/svg_style_element.cc
+@@ -20,6 +20,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/svg/svg_style_element.h"
+ 
+ #include "base/task/single_thread_task_runner.h"
+@@ -137,6 +138,9 @@
+ 
+ void SVGStyleElement::ChildrenChanged(const ChildrenChange& change) {
+   SVGElement::ChildrenChanged(change);
++  if (!change.IsChildRemoval()) {
++    FirefoxStyleWritten(*this);
++  }
+   if (StyleElement::ChildrenChanged(*this) ==
+       StyleElement::kProcessingFatalError)
+     NotifyLoadedSheetAndAllCriticalSubresources(
+--- a/third_party/blink/renderer/core/css/abstract_property_set_css_style_declaration.cc
++++ b/third_party/blink/renderer/core/css/abstract_property_set_css_style_declaration.cc
+@@ -20,6 +20,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/abstract_property_set_css_style_declaration.h"
+ 
+ #include "third_party/blink/renderer/core/css/css_numeric_literal_value.h"
+@@ -64,7 +65,7 @@
+   const SecureContextMode mode = execution_context
+                                      ? execution_context->GetSecureContextMode()
+                                      : SecureContextMode::kInsecureContext;
+-  SetCSSTextInternal(text, mode);
++  SetCSSTextInternal(FirefoxTextForLoad(text), mode);
+ 
+   DidMutate(kPropertyChanged);
+ 
+@@ -278,6 +279,11 @@
+   if (!IsPropertyValid(unresolved_property)) {
+     return;
+   }
++  String firefox_value;
++  if (HasFirefoxURLs() && value.contains("moz-extension://")) {
++    firefox_value = FirefoxTextForLoad(value.ToString());
++    value = firefox_value;
++  }
+   StyleAttributeMutationScope mutation_scope(this);
+   WillMutate();
+ 
+--- a/third_party/blink/renderer/core/css/css_style_sheet.cc
++++ b/third_party/blink/renderer/core/css/css_style_sheet.cc
+@@ -18,6 +18,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/css_style_sheet.h"
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
+@@ -454,7 +455,8 @@
+ 
+   StyleRuleBase* rule =
+       CSSParser::ParseRule(context, contents_.Get(), CSSNestingType::kNone,
+-                           /*parent_rule_for_nesting=*/nullptr, rule_string);
++                           /*parent_rule_for_nesting=*/nullptr,
++                           FirefoxTextForLoad(rule_string));
+ 
+   if (!rule) {
+     exception_state.ThrowDOMException(
+@@ -564,7 +566,7 @@
+         "Can't call replace on non-constructed CSSStyleSheets.");
+     return EmptyPromise();
+   }
+-  SetText(text, CSSImportRules::kIgnoreWithWarning);
++  SetText(FirefoxTextForLoad(text), CSSImportRules::kIgnoreWithWarning);
+   probe::DidReplaceStyleSheetText(OwnerDocument(), this, text);
+   // We currently parse synchronously, and since @import support was removed,
+   // nothing else happens asynchronously. This API is left as-is, so that future
+@@ -579,7 +581,7 @@
+         DOMExceptionCode::kNotAllowedError,
+         "Can't call replaceSync on non-constructed CSSStyleSheets.");
+   }
+-  SetText(text, CSSImportRules::kIgnoreWithWarning);
++  SetText(FirefoxTextForLoad(text), CSSImportRules::kIgnoreWithWarning);
+   probe::DidReplaceStyleSheetText(OwnerDocument(), this, text);
+ }
+ 
+--- a/third_party/blink/renderer/core/css/css_grouping_rule.cc
++++ b/third_party/blink/renderer/core/css/css_grouping_rule.cc
+@@ -28,6 +28,7 @@
+  * SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/css_grouping_rule.h"
+ 
+ #include "third_party/blink/renderer/core/css/css_page_rule.h"
+@@ -97,7 +98,7 @@
+ }
+ 
+ StyleRuleBase* ParseRuleForInsert(const ExecutionContext* execution_context,
+-                                  const String& rule_string,
++                                  const String& written_rule,
+                                   unsigned index,
+                                   size_t num_child_rules,
+                                   CSSRule& parent_rule,
+@@ -111,6 +112,7 @@
+     return nullptr;
+   }
+ 
++  const String rule_string = FirefoxTextForLoad(written_rule);
+   CSSStyleSheet* style_sheet = parent_rule.parentStyleSheet();
+   auto* context = MakeGarbageCollected<CSSParserContext>(
+       parent_rule.ParserContext(execution_context->GetSecureContextMode()),
+--- a/third_party/blink/renderer/core/css/css_keyframes_rule.cc
++++ b/third_party/blink/renderer/core/css/css_keyframes_rule.cc
+@@ -23,6 +23,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/css_keyframes_rule.h"
+ 
+ #include <memory>
+@@ -125,7 +126,7 @@
+   auto* context = MakeGarbageCollected<CSSParserContext>(
+       ParserContext(execution_context->GetSecureContextMode()), style_sheet);
+   StyleRuleKeyframe* keyframe =
+-      CSSParser::ParseKeyframeRule(context, rule_text);
++      CSSParser::ParseKeyframeRule(context, FirefoxTextForLoad(rule_text));
+   if (!keyframe) {
+     return;
+   }
+--- a/third_party/blink/renderer/core/css/font_face.cc
++++ b/third_party/blink/renderer/core/css/font_face.cc
+@@ -28,6 +28,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/font_face.h"
+ 
+ #include "base/metrics/histogram_macros.h"
+@@ -170,7 +171,7 @@
+       MakeGarbageCollected<FontFace>(context, family, descriptors);
+   font_face->SetFontFamilyNeedsQuoting(family);
+ 
+-  const CSSValue* src = ParseCSSValue(context, source, AtRuleDescriptorID::Src);
++  const CSSValue* src = ParseCSSValue(context, FirefoxTextForLoad(source), AtRuleDescriptorID::Src);
+   if (!src || !src->IsValueList()) {
+     font_face->SetError(MakeGarbageCollected<DOMException>(
+         DOMExceptionCode::kSyntaxError,
+--- a/third_party/blink/renderer/core/css/property_registration.cc
++++ b/third_party/blink/renderer/core/css/property_registration.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/property_registration.h"
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/v8_property_definition.h"
+@@ -211,7 +212,7 @@
+     // at that time.
+     CSSParserLocalContext local_context(CSSPropertyName(atomic_name),
+                                         CSSPropertyID::kInvalid);
+-    initial = syntax_definition->Parse(property_definition->initialValue(),
++    initial = syntax_definition->Parse(FirefoxTextForLoad(property_definition->initialValue()),
+                                        *parser_context, local_context,
+                                        is_animation_tainted);
+     if (!initial) {
+--- a/third_party/blink/renderer/core/animation/effect_input.cc
++++ b/third_party/blink/renderer/core/animation/effect_input.cc
+@@ -28,6 +28,7 @@
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/animation/effect_input.h"
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/dictionary.h"
+@@ -287,8 +288,9 @@
+ void SetKeyframeValue(Document& document,
+                       StringKeyframe& keyframe,
+                       const String& property,
+-                      const String& value,
++                      const String& written_value,
+                       ExecutionContext* execution_context) {
++  const String value = FirefoxTextForLoad(written_value);
+   StyleSheetContents* style_sheet_contents = document.ElementSheet().Contents();
+   CSSPropertyID css_property =
+       AnimationInputHelpers::KeyframeAttributeToCSSProperty(property, document);
+--- a/third_party/blink/renderer/core/css/css_style_declaration.h
++++ b/third_party/blink/renderer/core/css/css_style_declaration.h
+@@ -21,6 +21,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_CSS_CSS_STYLE_DECLARATION_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_CSS_CSS_STYLE_DECLARATION_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+ #include "third_party/blink/renderer/core/css/css_property_names.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context_lifecycle_observer.h"
+@@ -58,6 +59,17 @@
+                    const String& value,
+                    ExceptionState& exception_state);
+   virtual String cssText() const = 0;
++  // What a Firefox add-on's script reads (firefox_url.h). The writes are
++  // translated in AbstractPropertySetCSSStyleDeclaration.
++  String cssTextForScript() const { return FirefoxTextForScript(cssText()); }
++  void setCSSTextForScript(const ExecutionContext* context,
++                           const String& text,
++                           ExceptionState& exception_state) {
++    setCSSText(context, text, exception_state);
++  }
++  String getPropertyValueForScript(const String& property_name) {
++    return FirefoxTextForScript(getPropertyValue(property_name));
++  }
+   virtual void setCSSText(const ExecutionContext*,
+                           const String&,
+                           ExceptionState&) = 0;
+@@ -74,6 +86,11 @@
+                            ExceptionState&) = 0;
+   virtual String removeProperty(const String& property_name,
+                                 ExceptionState&) = 0;
++  String removePropertyForScript(const String& property_name,
++                                 ExceptionState& exception_state) {
++    return FirefoxTextForScript(
++        removeProperty(property_name, exception_state));
++  }
+   // Like removeProperty, but does not cause any invalidation.
+   // Used by Inspector to modify a temporarily inserted "ghost rule"
+   // (see InspectorGhostRules).
+--- a/third_party/blink/renderer/core/css/css_style_declaration.idl
++++ b/third_party/blink/renderer/core/css/css_style_declaration.idl
+@@ -23,15 +23,15 @@
+ [
+     Exposed=Window
+ ] interface CSSStyleDeclaration {
+-    [CEReactions, RaisesException=Setter, SetterCallWith=ExecutionContext] attribute DOMString cssText;
++    [CEReactions, RaisesException=Setter, SetterCallWith=ExecutionContext, ImplementedAs=cssTextForScript] attribute DOMString cssText;
+     readonly attribute unsigned long length;
+     [Affects=Nothing] getter DOMString item(unsigned long index);
+-    [Affects=Nothing] DOMString getPropertyValue(DOMString property);
++    [Affects=Nothing, ImplementedAs=getPropertyValueForScript] DOMString getPropertyValue(DOMString property);
+     [Affects=Nothing] DOMString getPropertyPriority(DOMString property);
+     [CEReactions, RaisesException, CallWith=ExecutionContext] void setProperty(DOMString property, [LegacyNullToEmptyString] DOMString value, optional [LegacyNullToEmptyString] DOMString priority = "");
+     // void setPropertyValue(DOMString property, [LegacyNullToEmptyString] DOMString value);
+     // void setPropertyPriority(DOMString property, [LegacyNullToEmptyString] DOMString priority);
+-    [CEReactions, RaisesException] DOMString removeProperty(DOMString property);
++    [CEReactions, ImplementedAs=removePropertyForScript, RaisesException] DOMString removeProperty(DOMString property);
+     readonly attribute CSSRule? parentRule;
+     [CEReactions, SetterCallWith=ExecutionContext, RaisesException=Setter] attribute [LegacyNullToEmptyString] DOMString cssFloat;
+ 
+--- a/third_party/blink/renderer/core/css/css_style_declaration.cc
++++ b/third_party/blink/renderer/core/css/css_style_declaration.cc
+@@ -176,7 +176,8 @@
+     return String();
+   }
+ 
+-  return GetPropertyValueInternal(ResolveCSSPropertyID(unresolved_property));
++  return FirefoxTextForScript(
++      GetPropertyValueInternal(ResolveCSSPropertyID(unresolved_property)));
+ }
+ 
+ NamedPropertySetterResult CSSStyleDeclaration::AnonymousNamedSetter(
+--- a/third_party/blink/renderer/core/css/css_rule.h
++++ b/third_party/blink/renderer/core/css/css_rule.h
+@@ -23,6 +23,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_CSS_CSS_RULE_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_CSS_CSS_RULE_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+ #include "third_party/blink/renderer/core/css/media_query_set_owner.h"
+ #include "third_party/blink/renderer/core/frame/web_feature_forward.h"
+@@ -134,6 +135,8 @@
+ 
+   // The CSSOM spec states that "setting the cssText attribute must do nothing."
+   void setCSSText(const String&) {}
++  String cssTextForScript() const { return FirefoxTextForScript(cssText()); }
++  void setCSSTextForScript(const String&) {}
+ 
+  protected:
+   explicit CSSRule(CSSStyleSheet* parent);
+--- a/third_party/blink/renderer/core/css/css_rule.idl
++++ b/third_party/blink/renderer/core/css/css_rule.idl
+@@ -32,7 +32,7 @@
+     const unsigned short MARGIN_RULE = 9;
+     const unsigned short NAMESPACE_RULE = 10;
+     readonly attribute unsigned short type;
+-    attribute DOMString cssText;
++    [ImplementedAs=cssTextForScript] attribute DOMString cssText;
+     readonly attribute CSSRule? parentRule;
+     readonly attribute CSSStyleSheet? parentStyleSheet;
+ 
+--- a/third_party/blink/renderer/core/dom/attr.h
++++ b/third_party/blink/renderer/core/dom/attr.h
+@@ -46,6 +46,11 @@
+   Element* ownerElement() const { return element_.Get(); }
+ 
+   const AtomicString& value() const;
++  String valueForScript() const;
++  void setValueForScript(const AtomicString& value,
++                         ExceptionState& exception_state) {
++    setValue(value, exception_state);
++  }
+   void setValue(const AtomicString&, ExceptionState&);
+ 
+   const QualifiedName GetQualifiedName() const;
+--- a/third_party/blink/renderer/core/dom/attr.idl
++++ b/third_party/blink/renderer/core/dom/attr.idl
+@@ -26,7 +26,7 @@
+     readonly attribute DOMString? prefix;
+     readonly attribute DOMString localName;
+     readonly attribute DOMString name;
+-    [RaisesException=Setter, CEReactions] attribute DOMString value;
++    [RaisesException=Setter, CEReactions, ImplementedAs=valueForScript] attribute DOMString value;
+ 
+     readonly attribute Element? ownerElement;
+ 
+--- a/third_party/blink/renderer/core/dom/attr.cc
++++ b/third_party/blink/renderer/core/dom/attr.cc
+@@ -22,6 +22,7 @@
+  * Boston, MA 02110-1301, USA.
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/dom/attr.h"
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/v8_union_string_trustedscript.h"
+@@ -70,6 +71,12 @@
+   return standalone_value_or_attached_local_name_;
+ }
+ 
++String Attr::valueForScript() const {
++  return element_ ? FirefoxAttributeForScript(
++                        *element_, Attribute(GetQualifiedName(), value()))
++                  : String(value());
++}
++
+ void Attr::setValue(const AtomicString& value,
+                     ExceptionState& exception_state) {
+   // Element::setAttribute will remove the attribute if value is null.
+--- a/third_party/blink/renderer/core/html/media/html_media_element.idl
++++ b/third_party/blink/renderer/core/html/media/html_media_element.idl
+@@ -38,7 +38,7 @@
+     // network state
+     [CEReactions, Reflect, URL] attribute USVString src;
+     // FIXME: attribute MediaProvider? srcObject; crbug.com/387740
+-    readonly attribute DOMString currentSrc;
++    [ImplementedAs=currentSrcForScript] readonly attribute DOMString currentSrc;
+     [CEReactions, Reflect, ReflectOnly=("anonymous","use-credentials"), ReflectEmpty="anonymous", ReflectInvalid="anonymous"] attribute DOMString? crossOrigin;
+     const unsigned short NETWORK_EMPTY = 0;
+     const unsigned short NETWORK_IDLE = 1;
+--- a/third_party/blink/renderer/core/html/media/html_media_element.h
++++ b/third_party/blink/renderer/core/html/media/html_media_element.h
+@@ -27,6 +27,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_HTML_MEDIA_HTML_MEDIA_ELEMENT_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_HTML_MEDIA_HTML_MEDIA_ELEMENT_H_
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include <limits>
+ #include <memory>
+ #include <optional>
+@@ -188,6 +189,9 @@
+   // network state
+   void SetSrc(const AtomicString&);
+   const KURL& currentSrc() const { return current_src_.GetSourceIfVisible(); }
++  String currentSrcForScript() const {
++    return FirefoxURLForScript(currentSrc().GetString());
++  }
+ 
+   // Return the URL to be used for downloading the media.
+   const KURL& downloadURL() const {
+--- a/third_party/blink/renderer/core/html/forms/html_form_control_element.cc
++++ b/third_party/blink/renderer/core/html/forms/html_form_control_element.cc
+@@ -22,6 +22,7 @@
+  *
+  */
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/html/forms/html_form_control_element.h"
+ 
+ #include "base/feature_list.h"
+@@ -111,9 +112,10 @@
+ String HTMLFormControlElement::formAction() const {
+   const AtomicString& action = FastGetAttribute(html_names::kFormactionAttr);
+   if (action.empty()) {
+-    return GetDocument().Url();
++    return FirefoxURLForScript(GetDocument().Url());
+   }
+-  return GetDocument().CompleteURL(StripLeadingAndTrailingHtmlSpaces(action));
++  return FirefoxURLForScript(
++      GetDocument().CompleteURL(StripLeadingAndTrailingHtmlSpaces(action)));
+ }
+ 
+ void HTMLFormControlElement::setFormAction(const AtomicString& value) {
+--- a/third_party/blink/renderer/modules/service_worker/extendable_message_event.cc
++++ b/third_party/blink/renderer/modules/service_worker/extendable_message_event.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/modules/service_worker/extendable_message_event.h"
+ 
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_union_client_messageport_serviceworker.h"
+@@ -111,7 +112,7 @@
+   if (!potentially_invalid_origin_serialization_.IsNull()) {
+     return potentially_invalid_origin_serialization_;
+   }
+-  return origin_ ? origin_->ToString() : String();
++  return origin_ ? FirefoxURLForScript(origin_->ToString()) : String();
+ }
+ 
+ const AtomicString& ExtendableMessageEvent::InterfaceName() const {
+--- a/third_party/blink/renderer/core/css/cssom/css_style_value.cc
++++ b/third_party/blink/renderer/core/css/cssom/css_style_value.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/cssom/css_style_value.h"
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/script_value.h"
+@@ -37,7 +38,7 @@
+                                           ? AtomicString(property_name)
+                                           : g_null_atom;
+   const auto style_values = StyleValueFactory::FromString(
+-      property_id, custom_property_name, value,
++      property_id, custom_property_name, FirefoxTextForLoad(value),
+       MakeGarbageCollected<CSSParserContext>(*execution_context));
+   if (style_values.empty()) {
+     exception_state.ThrowTypeError(
+--- a/third_party/blink/renderer/core/css/cssom/style_property_map.cc
++++ b/third_party/blink/renderer/core/css/cssom/style_property_map.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/css/cssom/style_property_map.h"
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/v8_union_cssstylevalue_string.h"
+@@ -299,7 +300,8 @@
+                                   execution_context);
+     case V8UnionCSSStyleValueOrString::ContentType::kString: {
+       const auto& values = StyleValueFactory::FromString(
+-          property.PropertyID(), custom_property_name, value->GetAsString(),
++          property.PropertyID(), custom_property_name,
++          FirefoxTextForLoad(value->GetAsString()),
+           MakeGarbageCollected<CSSParserContext>(execution_context));
+       if (values.size() != 1U) {
+         return nullptr;
+@@ -407,7 +409,7 @@
+         break;
+       }
+       case V8UnionCSSStyleValueOrString::ContentType::kString:
+-        css_text = values[0]->GetAsString();
++        css_text = FirefoxTextForLoad(values[0]->GetAsString());
+         break;
+     }
+ 
+--- a/third_party/blink/renderer/core/animation/string_keyframe.cc
++++ b/third_party/blink/renderer/core/animation/string_keyframe.cc
+@@ -13,6 +13,7 @@
+ #include "third_party/blink/renderer/core/css/css_unparsed_declaration_value.h"
+ #include "third_party/blink/renderer/core/css/parser/css_parser.h"
+ #include "third_party/blink/renderer/core/css/resolver/style_resolver.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/style_property_shorthand.h"
+ #include "third_party/blink/renderer/core/svg/svg_element.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+@@ -195,7 +196,8 @@
+         AnimationInputHelpers::PropertyHandleToKeyframeAttribute(
+             property_handle);
+ 
+-    object_builder.AddString(property_name, property_value->CssText());
++    object_builder.AddString(property_name,
++                             FirefoxTextForScript(property_value->CssText()));
+   }
+ }
+ 
+--- a/third_party/blink/renderer/core/animation/transition_keyframe.cc
++++ b/third_party/blink/renderer/core/animation/transition_keyframe.cc
+@@ -18,6 +18,7 @@
+ #include "third_party/blink/renderer/core/css/properties/css_property_ref.h"
+ #include "third_party/blink/renderer/core/css/resolver/style_resolver.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/style/computed_style.h"
+ 
+ namespace blink {
+@@ -81,7 +82,8 @@
+ 
+   String property_name =
+       AnimationInputHelpers::PropertyHandleToKeyframeAttribute(Property());
+-  object_builder.AddString(property_name, property_value);
++  object_builder.AddString(property_name,
++                           FirefoxTextForScript(property_value));
+ }
+ 
+ void TransitionKeyframe::Trace(Visitor* visitor) const {
+--- a/third_party/blink/renderer/core/html/html_source_element.h
++++ b/third_party/blink/renderer/core/html/html_source_element.h
+@@ -27,7 +27,9 @@
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_HTML_HTML_SOURCE_ELEMENT_H_
+ 
+ #include "third_party/blink/renderer/core/css/media_query_list_listener.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/html/html_element.h"
++#include "third_party/blink/renderer/core/html_names.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/post_cancellable_task.h"
+ #include "third_party/blink/renderer/platform/timer.h"
+ 
+@@ -48,6 +50,12 @@
+ 
+   const AtomicString& type() const;
+   void setType(const AtomicString&);
++  String srcsetForScript() const {
++    return FirefoxTextForScript(FastGetAttribute(html_names::kSrcsetAttr));
++  }
++  void setSrcsetForScript(const AtomicString& value) {
++    setAttribute(html_names::kSrcsetAttr, value);
++  }
+ 
+   void ScheduleErrorEvent();
+   void CancelPendingErrorEvent();
+--- a/third_party/blink/renderer/core/html/html_source_element.idl
++++ b/third_party/blink/renderer/core/html/html_source_element.idl
+@@ -32,7 +32,7 @@
+     [CEReactions] attribute DOMString type;
+ 
+     // https://html.spec.whatwg.org/C/#the-source-element-when-used-with-the-picture-element
+-    [CEReactions, Reflect] attribute USVString srcset;
++    [CEReactions, ImplementedAs=srcsetForScript] attribute USVString srcset;
+     [CEReactions, Reflect] attribute DOMString sizes;
+     [CEReactions, Reflect] attribute DOMString media;
+     [CEReactions, Reflect] attribute unsigned long width;
+--- a/third_party/blink/renderer/core/html/html_link_element.h
++++ b/third_party/blink/renderer/core/html/html_link_element.h
+@@ -34,12 +34,14 @@
+ #include "third_party/blink/renderer/core/dom/create_element_flags.h"
+ #include "third_party/blink/renderer/core/dom/dom_token_list.h"
+ #include "third_party/blink/renderer/core/dom/increment_load_event_delay_count.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/html/blocking_attribute.h"
+ #include "third_party/blink/renderer/core/html/html_element.h"
+ #include "third_party/blink/renderer/core/html/link_rel_attribute.h"
+ #include "third_party/blink/renderer/core/html/link_resource.h"
+ #include "third_party/blink/renderer/core/html/link_style.h"
+ #include "third_party/blink/renderer/core/html/rel_list.h"
++#include "third_party/blink/renderer/core/html_names.h"
+ #include "third_party/blink/renderer/core/loader/link_load_parameters.h"
+ #include "third_party/blink/renderer/core/loader/link_loader_client.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/fetch_parameters.h"
+@@ -104,6 +106,12 @@
+   bool HasStyleModuleResource() const;
+ 
+   DOMTokenList* sizes() const;
++  String imageSrcsetForScript() const {
++    return FirefoxTextForScript(FastGetAttribute(html_names::kImagesrcsetAttr));
++  }
++  void setImageSrcsetForScript(const AtomicString& value) {
++    setAttribute(html_names::kImagesrcsetAttr, value);
++  }
+ 
+   void ScheduleEvent();
+ 
+--- a/third_party/blink/renderer/core/html/html_link_element.idl
++++ b/third_party/blink/renderer/core/html/html_link_element.idl
+@@ -38,7 +38,7 @@
+     [CEReactions, Reflect, ReflectOnly=("","no-referrer","origin","no-referrer-when-downgrade","origin-when-cross-origin","unsafe-url","same-origin","strict-origin","strict-origin-when-cross-origin"), ReflectMissing="", ReflectInvalid=""] attribute DOMString referrerPolicy;
+     [PutForwards=value] readonly attribute DOMTokenList sizes;
+     [CEReactions, MeasureAs=PriorityHints, Reflect, ReflectOnly=("low", "auto", "high"), ReflectMissing="auto", ReflectInvalid="auto"] attribute DOMString fetchPriority;
+-    [CEReactions, Reflect] attribute DOMString imageSrcset;
++    [CEReactions, ImplementedAs=imageSrcsetForScript] attribute DOMString imageSrcset;
+     [CEReactions, Reflect] attribute DOMString imageSizes;
+ 
+     // obsolete members
+--- a/third_party/blink/renderer/core/html/html_iframe_element.cc
++++ b/third_party/blink/renderer/core/html/html_iframe_element.cc
+@@ -45,6 +45,7 @@
+ #include "third_party/blink/renderer/core/dom/element.h"
+ #include "third_party/blink/renderer/core/frame/csp/content_security_policy.h"
+ #include "third_party/blink/renderer/core/frame/deprecation/deprecation.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/html/client_hints_util.h"
+ #include "third_party/blink/renderer/core/html/html_document.h"
+@@ -772,7 +773,7 @@
+ }
+ 
+ String HTMLIFrameElement::srcdoc() const {
+-  return getAttribute(html_names::kSrcdocAttr);
++  return FirefoxTextForScript(getAttribute(html_names::kSrcdocAttr));
+ }
+ 
+ void HTMLIFrameElement::setSrcdoc(const V8UnionStringOrTrustedHTML* value,
+--- a/third_party/blink/renderer/core/svg/svg_animated_string.cc
++++ b/third_party/blink/renderer/core/svg/svg_animated_string.cc
+@@ -5,6 +5,7 @@
+ #include "third_party/blink/renderer/core/svg/svg_animated_string.h"
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/v8_union_string_trustedscripturl.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/svg/svg_element.h"
+ #include "third_party/blink/renderer/core/trustedtypes/trusted_script_url.h"
+ #include "third_party/blink/renderer/core/trustedtypes/trusted_types_util.h"
+@@ -14,7 +15,7 @@
+ namespace blink {
+ 
+ String SVGAnimatedString::baseVal() {
+-  return SVGAnimatedProperty<SVGString>::baseVal();
++  return FirefoxURLForScript(SVGAnimatedProperty<SVGString>::baseVal());
+ }
+ 
+ void SVGAnimatedString::setBaseVal(const V8UnionStringOrTrustedScriptURL* value,
+@@ -45,11 +46,12 @@
+       string = value->GetAsTrustedScriptURL()->toString();
+       break;
+   }
+-  SVGAnimatedProperty<SVGString>::setBaseVal(string, exception_state);
++  SVGAnimatedProperty<SVGString>::setBaseVal(FirefoxURLForLoad(string),
++                                             exception_state);
+ }
+ 
+ String SVGAnimatedString::animVal() {
+-  return SVGAnimatedProperty<SVGString>::animVal();
++  return FirefoxURLForScript(SVGAnimatedProperty<SVGString>::animVal());
+ }
+ 
+ void SVGAnimatedString::Trace(Visitor* visitor) const {
+--- a/third_party/blink/renderer/core/css/cssom/style_value_factory.cc
++++ b/third_party/blink/renderer/core/css/cssom/style_value_factory.cc
+@@ -31,6 +31,7 @@
+ #include "third_party/blink/renderer/core/css/parser/css_variable_parser.h"
+ #include "third_party/blink/renderer/core/css/properties/css_property.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/style_property_shorthand.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+ 
+@@ -433,8 +434,8 @@
+         }
+ 
+         const auto& subvalues = StyleValueFactory::FromString(
+-            property.PropertyID(), custom_property_name, value->GetAsString(),
+-            parser_context);
++            property.PropertyID(), custom_property_name,
++            FirefoxTextForLoad(value->GetAsString()), parser_context);
+         if (subvalues.empty()) {
+           return CSSStyleValueVector();
+         }
+--- a/extensions/browser/api/messaging/message_service_bindings.cc
++++ b/extensions/browser/api/messaging/message_service_bindings.cc
+@@ -355,6 +355,19 @@
+     return true;
+   }
+ 
++  // moz-extension: is only what a Firefox add-on's scripts are shown in place
++  // of chrome-extension: (firefox_urls.h), alone or in a blob: URL. An honest
++  // renderer sends its document's or worker's real URL. The check below would
++  // take the unknown scheme for a URL of the frame's own origin, and the add-on
++  // would read its own page's address in sender.url.
++  const GURL shown_url =
++      source_url.SchemeIsBlob() ? GURL(source_url.GetContent()) : source_url;
++  if (shown_url.SchemeIs("moz-extension")) {
++    bad_message::ReceivedBadMessage(&process,
++                                    bad_message::EMF_INVALID_SOURCE_URL);
++    return false;
++  }
++
+   // Verify `source_url` via ChildProcessSecurityPolicy::HostsOrigin.
+   //
+   // TODO(crbug.com/40915015): Stop partially/not-100%-correctly
+--- a/url/BUILD.gn
++++ b/url/BUILD.gn
+@@ -21,6 +21,8 @@
+ 
+ component("url") {
+   sources = [
++    "firefox_url.cc",
++    "firefox_url.h",
+     "gurl.cc",
+     "gurl.h",
+     "gurl_debug.cc",
+--- a/third_party/blink/renderer/platform/BUILD.gn
++++ b/third_party/blink/renderer/platform/BUILD.gn
+@@ -1640,6 +1640,8 @@
+     "video_capture/video_capturer_source.h",
+     "web_test_support.cc",
+     "web_test_support.h",
++    "weborigin/firefox_add_ons.cc",
++    "weborigin/firefox_add_ons.h",
+     "weborigin/known_ports.cc",
+     "weborigin/known_ports.h",
+     "weborigin/kurl.cc",
+--- a/net/url_request/redirect_info.cc
++++ b/net/url_request/redirect_info.cc
+@@ -11,6 +11,7 @@
+ #include "base/strings/string_split.h"
+ #include "base/strings/string_util.h"
+ #include "net/url_request/url_request_job.h"
++#include "url/firefox_url.h"
+ 
+ namespace net {
+ 
+@@ -97,6 +98,9 @@
+   } else {
+     redirect_info.new_url = new_location;
+   }
++  // Here every redirect passes, a server's, a service worker's and an add-on's,
++  // before anything reads or checks where it goes.
++  redirect_info.new_url = url::ResolveFirefoxURL(redirect_info.new_url);
+ 
+   redirect_info.insecure_scheme_was_upgraded = insecure_scheme_was_upgraded;
+   redirect_info.is_signed_exchange_fallback_redirect =
+--- a/components/download/public/common/download_url_parameters.cc
++++ b/components/download/public/common/download_url_parameters.cc
+@@ -7,6 +7,7 @@
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+ 
+ #include "base/types/pass_key.h"
++#include "url/firefox_url.h"
+ 
+ namespace download {
+ 
+@@ -46,7 +47,7 @@
+       initiator_(std::move(initiator)),
+       render_process_host_id_(render_process_host_id),
+       render_frame_host_routing_id_(render_frame_host_routing_id),
+-      url_(url),
++      url_(url::ResolveFirefoxURL(url)),
+       do_not_prompt_for_login_(false),
+       cross_origin_redirects_(network::mojom::RedirectMode::kFollow),
+       fetch_error_body_(false),
+--- a/content/browser/renderer_host/ipc_utils.cc
++++ b/content/browser/renderer_host/ipc_utils.cc
+@@ -31,6 +31,7 @@
+ #include "third_party/blink/public/mojom/navigation/navigation_params.mojom.h"
+ #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
+ #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
++#include "url/firefox_url.h"
+ 
+ namespace content {
+ 
+@@ -247,7 +248,7 @@
+   ChildProcessId process_id = process->GetID();
+ 
+   // Verify |params.url| and populate |out_validated_url|.
+-  *out_validated_url = params->url;
++  *out_validated_url = url::ResolveFirefoxURL(params->url);
+   process->FilterURL(false, out_validated_url);
+ 
+   // Verify |params.blob_url_token| and populate |out_blob_url_loader_factory|.
+--- a/content/browser/renderer_host/navigation_controller_impl.cc
++++ b/content/browser/renderer_host/navigation_controller_impl.cc
+@@ -123,6 +123,7 @@
+ #include "third_party/blink/public/mojom/navigation/navigation_params.mojom.h"
+ #include "third_party/blink/public/mojom/navigation/prefetched_signed_exchange_info.mojom.h"
+ #include "third_party/blink/public/mojom/runtime_feature_state/runtime_feature.mojom.h"
++#include "url/firefox_url.h"
+ #include "url/url_constants.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+@@ -457,7 +458,7 @@
+   // remove "view-source:" from the beginning of the URL to get the URL that
+   // will actually be loaded. This real URL won't be shown to the user, just
+   // used internally.
+-  *url_to_load = *virtual_url = original_url;
++  *url_to_load = *virtual_url = url::ResolveFirefoxURL(original_url);
+   BrowserURLHandlerImpl::GetInstance()->RewriteURLIfNecessary(
+       url_to_load, browser_context, reverse_on_redirect);
+ }
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -93,6 +93,7 @@
+ #include "ui/base/page_transition_types.h"
+ #include "ui/display/display.h"
+ #include "ui/display/screen.h"
++#include "url/firefox_url.h"
+ #include "url/url_constants.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+@@ -748,6 +749,7 @@
+   TRACE_EVENT1("navigation", "chrome::Navigate", "disposition",
+                params->disposition);
+   CHECK(params);
++  params->url = url::ResolveFirefoxURL(params->url);
+   BrowserWindowInterface* source_browser = params->browser;
+   if (source_browser) {
+     params->initiating_profile = source_browser->GetProfile();
+--- a/chrome/browser/autocomplete/chrome_autocomplete_scheme_classifier.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_scheme_classifier.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/profiles/profile_io_data.h"
+ #include "components/custom_handlers/protocol_handler_registry.h"
+ #include "content/public/common/url_constants.h"
++#include "url/firefox_url.h"
+ #include "url/url_util.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -69,6 +70,7 @@
+        base::EqualsCaseInsensitiveASCII(scheme, content::kViewSourceScheme) ||
+        base::EqualsCaseInsensitiveASCII(scheme, url::kTraceScheme) ||
+        base::EqualsCaseInsensitiveASCII(scheme, url::kJavaScriptScheme) ||
++       base::EqualsCaseInsensitiveASCII(scheme, url::kFirefoxAddOnScheme) ||
+        base::EqualsCaseInsensitiveASCII(scheme, url::kDataScheme))) {
+     return metrics::OmniboxInputType::URL;
+   }
+--- a/chrome/common/chrome_content_client.cc
++++ b/chrome/common/chrome_content_client.cc
+@@ -58,6 +58,7 @@
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/resource/resource_bundle.h"
+ #include "ui/base/resource/resource_scale_factor.h"
++#include "url/firefox_url.h"
+ #include "url/url_constants.h"
+ 
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX) || \
+@@ -256,6 +257,12 @@
+   schemes->cors_enabled_schemes.push_back(extensions::kExtensionScheme);
+ 
+   schemes->csp_bypassing_schemes.push_back(extensions::kExtensionScheme);
++
++  // Blink asks about the scheme before the load that resolves the address, and
++  // a page must get the same answer for both.
++  schemes->cors_enabled_schemes.push_back(url::kFirefoxAddOnScheme);
++  schemes->csp_bypassing_schemes.push_back(url::kFirefoxAddOnScheme);
++  schemes->secure_schemes.push_back(url::kFirefoxAddOnScheme);
+ #endif
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+--- a/third_party/blink/renderer/core/loader/frame_loader.cc
++++ b/third_party/blink/renderer/core/loader/frame_loader.cc
+@@ -141,6 +141,7 @@
+ #include "third_party/blink/renderer/platform/network/network_utils.h"
+ #include "third_party/blink/renderer/platform/runtime_feature_state/runtime_feature_state_override_context.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/frame_scheduler.h"
++#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
+ #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ #include "third_party/blink/renderer/platform/weborigin/security_policy.h"
+ #include "third_party/blink/renderer/platform/wtf/text/string_utf8_adaptor.h"
+@@ -721,8 +722,12 @@
+       script_injector_host = extension_script_tracker->ExtensionScriptInStack();
+     }
+   }
+-  const KURL& url = resource_request.Url();
+   LocalDOMWindow* origin_window = request.GetOriginWindow();
++  resource_request.SetUrl(
++      origin_window ? ResolveFirefoxURL(resource_request.Url(),
++                                        *origin_window->GetSecurityOrigin())
++                    : ResolveFirefoxURL(resource_request.Url()));
++  const KURL& url = resource_request.Url();
+ 
+   if (SchemeRegistry::IsDirectLaunchScheme(url.Protocol())) {
+     // TODO(crbug.com/517967197): Explore stripping the direct launch scheme
+--- a/third_party/blink/renderer/core/fetch/fetch_manager.cc
++++ b/third_party/blink/renderer/core/fetch/fetch_manager.cc
+@@ -108,6 +108,7 @@
+ #include "third_party/blink/renderer/platform/network/http_names.h"
+ #include "third_party/blink/renderer/platform/network/network_utils.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
++#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
+ #include "third_party/blink/renderer/platform/weborigin/kurl.h"
+ #include "third_party/blink/renderer/platform/weborigin/scheme_registry.h"
+ #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+@@ -674,7 +675,8 @@
+       integrity_verifier_(nullptr),
+       request_started_time_(base::TimeTicks::Now()) {
+   DCHECK(World());
+-  url_list_.push_back(fetch_request_data->Url());
++  url_list_.push_back(ResolveFirefoxURL(
++      fetch_request_data->Url(), *execution_context->GetSecurityOrigin()));
+ }
+ 
+ FetchManager::Loader::~Loader() {
+--- a/content/browser/devtools/protocol/page_handler.cc
++++ b/content/browser/devtools/protocol/page_handler.cc
+@@ -87,6 +87,7 @@
+ #include "ui/gfx/image/image.h"
+ #include "ui/gfx/skbitmap_operations.h"
+ #include "ui/snapshot/snapshot.h"
++#include "url/firefox_url.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include "content/browser/renderer_host/compositor_impl_android.h"
+@@ -1021,7 +1022,7 @@
+                            std::optional<std::string> frame_id,
+                            std::optional<std::string> referrer_policy,
+                            std::unique_ptr<NavigateCallback> callback) {
+-  GURL gurl(url);
++  GURL gurl = url::ResolveFirefoxURL(GURL(url));
+   if (!gurl.is_valid()) {
+     callback->sendFailure(
+         Response::ServerError("Cannot navigate to invalid URL"));

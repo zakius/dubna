@@ -351,11 +351,43 @@ MaybeError ActionError(const dnr_api::Rule& rule) {
   return HeadersError(rule.action.response_headers);
 }
 
+void TranslateRedirects(const Extension& extension,
+                        std::vector<dnr_api::Rule>& rules,
+                        const std::string& from,
+                        const std::string& to) {
+  const std::string origin = from + "://" + extension.id();
+  for (auto& rule : rules) {
+    auto& redirect = rule.action.redirect;
+    if (!redirect) {
+      continue;
+    }
+    for (auto* url : {&redirect->url, &redirect->regex_substitution}) {
+      if (*url && (**url == origin || (*url)->starts_with(origin + "/"))) {
+        (*url)->replace(0, from.size(), to);
+      }
+    }
+    // The scheme alone is valid too. Another add-on's host keeps its scheme.
+    auto& transform = redirect->transform;
+    if (transform &&
+        (!transform->host || transform->host == extension.id()) &&
+        transform->scheme == from) {
+      transform->scheme = to;
+    }
+  }
+}
+
 }  // namespace
 
+void ShowFirefoxRedirects(const Extension& extension,
+                          std::vector<dnr_api::Rule>& rules) {
+  TranslateRedirects(extension, rules, kExtensionScheme, "moz-extension");
+}
+
 std::optional<std::string> PrepareFirefoxRules(
+    const Extension& extension,
     std::vector<dnr_api::Rule>& rules,
     bool session_rules) {
+  TranslateRedirects(extension, rules, "moz-extension", kExtensionScheme);
   for (size_t i = 0; i < rules.size(); ++i) {
     if (auto error = SchemaError(rules[i], SchemaErrors(i, session_rules))) {
       return error;

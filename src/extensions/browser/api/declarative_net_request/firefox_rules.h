@@ -33,8 +33,14 @@ namespace declarative_net_request {
 // engine finds: an ID used twice, a regexFilter that isn't valid and too many
 // rules.
 std::optional<std::string> PrepareFirefoxRules(
+    const Extension& extension,
     std::vector<api::declarative_net_request::Rule>& rules,
     bool session_rules);
+
+// Translate only the copy returned by getDynamicRules or getSessionRules.
+void ShowFirefoxRedirects(
+    const Extension& extension,
+    std::vector<api::declarative_net_request::Rule>& rules);
 
 // Takes the IDs that both lists of an updateStaticRules() call have out of
 // them: Firefox leaves such a rule as it is, where Chromium disables it.
