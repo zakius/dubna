@@ -48,8 +48,16 @@ function load(path, size, callback, failureCallback) {
     failureCallback(message);
   };
   img.onload = function() {
-    // An SVG with only a viewBox has its aspect ratio as natural size.
-    callback(draw(img, img.naturalWidth, img.naturalHeight, size));
+    let imageData;
+    try {
+      // An SVG with only a viewBox has its aspect ratio as natural size.
+      imageData = draw(img, img.naturalWidth, img.naturalHeight, size);
+    } catch {
+      // The page may show another site's image, but not read its pixels.
+      img.onerror();
+      return;
+    }
+    callback(imageData);
   };
   img.src = path;
 }
@@ -97,7 +105,9 @@ function sizeImageData(details) {
   if (!IsFirefoxAddOn() || (!details.path && !hasSizes(details.imageData))) {
     return false;
   }
-  const paths = typeof details.path == 'string' ? {19: details.path} : details.path;
+  // An empty path is none: the pixels stand in for it, as set_icon.js has it.
+  const paths = details.path && typeof details.path == 'string' ?
+      {19: details.path} : details.path;
   const chosen = preferredIcons({__proto__: null, ...details.imageData, ...paths});
   details.imageData = {__proto__: null};
   const files = {__proto__: null};
