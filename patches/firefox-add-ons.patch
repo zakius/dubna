@@ -23105,27 +23105,49 @@
    if (inServiceWorker) {
      loadImagePathForServiceWorker(path, callback, failureCallback);
    } else {
-@@ -116,11 +126,19 @@ function setIcon(details, callback, failureCallback) {
+@@ -103,11 +113,14 @@ function setIcon(details, callback, failureCallback) {
+     return;
+   }
+ 
++  let drawAtSize = false;
+   if ('imageData' in details) {
+     if (imageUtil.smellsLikeImageData(details.imageData)) {
+       var imageData = details.imageData;
+       details.imageData = {__proto__: null};
+-      details.imageData[imageData.width.toString()] = imageData;
++      // Firefox treats a single image as a 19px choice beside path.
++      const mixed = !inServiceWorker && details.path && IsFirefoxAddOn();
++      details.imageData[mixed ? 19 : imageData.width.toString()] = imageData;
+     } else if (typeof details.imageData == 'object' &&
+                Object.getOwnPropertyNames(details.imageData).length !== 0) {
+       for (var sizeKey in details.imageData) {
+@@ -116,14 +129,21 @@ function setIcon(details, callback, failureCallback) {
      } else {
        imageUtil.verifyImageData(false);
      }
+-
+-    callback(SetIconCommon(details));
+-    return;
 +    // Firefox add-ons (dubna): Firefox's choice among several sizes.
-+    if (!inServiceWorker) {
-+      firefoxSvgIcons.sizeImageData(details);
++    drawAtSize = !inServiceWorker && firefoxSvgIcons.sizeImageData(details);
++    if (!drawAtSize) {
++      callback(SetIconCommon(details));
++      return;
 +    }
- 
-     callback(SetIconCommon(details));
-     return;
    }
  
 +  // Firefox add-ons (dubna): Firefox's choice among several sizes, and an SVG
 +  // path at 1x and 2x.
-+  const drawAtSize = !inServiceWorker && firefoxSvgIcons.sizePaths(details);
++  drawAtSize ||= !inServiceWorker && firefoxSvgIcons.sizePaths(details);
 +  firefoxSvgIcons.sizeSvgPath(details);
    if ('path' in details) {
      if (typeof details.path == 'object') {
-       details.imageData = {__proto__: null};
-@@ -141,7 +159,7 @@ function setIcon(details, callback, failureCallback) {
+-      details.imageData = {__proto__: null};
++      details.imageData ??= {__proto__: null};
+       var detailKeyCount = 0;
+       for (var iconSize in details.path) {
+         ++detailKeyCount;
+@@ -141,7 +161,7 @@ function setIcon(details, callback, failureCallback) {
                  // Only report the first error.
                  failureCallback = null;
                }
@@ -23134,7 +23156,7 @@
        }
        if (detailKeyCount == 0) {
          throw new Error('The path property must not be empty.');
-@@ -159,15 +177,107 @@ function setIcon(details, callback, failureCallback) {
+@@ -159,15 +179,109 @@ function setIcon(details, callback, failureCallback) {
    throw new Error('Either the path or imageData property must be specified.');
  }
  
@@ -23210,11 +23232,13 @@
 +    // Firefox add-ons (dubna): without an image the browser clears the
 +    // icon's value, and with only empty paths it shows the generic icon, as
 +    // Firefox does for a null or {} path and for "" (firefox_action_null.cc).
-+    if (!('imageData' in details) && !('iconIndex' in details)) {
++    if (!('iconIndex' in details) &&
++        (!('imageData' in details) || (IsFirefoxAddOn() && details.path))) {
 +      var paths = details.path == null ? [] :
 +          typeof details.path == 'object' ? Object.values(details.path) :
 +          [details.path];
-+      if (paths.every(function(path) { return path === ''; })) {
++      if (!('imageData' in details) &&
++          paths.every(function(path) { return path === ''; })) {
 +        if (paths.length) {
 +          details.path = '';
 +        } else {
