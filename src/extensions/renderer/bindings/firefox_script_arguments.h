@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "base/values.h"
 #include "v8/include/v8-forward.h"
 #include "v8/include/v8-local-handle.h"
 
@@ -23,6 +24,12 @@ namespace extensions {
 std::string CopyFirefoxScriptArguments(v8::Local<v8::Context> context,
                                        std::string_view method,
                                        v8::LocalVector<v8::Value>& arguments);
+
+// contentScripts and userScripts take manifest.MatchPattern. Check the
+// parsed values before a promise is created, without rereading JS getters.
+std::string FirefoxScriptPatternError(v8::Local<v8::Context> context,
+                                      std::string_view method,
+                                      const base::ListValue& arguments);
 
 }  // namespace extensions
 

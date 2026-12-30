@@ -19427,10 +19427,19 @@
    return serialized_script;
  }
  
-@@ -194,6 +210,21 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
+@@ -194,6 +210,30 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
            parse_options.index_for_error, user_script.get(), error_out)) {
      return nullptr;
    }
++  // Firefox add-ons (dubna): the patterns in the add-on's order.
++  if (IsFirefoxAddOn(extension)) {
++    user_script->set_firefox_matches(serialized_script.matches);
++    if (serialized_script.exclude_matches) {
++      user_script->set_firefox_exclude_matches(
++          *serialized_script.exclude_matches);
++    }
++  }
++
 +  // Firefox add-ons (dubna): a userScripts script may have `includeGlobs`
 +  // alone. ParseMatchPatterns() refuses a script without matches unless it has
 +  // its globs by then.
@@ -19449,7 +19458,7 @@
    // `excludeMatches`/`matches`.
    if (!script_parsing::ParseMatchPatterns(
            serialized_script.matches,
-@@ -206,9 +237,12 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
+@@ -206,9 +246,12 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
      return nullptr;
    }
    // `excludeGlobs`/`includeGlobs`.
@@ -19465,7 +19474,7 @@
    // Note: `id` was handled above.
    // `matchOriginsAsFallback`.
    if (serialized_script.match_origin_as_fallback.has_value()) {
-@@ -221,6 +255,12 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
+@@ -221,6 +264,12 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
    user_script->set_run_location(ConvertRunLocation(serialized_script.run_at));
    // Note: `source` is implicitly handled through setting the ID.
  
@@ -19478,19 +19487,9 @@
    // `world`.
    user_script->set_execution_world(
        ConvertExecutionWorld(serialized_script.world));
-@@ -228,8 +268,20 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
-   // `worldId`.
+@@ -229,7 +278,10 @@ std::unique_ptr<UserScript> ParseSerializedUserScript(
    user_script->set_world_id(serialized_script.world_id);
  
-+  // Firefox add-ons (dubna): the patterns in the add-on's order.
-+  if (IsFirefoxAddOn(extension)) {
-+    user_script->set_firefox_matches(serialized_script.matches);
-+    if (serialized_script.exclude_matches) {
-+      user_script->set_firefox_exclude_matches(
-+          *serialized_script.exclude_matches);
-+    }
-+  }
-+
    // Post-parse validation (these rely on multiple fields).
 -  if (!script_parsing::ValidateMatchOriginAsFallback(
 +  // Firefox add-ons (dubna): Firefox takes a path with matchOriginAsFallback,
@@ -20897,15 +20896,16 @@
  using UserScriptList = std::vector<std::unique_ptr<UserScript>>;
 --- a/extensions/common/utils/content_script_utils.cc
 +++ b/extensions/common/utils/content_script_utils.cc
-@@ -19,6 +19,7 @@
+@@ -19,6 +19,8 @@
  #include "content/public/common/url_constants.h"
  #include "extensions/common/api/content_scripts.h"
  #include "extensions/common/error_utils.h"
 +#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_user_scripts.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/permissions_parser.h"
  #include "extensions/common/mojom/match_origin_as_fallback.mojom-shared.h"
-@@ -265,7 +266,9 @@ bool ParseMatchPatterns(const std::vector<std::string>& matches,
+@@ -265,7 +267,9 @@ bool ParseMatchPatterns(const std::vector<std::string>& matches,
                          UserScript* result,
                          std::u16string* error,
                          bool* wants_file_access) {
@@ -20916,7 +20916,42 @@
      *error = GetEmptyMatchesError(result->id(), definition_index);
      return false;
    }
-@@ -377,6 +380,15 @@ bool ParseFileSources(
+@@ -273,7 +277,14 @@ bool ParseMatchPatterns(const std::vector<std::string>& matches,
+   const int valid_schemes =
+       UserScript::ValidUserScriptSchemes(can_execute_script_everywhere);
+ 
++  // Firefox add-ons (dubna): scripting keeps extension patterns for
++  // getRegisteredContentScripts(), but they never select a document.
++  const bool firefox_scripting = !result->firefox_matches().empty() &&
++      result->GetSource() == UserScript::Source::kDynamicContentScript;
+   for (size_t i = 0; i < matches.size(); ++i) {
++    if (firefox_scripting && IsFirefoxExtensionPattern(matches[i])) {
++      continue;
++    }
+     URLPattern pattern(valid_schemes);
+ 
+     const std::string& match_str = matches[i];
+@@ -309,9 +320,19 @@ bool ParseMatchPatterns(const std::vector<std::string>& matches,
+     result->add_url_pattern(pattern);
+   }
+ 
++  // An empty URL set would select every page. The scheme mask survives
++  // the trip to the renderer, and the original matches survive a restart.
++  if (firefox_scripting && result->url_patterns().is_empty()) {
++    result->add_url_pattern(
++        URLPattern(URLPattern::SCHEME_NONE, URLPattern::kAllUrlsPattern));
++  }
++
+   if (exclude_matches) {
+     for (size_t i = 0; i < exclude_matches->size(); ++i) {
+       const std::string& match_str = exclude_matches->at(i);
++      if (firefox_scripting && IsFirefoxExtensionPattern(match_str)) {
++        continue;
++      }
+       URLPattern pattern(valid_schemes);
+ 
+       URLPattern::ParseResult parse_result = pattern.Parse(match_str);
+@@ -377,6 +398,15 @@ bool ParseFileSources(
      }
    }
  
@@ -20932,7 +20967,7 @@
    // The manifest needs to have at least one js or css user script definition.
    if (result->js_scripts().empty() && result->css_scripts().empty()) {
      *error = GetEmptyFilesError(result->id(), definition_index);
-@@ -463,6 +475,11 @@ bool ValidateFileSources(const UserScriptList& scripts,
+@@ -463,6 +493,11 @@ bool ValidateFileSources(const UserScriptList& scripts,
  
      for (const std::unique_ptr<UserScript::Content>& css_script :
           script->css_scripts()) {
@@ -21811,7 +21846,7 @@
      return;
    }
  
-@@ -697,8 +772,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -697,8 +772,16 @@ void APIBinding::HandleCall(const std::string& name,
      }
    }
    if (!parse_result.succeeded()) {
@@ -21820,6 +21855,13 @@
 +    // Firefox add-ons (dubna): firefox_invocation_errors.h.
 +    ThrowInvocationError(context, name, signature->GetExpectedSignature(),
 +                         *parse_result.error, *arguments);
++    return;
++  }
++
++  if (std::string firefox_error = FirefoxScriptPatternError(
++          context, name, *parse_result.arguments_list);
++      !firefox_error.empty()) {
++    arguments->ThrowTypeError(firefox_error);
      return;
    }
  

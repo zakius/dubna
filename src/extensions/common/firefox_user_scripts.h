@@ -35,6 +35,10 @@ bool IsFirefoxUserScriptWorld(const std::optional<std::string>& world_id);
 // The URL of the add-on's api_script, or an empty one without it.
 GURL FirefoxUserScriptsApiScript(const Extension& extension);
 
+// Firefox scripting accepts these patterns but cannot inject into an
+// extension document. Validate the host and path without granting a scheme.
+bool IsFirefoxExtensionPattern(std::string_view pattern);
+
 }  // namespace extensions
 
 #endif  // EXTENSIONS_COMMON_FIREFOX_USER_SCRIPTS_H_
