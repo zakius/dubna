@@ -25,11 +25,12 @@ std::string CopyFirefoxScriptArguments(v8::Local<v8::Context> context,
                                        std::string_view method,
                                        v8::LocalVector<v8::Value>& arguments);
 
-// contentScripts and userScripts take manifest.MatchPattern. Check the
-// parsed values before a promise is created, without rereading JS getters.
-std::string FirefoxScriptPatternError(v8::Local<v8::Context> context,
-                                      std::string_view method,
-                                      const base::ListValue& arguments);
+// Validate parsed file paths and manifest.MatchPattern values before a
+// promise is created, without rereading JS getters.
+std::string FirefoxScriptRegistrationError(
+    v8::Local<v8::Context> context,
+    std::string_view method,
+    const base::ListValue& arguments);
 
 }  // namespace extensions
 

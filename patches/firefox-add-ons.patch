@@ -21846,7 +21846,7 @@
      return;
    }
  
-@@ -697,8 +772,16 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -697,8 +772,17 @@ void APIBinding::HandleCall(const std::string& name,
      }
    }
    if (!parse_result.succeeded()) {
@@ -21858,7 +21858,8 @@
 +    return;
 +  }
 +
-+  if (std::string firefox_error = FirefoxScriptPatternError(
++  // Firefox add-ons (dubna): firefox_script_arguments.h.
++  if (std::string firefox_error = FirefoxScriptRegistrationError(
 +          context, name, *parse_result.arguments_list);
 +      !firefox_error.empty()) {
 +    arguments->ThrowTypeError(firefox_error);
