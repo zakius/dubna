@@ -36,6 +36,13 @@ class Extension;
 // windows.update() and a Window do differently in Firefox (ext-windows.js).
 // Each function does nothing for another extension.
 
+// Firefox's error for a windows.create() of a private window by an add-on that
+// the user didn't allow in private windows, before `function` makes the private
+// profile. Chromium opens the window and gives the extension null for it.
+std::optional<std::string> CheckFirefoxPrivateWindow(
+    const ExtensionFunction& function,
+    const std::optional<api::windows::Create::Params::CreateData>& create_data);
+
 // Before `function`, windows.create(), makes a window with `create_data` for
 // `urls`:
 //

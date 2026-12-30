@@ -129,6 +129,18 @@ void PlaceNewWindow(const ExtensionFunction& function,
 
 }  // namespace
 
+std::optional<std::string> CheckFirefoxPrivateWindow(
+    const ExtensionFunction& function,
+    const std::optional<api::windows::Create::Params::CreateData>&
+        create_data) {
+  if (!function.extension() || !IsFirefoxAddOn(*function.extension()) ||
+      !create_data || !create_data->incognito.value_or(false) ||
+      function.include_incognito_information()) {
+    return std::nullopt;
+  }
+  return "Extension does not have permission for incognito mode";
+}
+
 std::optional<std::string> PrepareFirefoxWindow(
     const ExtensionFunction& function,
     std::optional<api::windows::Create::Params::CreateData>& create_data,
