@@ -2,10 +2,10 @@
  "date": "2026-12-30",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
  "commits": {
-  "oganesson": "de4cb3dd63033bf02ccda1daa5caf1d43e659aa3",
-  "dubna": "bdaac3983e5e76e8eeeee23251d4ed8aec443eb3"
+  "oganesson": "ebef4a148fa8afad2b014ee6d19d2f018004f77e",
+  "dubna": "2885891b1c0b7bf584b93e36c27e71c97c10134d"
  },
- "passing": 701,
+ "passing": 703,
  "ported": 718,
  "total": 770,
  "tests": {
@@ -166,9 +166,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_pageAction_icon.js": {
    "port": "firefox/browser_ext_browserAction_pageAction_icon.py",
-   "passed": false,
-   "error": "FAIL: test_01_details_objects (firefox.browser_ext_browserAction_pageAction_icon.BrowserActionPageActionIconHiDpiTest.test_01_details_objects): AssertionError: browser.test: browserActionImageURL of test 12 - Expected: moz-extension://dobpgplbdaeeclkpnhoelonmllagbmdo/data/a.png, Actual: data:image/p",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_details_objects",
+    "test_01_details_objects",
     "test_02_page_action_icon_loading_on_browser_action_themed_icon",
     "test_02_page_action_icon_loading_on_browser_action_themed_icon"
    ]
@@ -181,7 +183,8 @@
     "test_01_invalid_icon_sizes",
     "test_02_default_details",
     "test_03_secure_urls_denied",
-    "test_04_secure_manifest_urls_denied"
+    "test_04_secure_manifest_urls_denied",
+    "test_05_mixed_icons_settle"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_browserAction_popup.js": {
@@ -3422,9 +3425,10 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_executeScript_mozextension.html": {
    "port": "firefox/test_ext_executeScript_mozextension.py",
-   "passed": false,
-   "error": "FAIL: test_contentScriptsAndUserScriptsRegister (firefox.test_ext_executeScript_mozextension.ExecuteScriptMozExtensionTest.test_contentScriptsAndUserScriptsRegister): AssertionError: browser.test: Function did not throw, expected error '/Error processing matches\\.0: Value \"moz-extension:\\/\\/\\*\\/\\*\" ",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_contentScriptsAndUserScriptsRegister",
     "test_csp_sandbox_activeTab_mv2_executeScript",
     "test_csp_sandbox_activeTab_mv3_executeScript",
     "test_csp_sandbox_activeTab_mv3_userScripts_execute",
@@ -3436,7 +3440,9 @@
     "test_executeScript_manifestV3",
     "test_executeScript_manifestV3_activeTabPermission",
     "test_executeScript_manifestV3_userScripts",
-    "test_executeScript_manifestV3_userScripts_activeTabPermission"
+    "test_executeScript_manifestV3_userScripts_activeTabPermission",
+    "test_extension_patterns_on_web_pages",
+    "test_scriptingRegister"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_extension_getViews.html": {
@@ -4846,7 +4852,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
    "passed": false,
-   "error": "FAIL: test_03_cookies_iframes (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_03_cookies_iframes): AssertionError: timed out after 30s waiting for the message 'extfetch:example.com'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Failed to fetch\", source: moz-extension://epm",
+   "error": "FAIL: test_03_cookies_iframes (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_03_cookies_iframes): AssertionError: timed out after 30s waiting for the message 'extfetch:example.com'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Failed to fetch\", source: moz-extension://lbm",
    "passing": [
     "test_01_setup",
     "test_02_cookies_firstParty",
@@ -5465,6 +5471,7 @@
     "test_address_round_trip",
     "test_content_script_error_console",
     "test_content_script_reports_are_private",
+    "test_coop_report_endpoint_disabled",
     "test_css_from_content_script",
     "test_css_urls",
     "test_fragment_and_module",
