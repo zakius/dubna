@@ -3,6 +3,7 @@
 
 #include "chrome/browser/extensions/api/tabs/firefox_window_options.h"
 
+#include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
 #include "build/build_config.h"
 #include "chrome/browser/extensions/api/tabs/windows_util.h"
@@ -27,6 +28,7 @@
 #include "ui/display/display.h"
 #include "ui/display/screen.h"
 #include "ui/gfx/geometry/rect.h"
+#include "url/firefox_url.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
@@ -151,7 +153,9 @@ std::optional<std::string> PrepareFirefoxWindow(
   if (create_data->url && create_data->url->as_strings) {
     for (const GURL& url : urls) {
       if (IsOtherAddOnsOwnPage(function, url)) {
-        return "Illegal URL: " + url.spec();
+        // With the scheme that add-ons know.
+        return base::StrCat({"Illegal URL: ", url::kFirefoxAddOnScheme,
+                             url.spec().substr(url.scheme().size())});
       }
     }
   }

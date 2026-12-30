@@ -19,8 +19,8 @@ PLATFORM_EXPORT bool IsFirefoxAddOn(const String& id);
 // The address a load of `url` is really for: see url::ResolveFirefoxURL().
 PLATFORM_EXPORT KURL ResolveFirefoxURL(const KURL& url);
 
-// The same for what a document or worker of `client` loads. In a Chrome
-// extension's own ones moz-extension: stays the unknown scheme it is in
+// The same for what a document or worker of `client` loads or goes to. In a
+// Chrome extension's own ones moz-extension: stays the unknown scheme it is in
 // Chromium, since that is how a script tells that it doesn't run in Firefox.
 PLATFORM_EXPORT KURL ResolveFirefoxURL(const KURL& url,
                                        const SecurityOrigin& client);

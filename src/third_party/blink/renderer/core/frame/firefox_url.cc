@@ -200,9 +200,11 @@ String FirefoxPostMessageTarget(const String& origin) {
 }
 
 String FirefoxResponseURLForScript(const KURL& url) {
+  if (!url.ProtocolIs("chrome-extension")) {
+    return FirefoxURLForScript(url.GetString());
+  }
   const String id = url.Host().ToString();
-  if (url.ProtocolIs("chrome-extension") && IsFirefoxAddOn(id) &&
-      IsWebPageScript()) {
+  if (IsFirefoxAddOn(id) && IsWebPageScript()) {
     return Translate(url.GetString(), StrCat({"chrome-extension://", id}),
                      StrCat({"moz-extension://", id}));
   }

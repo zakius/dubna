@@ -46,8 +46,9 @@ KURL ResolveFirefoxURL(const KURL& url) {
 }
 
 KURL ResolveFirefoxURL(const KURL& url, const SecurityOrigin& client) {
-  if (client.Protocol() == "chrome-extension" &&
-      !IsFirefoxAddOn(client.Host())) {
+  // A sandboxed page of an extension is its own page too.
+  const SecurityOrigin* page = client.GetOriginOrPrecursorOriginIfOpaque();
+  if (page->Protocol() == "chrome-extension" && !IsFirefoxAddOn(page->Host())) {
     return url;
   }
   return ResolveFirefoxURL(url);

@@ -6113,7 +6113,15 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/options_page_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -73,6 +79,9 @@
+@@ -66,6 +72,7 @@
+ #include "third_party/blink/public/common/chrome_debug_urls.h"
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+ #include "ui/base/page_transition_types.h"
++#include "url/firefox_url.h"
+ #include "url/gurl.h"
+ #include "url/url_constants.h"
+ 
+@@ -73,6 +80,9 @@
  #include "chrome/browser/ui/android/tab_model/tab_model.h"
  #include "chrome/browser/ui/android/tab_model/tab_model_list.h"
  #else
@@ -6123,7 +6131,7 @@
  #include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
  // nogncheck
  #include "chrome/browser/ui/navigator/browser_navigator_params.h"  // nogncheck
-@@ -434,15 +443,39 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
+@@ -434,15 +444,39 @@
                        tab_lifecycle_unit_external->GetTabState() ==
                            ::mojom::LifecycleUnitState::FROZEN;
  #endif  // BUILDFLAG(IS_ANDROID)
@@ -6163,7 +6171,7 @@
    NavigationEntry* pending_entry = contents->GetController().GetPendingEntry();
    if (pending_entry) {
      tab_object.pending_url = pending_entry->GetVirtualURL().spec();
-@@ -465,6 +498,21 @@ api::tabs::Tab ExtensionTabUtil::CreateTabObject(
+@@ -465,6 +499,21 @@
      }
    }
  
@@ -6185,7 +6193,7 @@
    ScrubTabForExtension(extension, contents, &tab_object, scrub_tab_behavior);
    return tab_object;
  }
-@@ -488,6 +536,12 @@ ExtensionTabUtil::ScrubTabBehavior ExtensionTabUtil::GetScrubTabBehavior(
+@@ -488,6 +537,12 @@
    ScrubTabBehavior behavior;
    behavior.committed_info = GetScrubTabBehaviorImpl(
        extension, context, contents->GetLastCommittedURL(), tab_id);
@@ -6198,7 +6206,7 @@
    NavigationEntry* entry = contents->GetController().GetPendingEntry();
    GURL pending_url;
    if (entry) {
-@@ -1127,6 +1181,14 @@ base::expected<GURL, std::string> ExtensionTabUtil::PrepareURLForNavigation(
+@@ -1127,6 +1182,14 @@
      content::BrowserContext* browser_context) {
    GURL url =
        ExtensionTabUtil::ResolvePossiblyRelativeURL(url_string, extension);
@@ -6213,6 +6221,17 @@
    // TODO(crbug.com/385086924): url_formatter::FixupURL transforms a URL
    // with a 'mailto' scheme into a URL with an HTTP scheme. This is a
    // mitigation pending a fix for the bug.
+@@ -1140,6 +1203,10 @@
+   // https://crbug.com/40155847.
+   url = url_formatter::FixupURL(url.spec());
+ 
++  // Firefox add-ons (dubna): the checks below and the callers' own see the
++  // add-on's real address (url/firefox_url.h).
++  url = url::ResolveFirefoxURL(url);
++
+   // Reject invalid URLs.
+   if (!url.is_valid()) {
+     return base::unexpected(
 --- a/chrome/browser/extensions/extension_view_host.cc
 +++ b/chrome/browser/extensions/extension_view_host.cc
 @@ -4,7 +4,10 @@
@@ -25523,7 +25542,7 @@
    ResourceRequest& resource_request = params.MutableResourceRequest();
 +  // Before every check, cache and preload lookup. An archive has its files at
 +  // the addresses that the page wrote.
-+  if (!archive_) {
++  if (resource_request.Url().ProtocolIs("moz-extension") && !archive_) {
 +    resource_request.SetUrl(ResolveFirefoxURL(
 +        resource_request.Url(),
 +        *properties_->GetFetchClientSettingsObject().GetSecurityOrigin()));
@@ -30886,7 +30905,7 @@
  #include "url/url_constants.h"
  
  #if BUILDFLAG(IS_ANDROID)
-@@ -457,9 +458,11 @@
+@@ -457,7 +458,7 @@
    // remove "view-source:" from the beginning of the URL to get the URL that
    // will actually be loaded. This real URL won't be shown to the user, just
    // used internally.
@@ -30894,11 +30913,7 @@
 +  *url_to_load = *virtual_url = url::ResolveFirefoxURL(original_url);
    BrowserURLHandlerImpl::GetInstance()->RewriteURLIfNecessary(
        url_to_load, browser_context, reverse_on_redirect);
-+  // What was inside view-source:.
-+  *url_to_load = url::ResolveFirefoxURL(*url_to_load);
  }
- 
- #if DCHECK_IS_ON()
 --- a/chrome/browser/ui/navigator/browser_navigator.cc
 +++ b/chrome/browser/ui/navigator/browser_navigator.cc
 @@ -93,6 +93,7 @@
@@ -30945,7 +30960,7 @@
  #include "url/url_constants.h"
  
  #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX) || \
-@@ -256,6 +257,11 @@
+@@ -256,6 +257,12 @@
    schemes->cors_enabled_schemes.push_back(extensions::kExtensionScheme);
  
    schemes->csp_bypassing_schemes.push_back(extensions::kExtensionScheme);
@@ -30954,6 +30969,7 @@
 +  // a page must get the same answer for both.
 +  schemes->cors_enabled_schemes.push_back(url::kFirefoxAddOnScheme);
 +  schemes->csp_bypassing_schemes.push_back(url::kFirefoxAddOnScheme);
++  schemes->secure_schemes.push_back(url::kFirefoxAddOnScheme);
  #endif
  
  #if BUILDFLAG(IS_CHROMEOS)
@@ -30967,14 +30983,20 @@
  #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
  #include "third_party/blink/renderer/platform/weborigin/security_policy.h"
  #include "third_party/blink/renderer/platform/wtf/text/string_utf8_adaptor.h"
-@@ -721,6 +722,7 @@
+@@ -721,8 +722,12 @@
        script_injector_host = extension_script_tracker->ExtensionScriptInStack();
      }
    }
-+  resource_request.SetUrl(ResolveFirefoxURL(resource_request.Url()));
-   const KURL& url = resource_request.Url();
+-  const KURL& url = resource_request.Url();
    LocalDOMWindow* origin_window = request.GetOriginWindow();
++  resource_request.SetUrl(
++      origin_window ? ResolveFirefoxURL(resource_request.Url(),
++                                        *origin_window->GetSecurityOrigin())
++                    : ResolveFirefoxURL(resource_request.Url()));
++  const KURL& url = resource_request.Url();
  
+   if (SchemeRegistry::IsDirectLaunchScheme(url.Protocol())) {
+     // TODO(crbug.com/517967197): Explore stripping the direct launch scheme
 --- a/third_party/blink/renderer/core/fetch/fetch_manager.cc
 +++ b/third_party/blink/renderer/core/fetch/fetch_manager.cc
 @@ -108,6 +108,7 @@
@@ -30995,3 +31017,22 @@
  }
  
  FetchManager::Loader::~Loader() {
+--- a/content/browser/devtools/protocol/page_handler.cc
++++ b/content/browser/devtools/protocol/page_handler.cc
+@@ -87,6 +87,7 @@
+ #include "ui/gfx/image/image.h"
+ #include "ui/gfx/skbitmap_operations.h"
+ #include "ui/snapshot/snapshot.h"
++#include "url/firefox_url.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include "content/browser/renderer_host/compositor_impl_android.h"
+@@ -1021,7 +1022,7 @@
+                            std::optional<std::string> frame_id,
+                            std::optional<std::string> referrer_policy,
+                            std::unique_ptr<NavigateCallback> callback) {
+-  GURL gurl(url);
++  GURL gurl = url::ResolveFirefoxURL(GURL(url));
+   if (!gurl.is_valid()) {
+     callback->sendFailure(
+         Response::ServerError("Cannot navigate to invalid URL"));
