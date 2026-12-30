@@ -31107,7 +31107,7 @@
    Exposed=(Window,Worker,LayoutWorklet,PaintWorklet)
  ] interface CSSStyleValue {
 -  stringifier;
-+  [ImplementedAs=toStringForScript] stringifier;
++  [Affects=Nothing, ImplementedAs=toStringForScript] DOMString toString();
    // Putting Exposed=Window in the next line makes |parse| not exposed to Worklets.
    [RaisesException, Exposed=Window, CallWith=ExecutionContext] static CSSStyleValue parse(CSSOMString property, CSSOMString cssText);
    [RaisesException, Exposed=Window, CallWith=ExecutionContext] static sequence<CSSStyleValue> parseAll(CSSOMString property, CSSOMString cssText);
