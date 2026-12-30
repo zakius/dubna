@@ -3,6 +3,7 @@
 
 #include "extensions/renderer/bindings/firefox_schema_view.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "extensions/renderer/bindings/firefox_cookie_partition_keys.h"
@@ -117,7 +118,11 @@ void ResolveNavigationFilter(base::DictValue& filter, const std::string& id) {
     return;
   }
   const std::string origin = "moz-extension://" + id;
-  for (auto& item : *urls) {
+  // Conditions are alternatives. Keep the web schemes and their host
+  // constraints together, and match the add-on only on its own origin.
+  const size_t count = urls->size();
+  for (size_t i = 0; i < count; ++i) {
+    auto& item = (*urls)[i];
     if (!item.is_dict()) {
       continue;
     }
@@ -128,18 +133,33 @@ void ResolveNavigationFilter(base::DictValue& filter, const std::string& id) {
         value->replace(0, 3, "chrome");
       }
     }
-    auto* schemes = condition.FindList("schemes");
-    if (schemes && schemes->size() == 1 && (*schemes)[0] == "moz-extension" &&
-        !condition.contains("hostEquals")) {
-      condition.Set("hostEquals", id);
-    }
     const auto* host = condition.FindString("hostEquals");
-    if (schemes && host && *host == id) {
-      for (auto& scheme : *schemes) {
-        if (scheme == "moz-extension") {
-          scheme = base::Value("chrome-extension");
-        }
+    if (host && *host != id) {
+      continue;
+    }
+    const auto* schemes = condition.FindList("schemes");
+    if (schemes && !std::ranges::any_of(*schemes, [](const auto& scheme) {
+          return scheme == "moz-extension";
+        })) {
+      continue;
+    }
+
+    // Only a literal leading scheme denotes the address here. The same
+    // text inside a path or a query must not change.
+    base::DictValue own = condition.Clone();
+    bool translated = false;
+    for (const char* field : {"urlMatches", "originAndPathMatches"}) {
+      auto* pattern = own.FindString(field);
+      if (pattern && (pattern->starts_with("^moz-extension:") ||
+                      pattern->starts_with("moz-extension:"))) {
+        pattern->replace(pattern->front() == '^' ? 1 : 0, 3, "chrome");
+        translated = true;
       }
+    }
+    if (schemes || translated) {
+      own.Set("schemes", base::ListValue().Append("chrome-extension"));
+      own.Set("hostEquals", id);
+      urls->Append(std::move(own));
     }
   }
 }
