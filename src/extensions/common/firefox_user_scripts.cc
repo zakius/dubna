@@ -7,6 +7,7 @@
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/manifest.h"
+#include "extensions/common/url_pattern.h"
 #include "url/gurl.h"
 
 namespace extensions {
@@ -32,6 +33,17 @@ GURL FirefoxUserScriptsApiScript(const Extension& extension) {
   const std::string* path =
       extension.manifest()->FindStringPath("user_scripts.api_script");
   return path && !path->empty() ? extension.GetResourceURL(*path) : GURL();
+}
+
+bool IsFirefoxExtensionPattern(std::string_view pattern) {
+  constexpr std::string_view prefix = "moz-extension://";
+  if (!pattern.starts_with(prefix)) {
+    return false;
+  }
+  URLPattern check(URLPattern::SCHEME_EXTENSION);
+  return check.Parse(base::StrCat({"chrome-extension://",
+                                   pattern.substr(prefix.size())})) ==
+         URLPattern::ParseResult::kSuccess;
 }
 
 }  // namespace extensions

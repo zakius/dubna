@@ -5,6 +5,9 @@
 
 #include <cstdint>
 
+#include "base/json/json_writer.h"
+#include "base/strings/strcat.h"
+#include "base/strings/string_number_conversions.h"
 #include "extensions/renderer/bindings/firefox_schema_view.h"
 #include "gin/converter.h"
 #include "v8/include/v8-container.h"
@@ -61,6 +64,79 @@ std::string CopyFirefoxScriptArguments(v8::Local<v8::Context> context,
   }
   arguments[0] = copy;
   return std::string();
+}
+
+namespace {
+
+// The choices of manifest.MatchPattern in Firefox's manifest.json. The
+// browser still checks the pattern and host permissions at registration.
+bool IsManifestMatchPattern(std::string_view pattern) {
+  if (pattern == "<all_urls>" || pattern.starts_with("about:") ||
+      pattern.starts_with("file:///")) {
+    return true;
+  }
+  size_t end = pattern.find("://");
+  if (end == std::string_view::npos) {
+    return false;
+  }
+  auto scheme = pattern.substr(0, end);
+  if (scheme != "*" && scheme != "http" && scheme != "https" &&
+      scheme != "ws" && scheme != "wss" && scheme != "ftp" &&
+      scheme != "file" && scheme != "resource") {
+    return false;
+  }
+  pattern.remove_prefix(end + 3);
+  size_t slash = pattern.find('/');
+  if (slash == std::string_view::npos) {
+    return false;
+  }
+  auto host = pattern.substr(0, slash);
+  if (host == "*") {
+    return true;
+  }
+  if (host.starts_with("*.")) {
+    host.remove_prefix(2);
+  }
+  return !host.empty() && host.find('*') == std::string_view::npos;
+}
+
+}  // namespace
+
+std::string FirefoxScriptPatternError(v8::Local<v8::Context> context,
+                                      std::string_view method,
+                                      const base::ListValue& arguments) {
+  if ((method != "contentScripts.register" &&
+       method != "userScriptsLegacy.register" &&
+       method != "userScripts.register" && method != "userScripts.update") ||
+      !firefox_schema_view::IsFirefoxContext(context) || arguments.empty()) {
+    return {};
+  }
+
+  // Manifest V2 takes one object, Manifest V3 an array of scripts.
+  const auto* scripts = arguments[0].GetIfList();
+  for (size_t i = 0; i < (scripts ? scripts->size() : 1); ++i) {
+    const auto* script = (scripts ? (*scripts)[i] : arguments[0]).GetIfDict();
+    if (!script) {
+      continue;
+    }
+    for (const char* key : {"matches", "excludeMatches"}) {
+      const auto* patterns = script->FindList(key);
+      if (!patterns) {
+        continue;
+      }
+      for (size_t j = 0; j < patterns->size(); ++j) {
+        const auto& pattern = (*patterns)[j];
+        if (pattern.is_string() && !IsManifestMatchPattern(pattern.GetString())) {
+          return base::StrCat(
+              {"Error processing ", scripts ? base::NumberToString(i) + "." : "",
+               key, ".", base::NumberToString(j), ": Value ",
+               base::WriteJson(pattern).value_or(""),
+               " must either: be <all_urls> or match a supported URL pattern"});
+        }
+      }
+    }
+  }
+  return {};
 }
 
 }  // namespace extensions

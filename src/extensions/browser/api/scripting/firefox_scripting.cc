@@ -29,6 +29,7 @@
 #include "extensions/browser/extension_user_script_loader.h"
 #include "extensions/browser/extensions_browser_client.h"
 #include "extensions/common/extension.h"
+#include "extensions/common/firefox_user_scripts.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "extensions/common/url_pattern.h"
 #include "extensions/common/user_script.h"
@@ -97,6 +98,9 @@ std::string NoSuchScriptError(const std::string& id) {
 std::optional<std::string> CheckMatchPatterns(
     const std::vector<std::string>& patterns) {
   for (const std::string& pattern : patterns) {
+    if (IsFirefoxExtensionPattern(pattern)) {
+      continue;
+    }
     if (URLPattern(UserScript::ValidUserScriptSchemes()).Parse(pattern) !=
         URLPattern::ParseResult::kSuccess) {
       return base::StrCat({"Invalid url pattern: ", pattern});
