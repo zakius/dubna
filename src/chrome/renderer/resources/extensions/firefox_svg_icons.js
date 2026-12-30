@@ -48,8 +48,16 @@ function load(path, size, callback, failureCallback) {
     failureCallback(message);
   };
   img.onload = function() {
-    // An SVG with only a viewBox has its aspect ratio as natural size.
-    callback(draw(img, img.naturalWidth, img.naturalHeight, size));
+    let imageData;
+    try {
+      // An SVG with only a viewBox has its aspect ratio as natural size.
+      imageData = draw(img, img.naturalWidth, img.naturalHeight, size);
+    } catch {
+      // The page may show another site's image, but not read its pixels.
+      img.onerror();
+      return;
+    }
+    callback(imageData);
   };
   img.src = path;
 }
@@ -90,15 +98,25 @@ function hasSizes(icons) {
       Object.keys(icons).length > 1;
 }
 
-// Firefox's choice among the sizes of setIcon()'s imageData, each drawn at the
-// size it is for.
+// IconDetails._normalize combines both maps before picking a size. A path
+// wins a tie. Return true when set_icon.js still has files to load into the
+// result alongside the pixels we draw here.
 function sizeImageData(details) {
-  if (!hasSizes(details.imageData)) {
-    return;
+  if (!IsFirefoxAddOn() || (!details.path && !hasSizes(details.imageData))) {
+    return false;
   }
-  details.imageData = preferredIcons(details.imageData);
-  for (const size in details.imageData) {
-    const imageData = details.imageData[size];
+  // An empty path is none: the pixels stand in for it, as set_icon.js has it.
+  const paths = details.path && typeof details.path == 'string' ?
+      {19: details.path} : details.path;
+  const chosen = preferredIcons({__proto__: null, ...details.imageData, ...paths});
+  details.imageData = {__proto__: null};
+  const files = {__proto__: null};
+  for (const size in chosen) {
+    const imageData = chosen[size];
+    if (typeof imageData == 'string') {
+      files[size] = imageData;
+      continue;
+    }
     const canvas = document.createElement('canvas');
     canvas.width = imageData.width;
     canvas.height = imageData.height;
@@ -106,6 +124,12 @@ function sizeImageData(details) {
     details.imageData[size] =
         draw(canvas, imageData.width, imageData.height, +size);
   }
+  if (Object.keys(files).length) {
+    details.path = files;
+    return true;
+  }
+  delete details.path;
+  return false;
 }
 
 // Firefox's choice among the sizes of setIcon()'s path. Returns whether there
