@@ -19,6 +19,7 @@
 #include "content/public/browser/web_contents_user_data.h"
 #include "extensions/browser/extension_function.h"
 #include "extensions/browser/extension_registry.h"
+#include "extensions/browser/extension_util.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
@@ -135,7 +136,8 @@ std::optional<std::string> CheckFirefoxPrivateWindow(
         create_data) {
   if (!function.extension() || !IsFirefoxAddOn(*function.extension()) ||
       !create_data || !create_data->incognito.value_or(false) ||
-      function.include_incognito_information()) {
+      util::IsIncognitoEnabled(function.extension()->id(),
+                               function.browser_context())) {
     return std::nullopt;
   }
   return "Extension does not have permission for incognito mode";

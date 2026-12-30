@@ -8,10 +8,8 @@
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/location.h"
-#include "base/memory/weak_ptr.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
-#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "extensions/browser/extension_function.h"
 #include "extensions/common/extension.h"
@@ -82,20 +80,18 @@ class Waiter {
 
 }  // namespace
 
-bool WaitForFirefoxWindowState(const ExtensionFunction& function,
+bool WaitsForFirefoxWindowState(const ExtensionFunction& function,
+                                WindowState state,
+                                const BrowserWindowInterface& window) {
+  return function.extension() && IsFirefoxAddOn(*function.extension()) &&
+         !HasState(*window.GetWindow(), state);
+}
+
+void WaitForFirefoxWindowState(base::WeakPtr<BrowserWindowInterface> window,
                                WindowState state,
-                               BrowserWindowInterface& window,
                                base::OnceClosure respond) {
-  if (!function.extension() || !IsFirefoxAddOn(*function.extension()) ||
-      HasState(*window.GetWindow(), state) ||
-      // The add-on gets no window it may not see.
-      (window.GetProfile()->IsOffTheRecord() &&
-       !function.include_incognito_information())) {
-    return false;
-  }
   // Deletes itself.
-  new Waiter(window.GetWeakPtr(), state, std::move(respond));
-  return true;
+  new Waiter(std::move(window), state, std::move(respond));
 }
 
 }  // namespace extensions

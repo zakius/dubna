@@ -5,6 +5,7 @@
 #define CHROME_BROWSER_EXTENSIONS_API_TABS_FIREFOX_WINDOW_STATE_H_
 
 #include "base/functional/callback_forward.h"
+#include "base/memory/weak_ptr.h"
 #include "chrome/common/extensions/api/windows.h"
 
 class BrowserWindowInterface;
@@ -19,13 +20,17 @@ namespace extensions {
 // minimize until the window system has given the new window its first size
 // (crbug.com/40254339), so the window stays open.
 //
-// If `function` is a Firefox add-on's windows.create() and `window` isn't in
-// `state` yet, returns true, and calls `respond` once it is, or after a second:
-// a window system may refuse a state. Until then a window that has to be
+// Whether the response of `function`, which made `window`, has to wait for
+// `state`: only that of a Firefox add-on, and not once the window has it.
+bool WaitsForFirefoxWindowState(const ExtensionFunction& function,
+                                api::windows::WindowState state,
+                                const BrowserWindowInterface& window);
+
+// Runs `respond` once `window` is in `state`, or is gone, or after a second: a
+// window system may refuse a state. Until then a window that has to be
 // minimized is asked again.
-bool WaitForFirefoxWindowState(const ExtensionFunction& function,
+void WaitForFirefoxWindowState(base::WeakPtr<BrowserWindowInterface> window,
                                api::windows::WindowState state,
-                               BrowserWindowInterface& window,
                                base::OnceClosure respond);
 
 }  // namespace extensions
