@@ -52,6 +52,25 @@ void ReadChromeProperty(v8::Local<v8::Name> name,
 
 }  // namespace
 
+bool ShareFirefoxBrowserObject(const ScriptContext& script_context,
+                               v8::Local<v8::Object> chrome) {
+  const Extension* extension = script_context.extension();
+  if (!extension || !IsFirefoxAddOn(*extension) ||
+      (script_context.context_type() != mojom::ContextType::kContentScript &&
+       (script_context.context_type() !=
+            mojom::ContextType::kPrivilegedExtension ||
+        extension->manifest_version() < 3))) {
+    return false;
+  }
+  v8::Local<v8::Context> context = script_context.v8_context();
+  v8::Local<v8::String> name =
+      gin::StringToSymbol(script_context.isolate(), "browser");
+  if (!context->Global()->HasOwnProperty(context, name).FromMaybe(true)) {
+    std::ignore = context->Global()->CreateDataProperty(context, name, chrome);
+  }
+  return true;
+}
+
 void MarkFirefoxBrowserObject(const ScriptContext& script_context,
                               v8::Local<v8::Object> chrome,
                               v8::Local<v8::Object> browser) {

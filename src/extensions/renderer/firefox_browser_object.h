@@ -31,6 +31,12 @@ class ScriptContext;
 // has one object under both names too (ExtensionContent.sys.mjs' chromeObj,
 // ExtensionPageChild.sys.mjs), so those keep Chromium's.
 
+// Whether browser is chrome itself in `script_context`: in those contexts of a
+// Firefox add-on. The first call for a context makes it so. `chrome` is the
+// global chrome. A browser that a script set stays.
+bool ShareFirefoxBrowserObject(const ScriptContext& script_context,
+                               v8::Local<v8::Object> chrome);
+
 // Marks `browser`, the global browser of `script_context`, as one with objects
 // of its own, if the context is such a page. `chrome` is the global chrome: an
 // add-on's page can have set browser to it.

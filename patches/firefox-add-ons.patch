@@ -806,7 +806,7 @@
        DownloadItem::TARGET_DISPOSITION_PROMPT)
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -68,6 +68,15 @@ source_set("extensions") {
+@@ -68,6 +68,15 @@
      "api/bookmarks/bookmarks_api_watcher.h",
      "api/bookmarks_core/bookmarks_function.cc",
      "api/bookmarks_core/bookmarks_function.h",
@@ -822,7 +822,7 @@
      "api/chrome_extensions_api_client.cc",
      "api/chrome_extensions_api_client.h",
      "api/cookies/chrome_cookies_api_delegate.cc",
-@@ -105,6 +114,29 @@ source_set("extensions") {
+@@ -105,6 +114,29 @@
      "api/downloads/download_extension_errors.h",
      "api/downloads/downloads_api.cc",
      "api/downloads/downloads_api.h",
@@ -852,7 +852,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +205,120 @@ source_set("extensions") {
+@@ -175,11 +207,120 @@
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -973,7 +973,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -190,6 +329,9 @@ source_set("extensions") {
+@@ -190,6 +331,9 @@
      "api/tabs/windows_event_router.h",
      "api/tabs/windows_util.cc",
      "api/tabs/windows_util.h",
@@ -983,7 +983,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +407,62 @@ source_set("extensions") {
+@@ -265,6 +409,62 @@
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -1046,7 +1046,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +527,43 @@ source_set("extensions") {
+@@ -329,6 +529,43 @@
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -1090,7 +1090,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -346,6 +581,10 @@ source_set("extensions") {
+@@ -346,6 +583,10 @@
      "extension_view_host.h",
      "extension_view_host_factory.cc",
      "extension_view_host_factory.h",
@@ -1101,7 +1101,7 @@
      "external_component_loader.cc",
      "external_component_loader.h",
      "external_install_error.h",
-@@ -389,6 +628,30 @@ source_set("extensions") {
+@@ -389,6 +630,30 @@
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -1132,7 +1132,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +899,9 @@ source_set("extensions") {
+@@ -636,6 +901,9 @@
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -1142,7 +1142,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +924,18 @@ source_set("extensions") {
+@@ -658,6 +926,18 @@
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -1161,7 +1161,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +1014,53 @@ source_set("extensions") {
+@@ -736,6 +1016,55 @@
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1180,6 +1180,8 @@
 +      # current.
 +      "api/tabs/firefox_window_activation.cc",
 +      "api/tabs/firefox_window_activation.h",
++      "api/tabs/firefox_window_state.cc",
++      "api/tabs/firefox_window_state.h",
 +
 +      # Firefox add-ons (dubna): Firefox's tab.attention.
 +      "api/tabs/firefox_tab_attention.cc",
@@ -1215,7 +1217,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +1068,7 @@ source_set("extensions") {
+@@ -743,6 +1072,7 @@
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -1223,7 +1225,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1308,9 @@ source_set("extensions") {
+@@ -982,6 +1312,9 @@
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -1233,7 +1235,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1411,7 @@ source_set("extensions") {
+@@ -1082,6 +1415,7 @@
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -4609,7 +4611,7 @@
    CHECK(tab_list);
 --- a/chrome/browser/extensions/api/tabs/windows_api.cc
 +++ b/chrome/browser/extensions/api/tabs/windows_api.cc
-@@ -19,6 +19,12 @@
+@@ -19,6 +19,13 @@
  #include "base/types/expected.h"
  #include "base/types/optional_util.h"
  #include "chrome/browser/devtools/devtools_window.h"
@@ -4619,10 +4621,11 @@
 +#include "chrome/browser/extensions/api/tabs/firefox_tab_update.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_window_activation.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_window_options.h"
++#include "chrome/browser/extensions/api/tabs/firefox_window_state.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/api/tabs/tabs_util.h"
  #include "chrome/browser/extensions/api/tabs/windows_util.h"
-@@ -39,6 +45,7 @@
+@@ -39,6 +46,7 @@
  #include "components/sessions/core/session_id.h"
  #include "content/public/browser/navigation_handle.h"
  #include "extensions/common/extension.h"
@@ -4630,7 +4633,7 @@
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
  #include "extensions/common/permissions/permissions_data.h"
  #include "ui/base/base_window.h"
-@@ -430,6 +437,12 @@ ExtensionFunction::ResponseAction WindowsGetCurrentFunction::Run() {
+@@ -430,6 +438,12 @@
        windows::GetCurrent::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
  
@@ -4643,7 +4646,7 @@
    ApiParameterExtractor<windows::GetCurrent::Params> extractor(params);
    WindowController* window_controller = nullptr;
    std::string error;
-@@ -452,6 +465,12 @@ ExtensionFunction::ResponseAction WindowsGetLastFocusedFunction::Run() {
+@@ -452,6 +466,12 @@
        windows::GetLastFocused::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
  
@@ -4656,7 +4659,7 @@
    ApiParameterExtractor<windows::GetLastFocused::Params> extractor(params);
  
    BrowserWindowInterface* last_focused_browser = nullptr;
-@@ -527,6 +546,8 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -527,6 +547,8 @@
  
      // Second, resolve, validate and convert them to GURLs.
      for (auto& url_string : url_strings) {
@@ -4665,7 +4668,7 @@
        auto url = ExtensionTabUtil::PrepareURLForNavigation(
            url_string, extension(), browser_context());
        if (!url.has_value()) {
-@@ -546,6 +567,13 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -546,6 +568,19 @@
    }
  #endif
  
@@ -4676,10 +4679,16 @@
 +    return RespondNow(Error(std::move(*incognito_error)));
 +  }
 +
++  // Firefox add-ons (dubna): firefox_window_options.h.
++  if (std::optional<std::string> private_error =
++          CheckFirefoxPrivateWindow(*this, create_data_)) {
++    return RespondNow(Error(std::move(*private_error)));
++  }
++
    // Decide whether we are opening a normal window or an incognito window.
    Profile* calling_profile = Profile::FromBrowserContext(browser_context());
    windows_util::IncognitoResult incognito_result =
-@@ -564,6 +592,13 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -564,6 +599,13 @@
            ? calling_profile->GetPrimaryOTRProfile(/*create_if_needed=*/true)
            : calling_profile;
  
@@ -4693,7 +4702,7 @@
    if (!IsValidStateForWindowsCreateFunction(
            base::OptionalToPtr(create_data_))) {
      return RespondNow(Error(tabs_constants::kInvalidWindowStateError));
-@@ -584,12 +619,33 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -584,12 +626,33 @@
        return RespondNow(Error(std::move(error)));
      }
  
@@ -4727,7 +4736,7 @@
    }
  
    if (is_locked_fullscreen) {
-@@ -702,11 +758,19 @@ ExtensionFunction::ResponseAction WindowsCreateFunction::Run() {
+@@ -702,12 +765,31 @@
    }
  
  #if !BUILDFLAG(IS_ANDROID)
@@ -4737,17 +4746,67 @@
    BrowserWindowInterface* new_window =
        waap::CreateBrowserWindowAndRecordCreationSource(
            std::move(create_params), waap::NewWindowCreationSource::kExtension);
-   ExtensionFunction::ResponseValue response =
+-  ExtensionFunction::ResponseValue response =
++  std::optional<ExtensionFunction::ResponseValue> response =
        OnBrowserWindowCreated(new_window);
-+  if (response.success() && firefox_activation.Waits(new_window)) {
-+    firefox_activation.RespondLater(base::BindOnce(
-+        &WindowsCreateFunction::Respond, this, std::move(response)));
+-  return RespondNow(std::move(response));
++  if (!response) {
++    base::OnceClosure respond =
++        base::BindOnce(&WindowsCreateFunction::RespondInFirefoxWindowState,
++                       this, new_window->GetWeakPtr());
++    if (firefox_activation.Waits(new_window)) {
++      firefox_activation.RespondLater(std::move(respond));
++    } else {
++      std::move(respond).Run();
++    }
 +    return RespondLater();
 +  }
-   return RespondNow(std::move(response));
++  if (response->success() && firefox_activation.Waits(new_window)) {
++    firefox_activation.RespondLater(base::BindOnce(
++        &WindowsCreateFunction::Respond, this, std::move(*response)));
++    return RespondLater();
++  }
++  return RespondNow(std::move(*response));
  #else
  
-@@ -826,11 +890,26 @@ ExtensionFunction::ResponseValue WindowsCreateFunction::OnBrowserWindowCreated(
+   CHECK(create_params.type == BrowserWindowInterface::TYPE_NORMAL ||
+@@ -725,13 +807,31 @@
+ #if BUILDFLAG(IS_ANDROID)
+ void WindowsCreateFunction::OnBrowserWindowCreatedAsynchronously(
+     BrowserWindowInterface* new_window) {
+-  ExtensionFunction::ResponseValue response =
+-      OnBrowserWindowCreated(new_window);
+-  Respond(std::move(response));
++  Respond(std::move(*OnBrowserWindowCreated(new_window)));
++}
++#else
++void WindowsCreateFunction::RespondInFirefoxWindowState(
++    base::WeakPtr<BrowserWindowInterface> window) {
++  WaitForFirefoxWindowState(
++      window, create_data_->state,
++      base::BindOnce(
++          [](scoped_refptr<WindowsCreateFunction> function,
++             base::WeakPtr<BrowserWindowInterface> window) {
++            function->Respond(
++                window ? function->WithArguments(
++                             ExtensionTabUtil::CreateWindowValueForExtension(
++                                 *window, function->extension(),
++                                 WindowController::kPopulateTabs,
++                                 function->source_context_type()))
++                       : function->Error(
++                             ExtensionTabUtil::kNoCurrentWindowError));
++          },
++          base::WrapRefCounted(this), window));
+ }
+ #endif
+ 
+-ExtensionFunction::ResponseValue WindowsCreateFunction::OnBrowserWindowCreated(
++std::optional<ExtensionFunction::ResponseValue>
++WindowsCreateFunction::OnBrowserWindowCreated(
+     BrowserWindowInterface* new_window) {
+   if (!new_window) {
+     return Error(ExtensionTabUtil::kBrowserWindowNotAllowed);
+@@ -826,11 +926,26 @@
      bool is_first_nav = true;
      for (const GURL& url : urls_) {
        NavigateParams navigate_params = create_nav_params(url, is_first_nav);
@@ -4775,7 +4834,23 @@
    TabListInterface* tab_list = TabListInterface::From(new_window);
    CHECK(tab_list);
  
-@@ -1075,6 +1154,13 @@ ExtensionFunction::ResponseAction WindowsUpdateFunction::Run() {
+@@ -980,6 +1095,15 @@
+     return WithArguments(base::Value());
+   }
+ 
++#if !BUILDFLAG(IS_ANDROID)
++  // Firefox add-ons (dubna): the window in the response has the state that the
++  // add-on asked for, as in Firefox (firefox_window_state.h).
++  if (create_data_ && WaitsForFirefoxWindowState(*this, create_data_->state,
++                                                 *new_window)) {
++    return std::nullopt;
++  }
++#endif
++
+   return WithArguments(ExtensionTabUtil::CreateWindowValueForExtension(
+       *new_window, extension(), WindowController::kPopulateTabs,
+       source_context_type()));
+@@ -1075,6 +1199,13 @@
    const bool set_window_bounds =
        UpdateWindowBoundsFromParams(*params, window_bounds);
  
@@ -4789,7 +4864,7 @@
    if (set_window_bounds && !WindowBoundsIntersectDisplays(window_bounds)) {
      return RespondNow(Error(tabs_constants::kInvalidWindowBoundsError));
    }
-@@ -1153,6 +1239,10 @@ ExtensionFunction::ResponseAction WindowsUpdateFunction::Run() {
+@@ -1153,6 +1284,10 @@
      return RespondNow(Error(ExtensionTabUtil::kNoCurrentWindowError));
    }
  
@@ -4802,7 +4877,34 @@
            extension(), WindowController::kDontPopulateTabs,
 --- a/chrome/browser/extensions/api/tabs/windows_api.h
 +++ b/chrome/browser/extensions/api/tabs/windows_api.h
-@@ -92,6 +92,9 @@ class WindowsCreateFunction : public ExtensionFunction {
+@@ -9,6 +9,7 @@
+ #include <string>
+ #include <vector>
+ 
++#include "base/memory/weak_ptr.h"
+ #include "build/build_config.h"
+ #include "chrome/common/extensions/api/windows.h"
+ #include "extensions/browser/extension_function.h"
+@@ -75,7 +76,17 @@
+   // Handles post-creation window initialization. `new_window` is the newly-
+   // created browser window.
+   // Returns the response to pass back to the extension.
+-  ResponseValue OnBrowserWindowCreated(BrowserWindowInterface* new_window);
++  // Firefox add-ons (dubna): or nullopt, where RespondInFirefoxWindowState()
++  // sends it.
++  std::optional<ResponseValue> OnBrowserWindowCreated(
++      BrowserWindowInterface* new_window);
++
++#if !BUILDFLAG(IS_ANDROID)
++  // Firefox add-ons (dubna): responds once `window` has create_data_'s state
++  // (firefox_window_state.h).
++  void RespondInFirefoxWindowState(
++      base::WeakPtr<BrowserWindowInterface> window);
++#endif
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+   void OnBocaWindowCreatedAsynchronously(const SessionID& session_id);
+@@ -92,6 +103,9 @@
    // The set of parsed URLs to open in the newly-created window.
    std::vector<GURL> urls_;
  
@@ -11865,7 +11967,15 @@
        {"desktopCapture",
 --- a/chrome/renderer/extensions/api/extension_hooks_delegate.cc
 +++ b/chrome/renderer/extensions/api/extension_hooks_delegate.cc
-@@ -23,6 +23,7 @@
+@@ -12,6 +12,7 @@
+ #include "extensions/common/api/messaging/messaging_util.h"
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/mojom/message_port.mojom-shared.h"
+ #include "extensions/common/mojom/view_type.mojom.h"
+@@ -23,6 +24,7 @@
  #include "extensions/renderer/bindings/api_binding_types.h"
  #include "extensions/renderer/extension_frame_helper.h"
  #include "extensions/renderer/extensions_renderer_client.h"
@@ -11873,7 +11983,22 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/script_context.h"
  #include "gin/converter.h"
-@@ -204,6 +205,15 @@ void ExtensionHooksDelegate::InitializeInstance(
+@@ -192,7 +194,13 @@
+   // Throw access errors for deprecated sendRequest-related properties. This
+   // isn't terribly efficient, but is only done for certain unpacked extensions
+   // and only if they access the chrome.extension module.
+-  if (messaging_util::IsSendRequestDisabled(script_context)) {
++  // Firefox add-ons (dubna): not in a Firefox add-on, where Firefox has neither
++  // these nor the aliases of runtime's messaging functions below.
++  const bool is_firefox_add_on =
++      script_context->extension() &&
++      IsFirefoxAddOn(*script_context->extension());
++  if (messaging_util::IsSendRequestDisabled(script_context) &&
++      !is_firefox_add_on) {
+     static constexpr const char* kDeprecatedSendRequestProperties[] = {
+         "sendRequest", "onRequest", "onRequestExternal"};
+     for (const char* property : kDeprecatedSendRequestProperties) {
+@@ -204,9 +212,18 @@
      }
    }
  
@@ -11888,8 +12013,12 @@
 +
    constexpr int kMaxManifestVersionForAliases = 2;
  
-   if (script_context->extension() &&
-@@ -313,19 +323,26 @@ APIBindingHooks::RequestResult ExtensionHooksDelegate::HandleGetViews(
+-  if (script_context->extension() &&
++  if (script_context->extension() && !is_firefox_add_on &&
+       script_context->extension()->manifest_version() <=
+           kMaxManifestVersionForAliases) {
+     static constexpr const char* kAliases[] = {
+@@ -313,19 +330,26 @@
  
      if (!v8_window_id->IsUndefined()) {
        DCHECK(v8_window_id->IsInt32());
@@ -11997,7 +12126,7 @@
  
  const imageUtil = require('imageUtil');
  
-@@ -28,6 +29,15 @@ function sanitizeString(text, shouldTrim) {
+@@ -28,6 +29,15 @@
  // and 'descriptionStyles', which is an array of style objects in a format
  // understood by the C++ backend.
  function parseOmniboxDescription(input) {
@@ -12013,6 +12142,45 @@
    const domParser = new DOMParser();
  
    // The XML parser requires a single top-level element, but we want to
+@@ -164,11 +174,38 @@
+   });
+ }
+ 
++// Firefox add-ons (dubna): omnibox.sendSuggestions(), which Firefox lacks, is
++// hidden from them (firefox_members.h), so their suggestions go to the browser
++// from here.
++function sendFirefoxSuggestions(requestId, userSuggestions) {
++  if (!$Array.isArray(userSuggestions)) {
++    throw new Error('suggest() takes an array of suggestions.');
++  }
++  const suggestions = [];
++  // By index: $Array.map() skips the holes of an array. Each field is read
++  // once, so what is validated is what is sent.
++  for (let i = 0; i < userSuggestions.length; i++) {
++    const {content, description, deletable} = userSuggestions[i];
++    const suggestion = {content, description, deletable};
++    bindingUtil.validateType('omnibox.SuggestResult', suggestion);
++    const parsed = parseOmniboxDescription(description);
++    parsed.content = content;
++    parsed.deletable = deletable;
++    $Array.push(suggestions, parsed);
++  }
++  bindingUtil.sendRequest(
++      'omnibox.sendSuggestions', [requestId, suggestions], undefined);
++}
++
+ bindingUtil.registerEventArgumentMassager(
+     'omnibox.onInputChanged', function(args, dispatch) {
+       const text = args[0];
+       const requestId = args[1];
+       const suggestCallback = function(suggestions) {
++        if (IsFirefoxAddOn()) {
++          sendFirefoxSuggestions(requestId, suggestions);
++          return;
++        }
+         chrome.omnibox.sendSuggestions(requestId, suggestions);
+       };
+       dispatch([text, suggestCallback]);
 --- a/components/bookmarks/browser/BUILD.gn
 +++ b/components/bookmarks/browser/BUILD.gn
 @@ -59,6 +59,10 @@ static_library("browser") {
@@ -20054,7 +20222,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/permissions_parser.h"
  #include "extensions/common/permissions/api_permission_set.h"
-@@ -140,6 +142,20 @@ bool BackgroundInfo::Parse(Extension* extension, std::u16string* error) {
+@@ -140,6 +142,20 @@
      return false;
    }
  
@@ -20075,7 +20243,7 @@
    int background_solution_sum =
        (background_url_.is_valid() ? 1 : 0) +
        (!background_scripts_.empty() ? 1 : 0) +
-@@ -328,8 +344,17 @@ bool BackgroundInfo::LoadBackgroundPersistent(const Extension* extension,
+@@ -328,8 +344,17 @@
      return false;
    }
    is_persistent_ = background_persistent->GetBool();
@@ -20094,7 +20262,21 @@
      *error = errors::kInvalidBackgroundPersistentNoPage;
      return false;
    }
-@@ -414,6 +439,13 @@ bool BackgroundManifestHandler::Validate(
+@@ -355,6 +380,13 @@
+ 
+ bool BackgroundInfo::LoadAsyncListenerRegistration(const Extension* extension,
+                                                    std::u16string* error) {
++  // Firefox add-ons (dubna): Firefox has neither this key nor
++  // runtime.markListenerRegistrationComplete(), which the worker's events would
++  // wait for (firefox_members.h).
++  if (IsFirefoxAddOn(*extension)) {
++    return true;
++  }
++
+   const base::Value* async_listener_registration =
+       extension->manifest()->FindPath(
+           keys::kBackgroundAsyncListenerRegistration);
+@@ -414,6 +446,13 @@
      const Extension& extension,
      std::string* error,
      std::vector<InstallWarning>* warnings) const {
@@ -22807,7 +22989,20 @@
    } else if (is_webpage &&
               (CanWebpageContextConnectExternally(context) ||
                base::FeatureList::IsEnabled(
-@@ -663,8 +712,11 @@
+@@ -656,6 +705,12 @@
+     set_accessor_on_browser = true;
+   }
+ 
++  // Firefox add-ons (dubna): browser and chrome are one object where Firefox
++  // has one (firefox_browser_object.h).
++  if (set_accessor_on_browser && ShareFirefoxBrowserObject(*context, chrome)) {
++    set_accessor_on_browser = false;
++  }
++
+   DCHECK(GetBindingsDataFromContext(v8_context));
+ 
+   auto set_accessor =
+@@ -663,8 +718,11 @@
         set_accessor_on_browser](std::string_view accessor_name) {
          v8::Local<v8::String> api_name =
              gin::StringToSymbol(isolate, accessor_name);
@@ -22820,7 +23015,7 @@
          if (!chrome_success.IsJust() || !chrome_success.FromJust()) {
            return false;
          }
-@@ -678,7 +730,7 @@
+@@ -678,7 +736,7 @@
              return false;
            }
            v8::Maybe<bool> browser_success = (*browser)->SetLazyDataProperty(
@@ -22829,7 +23024,7 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +852,40 @@
+@@ -800,6 +858,40 @@
      }
    }
  
@@ -22870,7 +23065,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1068,19 @@
+@@ -982,6 +1074,19 @@
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -22890,7 +23085,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1130,23 @@
+@@ -1031,11 +1136,23 @@
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -22917,7 +23112,7 @@
  
    v8::Maybe<bool> success =
        apis->CreateDataProperty(context, api_name, root_binding);
-@@ -1144,6 +1255,7 @@
+@@ -1144,6 +1261,7 @@
  
    auto params = mojom::RequestParams::New();
    params->name = request->method_name;
@@ -27403,7 +27598,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/background_info.h"
  #include "extensions/common/manifest_handlers/externally_connectable.h"
-@@ -240,7 +244,9 @@ void VerifyLazyContextActive(
+@@ -240,7 +244,9 @@
                         worker_id.thread_id == context_info.worker_thread_id;
                }) != service_workers.end());
    } else {
@@ -27414,7 +27609,7 @@
      CHECK(process_manager->GetBackgroundHostForExtension(extension->id()));
    }
  }
-@@ -619,6 +625,10 @@ void MessageService::OpenChannelToExtension(
+@@ -619,6 +625,10 @@
    if (source_render_frame_host) {
      source_contents =
          WebContents::FromRenderFrameHost(source_render_frame_host);
@@ -27425,7 +27620,20 @@
    }
  
    ExtensionApiFrameIdMap::FrameData source_frame;
-@@ -651,6 +661,14 @@ void MessageService::OpenChannelToExtension(
+@@ -631,6 +641,12 @@
+   std::optional<url::Origin> source_origin;
+   if (source_render_frame_host)
+     source_origin = source_render_frame_host->GetLastCommittedOrigin();
++  // Firefox add-ons (dubna): as in Firefox, sender.origin of an add-on's worker
++  // too.
++  if (source.is_for_service_worker() && IsFirefoxAddOn(*target_extension)) {
++    source_origin = Extension::CreateOriginFromExtensionId(
++        source.port_context().worker->extension_id);
++  }
+ 
+   if (source_tab) {
+     DCHECK(source_render_frame_host);
+@@ -651,6 +667,14 @@
            source_render_frame_host->GetGlobalId());
      }
  #endif
@@ -27440,7 +27648,7 @@
    }
  
    std::unique_ptr<OpenChannelParams> params =
-@@ -1328,7 +1346,12 @@ bool MessageService::MaybeAddPendingLazyContextOpenChannelTask(
+@@ -1328,7 +1352,12 @@
    bool is_worker_based = false;
    if (!is_event_page)
      is_worker_based = BackgroundInfo::IsServiceWorkerBased(extension);
@@ -27454,7 +27662,7 @@
      return false;
  
    // If the extension uses spanning incognito mode, make sure we're always
-@@ -1337,6 +1360,15 @@ bool MessageService::MaybeAddPendingLazyContextOpenChannelTask(
+@@ -1337,6 +1366,15 @@
    if (!IncognitoInfo::IsSplitMode(extension))
      context = ExtensionsBrowserClient::Get()->GetOriginalContext(context);
  
@@ -31188,3 +31396,35 @@
    }
    return nullptr;
  }
+--- a/chrome/browser/extensions/api/omnibox/omnibox_api.cc
++++ b/chrome/browser/extensions/api/omnibox/omnibox_api.cc
+@@ -38,6 +38,7 @@
+ #include "extensions/browser/permissions/active_tab_permission_granter.h"
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/mojom/api_permission_id.mojom.h"
+ #include "extensions/common/permissions/permissions_data.h"
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+@@ -425,7 +426,8 @@
+           std::move(actions), suggestion.icon_url);
+     }
+ 
+-    if (is_from_service_worker()) {
++    // Firefox add-ons (dubna): Firefox's descriptions are plain text.
++    if (is_from_service_worker() && !IsFirefoxAddOn(*extension())) {
+       ParseDescriptionsAndStyles(
+           inputs,
+           base::BindOnce(
+@@ -489,6 +491,11 @@
+       SetDefaultSuggestion::Params::Create(args());
+   EXTENSION_FUNCTION_VALIDATE(params);
+ 
++  // Firefox add-ons (dubna): Firefox's descriptions are plain text.
++  if (IsFirefoxAddOn(*extension())) {
++    params->suggestion.description_styles.emplace();
++  }
++
+   if (!params->suggestion.description_styles) {
+     ParseDescriptionAndStyles(
+         params->suggestion.description,

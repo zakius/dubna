@@ -19,6 +19,7 @@
 #include "content/public/browser/web_contents_user_data.h"
 #include "extensions/browser/extension_function.h"
 #include "extensions/browser/extension_registry.h"
+#include "extensions/browser/extension_util.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
@@ -128,6 +129,19 @@ void PlaceNewWindow(const ExtensionFunction& function,
 }
 
 }  // namespace
+
+std::optional<std::string> CheckFirefoxPrivateWindow(
+    const ExtensionFunction& function,
+    const std::optional<api::windows::Create::Params::CreateData>&
+        create_data) {
+  if (!function.extension() || !IsFirefoxAddOn(*function.extension()) ||
+      !create_data || !create_data->incognito.value_or(false) ||
+      util::IsIncognitoEnabled(function.extension()->id(),
+                               function.browser_context())) {
+    return std::nullopt;
+  }
+  return "Extension does not have permission for incognito mode";
+}
 
 std::optional<std::string> PrepareFirefoxWindow(
     const ExtensionFunction& function,

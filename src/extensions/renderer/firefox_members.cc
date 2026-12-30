@@ -96,6 +96,7 @@ constexpr auto kChromiumMembers = std::to_array<std::string_view>({
     "permissions.removeHostAccessRequest",
     "proxy.onProxyError",
     "runtime.getPackageDirectoryEntry",
+    "runtime.markListenerRegistrationComplete",
     "runtime.onBrowserUpdateAvailable",
     "runtime.onConnectNative",
     "runtime.onEnabled",
@@ -117,7 +118,8 @@ constexpr auto kChromiumMembers = std::to_array<std::string_view>({
 });
 static_assert(std::ranges::is_sorted(kChromiumMembers));
 
-// The same, of the objects in a namespace. storage's setAccessLevel() isn't
+// The same, of the objects in a namespace, and of what Chromium's bindings add
+// to one without a schema (runtime.dynamicId). storage's setAccessLevel() isn't
 // here: add-ons that work in Firefox look for it (RoSeal), and it works.
 constexpr std::string_view kChromiumProperties[] = {
     "privacy.services.alternateErrorPagesEnabled",
@@ -134,13 +136,15 @@ constexpr std::string_view kChromiumProperties[] = {
     "privacy.websites.protectedContentEnabled",
     "privacy.websites.thirdPartyCookiesAllowed",
     "privacy.websites.topicsEnabled",
+    "runtime.dynamicId",
 };
 
 // The same, of the global chrome: Chromium's functions for every page, and the
-// one namespace that needs no permission. Firefox has
+// namespaces that need no permission. Firefox has
 // Element.openOrClosedShadowRoot in place of chrome.dom
 // (firefox_shadow_root.h).
-constexpr const char* kChromiumNamespaces[] = {"csi", "dom", "loadTimes"};
+constexpr const char* kChromiumNamespaces[] = {"app", "csi", "dom",
+                                               "loadTimes"};
 
 // Copies to `object` the properties of `source` that it lacks.
 void AddMissing(v8::Local<v8::Context> context,
@@ -222,6 +226,10 @@ bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
     return !HasAllUrls(permissions) &&
            !permissions.HasAPIPermission(mojom::APIPermissionID::kActiveTab);
   }
+  if (feature_name == "runtime.onUserScriptConnect" ||
+      feature_name == "runtime.onUserScriptMessage") {
+    return !permissions.HasAPIPermission(mojom::APIPermissionID::kUserScripts);
+  }
   return feature_name == "downloads.open" &&
          !permissions.HasAPIPermission(mojom::APIPermissionID::kDownloadsOpen);
 }
@@ -241,9 +249,15 @@ void DeleteChromiumProperties(ScriptContext& script_context,
     }
     const std::vector<std::string_view> keys = base::SplitStringPiece(
         path, ".", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
+    if (keys[0] != api_name) {
+      continue;
+    }
+    if (keys.size() == 2) {
+      std::ignore = api->Delete(context, gin::StringToSymbol(isolate, keys[1]));
+      continue;
+    }
     v8::Local<v8::Value> parent;
-    if (keys[0] == api_name &&
-        api->Get(context, gin::StringToSymbol(isolate, keys[1]))
+    if (api->Get(context, gin::StringToSymbol(isolate, keys[1]))
             .ToLocal(&parent) &&
         parent->IsObject()) {
       std::ignore = parent.As<v8::Object>()->Delete(
@@ -293,12 +307,14 @@ void UpdateFirefoxMembers(
     std::string api_name = gin::V8ToString(isolate, name);
     if (ExtensionAPI::GetSharedInstance()->GetSchema(api_name)) {
       AddMissing(context, create_api(api_name), api.As<v8::Object>());
+      DeleteChromiumProperties(script_context, api_name, api.As<v8::Object>());
       DeleteUnavailable(script_context, context, api_name,
                         api.As<v8::Object>());
       v8::Local<v8::Object> browser_api =
           FindFirefoxBrowserApi(context, api.As<v8::Object>());
       if (!browser_api.IsEmpty()) {
         AddMissing(context, create_api(api_name), browser_api);
+        DeleteChromiumProperties(script_context, api_name, browser_api);
         DeleteUnavailable(script_context, context, api_name, browser_api);
       }
     }
