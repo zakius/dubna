@@ -47,6 +47,9 @@ CORE_EXPORT String FirefoxResponseURLForScript(const KURL& url);
 // worker reads its real address as the shown one there. In a web page a content
 // script reads what the page reads: writing it back must change nothing.
 CORE_EXPORT String FirefoxOwnURLForScript(const String& url);
+// The way back, for the URL API: in a web page it keeps the scheme that it was
+// given, since a content script may write the result back into the page.
+CORE_EXPORT String FirefoxOwnURLForLoad(const String& url);
 // The same for the address of an image or a style sheet that loaded. The load
 // resolved the shown scheme, so this gives `written`, what the document holds,
 // where that is the address of what loaded.

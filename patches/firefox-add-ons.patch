@@ -28776,7 +28776,7 @@
                   const String& base,
                   ExceptionState& exception_state) {
 -  KURL base_url(base);
-+  KURL base_url(FirefoxURLForLoad(base));
++  KURL base_url(FirefoxOwnURLForLoad(base));
    if (!base_url.IsValid()) {
      exception_state.ThrowTypeError("Invalid base URL");
      return nullptr;
@@ -28785,7 +28785,7 @@
           const KURL& base,
           ExceptionState& exception_state)
 -    : url_(base, url) {
-+    : url_(base, FirefoxURLForLoad(url)) {
++    : url_(base, FirefoxOwnURLForLoad(url)) {
    if (!url_.IsValid()) {
      exception_state.ThrowTypeError("Invalid URL");
    }
@@ -28794,7 +28794,7 @@
  // static
  URL* URL::parse(const String& str) {
 -  KURL url(str);
-+  KURL url(FirefoxURLForLoad(str));
++  KURL url(FirefoxOwnURLForLoad(str));
    if (!url.IsValid()) {
      return nullptr;
    }
@@ -28803,12 +28803,12 @@
  // static
  URL* URL::parse(const String& str, const String& base) {
 -  KURL base_url(base);
-+  KURL base_url(FirefoxURLForLoad(base));
++  KURL base_url(FirefoxOwnURLForLoad(base));
    if (!base_url.IsValid()) {
      return nullptr;
    }
 -  KURL url(base_url, str);
-+  KURL url(base_url, FirefoxURLForLoad(str));
++  KURL url(base_url, FirefoxOwnURLForLoad(str));
    if (!url.IsValid()) {
      return nullptr;
    }
@@ -28817,13 +28817,13 @@
  // static
  bool URL::canParse(const String& url, const String& base) {
 -  KURL base_url(base);
-+  KURL base_url(FirefoxURLForLoad(base));
++  KURL base_url(FirefoxOwnURLForLoad(base));
    return base_url.IsValid() && KURL(base_url, url).IsValid();
  }
  
  void URL::setHref(const String& value, ExceptionState& exception_state) {
 -  KURL url(value);
-+  KURL url(FirefoxURLForLoad(value));
++  KURL url(FirefoxOwnURLForLoad(value));
    if (!url.IsValid()) {
      exception_state.ThrowTypeError("Invalid URL");
      return;
@@ -28904,7 +28904,18 @@
  KURL Document::urlForBinding() const {
    if (!Url().IsNull()) {
      return Url();
-@@ -7852,7 +7858,10 @@
+@@ -5287,7 +5293,9 @@
+   if (!href.IsNull()) {
+     StringView stripped_href = StripLeadingAndTrailingHtmlSpaces(href);
+     if (!stripped_href.empty())
+-      base_element_url = KURL(FallbackBaseURL(), stripped_href);
++      base_element_url =
++          KURL(FallbackBaseURL(),
++               FirefoxURLForDocument(*this, stripped_href.ToString()));
+   }
+ 
+   if (!base_element_url.IsEmpty()) {
+@@ -7852,7 +7860,10 @@
  KURL Document::CompleteURL(
      const StringView& url,
      const CompleteURLPreloadStatus preload_status) const {
@@ -29373,7 +29384,7 @@
  }
  
 +String Node::baseURIForScript() const {
-+  return FirefoxURLForScript(baseURI().GetString());
++  return FirefoxOwnURLForScript(baseURI().GetString());
 +}
 +
  const KURL& Node::baseURI() const {
@@ -29752,7 +29763,16 @@
    return false;
 --- a/third_party/blink/renderer/core/css/style_rule_import.cc
 +++ b/third_party/blink/renderer/core/css/style_rule_import.cc
-@@ -161,7 +161,9 @@
+@@ -37,6 +37,8 @@
+ #include "third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/resource_loader_options.h"
+ #include "third_party/blink/renderer/platform/loader/subresource_integrity.h"
++#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
++#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ 
+ namespace blink {
+ 
+@@ -161,13 +163,19 @@
    }
  
    KURL abs_url;
@@ -29763,6 +29783,16 @@
      // use parent styleheet's URL as the base URL
      abs_url = KURL(parent_style_sheet_->BaseURL(), str_href_);
    } else {
+     abs_url = document->CompleteURL(str_href_);
+   }
+ 
++  // The sheets in the chain have the addresses that they loaded from.
++  abs_url = ResolveFirefoxURL(
++      abs_url, *document->GetExecutionContext()->GetSecurityOrigin());
++
+   // Check for a cycle in our import chain.  If we encounter a stylesheet
+   // in our parent chain with the same URL, then just bail.
+   StyleSheetContents* root_sheet = parent_style_sheet_;
 --- a/third_party/blink/renderer/controller/javascript_call_stack_collector.cc
 +++ b/third_party/blink/renderer/controller/javascript_call_stack_collector.cc
 @@ -43,7 +43,8 @@
@@ -30481,31 +30511,6 @@
  
    href()->setBaseVal(value, ASSERT_NO_EXCEPTION);
  }
---- a/third_party/blink/renderer/core/url/url.h
-+++ b/third_party/blink/renderer/core/url/url.h
-@@ -32,6 +32,7 @@
- #include "base/types/pass_key.h"
- #include "third_party/blink/renderer/core/core_export.h"
- #include "third_party/blink/renderer/core/url/dom_origin_utils.h"
-+#include "third_party/blink/renderer/core/frame/firefox_url.h"
- #include "third_party/blink/renderer/core/url/url_utils.h"
- #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
- #include "third_party/blink/renderer/platform/heap/member.h"
-@@ -84,6 +85,14 @@
-     NOTREACHED();
-   }
- 
-+  // A content script's own address too: it was resolved from what the script
-+  // passed in (firefox_url.h).
-+  String href() { return FirefoxURLForScript(UrlUtils::href()); }
-+  String origin() { return FirefoxURLForScript(UrlUtils::origin()); }
-+  String protocol() {
-+    return href().starts_with("moz-extension:") ? "moz-extension:"
-+                                                : UrlUtils::protocol();
-+  }
-   void setHref(const String&, ExceptionState& exception_state);
-   void setSearch(const String&) override;
- 
 --- a/third_party/blink/renderer/core/html/html_image_element.cc
 +++ b/third_party/blink/renderer/core/html/html_image_element.cc
 @@ -43,6 +43,7 @@
@@ -30524,8 +30529,8 @@
 +  const String& url = currentSrc();
 +  return url.starts_with("chrome-extension://")
 +             ? FirefoxLoadedURLForScript(
-+                   url, GetDocument().CompleteURL(best_fit_image_url_))
-+             : url;
++                   url, GetDocument().CompleteURL(GetImageLoader().WrittenURL()))
++             : FirefoxOwnURLForScript(url);
 +}
 +
  bool HTMLImageElement::IsURLAttribute(const Attribute& attribute) const {
@@ -30533,7 +30538,15 @@
           attribute.GetName() == html_names::kLowsrcAttr ||
 --- a/third_party/blink/renderer/core/css/css_style_sheet.h
 +++ b/third_party/blink/renderer/core/css/css_style_sheet.h
-@@ -107,6 +107,7 @@
+@@ -31,6 +31,7 @@
+ #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
+ #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
++#include "third_party/blink/renderer/platform/weborigin/kurl.h"
+ #include "third_party/blink/renderer/platform/wtf/casting.h"
+ #include "third_party/blink/renderer/platform/wtf/hash_set.h"
+ #include "third_party/blink/renderer/platform/wtf/text/atomic_string.h"
+@@ -107,6 +108,7 @@
    Node* ownerNode() const override { return owner_node_.Get(); }
    MediaList* media() override;
    String href() const override;
@@ -30541,6 +30554,15 @@
    String title() const override { return title_; }
    bool disabled() const override { return is_disabled_; }
    void setDisabled(bool) override;
+@@ -317,6 +319,8 @@
+   Member<Node> owner_node_;
+   WeakMember<Element> owner_parent_or_shadow_host_element_;
+   Member<CSSRule> owner_rule_;
++  // The address of the sheet as its owner held it, for hrefForScript().
++  KURL written_url_;
+   // Used for knowing which TreeScopes to invalidate when an adopted stylesheet
+   // is modified. The value is a count to keep track of the number of references
+   // to the same sheet in the adoptedStyleSheets array.
 --- a/third_party/blink/renderer/core/css/css_style_sheet.cc
 +++ b/third_party/blink/renderer/core/css/css_style_sheet.cc
 @@ -42,6 +42,7 @@
@@ -30551,24 +30573,165 @@
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/html/html_link_element.h"
  #include "third_party/blink/renderer/core/html/html_style_element.h"
-@@ -599,6 +600,20 @@
+@@ -185,6 +186,9 @@
+     : contents_(contents),
+       owner_rule_(owner_rule),
+       start_position_(TextPosition::MinimumPosition()) {
++  if (owner_rule) {
++    written_url_ = KURL(owner_rule->href());
++  }
+   contents_->RegisterClient(this);
+ }
+ 
+@@ -228,6 +232,9 @@
+ #if DCHECK_IS_ON()
+   DCHECK(IsAcceptableCSSStyleSheetParent(owner_node));
+ #endif
++  if (const auto* link = DynamicTo<HTMLLinkElement>(owner_node)) {
++    written_url_ = link->Href();
++  }
+   contents_->RegisterClient(this);
+ }
+ 
+@@ -599,6 +606,10 @@
    return contents_->OriginalURL();
  }
  
 +String CSSStyleSheet::hrefForScript() const {
-+  const String url = href();
-+  if (!url.starts_with("chrome-extension://")) {
-+    return url;
-+  }
-+  KURL written;
-+  if (owner_rule_) {
-+    written = KURL(To<CSSImportRule>(owner_rule_.Get())->href());
-+  } else if (const auto* link = DynamicTo<HTMLLinkElement>(owner_node_.Get())) {
-+    written = link->Href();
-+  }
-+  return FirefoxLoadedURLForScript(url, written);
++  return FirefoxLoadedURLForScript(href(), written_url_);
 +}
 +
  KURL CSSStyleSheet::BaseURL() const {
    return contents_->BaseURL();
  }
+--- a/third_party/blink/renderer/core/html/html_frame_element_base.cc
++++ b/third_party/blink/renderer/core/html/html_frame_element_base.cc
+@@ -49,6 +49,8 @@
+ #include "third_party/blink/renderer/core/page/page.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
++#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
++#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
+ #include "third_party/blink/renderer/platform/wtf/text/string_to_number.h"
+ 
+@@ -177,7 +179,10 @@
+ 
+   // If the frame will inherit its origin from the owner, then use the owner's
+   // origin when constructing the container policy.
+-  KURL url = GetDocument().CompleteURL(url_);
++  // The frame commits with the origin of the address that the load resolves.
++  KURL url =
++      ResolveFirefoxURL(GetDocument().CompleteURL(url_),
++                        *GetExecutionContext()->GetSecurityOrigin());
+   if (Document::ShouldInheritSecurityOriginFromOwner(url))
+     return GetExecutionContext()->GetSecurityOrigin();
+ 
+--- a/third_party/blink/renderer/core/loader/image_loader.cc
++++ b/third_party/blink/renderer/core/loader/image_loader.cc
+@@ -79,6 +79,7 @@
+ #include "third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/resource_loading_log.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/event_loop.h"
++#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
+ #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ #include "third_party/blink/renderer/platform/weborigin/security_policy.h"
+ 
+@@ -603,6 +604,7 @@
+       pending_error_event_.Cancel();
+ 
+     UpdateImageState(new_image_content);
++    written_url_ = image_source_url;
+ 
+     UpdateLayoutObject();
+     // If newImage exists and is cached, addObserver() will result in the load
+@@ -723,7 +725,10 @@
+           RuntimeEnabledFeatures::SvgUseNestedResourceDocumentsEnabled()
+               ? element_->OriginatingTreeScope().GetDocument()
+               : document;
+-      url = resolver_document.CompleteURL(stripped_image_source_url);
++      // The memory cache has the resolved address.
++      url = ResolveFirefoxURL(
++          resolver_document.CompleteURL(stripped_image_source_url),
++          *document.GetExecutionContext()->GetSecurityOrigin());
+     }
+   }
+   return url;
+--- a/third_party/blink/renderer/core/loader/image_loader.h
++++ b/third_party/blink/renderer/core/loader/image_loader.h
+@@ -99,6 +99,8 @@
+   bool ImageComplete() const { return image_complete_; }
+ 
+   ImageResourceContent* GetContent() const { return image_content_.Get(); }
++  // The address of the image as the document held it when its load started.
++  const AtomicString& WrittenURL() const { return written_url_; }
+ 
+   // Returns true if a the owner of this loader should consider the image being
+   // loaded as "potentially available", i.e that it may eventually become
+@@ -238,6 +240,7 @@
+   Member<ImageResourceContent> image_content_for_image_document_;
+ 
+   AtomicString failed_load_url_;
++  AtomicString written_url_;
+   base::WeakPtr<Task> pending_task_;  // owned by Microtask
+   std::unique_ptr<IncrementLoadEventDelayCount>
+       delay_until_do_update_from_element_;
+--- a/third_party/blink/renderer/core/script/module_map.cc
++++ b/third_party/blink/renderer/core/script/module_map.cc
+@@ -17,6 +17,8 @@
+ #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/integrity_metadata.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
++#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
++#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ 
+ namespace blink {
+ 
+@@ -222,8 +224,7 @@
+   // <spec step="2">If moduleMap[url] is "fetching", wait in parallel until that
+   // entry's value changes, then queue a task on the networking task source to
+   // proceed with running the following steps.</spec>
+-  const Key key =
+-      std::make_pair(request.Url(), request.GetExpectedModuleType());
++  const Key key = MakeKey(request.Url(), request.GetExpectedModuleType());
+   // `entry` stays valid across the Fetch() below (which may synchronously evict
+   // it from `map_`) because it is an on-stack strong reference.
+   bool is_new_entry = false;
+@@ -292,9 +293,15 @@
+     entry->AddClient(client, request.GetModuleImportPhase());
+ }
+ 
++ModuleMap::Key ModuleMap::MakeKey(const KURL& url, ModuleType type) const {
++  const auto* context = ExecutionContext::From(modulator_->GetScriptState());
++  return std::make_pair(ResolveFirefoxURL(url, *context->GetSecurityOrigin()),
++                        type);
++}
++
+ ModuleScript* ModuleMap::GetFetchedModuleScript(const KURL& url,
+                                                 ModuleType module_type) const {
+-  MapImpl::const_iterator it = map_.find(std::make_pair(url, module_type));
++  MapImpl::const_iterator it = map_.find(MakeKey(url, module_type));
+   if (it == map_.end())
+     return nullptr;
+   return it->value->GetModuleScript();
+@@ -303,7 +310,7 @@
+ void ModuleMap::AddEntry(const KURL& url,
+                          ModuleType type,
+                          ModuleScript* script) {
+-  const Key key = std::make_pair(url, type);
++  const Key key = MakeKey(url, type);
+   // `AddEntry()` is used to insert inline CSS modules and thus there are
+   // no subresource integrity check for such inline modules.
+   Entry* entry = MakeGarbageCollected<Entry>(this, key, IntegrityMetadataSet());
+--- a/third_party/blink/renderer/core/script/module_map.h
++++ b/third_party/blink/renderer/core/script/module_map.h
+@@ -59,6 +59,9 @@
+ 
+  private:
+   using Key = std::pair<KURL, ModuleType>;
++  // An add-on's file is one module under both of its addresses
++  // (url/firefox_url.h).
++  Key MakeKey(const KURL& url, ModuleType type) const;
+   using MapImpl = HeapHashMap<Key, Member<Entry>>;
+ 
+   // Returns the entry for `key`, creating and inserting one if necessary, and

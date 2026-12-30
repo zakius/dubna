@@ -167,6 +167,15 @@ String FirefoxOwnURLForScript(const String& url) {
   return url;
 }
 
+String FirefoxOwnURLForLoad(const String& url) {
+  if (url.starts_with("moz-extension://") ||
+      url.starts_with("blob:moz-extension://")) {
+    auto* addon = CurrentAddOn();
+    return addon && addon->own ? FirefoxURLForLoad(url) : url;
+  }
+  return url;
+}
+
 String FirefoxLoadedURLForScript(const String& url, const KURL& written) {
   return written.ProtocolIs("moz-extension") &&
                  ResolveFirefoxURL(written) == KURL(url)
