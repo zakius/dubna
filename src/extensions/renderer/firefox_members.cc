@@ -96,6 +96,7 @@ constexpr auto kChromiumMembers = std::to_array<std::string_view>({
     "permissions.removeHostAccessRequest",
     "proxy.onProxyError",
     "runtime.getPackageDirectoryEntry",
+    "runtime.markListenerRegistrationComplete",
     "runtime.onBrowserUpdateAvailable",
     "runtime.onConnectNative",
     "runtime.onEnabled",
@@ -224,6 +225,10 @@ bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
   if (feature_name == "tabs.captureVisibleTab") {
     return !HasAllUrls(permissions) &&
            !permissions.HasAPIPermission(mojom::APIPermissionID::kActiveTab);
+  }
+  if (feature_name == "runtime.onUserScriptConnect" ||
+      feature_name == "runtime.onUserScriptMessage") {
+    return !permissions.HasAPIPermission(mojom::APIPermissionID::kUserScripts);
   }
   return feature_name == "downloads.open" &&
          !permissions.HasAPIPermission(mojom::APIPermissionID::kDownloadsOpen);

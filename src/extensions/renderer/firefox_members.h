@@ -27,6 +27,8 @@ class ScriptContext;
 //   call fails.
 // - tabs.captureTab without the <all_urls> permission, and
 //   tabs.captureVisibleTab without it and activeTab, where the calls fail.
+// - runtime.onUserScriptConnect and onUserScriptMessage without the userScripts
+//   permission.
 bool IsHiddenFromFirefoxAddOn(const ScriptContext& script_context,
                               std::string_view feature_name);
 
