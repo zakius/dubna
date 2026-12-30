@@ -10,6 +10,7 @@
 #include "base/strings/string_number_conversions.h"
 #include "extensions/renderer/bindings/firefox_schema_view.h"
 #include "gin/converter.h"
+#include "url/gurl.h"
 #include "v8/include/v8-container.h"
 #include "v8/include/v8-context.h"
 #include "v8/include/v8-exception.h"
@@ -100,12 +101,40 @@ bool IsManifestMatchPattern(std::string_view pattern) {
   return !host.empty() && host.find('*') == std::string_view::npos;
 }
 
+// Firefox validates manifest.ExtensionURL and unresolvedRelativeUrl before
+// resolving a path. Even runtime.getURL() gives an absolute URL.
+std::string RegistrationFileError(const base::DictValue& script,
+                                  bool scripting,
+                                  const std::string& prefix) {
+  for (const char* key : {"js", "css"}) {
+    const auto* sources = script.FindList(key);
+    if (!sources) {
+      continue;
+    }
+    for (size_t i = 0; i < sources->size(); ++i) {
+      const auto& source = (*sources)[i];
+      const auto* file = scripting ? source.GetIfString()
+                                   : source.GetDict().FindString("file");
+      if (file && (file->starts_with("//") || GURL(*file).is_valid())) {
+        return base::StrCat(
+            {"Error processing ", prefix, key, ".", base::NumberToString(i),
+             scripting ? "" : ".file", ": String ",
+             base::WriteJson(*file).value_or(""), " must be a relative URL"});
+      }
+    }
+  }
+  return {};
+}
+
 }  // namespace
 
-std::string FirefoxScriptPatternError(v8::Local<v8::Context> context,
-                                      std::string_view method,
-                                      const base::ListValue& arguments) {
-  if ((method != "contentScripts.register" &&
+std::string FirefoxScriptRegistrationError(
+    v8::Local<v8::Context> context,
+    std::string_view method,
+    const base::ListValue& arguments) {
+  const bool scripting = method == "scripting.registerContentScripts" ||
+                         method == "scripting.updateContentScripts";
+  if ((!scripting && method != "contentScripts.register" &&
        method != "userScriptsLegacy.register" &&
        method != "userScripts.register" && method != "userScripts.update") ||
       !firefox_schema_view::IsFirefoxContext(context) || arguments.empty()) {
@@ -119,6 +148,15 @@ std::string FirefoxScriptPatternError(v8::Local<v8::Context> context,
     if (!script) {
       continue;
     }
+    const std::string prefix = scripts ? base::NumberToString(i) + "." : "";
+    if (auto error = RegistrationFileError(*script, scripting, prefix);
+        !error.empty()) {
+      return error;
+    }
+    // scripting accepts plain strings, checked by the browser instead.
+    if (scripting) {
+      continue;
+    }
     for (const char* key : {"matches", "excludeMatches"}) {
       const auto* patterns = script->FindList(key);
       if (!patterns) {
@@ -128,7 +166,7 @@ std::string FirefoxScriptPatternError(v8::Local<v8::Context> context,
         const auto& pattern = (*patterns)[j];
         if (pattern.is_string() && !IsManifestMatchPattern(pattern.GetString())) {
           return base::StrCat(
-              {"Error processing ", scripts ? base::NumberToString(i) + "." : "",
+              {"Error processing ", prefix,
                key, ".", base::NumberToString(j), ": Value ",
                base::WriteJson(pattern).value_or(""),
                " must either: be <all_urls> or match a supported URL pattern"});

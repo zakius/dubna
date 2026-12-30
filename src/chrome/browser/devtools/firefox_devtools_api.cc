@@ -138,6 +138,9 @@ constexpr char kScript[] = R"js(
   // A path is relative to the page that gives it, as in Firefox. Chromium
   // takes one from the add-on's root.
   const pathFromRoot = (path, error) => {
+    if (path.startsWith("//") || URL.canParse(path)) {
+      throw new Error(error);
+    }
     const url = URL.parse(path, location.href);
     if (url?.origin !== location.origin) {
       throw new Error(error);
@@ -162,7 +165,7 @@ constexpr char kScript[] = R"js(
   const adaptSidebar = sidebar => {
     const setPage = sidebar.setPage;
     sidebar.setPage = path => setPage(pathFromRoot(
-        path, `Invalid sidebar URL: ${path} is not a valid extension URL`));
+        path, `Error processing path: String "${path}" must be a relative URL`));
     return hide(sidebar, 'setHeight');
   };
   const {elements} = panels;
