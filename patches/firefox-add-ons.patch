@@ -30527,7 +30527,7 @@
 +  const String& url = currentSrc();
 +  return url.starts_with("chrome-extension://")
 +             ? FirefoxLoadedURLForScript(
-+                   url, GetDocument().CompleteURL(GetImageLoader().WrittenURL()))
++                   url, GetImageLoader().WrittenURL())
 +             : FirefoxOwnURLForScript(url);
 +}
 +
@@ -30571,17 +30571,19 @@
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/html/html_link_element.h"
  #include "third_party/blink/renderer/core/html/html_style_element.h"
-@@ -185,6 +186,9 @@
+@@ -185,6 +186,11 @@
      : contents_(contents),
        owner_rule_(owner_rule),
        start_position_(TextPosition::MinimumPosition()) {
 +  if (owner_rule) {
-+    written_url_ = KURL(owner_rule->href());
++    const CSSStyleSheet* parent = owner_rule->parentStyleSheet();
++    written_url_ =
++        KURL(parent ? parent->Contents()->BaseURL() : NullUrl(), owner_rule->href());
 +  }
    contents_->RegisterClient(this);
  }
  
-@@ -228,6 +232,9 @@
+@@ -228,6 +234,9 @@
  #if DCHECK_IS_ON()
    DCHECK(IsAcceptableCSSStyleSheetParent(owner_node));
  #endif
@@ -30591,7 +30593,7 @@
    contents_->RegisterClient(this);
  }
  
-@@ -599,6 +606,10 @@
+@@ -599,6 +608,10 @@
    return contents_->OriginalURL();
  }
  
@@ -30633,15 +30635,17 @@
  #include "third_party/blink/renderer/core/frame/deprecation/deprecation.h"
  #include "third_party/blink/renderer/core/frame/frame_owner.h"
  #include "third_party/blink/renderer/core/frame/local_frame.h"
-@@ -603,6 +604,7 @@
+@@ -603,6 +604,9 @@
        pending_error_event_.Cancel();
  
      UpdateImageState(new_image_content);
-+    written_url_ = image_source_url;
++    written_url_ = url.ProtocolIs("chrome-extension")
++                       ? document.CompleteURL(image_source_url)
++                       : KURL();
  
      UpdateLayoutObject();
      // If newImage exists and is cached, addObserver() will result in the load
-@@ -723,7 +725,10 @@
+@@ -723,7 +727,10 @@
            RuntimeEnabledFeatures::SvgUseNestedResourceDocumentsEnabled()
                ? element_->OriginatingTreeScope().GetDocument()
                : document;
@@ -30655,20 +30659,29 @@
    return url;
 --- a/third_party/blink/renderer/core/loader/image_loader.h
 +++ b/third_party/blink/renderer/core/loader/image_loader.h
-@@ -99,6 +99,8 @@
+@@ -36,6 +36,7 @@
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+ #include "third_party/blink/renderer/platform/heap/prefinalizer.h"
+ #include "third_party/blink/renderer/platform/wtf/text/atomic_string.h"
++#include "third_party/blink/renderer/platform/weborigin/kurl.h"
+ 
+ namespace base {
+ class TimeTicks;
+@@ -99,6 +100,9 @@
    bool ImageComplete() const { return image_complete_; }
  
    ImageResourceContent* GetContent() const { return image_content_.Get(); }
-+  // The address of the image as the document held it when its load started.
-+  const AtomicString& WrittenURL() const { return written_url_; }
++  // The address of an extension's image as the document held it when its load
++  // started, before the load resolved it.
++  const KURL& WrittenURL() const { return written_url_; }
  
    // Returns true if a the owner of this loader should consider the image being
    // loaded as "potentially available", i.e that it may eventually become
-@@ -238,6 +240,7 @@
+@@ -238,6 +242,7 @@
    Member<ImageResourceContent> image_content_for_image_document_;
  
    AtomicString failed_load_url_;
-+  AtomicString written_url_;
++  KURL written_url_;
    base::WeakPtr<Task> pending_task_;  // owned by Microtask
    std::unique_ptr<IncrementLoadEventDelayCount>
        delay_until_do_update_from_element_;
@@ -30731,3 +30744,94 @@
    using MapImpl = HeapHashMap<Key, Member<Entry>>;
  
    // Returns the entry for `key`, creating and inserting one if necessary, and
+--- a/third_party/blink/renderer/core/loader/modulescript/module_tree_linker.cc
++++ b/third_party/blink/renderer/core/loader/modulescript/module_tree_linker.cc
+@@ -8,6 +8,7 @@
+ #include "third_party/blink/renderer/bindings/core/v8/module_record.h"
+ #include "third_party/blink/renderer/bindings/core/v8/module_request.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/frame/web_feature.h"
+ #include "third_party/blink/renderer/core/loader/modulescript/module_script_creation_params.h"
+ #include "third_party/blink/renderer/core/loader/modulescript/module_script_fetch_request.h"
+@@ -39,6 +40,20 @@
+ 
+ namespace {
+ 
++// The key of the module map, which has one entry for both addresses of an
++// add-on's file (url/firefox_url.h) and notifies a linker of it once.
++std::pair<KURL, ModuleType> VisitedKey(Modulator& modulator,
++                                       const KURL& url,
++                                       ModuleType type) {
++  return std::make_pair(
++      ResolveFirefoxURL(url, ExecutionContext::From(modulator.GetScriptState())),
++      type);
++}
++
++}  // namespace
++
++namespace {
++
+ struct ModuleScriptFetchTarget {
+   ModuleScriptFetchTarget(KURL url,
+                           ModuleType module_type,
+@@ -215,7 +230,7 @@
+   //
+   // <spec label="fetch-a-module-worker-script-tree" step="4">Let visited set be
+   // « url ».</spec>
+-  visited_set_.insert(std::make_pair(url, module_type));
++  visited_set_.insert(VisitedKey(*modulator_, url, module_type));
+ 
+   // <spec label="fetch-a-module-script-tree" step="4">Fetch a single module
+   // script given url, settings object, "script", options, settings object,
+@@ -418,13 +433,14 @@
+ 
+     // <spec step="5.4">If visited set does not contain (url, module type),
+     // then:</spec>
+-    if (!visited_set_.Contains(std::make_pair(url, module_type))) {
++    const auto visited = VisitedKey(*modulator_, url, module_type);
++    if (!visited_set_.Contains(visited)) {
+       // <spec step="5.4.1">Append (url, module type) to moduleRequests.</spec>
+       module_requests.emplace_back(url, module_type, requested.position,
+                                    requested.import_phase);
+ 
+       // <spec step="5.4.2">Append (url, module type) to visited set.</spec>
+-      visited_set_.insert(std::make_pair(url, module_type));
++      visited_set_.insert(visited);
+     }
+   }
+ 
+@@ -480,8 +496,8 @@
+         module_request.position, module_request.import_phase);
+ 
+     // <spec label="IMSGF" step="1">Assert: visited set contains url.</spec>
+-    DCHECK(visited_set_.Contains(
+-        std::make_pair(request.Url(), request.GetExpectedModuleType())));
++    DCHECK(visited_set_.Contains(VisitedKey(*modulator_, request.Url(),
++                                            request.GetExpectedModuleType())));
+ 
+     ++num_incomplete_fetches_;
+ 
+--- a/third_party/blink/renderer/core/html/parser/html_srcset_parser.cc
++++ b/third_party/blink/renderer/core/html/parser/html_srcset_parser.cc
+@@ -35,6 +35,7 @@
+ #include <optional>
+ 
+ #include "third_party/blink/renderer/core/dom/document.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/frame/frame_console.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/frame/web_feature.h"
+@@ -418,8 +419,10 @@
+   if (!document)
+     return winner;
+   for (unsigned i = image_candidates.size() - 1; i > winner; --i) {
+-    KURL url = document->CompleteURL(
+-        StripLeadingAndTrailingHtmlSpaces(image_candidates[i]->Url()));
++    KURL url = ResolveFirefoxURL(
++        document->CompleteURL(
++            StripLeadingAndTrailingHtmlSpaces(image_candidates[i]->Url())),
++        document->GetExecutionContext());
+     auto* resource = MemoryCache::Get()->ResourceForURL(
+         url,
+         document->Fetcher()->GetCacheIdentifier(url,

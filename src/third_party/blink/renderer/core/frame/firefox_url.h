@@ -23,8 +23,8 @@ inline bool HasFirefoxURLs() {
   return g_firefox_urls.load(std::memory_order_relaxed);
 }
 
-// What a script writes into the DOM, HTML or CSS stays as it wrote it, for every
-// reader, as in Firefox: the page shares it, and could tell from any change that
+// What a script writes into a web page's DOM, HTML or CSS stays as it wrote it,
+// for every reader, as in Firefox: the page shares it, and could tell from any change that
 // an add-on is installed. An address in the shown scheme is resolved where its
 // load starts: url/firefox_url.h.
 //
@@ -63,8 +63,8 @@ inline String FirefoxOwnTextForScript(const String& text) {
 
 // The address that a load of `url` in `context` gets (url/firefox_url.h), for
 // what is decided before the load. A detached document has no context and loads
-// nothing.
-KURL ResolveFirefoxURL(const KURL& url, const ExecutionContext* context);
+// nothing. A saved page's archive has its files at the addresses as written.
+KURL ResolveFirefoxURL(const KURL& url, ExecutionContext* context);
 
 // Resolves the add-on's own address in one of its own documents, where markup
 // and style sheets have no calling script. Other documents get `url` back.

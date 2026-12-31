@@ -12,6 +12,7 @@
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_context_data.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+#include "third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h"
 #include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
 #include "third_party/blink/renderer/platform/weborigin/kurl.h"
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
@@ -216,8 +217,12 @@ String FirefoxResponseURLForScript(const KURL& url) {
   return FirefoxURLForScript(url.GetString());
 }
 
-KURL ResolveFirefoxURL(const KURL& url, const ExecutionContext* context) {
-  return context ? ResolveFirefoxURL(url, *context->GetSecurityOrigin()) : url;
+KURL ResolveFirefoxURL(const KURL& url, ExecutionContext* context) {
+  if (!url.ProtocolIs("moz-extension") || !context ||
+      context->Fetcher()->Archive()) {
+    return url;
+  }
+  return ResolveFirefoxURL(url, *context->GetSecurityOrigin());
 }
 
 String FirefoxURLForDocument(const Document& document, const String& url) {
