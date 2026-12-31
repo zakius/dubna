@@ -22,11 +22,14 @@
 #include "chrome/browser/extensions/extension_action_runner.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/browser/extension_action.h"
 #include "extensions/browser/extension_web_contents_observer.h"
 #include "extensions/browser/permissions/active_tab_permission_granter.h"
 #include "extensions/browser/script_injection_tracker.h"
+#include "extensions/common/api/extension_action/action_info.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/firefox_host_permissions.h"
 #include "extensions/common/mojom/frame.mojom.h"
 #include "extensions/common/permissions/permissions_data.h"
 
@@ -52,16 +55,30 @@ bool ExtensionActionRunner::ClickRunsFirefoxScripts(
   return IsFirefoxAddOn(extension) && extension.manifest_version() >= 3;
 }
 
-bool ExtensionActionRunner::HasOnlyFirefoxClickAccess(
-    const Extension& extension) {
+// static
+bool ExtensionActionRunner::IsFirefoxActionDisabled(
+    const Extension& extension,
+    const ExtensionAction& action,
+    int tab_id) {
+  // One without a button has a synthesized action, which is never visible.
   return ClickRunsFirefoxScripts(extension) &&
-         ActiveTabPermissionGranter::FromWebContents(web_contents())
-             ->IsGranted(&extension) &&
-         !HasSiteAccess(extension, web_contents()->GetLastCommittedURL());
+         !ActionInfo::GetExtensionActionInfo(&extension)->synthesized &&
+         !action.GetIsVisible(tab_id);
+}
+
+bool ExtensionActionRunner::FirefoxClickGivesAccess(
+    const Extension& extension) {
+  const GURL& url = web_contents()->GetLastCommittedURL();
+  return ClickRunsFirefoxScripts(extension) && !HasSiteAccess(extension, url) &&
+         (ActiveTabPermissionGranter::FromWebContents(web_contents())
+              ->IsGranted(&extension) ||
+          IsFirefoxOptionalSite(extension, url));
 }
 
 void ExtensionActionRunner::RunFirefoxScripts(const Extension& extension) {
-  if (!HasOnlyFirefoxClickAccess(extension)) {
+  if (!FirefoxClickGivesAccess(extension) ||
+      !ActiveTabPermissionGranter::FromWebContents(web_contents())
+           ->IsGranted(&extension)) {
     return;
   }
 

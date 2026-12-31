@@ -15,6 +15,7 @@
 #include "extensions/renderer/renderer_extension_registry.h"
 #include "extensions/renderer/script_injection.h"
 #include "extensions/renderer/script_injection_manager.h"
+#include "extensions/renderer/script_injector.h"
 #include "extensions/renderer/user_script_set.h"
 #include "extensions/renderer/user_script_set_manager.h"
 #include "third_party/blink/public/common/tokens/tokens.h"
@@ -23,43 +24,96 @@
 
 namespace extensions {
 
-FirefoxActiveScripts::FirefoxActiveScripts() = default;
-FirefoxActiveScripts::~FirefoxActiveScripts() = default;
+namespace {
 
-bool FirefoxActiveScripts::Activate(const blink::DocumentToken& document,
-                                    const ExtensionId& extension_id) {
-  if (document_ != document) {
-    document_ = document;
-    extensions_.clear();
-  }
-  return extensions_.insert(extension_id).second;
-}
-
-bool FirefoxActiveScripts::IsActive(const blink::DocumentToken& document,
-                                    const ExtensionId& extension_id) const {
-  return document_ == document && extensions_.contains(extension_id);
-}
-
-bool WaitsForFirefoxClick(const mojom::HostID& host_id,
-                          content::RenderFrame& frame) {
+// Whether a click on the button of `host_id` runs its content scripts.
+bool RunsScriptsOnClick(const mojom::HostID& host_id) {
   if (host_id.type != mojom::HostID::HostType::kExtensions) {
     return false;
   }
   const Extension* extension =
       RendererExtensionRegistry::Get()->GetByID(host_id.id);
   return extension && IsFirefoxAddOn(*extension) &&
-         extension->manifest_version() >= 3 &&
+         extension->manifest_version() >= 3;
+}
+
+}  // namespace
+
+std::string ScriptInjector::ContentScriptId() const {
+  return std::string();
+}
+
+FirefoxActiveScripts::Scripts::Scripts() = default;
+FirefoxActiveScripts::Scripts::Scripts(Scripts&&) = default;
+FirefoxActiveScripts::Scripts& FirefoxActiveScripts::Scripts::operator=(
+    Scripts&&) = default;
+FirefoxActiveScripts::Scripts::~Scripts() = default;
+
+FirefoxActiveScripts::FirefoxActiveScripts() = default;
+FirefoxActiveScripts::~FirefoxActiveScripts() = default;
+
+void FirefoxActiveScripts::Activate(const blink::DocumentToken& document,
+                                    const ExtensionId& extension_id) {
+  SetDocument(document);
+  scripts_[extension_id].clicked = true;
+}
+
+bool FirefoxActiveScripts::IsActive(const blink::DocumentToken& document,
+                                    const ExtensionId& extension_id) const {
+  auto scripts = scripts_.find(extension_id);
+  return document_ == document && scripts != scripts_.end() &&
+         scripts->second.clicked;
+}
+
+bool FirefoxActiveScripts::AddScript(const blink::DocumentToken& document,
+                                     const ExtensionId& extension_id,
+                                     const std::string& script_id,
+                                     mojom::RunLocation run_location) {
+  SetDocument(document);
+  return scripts_[extension_id].ran.emplace(script_id, run_location).second;
+}
+
+void FirefoxActiveScripts::Forget(const ExtensionId& extension_id) {
+  scripts_.erase(extension_id);
+}
+
+void FirefoxActiveScripts::SetDocument(const blink::DocumentToken& document) {
+  if (document_ != document) {
+    document_ = document;
+    scripts_.clear();
+  }
+}
+
+bool WaitsForFirefoxClick(const mojom::HostID& host_id,
+                          content::RenderFrame& frame) {
+  return RunsScriptsOnClick(host_id) &&
          !ExtensionFrameHelper::Get(&frame)->firefox_active_scripts().IsActive(
              frame.GetWebFrame()->GetDocument().Token(), host_id.id);
+}
+
+bool MayRunFirefoxScriptAgain(const mojom::HostID& host_id,
+                              const std::string& script_id,
+                              mojom::RunLocation run_location,
+                              content::RenderFrame& frame) {
+  return script_id.empty() || !RunsScriptsOnClick(host_id) ||
+         ExtensionFrameHelper::Get(&frame)->firefox_active_scripts().AddScript(
+             frame.GetWebFrame()->GetDocument().Token(), host_id.id, script_id,
+             run_location);
+}
+
+void ScriptInjectionManager::ForgetFirefoxScripts(
+    const ExtensionId& extension_id) {
+  for (const auto& [frame, status] : frame_statuses_) {
+    ExtensionFrameHelper::Get(frame)->firefox_active_scripts().Forget(
+        extension_id);
+  }
 }
 
 void ScriptInjectionManager::RunFirefoxScripts(
     content::RenderFrame* frame,
     const ExtensionId& extension_id) {
-  if (!ExtensionFrameHelper::Get(frame)->firefox_active_scripts().Activate(
-          frame->GetWebFrame()->GetDocument().Token(), extension_id)) {
-    return;
-  }
+  ExtensionFrameHelper::Get(frame)->firefox_active_scripts().Activate(
+      frame->GetWebFrame()->GetDocument().Token(), extension_id);
   // By token: a script may remove the frame.
   const blink::LocalFrameToken token =
       frame->GetWebFrame()->GetLocalFrameToken();
