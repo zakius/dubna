@@ -29,7 +29,14 @@ bool IsQuotaError(const std::string& error) {
 std::string FirefoxStorageError(const Extension* extension,
                                 StorageAreaNamespace storage_area,
                                 const std::string& error) {
-  if (!extension || !IsFirefoxAddOn(*extension) || !IsQuotaError(error)) {
+  if (!extension || !IsFirefoxAddOn(*extension)) {
+    return error;
+  }
+  if (storage_area == StorageAreaNamespace::kManaged &&
+      error == "This is a read-only store.") {
+    return "storage.managed is read-only";
+  }
+  if (!IsQuotaError(error)) {
     return error;
   }
   // ExtensionStorage.sys.mjs, ExtensionStorageIDB.sys.mjs and

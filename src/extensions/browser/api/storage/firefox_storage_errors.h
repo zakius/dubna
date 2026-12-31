@@ -16,7 +16,8 @@ class Extension;
 // `storage_area` that Chromium refused with `error`. Over the area's quota a
 // Firefox add-on gets Firefox's text, "QuotaExceededError: storage.session
 // API call exceeded its quota limitations.", which add-ons and Firefox's tests
-// look for. Other errors, and other extensions, keep Chromium's.
+// look for. A write to managed storage has Firefox's read-only error. Other
+// errors, and other extensions, keep Chromium's.
 std::string FirefoxStorageError(const Extension* extension,
                                 StorageAreaNamespace storage_area,
                                 const std::string& error);

@@ -55,6 +55,10 @@ base::OnceClosureList* FirefoxPendingDocument(
 std::string FirefoxCookieStoreOf(const WebRequestInfo& info,
                                  content::BrowserContext* context);
 
+// Firefox supplies both arrays even without tracker lists. Speculative
+// connections have no channel and get no classification.
+base::DictValue FirefoxUrlClassification();
+
 // Whether the request goes to another site than the page its frame is in, or,
 // outside a frame, than the worker that made it.
 bool IsFirefoxThirdParty(const WebRequestInfo& info);

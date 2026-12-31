@@ -136,10 +136,7 @@ base::DictValue MakeDetails(const WebRequestInfo& info,
           .Set("cookieStoreId", FirefoxCookieStoreOf(info, context))
           .Set("incognito", context->IsOffTheRecord())
           .Set("thirdParty", IsFirefoxThirdParty(info))
-          // Firefox's lists of trackers, which this browser doesn't have.
-          .Set("urlClassification", base::DictValue()
-                                        .Set("firstParty", base::ListValue())
-                                        .Set("thirdParty", base::ListValue()));
+          .Set("urlClassification", FirefoxUrlClassification());
   if (info.firefox_type) {
     details.Set("type", dnr_api::ToString(*info.firefox_type));
   }
@@ -247,6 +244,12 @@ std::string FirefoxCookieStoreOf(const WebRequestInfo& info,
     return FirefoxContainerStoreId(config->partition_name());
   }
   return kFirefoxDefaultCookieStore;
+}
+
+base::DictValue FirefoxUrlClassification() {
+  return base::DictValue()
+      .Set("firstParty", base::ListValue())
+      .Set("thirdParty", base::ListValue());
 }
 
 bool IsFirefoxThirdParty(const WebRequestInfo& info) {

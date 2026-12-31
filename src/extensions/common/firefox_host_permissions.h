@@ -53,6 +53,14 @@ std::optional<std::string> FirefoxHostPermissionWarning(
 // MatchPatternSetCore::MatchesAllWebUrls().
 bool MatchesAllWebUrls(const URLPatternSet& patterns);
 
+// Whether the content scripts of `extension` fetch() and XMLHttpRequest from
+// the hosts that the add-on has permission for, past CORS and with the page's
+// cookies: those of a Firefox add-on with Manifest V2, as in Firefox. A host
+// that is only in optional_permissions counts, as the user may grant it while
+// a page is open; until then the network service's list of the add-on's hosts
+// (cors_util.h) lacks it, so CORS holds.
+bool HasCrossOriginContentScripts(const Extension& extension);
+
 }  // namespace extensions
 
 #endif  // EXTENSIONS_COMMON_FIREFOX_HOST_PERMISSIONS_H_
