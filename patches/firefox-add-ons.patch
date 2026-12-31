@@ -1579,7 +1579,7 @@
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/signin/identity_manager_factory.h"
  #include "chrome/browser/sync/sync_ui_util.h"
-@@ -207,6 +208,7 @@ ExtensionFunction::ResponseAction BrowsingDataSettingsFunction::Run() {
+@@ -207,6 +208,7 @@
               std::move(selected));
    result.Set(extension_browsing_data_api_constants::kDataRemovalPermittedKey,
               std::move(permitted));
@@ -1587,7 +1587,7 @@
    return RespondNow(WithArguments(std::move(result)));
  }
  
-@@ -277,9 +279,24 @@ ExtensionFunction::ResponseAction BrowsingDataRemoverFunction::Run() {
+@@ -277,9 +279,24 @@
      return RespondNow(
          Error(extension_browsing_data_api_constants::kDeprecatedDataTypeError));
    }
@@ -1612,7 +1612,7 @@
    const base::ListValue* exclude_origins = options.FindList(
        extension_browsing_data_api_constants::kExcludeOriginsKey);
  
-@@ -348,6 +365,19 @@ void BrowsingDataRemoverFunction::StartRemoving() {
+@@ -348,6 +365,19 @@
  
    CHECK_EQ(pending_tasks_, 0, base::NotFatalUntil::M161);
    pending_tasks_ = 1;
@@ -1632,6 +1632,40 @@
    if (removal_mask_ & content::BrowsingDataRemover::DATA_TYPE_COOKIES &&
        !origins_.empty()) {
      pending_tasks_ += 1;
+@@ -484,7 +514,12 @@
+     }
+     if (kv.second.GetBool()) {
+       uint64_t mask = MaskForKey(kv.first.c_str());
+-      if (mask == 0) {
++      if (mask == 0 &&
++          kv.first ==
++              extension_browsing_data_api_constants::kPasswordsKeyDeprecated &&
++          extensions::RemovesFirefoxPasswords(*this, args())) {
++        // Firefox add-ons (dubna): RemoveFirefoxData() removes them.
++      } else if (mask == 0) {
+         unsupported_data_types.push_back(kv.first);
+       } else {
+         *removal_mask |= mask;
+@@ -570,12 +605,19 @@
+     uint64_t* removal_mask) {
+   // Password deletion is not supported anymore.
+   *removal_mask = 0;
++  // Firefox add-ons (dubna): RemoveFirefoxData() removes them.
++  if (extensions::RemovesFirefoxPasswords(*this, args())) {
++    return true;
++  }
+   LogUnsupportedDataTypeWarning(
+       extension_browsing_data_api_constants::kPasswordsKeyDeprecated);
+   return true;
+ }
+ 
+ bool BrowsingDataRemovePasswordsFunction::IsRemovalDeprecated() {
++  if (extensions::RemovesFirefoxPasswords(*this, args())) {
++    return false;
++  }
+ #if !BUILDFLAG(IS_ANDROID)
+   if (base::FeatureList::IsEnabled(
+           browsing_data::features::kPasswordRemovalExtensionErrorKillSwitch)) {
 --- a/chrome/browser/extensions/api/browsing_data/browsing_data_api.h
 +++ b/chrome/browser/extensions/api/browsing_data/browsing_data_api.h
 @@ -169,6 +169,8 @@ class BrowsingDataRemoverFunction

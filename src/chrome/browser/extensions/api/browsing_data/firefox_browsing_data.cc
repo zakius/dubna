@@ -4,6 +4,7 @@
 #include "chrome/browser/extensions/api/browsing_data/firefox_browsing_data.h"
 
 #include <algorithm>
+#include <initializer_list>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -53,6 +54,9 @@ constexpr char kCookieStoreIdTypeError[] =
 // The data types Firefox clears by store (doRemoval() in ext-browsingData.js).
 constexpr std::string_view kFirefoxStoreTypes[] = {"cookies", "indexedDB",
                                                    "localStorage"};
+constexpr std::string_view kPasswords = "passwords";
+constexpr char kPasswordSitesError[] =
+    "Passwords can't be cleared for some sites only.";
 constexpr char kInvalidCookieStoreIdError[] = "Invalid cookieStoreId: *";
 // The data types in Firefox's settings() (ExtensionBrowsingData.sys.mjs).
 constexpr std::string_view kFirefoxSettingsTypes[] = {
@@ -265,6 +269,12 @@ void RemoveFirefoxHostCookies(Profile* profile,
                  hostnames, since, std::move(done));
 }
 
+bool RemovesFirefoxPasswords(const ExtensionFunction& function,
+                             const base::ListValue& args) {
+  return IsFirefoxAddOnFunction(function) &&
+         std::ranges::contains(RemovedDataTypes(function, args), kPasswords);
+}
+
 std::string FirefoxRemovalError(const ExtensionFunction& function,
                                 const base::ListValue& args,
                                 uint64_t removal_mask,
@@ -294,6 +304,13 @@ std::string FirefoxRemovalError(const ExtensionFunction& function,
       return ErrorUtils::FormatErrorMessage(kInvalidCookieStoreIdError,
                                             *store_id);
     }
+  }
+  if (RemovesFirefoxPasswords(function, args) &&
+      std::ranges::any_of(
+          std::initializer_list<std::string_view>{"hostnames", "origins",
+                                                  "excludeOrigins"},
+          [&](std::string_view key) { return args[0].GetDict().Find(key); })) {
+    return kPasswordSitesError;
   }
   if (removal_mask & kLocalStorage && !since.is_null()) {
     return kLocalStorageSinceError;
@@ -339,6 +356,13 @@ void RemoveFirefoxData(const ExtensionFunction& function,
     remover->RemoveWithFilterAndReply(base::Time(), base::Time::Max(), kCache,
                                       origin_type_mask,
                                       OriginFilter(mode, origins), observer);
+  }
+
+  if (RemovesFirefoxPasswords(function, args)) {
+    pending_tasks += 1;
+    remover->RemoveAndReply(since, base::Time::Max(),
+                            chrome_browsing_data_remover::DATA_TYPE_PASSWORDS,
+                            origin_type_mask, observer);
   }
 
   // The remover's form data has the user's addresses and payment cards too,

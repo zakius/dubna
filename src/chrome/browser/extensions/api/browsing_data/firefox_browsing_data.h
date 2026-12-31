@@ -48,12 +48,18 @@ void RemoveFirefoxHostCookies(Profile* profile,
 // A policy that keeps history still shows in dataRemovalPermitted.
 void KeepFirefoxSettings(const Extension* extension, base::DictValue& result);
 
+// Whether `function`, with its `args`, is a Firefox add-on's call that removes
+// the saved passwords. Chromium's API no longer does; RemoveFirefoxData() does.
+bool RemovesFirefoxPasswords(const ExtensionFunction& function,
+                             const base::ListValue& args);
+
 // The error for a Firefox add-on's removal of the data types in
 // `removal_mask` since `since`, with `function`'s `args`, or empty when it
 // may go ahead. Firefox refuses the data of installed web apps and of
 // extensions (RemovalOptions.originTypes), `since` for local storage, a
 // RemovalOptions.cookieStoreId that doesn't exist, and one with a data type
-// that it doesn't clear by store, with its errors.
+// that it doesn't clear by store, with its errors. Refused only here: passwords
+// with a list of sites, where Firefox ignores the list and removes them all.
 std::string FirefoxRemovalError(const ExtensionFunction& function,
                                 const base::ListValue& args,
                                 uint64_t removal_mask,
@@ -62,6 +68,7 @@ std::string FirefoxRemovalError(const ExtensionFunction& function,
 // Removes, for a Firefox add-on, what Firefox clears otherwise than Chromium:
 // - The cache goes whole, whatever `since` says.
 // - Form data is what was typed in forms, not addresses and payment cards.
+// - The saved passwords go, which Chromium's API refuses.
 // - Downloads leave the list of private windows too.
 // - Cookies, indexedDB, local storage, the cache and service workers go in
 //   each container's storage partition as well as the default one's, and the
