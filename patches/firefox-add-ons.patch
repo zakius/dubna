@@ -25155,7 +25155,27 @@
  #include "net/base/hash_value.h"
  #include "net/base/host_port_pair.h"
  #include "net/base/http_user_agent_settings.h"
-@@ -466,6 +467,8 @@ void URLRequestHttpJob::Start() {
+@@ -200,11 +201,18 @@
+ }
+ 
+ CookieOptions CreateCookieOptions(
+-    CookieOptions::SameSiteCookieContext same_site_context) {
++    CookieOptions::SameSiteCookieContext same_site_context,
++    const URLRequest& request) {
+   CookieOptions options;
+   options.set_return_excluded_cookies();
+   options.set_include_httponly();
+   options.set_same_site_cookie_context(same_site_context);
++  // Firefox add-ons (dubna): only their content scripts' requests have this
++  // override (SetRequestCredentials() in services/network/url_loader_util.cc).
++  if (request.cookie_setting_overrides().Has(
++          CookieSettingOverride::kForceEnableThirdPartyCookies)) {
++    options.set_unspecified_same_site_is_none();
++  }
+   return options;
+ }
+ 
+@@ -466,6 +474,8 @@
  #endif
    request_info_.is_shared_resource = request_->is_shared_resource();
    request_info_.target_network = request_->target_network();
@@ -25164,7 +25184,25 @@
  
    // Privacy mode could still be disabled in SetCookieHeaderAndStart if we are
    // going to send previously saved cookies.
-@@ -1254,6 +1257,9 @@ void URLRequestHttpJob::OnStartCompleted(int result) {
+@@ -805,7 +815,7 @@
+           is_main_frame_navigation, force_ignore_site_for_cookies,
+           request_->ignore_unsafe_method_for_same_site_lax());
+ 
+-  CookieOptions options = CreateCookieOptions(same_site_context);
++  CookieOptions options = CreateCookieOptions(same_site_context, *request_);
+ 
+   cookie_store->GetCookieListWithOptionsAsync(
+       request_->url(), options,
+@@ -1042,7 +1052,7 @@
+           request_->initiator(), is_main_frame_navigation,
+           force_ignore_site_for_cookies);
+ 
+-  CookieOptions options = CreateCookieOptions(same_site_context);
++  CookieOptions options = CreateCookieOptions(same_site_context, *request_);
+ 
+   // Set all cookies, without waiting for them to be set. Any subsequent
+   // read will see the combined result of all cookie operation.
+@@ -1254,6 +1264,9 @@
        std::optional<net::SSLInfo> ssl_info;
        if (transaction_ && transaction_->GetResponseInfo()) {
          ssl_info = transaction_->GetResponseInfo()->ssl_info;
@@ -31325,7 +31363,7 @@
    if (request.credentials_mode == mojom::CredentialsMode::kInclude) {
      url_request.set_storage_access_status(
          url_request.CalculateStorageAccessStatus());
-@@ -655,17 +656,28 @@
+@@ -655,17 +656,43 @@
      const std::optional<url::Origin>& initiator,
      net::URLRequest& url_request,
      const cors::OriginAccessList* origin_access_list,
@@ -31344,6 +31382,21 @@
 +          cors::OriginAccessList::AccessState::kAllowed;
 +  const std::optional<url::Origin>& credentials_initiator =
 +      is_add_on_host ? isolated_world_origin : initiator;
++  // As in Firefox, it has the user's cookies there although the page is of
++  // another site: SameSite=None's, and those without SameSite
++  // (URLRequestHttpJob). A cookie setting for the host still holds. This runs
++  // again for each redirect, so a host without permission gets none.
++  if (is_add_on_host) {
++    url_request.cookie_setting_overrides().Put(
++        net::CookieSettingOverride::kForceEnableThirdPartyCookies);
++    // The page could read the answer from the HTTP cache with a CORS request
++    // of its own, which has no such cookies.
++    url_request.SetLoadFlags(url_request.load_flags() |
++                             net::LOAD_DISABLE_CACHE);
++  } else if (isolated_world_origin) {
++    url_request.cookie_setting_overrides().Remove(
++        net::CookieSettingOverride::kForceEnableThirdPartyCookies);
++  }
 +
    bool allow_credentials =
 -      ShouldAllowCredentials(credentials_mode, url, initiator,
@@ -31413,3 +31466,53 @@
  
    BrowserWindowInterface* browser =
        extensions::browser_window_util::GetLastActiveNormalBrowserWithProfile(
+--- a/net/cookies/cookie_options.h
++++ b/net/cookies/cookie_options.h
+@@ -256,6 +256,15 @@
+   void set_do_not_update_access_time() { update_access_time_ = false; }
+   bool update_access_time() const { return update_access_time_; }
+ 
++  // Firefox add-ons (dubna): a cookie without SameSite counts as SameSite=None,
++  // as in Firefox.
++  void set_unspecified_same_site_is_none() {
++    unspecified_same_site_is_none_ = true;
++  }
++  bool unspecified_same_site_is_none() const {
++    return unspecified_same_site_is_none_;
++  }
++
+   void set_return_excluded_cookies() { return_excluded_cookies_ = true; }
+   void unset_return_excluded_cookies() { return_excluded_cookies_ = false; }
+   bool return_excluded_cookies() const { return return_excluded_cookies_; }
+@@ -274,6 +283,7 @@
+   bool exclude_httponly_ = true;
+   SameSiteCookieContext same_site_cookie_context_;
+   bool update_access_time_ = true;
++  bool unspecified_same_site_is_none_ = false;
+   bool return_excluded_cookies_ = false;
+ };
+ 
+--- a/net/cookies/cookie_base.cc
++++ b/net/cookies/cookie_base.cc
+@@ -250,7 +250,9 @@
+ 
+   // Don't include same-site cookies for cross-site requests.
+   CookieEffectiveSameSite effective_same_site =
+-      GetEffectiveSameSite(params.access_semantics);
++      GetEffectiveSameSite(options.unspecified_same_site_is_none()
++                               ? CookieAccessSemantics::LEGACY
++                               : params.access_semantics);
+   DCHECK(effective_same_site != CookieEffectiveSameSite::UNDEFINED);
+ 
+   switch (effective_same_site) {
+@@ -404,7 +406,9 @@
+           : options.same_site_cookie_context().GetContextForCookieInclusion();
+ 
+   access_result.effective_same_site =
+-      GetEffectiveSameSite(params.access_semantics);
++      GetEffectiveSameSite(options.unspecified_same_site_is_none()
++                               ? CookieAccessSemantics::LEGACY
++                               : params.access_semantics);
+   DCHECK(access_result.effective_same_site !=
+          CookieEffectiveSameSite::UNDEFINED);
+   switch (access_result.effective_same_site) {
