@@ -2,12 +2,12 @@
  "date": "2026-12-31",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
  "commits": {
-  "oganesson": "a1c2a38dd7e0843bdd57ca649a653d94b3cf768a",
-  "dubna": "61d7d3058f84ca410e572853e36cbadc7139c99d"
+  "oganesson": "f04239d9b3afedba06e9e51a85c0805abde5bac3",
+  "dubna": "188da56033e02016482d76f641f67b5b8bfd4cf9"
  },
- "passing": 712,
- "ported": 718,
- "total": 770,
+ "passing": 722,
+ "ported": 746,
+ "total": 765,
  "tests": {
   "browser/components/extensions/test/browser/browser_browserSetting_vertical_tabs.js": {
    "port": "firefox/browser_browserSetting_vertical_tabs.py",
@@ -43,6 +43,18 @@
    "passing": [
     "test_actions_setPopup_allowed_urls"
    ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_activeScript.js": {
+   "port": "firefox/browser_ext_activeScript.py",
+   "passed": false,
+   "error": "FAIL: test_action_active_script (firefox.browser_ext_activeScript.ActiveScriptTest.test_action_active_script): AssertionError: timed out after 10s waiting for the message 'scriptCount'; the add-ons logged: ['\"Uncaught (in promise) Error: Missing host permission for the tab\", source: chrome-extension",
+   "passing": []
+  },
+  "browser/components/extensions/test/browser/browser_ext_autocompletepopup.js": {
+   "port": "firefox/browser_ext_autocompletepopup.py",
+   "passed": false,
+   "error": "FAIL: test_autocomplete_popup (firefox.browser_ext_autocompletepopup.AutocompletePopupTest.test_autocomplete_popup) [page]: AssertionError: timed out after 5s waiting for the datalist popup to close",
+   "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_autoplayInBackground.js": {
    "port": "firefox/browser_ext_autoplayInBackground.py",
@@ -406,6 +418,12 @@
    "passing": [
     "test_connect"
    ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_contentscript_cross_docGroup_adoption.js": {
+   "port": "firefox/browser_ext_contentscript_cross_docGroup_adoption.py",
+   "passed": false,
+   "error": "FAIL: test_cross_doc_group_adoption (firefox.browser_ext_contentscript_cross_docGroup_adoption.ContentScriptCrossDocGroupAdoptionTest.test_cross_doc_group_adoption): AssertionError: 'No access to iframe.contentDocument' != 'nodeAdopted'",
+   "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_contentscript_cross_docGroup_adoption_xhr.js": {
    "port": "firefox/browser_ext_contentscript_cross_docGroup_adoption_xhr.py",
@@ -1062,6 +1080,16 @@
     "test_tab_options_privileges"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_originControls.js": {
+   "port": "firefox/browser_ext_originControls.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_all_sites",
+    "test_grant_and_revoke",
+    "test_submenus"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_pageAction_activeTab.js": {
    "port": "firefox/browser_ext_pageAction_activeTab.py",
    "passed": true,
@@ -1443,6 +1471,14 @@
     "test_05_sessions_window_value_persistence"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_settings_overrides_default_search.js": {
+   "port": "firefox/browser_ext_settings_overrides_default_search.py",
+   "passed": false,
+   "error": "FAIL: test_extension_setting_default_engine (firefox.browser_ext_settings_overrides_default_search.DefaultSearchTest.test_extension_setting_default_engine): AssertionError: browser.test: Default engine is Qwant - Expected: Qwant, Actual: DuckDuckGo",
+   "passing": [
+    "test_hidden_engine"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_sidebarAction.js": {
    "port": "firefox/browser_ext_sidebarAction.py",
    "passed": true,
@@ -1643,6 +1679,12 @@
    "passing": [
     "test_01_autoDiscardable"
    ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_tabs_capture_blur.js": {
+   "port": "firefox/browser_ext_tabs_capture_blur.py",
+   "passed": false,
+   "error": "FAIL: test_capture_internal_page_blurred (firefox.browser_ext_tabs_capture_blur.TabsCaptureBlurTest.test_capture_internal_page_blurred): AssertionError: timed out after 10s waiting for the message 'done'; the add-ons logged: ['\"Uncaught (in promise) Error: The \\'activeTab\\' permission is not in effe",
+   "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_cookieStoreId.js": {
    "port": "firefox/browser_ext_tabs_cookieStoreId.py",
@@ -1992,6 +2034,12 @@
     "test_01_move_window_pinned"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_tabs_newtab_private.js": {
+   "port": "firefox/browser_ext_tabs_newtab_private.py",
+   "passed": false,
+   "error": "FAIL: test_new_tab_private (firefox.browser_ext_tabs_newtab_private.TabsNewTabPrivateTest.test_new_tab_private): AssertionError: 'chrome://newtab/' != 'moz-extension://kimplofhjedjlobhaphjcckkjkdlphob/webext-newtab-1.html'",
+   "passing": []
+  },
   "browser/components/extensions/test/browser/browser_ext_tabs_onCreated.js": {
    "port": "firefox/browser_ext_tabs_onCreated.py",
    "passed": true,
@@ -2025,14 +2073,15 @@
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_onUpdated_filter.js": {
    "port": "firefox/browser_ext_tabs_onUpdated_filter.py",
-   "passed": false,
-   "error": "FAIL: test_06_filter_isArticle (firefox.browser_ext_tabs_onUpdated_filter.TabsOnUpdatedFilterTest.test_06_filter_isArticle): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: []",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_filter_url",
     "test_02_filter_url_activeTab",
     "test_03_filter_tabId",
     "test_04_filter_windowId",
     "test_05_filter_cookieStoreId",
+    "test_06_filter_isArticle",
     "test_07_filter_property"
    ]
   },
@@ -2078,9 +2127,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_readerMode.js": {
    "port": "firefox/browser_ext_tabs_readerMode.py",
-   "passed": false,
-   "error": "FAIL: test_01_reader_mode (firefox.browser_ext_tabs_readerMode.TabsReaderModeTest.test_01_reader_mode): AssertionError: timed out after 30s waiting for the message 'isArticle'; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_reader_mode"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_reload.js": {
    "port": "firefox/browser_ext_tabs_reload.py",
@@ -2233,6 +2284,14 @@
     "test_11_newtab_from_extension"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_user_events.js": {
+   "port": "firefox/browser_ext_user_events.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_sources"
+   ]
+  },
   "browser/components/extensions/test/browser/browser_ext_webNavigation_bookmark_transitions.js": {
    "port": "firefox/browser_ext_webNavigation_bookmark_transitions.py",
    "passed": true,
@@ -2338,6 +2397,12 @@
     "test_01_click_stop_button",
     "test_02_remove_tab"
    ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_webrtc.js": {
+   "port": "firefox/browser_ext_webrtc.py",
+   "passed": false,
+   "error": "FAIL: test_background_request (firefox.browser_ext_webrtc.WebRTCTest.test_background_request): AssertionError: browser.test: Promise resolved, expected rejection '/Permission denied/': Calling gUM in background pages throws an error",
+   "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_windows.js": {
    "port": "firefox/browser_ext_windows.py",
@@ -2510,6 +2575,12 @@
     "test_01_downloads"
    ]
   },
+  "browser/components/extensions/test/xpcshell/test_ext_browsingData_passwords.js": {
+   "port": "firefox/test_ext_browsingData_passwords.py",
+   "passed": false,
+   "error": "FAIL: test_passwords (firefox.test_ext_browsingData_passwords.BrowsingDataPasswordsTest.test_passwords): AssertionError: browser.test: Logins kept after removePasswords, age None - Expected: ['chrome://FirefoxAccounts'], Actual: ['chrome://FirefoxAccounts', 'http://mozilla.com', 'http://mozilla.org'",
+   "passing": []
+  },
   "browser/components/extensions/test/xpcshell/test_ext_browsingData_settings.js": {
    "port": "firefox/test_ext_browsingData_settings.py",
    "passed": true,
@@ -2525,6 +2596,14 @@
    "error": null,
    "passing": [
     "test_03_overriding_homepage_locale"
+   ]
+  },
+  "browser/components/extensions/test/xpcshell/test_ext_chrome_settings_overrides_update.js": {
+   "port": "firefox/test_ext_chrome_settings_overrides_update.py",
+   "passed": false,
+   "error": "FAIL: test_overrides_update_adding (firefox.test_ext_chrome_settings_overrides_update.AddOverridesTest.test_overrides_update_adding): AssertionError: timed out after 30s waiting for The updated addon to have the expected version",
+   "passing": [
+    "test_overrides_update_homepage_change"
    ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_history.js": {
@@ -2585,6 +2664,12 @@
     "test_03_pageAction"
    ]
   },
+  "browser/components/extensions/test/xpcshell/test_ext_menu_caller.js": {
+   "port": "firefox/test_ext_menu_caller.py",
+   "passed": false,
+   "error": "FAIL: test_create_menu_ext_error (firefox.test_ext_menu_caller.MenuCallerTest.test_create_menu_ext_error): AssertionError: browser.test: Message source - Expected: chrome-extension://gkhjefddmgciggnmefmckkjghbfcgbjh/511a5c5c-f4e5-45e4-b29c-6b22a5b53a0b.js, Actual: chrome-extension://gkhjefddmgciggnm",
+   "passing": []
+  },
   "browser/components/extensions/test/xpcshell/test_ext_menu_startup.js": {
    "port": "firefox/test_ext_menu_startup.py",
    "passed": true,
@@ -2604,6 +2689,12 @@
     "test_01_app_shutdown"
    ]
   },
+  "browser/components/extensions/test/xpcshell/test_ext_settings_overrides_defaults.js": {
+   "port": "firefox/test_ext_settings_overrides_defaults.py",
+   "passed": false,
+   "error": "FAIL: test_changing_to_app_provided_default (firefox.test_ext_settings_overrides_defaults.SettingsOverridesDefaultsTest.test_changing_to_app_provided_default): AssertionError: browser.test: Expected default engine - Expected: Brave Search, Actual: DuckDuckGo",
+   "passing": []
+  },
   "browser/components/extensions/test/xpcshell/test_ext_settings_overrides_search.js": {
    "port": "firefox/test_ext_settings_overrides_search.py",
    "passed": true,
@@ -2622,6 +2713,14 @@
     "test_11_manifest_allow_http_for_localhost",
     "test_12_extension_allow_http_for_localhost",
     "test_13_search_favicon_mv3"
+   ]
+  },
+  "browser/components/extensions/test/xpcshell/test_ext_settings_validate.js": {
+   "port": "firefox/test_ext_settings_validate.py",
+   "passed": false,
+   "error": "FAIL: test_settings_validated (firefox.test_ext_settings_validate.MissingAddonTest.test_settings_validated): AssertionError: Lists differ: ['https://example.com/', 'chrome://newtab/'] != ['about:newtab', 'chrome://newtab/']",
+   "passing": [
+    "test_settings_validated_safemode"
    ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_topSites.js": {
@@ -2681,6 +2780,17 @@
    "error": null,
    "passing": [
     "test_01_management_themes"
+   ]
+  },
+  "toolkit/components/extensions/test/browser/browser_ext_notifications_useSystemBackend_false.js": {
+   "port": "firefox/browser_ext_notifications_useSystemBackend_false.py",
+   "passed": false,
+   "error": "FAIL: test_http_icon (firefox.browser_ext_notifications_useSystemBackend_false.NotificationIconTest.test_http_icon): AssertionError: browser.test: Decoded notification icon - Expected: 1, Actual: 0 | The decoded image matches the 5x5 transparent PNG - Expected: [5, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0",
+   "passing": [
+    "test_blob_icon",
+    "test_data_icon",
+    "test_forbidden_chrome_icon",
+    "test_moz_extension_icon"
    ]
   },
   "toolkit/components/extensions/test/browser/browser_ext_themes_additional_backgrounds_alignment.js": {
@@ -3077,6 +3187,19 @@
     "test_06_openPopup_multiple_extensions_both_pinned"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_async_clipboard.html": {
+   "port": "firefox/test_ext_async_clipboard.py",
+   "passed": false,
+   "error": "FAIL: test_content_no_permission (firefox.test_ext_async_clipboard.AsyncClipboardTest.test_content_no_permission): AssertionError: timed out after 10s waiting for the message 'ready'; the add-ons logged: []",
+   "passing": [
+    "test_background_no_permissions",
+    "test_empty_text",
+    "test_read",
+    "test_read_text",
+    "test_write",
+    "test_write_text"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_background_canvas.html": {
    "port": "firefox/test_ext_background_canvas.py",
    "passed": true,
@@ -3290,6 +3413,12 @@
     "test_contentscript_at_blob_default"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_contentscript_canvas.html": {
+   "port": "firefox/test_ext_contentscript_canvas.py",
+   "passed": false,
+   "error": "FAIL: test_draw_window (firefox.test_ext_contentscript_canvas.ContentScriptCanvasTest.test_draw_window): AssertionError: 'error' != 'success'",
+   "passing": []
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_contentscript_data_url.html": {
    "port": "firefox/test_ext_contentscript_data_url.py",
    "passed": true,
@@ -3321,6 +3450,14 @@
    "error": null,
    "passing": [
     "test_contentscript_incognito"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_contentscript_permission.html": {
+   "port": "firefox/test_ext_contentscript_permission.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_contentscript_securecontext.html": {
@@ -3495,6 +3632,16 @@
     "test_01_background"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_geolocation.html": {
+   "port": "firefox/test_ext_geolocation.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_geolocation",
+    "test_geolocation_no_permission",
+    "test_geolocation_prompt"
+   ]
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_identity.html": {
    "port": "firefox/test_ext_identity.py",
    "passed": true,
@@ -3534,9 +3681,11 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_inIncognitoContext_window.html": {
    "port": "firefox/test_ext_inIncognitoContext_window.py",
-   "passed": false,
-   "error": "FAIL: test_01_in_incognito_context_true (firefox.test_ext_inIncognitoContext_window.InIncognitoContextWindowTest.test_01_in_incognito_context_true): AssertionError: timed out after 30s waiting for notifyPass or notifyFail; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_in_incognito_context_true"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_listener_proxies.html": {
    "port": "firefox/test_ext_listener_proxies.py",
@@ -3585,6 +3734,12 @@
    "passing": [
     "test_01_redirect_to_jar"
    ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_request_urlClassification.html": {
+   "port": "firefox/test_ext_request_urlClassification.py",
+   "passed": false,
+   "error": "FAIL: test_url_classification (firefox.test_ext_request_urlClassification.RequestUrlClassificationTest.test_url_classification): AssertionError: browser.test: tracking firstParty | tracking firstParty | tracking firstParty | tracking thirdParty | tracking thirdParty | tracking thirdParty | tracking ",
+   "passing": []
   },
   "toolkit/components/extensions/test/mochitest/test_ext_runtime_connect.html": {
    "port": "firefox/test_ext_runtime_connect.py",
@@ -3896,16 +4051,29 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_tabs_captureTab.html": {
    "port": "firefox/test_ext_tabs_captureTab.py",
-   "passed": false,
-   "error": "FAIL: test_01_capture_edge_to_edge (firefox.test_ext_tabs_captureTab.TabsCaptureTabTest.test_01_capture_edge_to_edge): AssertionError: browser.test: Error: Error: The 'activeTab' permission is not in effect because this extension has not been in invoked. :: Error: The 'activeTab' permission is not i",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_01_capture_edge_to_edge",
+    "test_02_scrolled_viewport",
+    "test_03_rect_and_scale",
+    "test_04_oop_iframe",
+    "test_05_oop_iframe_scale",
     "test_06_without_all_urls_permission_mv2",
     "test_07_without_all_urls_permission_mv3",
     "test_08_with_all_urls_permission_mv3",
     "test_09_capture_visible_tab_with_active_tab",
     "test_10_capture_visible_tab_with_active_tab_and_not_user_interaction",
+    "test_11_capture_visible_tab_with_active_tab_and_all_urls",
+    "test_12_capture_tab_inactive_tab",
     "test_13_capture_tab_discarded_tab"
    ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_tabs_capture_blur.html": {
+   "port": "firefox/test_ext_tabs_capture_blur.py",
+   "passed": false,
+   "error": "FAIL: test_extension_pages (firefox.test_ext_tabs_capture_blur.TabsCaptureBlurTest.test_extension_pages): AssertionError: timed out after 10s waiting for the message 'done'; the add-ons logged: ['\"Uncaught (in promise) Error: The \\'activeTab\\' permission is not in effect because this extension has n",
+   "passing": []
   },
   "toolkit/components/extensions/test/mochitest/test_ext_tabs_connect.html": {
    "port": "firefox/test_ext_tabs_connect.py",
@@ -4086,6 +4254,15 @@
     "test_02_web_accessible_resources_v3",
     "test_03_web_accessible_resources_v3_by_id",
     "test_04_web_accessible_resources_mixed_content"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_ext_webauthn.html": {
+   "port": "firefox/test_ext_webauthn.py",
+   "passed": false,
+   "error": "FAIL: test_allowed_rpid (firefox.test_ext_webauthn.WebAuthnTest.test_allowed_rpid): AssertionError: browser.test: correct origin in clientDataJSON for create - Expected: moz-extension://aaikgbeccekkpooohdcbcjjhdbkpncfkedlhmocgolncgoacabaioekpopdanook, Actual: chrome-extension://phobmmeddmpbdkbdpkhij",
+   "passing": [
+    "test_extension_origin_rpid",
+    "test_forbidden_rpid"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_webnavigation.html": {
@@ -4869,11 +5046,12 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_cookies_firstParty.js": {
    "port": "firefox/test_ext_cookies_firstParty.py",
-   "passed": false,
-   "error": "FAIL: test_03_cookies_iframes (firefox.test_ext_cookies_firstParty.CookiesFirstPartyTest.test_03_cookies_iframes): AssertionError: timed out after 30s waiting for the message 'extfetch:example.com'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Failed to fetch\", source: moz-extension://lmk",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_01_setup",
     "test_02_cookies_firstParty",
+    "test_03_cookies_iframes",
     "test_04_cookies_background",
     "test_05_cookies_contentScript"
    ]
@@ -5173,6 +5351,12 @@
     "test_04_tabId_conditions_invalid_in_static_rules",
     "test_05_dnr_all_rules_disabled_allowed"
    ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_dnr_static_rules_limits.js": {
+   "port": "firefox/test_ext_dnr_static_rules_limits.py",
+   "passed": false,
+   "error": "ERROR: test_static_rulesets_limits (firefox.test_ext_dnr_static_rules_limits.DnrStaticRulesLimitsTest.test_static_rulesets_limits): RuntimeError: Extensions.loadUnpacked: {'code': -32600, 'message': \"Invalid value for key 'declarative_net_request.rule_resources': The number of rulesets must be less ",
+   "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_testMatchOutcome.js": {
    "port": "firefox/test_ext_dnr_testMatchOutcome.py",
@@ -5479,6 +5663,14 @@
     "test_02_extension_page_context_navigated_to_web_page"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_file_access.js": {
+   "port": "firefox/test_ext_file_access.py",
+   "passed": false,
+   "error": "FAIL: test_content_script_xhr_to_other_file_not_allowed (firefox.test_ext_file_access.FileAccessTest.test_content_script_xhr_to_other_file_not_allowed): AssertionError: timed out after 10s waiting for the message 'done'; the add-ons logged: ['\"Uncaught (in promise) ReferenceError: content is not def",
+   "passing": [
+    "test_no_content_scripts_without_permission"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_geturl.js": {
    "port": "firefox/test_ext_geturl.py",
    "passed": true,
@@ -5548,6 +5740,12 @@
     "test_02_query_state_active",
     "test_03_query_state_idle"
    ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_import_attributes.js": {
+   "port": "firefox/test_ext_import_attributes.py",
+   "passed": false,
+   "error": "FAIL: test_synthetic_modules (firefox.test_ext_import_attributes.ImportAttributesTest.test_synthetic_modules): AssertionError: browser.test: JSON module import failed: Failed to fetch dynamically imported module: chrome-extension://odccgbgpnkgohkninnekpgjgmhmooife/data.json | Promise rejected, expec",
+   "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_incognito.js": {
    "port": "firefox/test_ext_incognito.py",
@@ -6330,6 +6528,20 @@
     "test_06_storage_local_idb_get_bytes_in_use"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_storage_managed.js": {
+   "port": "firefox/test_ext_storage_managed.py",
+   "passed": false,
+   "error": "FAIL: test_manifest_not_found (firefox.test_ext_storage_managed.StorageManagedTest.test_manifest_not_found): AssertionError: browser.test: Promise resolved, expected rejection '/Managed storage manifest not found/': browser.storage.managed.get() rejects when without manifest",
+   "passing": []
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_storage_managed_policy.js": {
+   "port": "firefox/test_ext_storage_managed_policy.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_storage_managed_policy"
+   ]
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_storage_quota_exceeded_errors.js": {
    "port": "firefox/test_ext_storage_quota_exceeded_errors.py",
    "passed": true,
@@ -6601,6 +6813,14 @@
    "error": null,
    "passing": [
     "test_01_error_occurred_no_response"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_eventPage_StreamFilter.js": {
+   "port": "firefox/test_ext_webRequest_eventPage_StreamFilter.py",
+   "passed": false,
+   "error": "FAIL: test_active_mv3 (firefox.test_ext_webRequest_eventPage_StreamFilter.WebRequestEventPageStreamFilterTest.test_active_mv3): AssertionError: timed out after 10s waiting for the message 'streamfilter:started'; the add-ons logged: ['\"You do not have permission to use blocking webRequest listeners. ",
+   "passing": [
+    "test_active_mv2"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_filterResponseData.js": {
