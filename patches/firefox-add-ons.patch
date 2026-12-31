@@ -18500,7 +18500,22 @@
          SandboxedUnpackerFailureReason::COULD_NOT_LOCALIZE_EXTENSION,
 --- a/extensions/browser/script_injection_tracker.cc
 +++ b/extensions/browser/script_injection_tracker.cc
-@@ -32,14 +32,18 @@
+@@ -20,6 +20,8 @@
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/global_routing_id.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_process_host.h"
+@@ -27,19 +29,24 @@
+ #include "extensions/browser/browser_frame_context_data.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_system.h"
++#include "extensions/browser/extension_util.h"
+ #include "extensions/browser/url_loader_factory_manager.h"
+ #include "extensions/browser/user_script_manager.h"
  #include "extensions/common/constants.h"
  #include "extensions/common/content_script_injection_url_getter.h"
  #include "extensions/common/extension.h"
@@ -18519,7 +18534,7 @@
  
  #if BUILDFLAG(ENABLE_GUEST_VIEW)
  #include "components/guest_view/browser/guest_view_base.h"
-@@ -310,6 +314,16 @@ bool DoesScriptMatch(const Extension& extension,
+@@ -310,6 +317,16 @@
      return false;
    }
  
@@ -18536,16 +18551,110 @@
    GURL effective_url =
        GetEffectiveDocumentURL(&frame, url, script.match_origin_as_fallback());
    auto* web_contents = content::WebContents::FromRenderFrameHost(&frame);
-@@ -341,7 +355,8 @@ bool DoesScriptMatch(const Extension& extension,
+@@ -341,7 +358,30 @@
      return false;
    }
  
 -  return script.url_patterns().MatchesSecurityOrigin(effective_url);
 +  // dubna, for every extension: the script's globs count, as in the renderer.
 +  return UserScriptMayMatchOrigin(script, effective_url);
++}
++
++// Firefox add-ons (dubna): whether `extension` may run a script in `frame`. A
++// script for all frames is sent to every frame of the tab, and the renderer
++// runs it only in those that the extension has access to.
++bool HasAccessToFrame(const Extension& extension,
++                      content::RenderFrameHost& frame) {
++  auto* web_contents = content::WebContents::FromRenderFrameHost(&frame);
++  GURL url = frame.GetLastCommittedURL();
++  // As ScriptExecutor: a new tab's first page is on its way.
++  content::NavigationEntry* pending =
++      frame.IsInPrimaryMainFrame()
++          ? web_contents->GetController().GetPendingEntry()
++          : nullptr;
++  if (pending && (url.is_empty() || url.SchemeIs(url::kAboutScheme))) {
++    url = pending->GetURL();
++  }
++  return extension.permissions_data()->GetPageAccessForSecurityOrigin(
++             GetEffectiveDocumentURL(
++                 &frame, url, mojom::MatchOriginAsFallbackBehavior::kAlways),
++             sessions::SessionTabHelper::IdForTab(web_contents).id()) ==
++         PermissionsData::PageAccess::kAllowed;
  }
  
  void HandleProgrammaticScriptInjection(
+@@ -361,6 +401,11 @@
+       RenderProcessHostUserData::GetOrCreate(*frame->GetProcess());
+   process_data.AddScript(script_type, extension.id());
+ 
++  // Firefox add-ons (dubna).
++  if (HasCrossOriginContentScripts(extension) &&
++      !HasAccessToFrame(extension, *frame)) {
++    return;
++  }
+   URLLoaderFactoryManager::WillProgrammaticallyInjectContentScript(
+       pass_key, frame, extension);
+ }
+@@ -493,6 +538,31 @@
+   return DoScriptsMatch(extension, dynamic_user_scripts, frame, url);
+ }
+ 
++// Firefox add-ons (dubna): whether a content script of `extension`, for which
++// HasCrossOriginContentScripts() is true, runs in the add-on's own world of the
++// `frame` / `url`. Only that world makes the add-on's requests. A script in the
++// page's world makes the page's, and so do the user scripts of Manifest V2,
++// which are dynamic content scripts here.
++bool DoCrossOriginContentScriptsMatch(const Extension& extension,
++                                      content::RenderFrameHost& frame,
++                                      const GURL& url) {
++  content::BrowserContext* context = frame.GetBrowserContext();
++  if (!CanExtensionScriptsAffectFrame(frame, extension) ||
++      (context->IsOffTheRecord() &&
++       !util::IsIncognitoEnabled(&extension, context))) {
++    return false;
++  }
++  std::vector<const UserScript*> scripts = GetVectorFromScriptList(
++      ContentScriptsInfo::GetContentScripts(&extension));
++  scripts.append_range(GetLoadedDynamicScripts(
++      extension.id(), UserScript::Source::kDynamicContentScript,
++      *frame.GetProcess()));
++  std::erase_if(scripts, [](const UserScript* script) {
++    return script->execution_world() != mojom::ExecutionWorld::kIsolated;
++  });
++  return DoScriptsMatch(extension, scripts, frame, url);
++}
++
+ // Returns all the extensions injecting content scripts into the `frame` /
+ // `url`.
+ std::vector<const Extension*> GetExtensionsInjectingContentScripts(
+@@ -542,6 +612,13 @@
+       any_frame_matches_user_scripts =
+           DoUserScriptsMatch(extension, *frame, url);
+     }
++    // Firefox add-ons (dubna): a page that was open before the add-on, its
++    // script or its permission.
++    if (HasCrossOriginContentScripts(extension) &&
++        DoCrossOriginContentScriptsMatch(extension, *frame, url)) {
++      URLLoaderFactoryManager::WillProgrammaticallyInjectContentScript(
++          pass_key, frame, extension);
++    }
+     if (!existing_process_data || !existing_process_data->HasPendingScripts(
+                                       frame->GetGlobalId(), extension.id())) {
+       return;
+@@ -846,6 +923,13 @@
+       extensions_injecting_content_scripts.end(),
+       extensions_injecting_user_scripts.begin(),
+       extensions_injecting_user_scripts.end());
++  // Firefox add-ons (dubna).
++  std::erase_if(extensions_injecting_content_scripts,
++                [&frame, &url](const Extension* extension) {
++                  return HasCrossOriginContentScripts(*extension) &&
++                         !DoCrossOriginContentScriptsMatch(*extension, frame,
++                                                           url);
++                });
+   URLLoaderFactoryManager::WillInjectContentScriptsWhenNavigationCommits(
+       base::PassKey<ScriptInjectionTracker>(), navigation,
+       extensions_injecting_content_scripts);
 --- a/extensions/browser/unpacked_installer.cc
 +++ b/extensions/browser/unpacked_installer.cc
 @@ -48,6 +48,7 @@
@@ -22808,12 +22917,13 @@
              case mojom::ContextType::kWebPage:
 --- a/extensions/renderer/isolated_world_manager.cc
 +++ b/extensions/renderer/isolated_world_manager.cc
-@@ -10,9 +10,12 @@
+@@ -10,9 +10,13 @@
  
  #include "base/check.h"
  #include "base/no_destructor.h"
 +#include "extensions/common/extension.h"
 +#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_host_permissions.h"
  #include "extensions/common/mojom/execution_world.mojom.h"
  #include "extensions/renderer/extensions_renderer_client.h"
  #include "extensions/renderer/injection_host.h"
@@ -22821,7 +22931,7 @@
  #include "third_party/blink/public/platform/web_isolated_world_info.h"
  #include "third_party/blink/public/platform/web_security_origin.h"
  #include "third_party/blink/public/platform/web_string.h"
-@@ -128,6 +131,14 @@ bool IsolatedWorldManager::IsMessagingEnabledInUserScriptWorld(
+@@ -128,6 +132,14 @@
    return iter != isolated_worlds_.end() && iter->second.enable_messaging;
  }
  
@@ -22836,7 +22946,25 @@
  int IsolatedWorldManager::GetOrCreateIsolatedWorldForHost(
      const InjectionHost& injection_host,
      mojom::ExecutionWorld execution_world,
-@@ -172,12 +183,27 @@ int IsolatedWorldManager::GetOrCreateIsolatedWorldForHost(
+@@ -156,7 +168,16 @@
+     world_info = &isolated_worlds_[blink_world_id];
+     world_info->host_id = host_id;
+     world_info->execution_world = execution_world;
+-    world_info->url = injection_host.url();
++    // Firefox add-ons (dubna): the user scripts of Manifest V2 don't get the
++    // add-on's cross-origin requests (HasCrossOriginContentScripts()), as in
++    // Firefox, where they run as the page. The world is known by its origin
++    // there, so theirs has none (an opaque one, from an empty URL).
++    const Extension* extension =
++        RendererExtensionRegistry::Get()->GetByID(host_id);
++    if (execution_world != mojom::ExecutionWorld::kUserScript || !extension ||
++        !HasCrossOriginContentScripts(*extension)) {
++      world_info->url = injection_host.url();
++    }
+     world_info->name = injection_host.name();
+     world_info->world_id = world_id;
+     world_info->blink_world_id = blink_world_id;
+@@ -172,12 +193,27 @@
    if (execution_world == mojom::ExecutionWorld::kUserScript) {
      PendingWorldInfo* pending_world_info =
          FindPendingWorldInfo(host_id, world_id);
@@ -25165,7 +25293,15 @@
  #include "net/base/isolation_info.h"
  #include "net/base/load_flags.h"
  #include "net/base/load_timing_info.h"
-@@ -472,6 +473,11 @@ URLLoader::URLLoader(
+@@ -382,6 +383,7 @@
+                                !!devtools_request_id())),
+       request_mode_(request.mode),
+       request_credentials_mode_(request.credentials_mode),
++      isolated_world_origin_(request.isolated_world_origin),
+       has_user_activation_(request.trusted_params &&
+                            request.trusted_params->has_user_activation),
+       request_destination_(request.destination),
+@@ -472,6 +474,11 @@
        factory_params_->target_network.value_or(
            net::handles::kInvalidNetworkHandle),
        /*is_for_websockets=*/false, request.net_log_create_info);
@@ -25177,7 +25313,7 @@
  
    // If the request is to a URL that we can determine is an LNA request from
    // just the URL, then trigger the LNA prompt. We only trigger this for request
-@@ -968,6 +974,14 @@ mojom::URLResponseHeadPtr URLLoader::BuildResponseHead() const {
+@@ -968,6 +975,14 @@
        devtools_request_id().value_or(""));
    response->pvt_token_removed_due_to_cookies =
        pvt_token_removed_due_to_cookies_;
@@ -25192,6 +25328,15 @@
    if (response->load_timing_internal_info) {
      response->load_timing_internal_info->accept_ch_frame_received =
          accept_ch_frame_received_;
+@@ -1034,7 +1049,7 @@
+       redirect_info.new_url, factory_params_->client_security_state,
+       request_mode_, request_credentials_mode_, url_request_->initiator(),
+       *url_request_, &origin_access_list_.get(),
+-      factory_params_->disable_web_security);
++      factory_params_->disable_web_security, isolated_world_origin_);
+ 
+   // Clear the Cookie header to ensure that cookies passed in through the
+   // `ResourceRequest` do not persist across redirects.
 --- a/services/proxy_resolver/proxy_resolver_impl.cc
 +++ b/services/proxy_resolver/proxy_resolver_impl.cc
 @@ -56,7 +56,8 @@ ProxyResolverImpl::~ProxyResolverImpl() = default;
@@ -30845,3 +30990,258 @@
      auto* resource = MemoryCache::Get()->ResourceForURL(
          url,
          document->Fetcher()->GetCacheIdentifier(url,
+--- a/extensions/common/cors_util.cc
++++ b/extensions/common/cors_util.cc
+@@ -12,6 +12,7 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_urls.h"
++#include "extensions/common/firefox_host_permissions.h"
+ #include "extensions/common/permissions/permissions_data.h"
+ #include "extensions/common/url_pattern_set.h"
+ 
+@@ -74,8 +75,16 @@
+   std::vector<network::mojom::CorsOriginPatternPtr> allow_list;
+ 
+   // Permissions declared by the extension.
++  // Firefox add-ons (dubna): only the hosts that the add-on has permission for,
++  // as in Firefox. The effective hosts also have those that its content scripts
++  // match, and the site that activeTab opens to it.
+   URLPatternSet origin_permissions =
+-      extension.permissions_data()->GetEffectiveHostPermissions();
++      HasCrossOriginContentScripts(extension)
++          ? extension.permissions_data()
++                ->active_permissions()
++                .explicit_hosts()
++                .Clone()
++          : extension.permissions_data()->GetEffectiveHostPermissions();
+   AddURLPatternSetToList(
+       origin_permissions, &allow_list,
+       network::mojom::CorsOriginAccessMatchPriority::kDefaultPriority);
+--- a/extensions/browser/url_loader_factory_manager.cc
++++ b/extensions/browser/url_loader_factory_manager.cc
+@@ -9,16 +9,21 @@
+ #include <vector>
+ 
+ #include "base/feature_list.h"
++#include "base/functional/callback_helpers.h"
++#include "content/public/browser/browser_context.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/common/child_process_id_util.h"
+ #include "extensions/browser/extension_registry.h"
++#include "extensions/browser/extension_util.h"
++#include "extensions/browser/network_permissions_updater.h"
+ #include "extensions/browser/process_map.h"
+ #include "extensions/browser/script_injection_tracker.h"
+ #include "extensions/common/constants.h"
+ #include "extensions/common/cors_util.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_set.h"
++#include "extensions/common/firefox_host_permissions.h"
+ #include "extensions/common/manifest_handlers/permissions_parser.h"
+ #include "extensions/common/mojom/host_id.mojom.h"
+ #include "extensions/common/permissions/permissions_data.h"
+@@ -98,6 +103,12 @@
+     return true;
+   }
+ 
++  // Firefox add-ons (dubna).
++  if (factory_user == FactoryUser::kContentScript &&
++      HasCrossOriginContentScripts(extension)) {
++    return true;
++  }
++
+   return false;
+ }
+ 
+@@ -124,7 +135,10 @@
+   }
+ 
+   if (ShouldRelaxCors(extension, factory_user)) {
+-    params->is_orb_enabled = false;
++    // Firefox add-ons (dubna): ORB stays. It leaves alone the CORS requests
++    // that this is for, and without it the process of the page would get the
++    // body of any no-cors response, from hosts outside the permissions too.
++    params->is_orb_enabled = HasCrossOriginContentScripts(extension);
+     if (factory_user == FactoryUser::kContentScript) {
+       // Requests from content scripts set
+       // network::ResourceRequest::isolated_world_origin to the origin of the
+@@ -137,6 +151,22 @@
+   }
+ }
+ 
++// Firefox add-ons (dubna): gives the network service of the private profile the
++// add-on's hosts, before the factory that looks them up.
++// RendererStartupHelper::ActivateExtensionInProcess() does it for the processes
++// of an add-on's own pages, which a private profile may have none of.
++void SetPrivateOriginAccess(content::RenderFrameHost& frame,
++                            const Extension& extension) {
++  content::BrowserContext* context = frame.GetBrowserContext();
++  if (context->IsOffTheRecord() && HasCrossOriginContentScripts(extension) &&
++      util::IsIncognitoEnabled(&extension, context)) {
++    NetworkPermissionsUpdater::UpdateExtension(
++        *context, extension,
++        NetworkPermissionsUpdater::ContextSet::kCurrentContextOnly,
++        base::DoNothing());
++  }
++}
++
+ void MarkIsolatedWorldsAsRequiringSeparateURLLoaderFactory(
+     content::RenderFrameHost* frame,
+     const std::vector<url::Origin>& request_initiators,
+@@ -165,6 +195,7 @@
+       continue;
+     }
+ 
++    SetPrivateOriginAccess(*navigation->GetRenderFrameHost(), *extension);
+     initiators_requiring_separate_factory.push_back(extension->origin());
+   }
+ 
+@@ -189,6 +220,8 @@
+     return;
+   }
+ 
++  SetPrivateOriginAccess(*frame, extension);
++
+   // When WillExecuteCode runs, the frame already received the initial
+   // URLLoaderFactoryBundle - therefore we need to request a separate push
+   // below.  This doesn't race with the ExecuteCode mojo message,
+--- a/services/network/cors/cors_url_loader_factory.cc
++++ b/services/network/cors/cors_url_loader_factory.cc
+@@ -875,11 +875,11 @@
+     return false;
+   }
+ 
++  // Firefox add-ons (dubna): a content script can't set these headers. Blink
++  // asks with the page's origin (Request's constructor), as here, so with the
++  // add-on's only a compromised process would get to send them.
+   const bool allow_unsafe_headers = cors::ShouldAllowUnsafeHeaders(
+-      *origin_access_list_,
+-      request.isolated_world_origin ? request.isolated_world_origin
+-                                    : request.request_initiator,
+-      request.url);
++      *origin_access_list_, request.request_initiator, request.url);
+   std::string forbidden_header;
+   if (!process_id_.is_browser() && !allow_unsafe_headers &&
+       ContainsForbiddenSecurityHeader(request.headers, &forbidden_header)) {
+--- a/services/network/cors/cors_url_loader.cc
++++ b/services/network/cors/cors_url_loader.cc
+@@ -1147,12 +1147,11 @@
+ }
+ 
+ bool CorsURLLoader::AllowUnsafeHeaders() const {
++  // Firefox add-ons (dubna): not `request_.isolated_world_origin`, as in
++  // CorsURLLoaderFactory::IsValidRequest().
+   return process_id_.is_browser() ||
+-         cors::ShouldAllowUnsafeHeaders(*origin_access_list_,
+-                                        request_.isolated_world_origin
+-                                            ? request_.isolated_world_origin
+-                                            : request_.request_initiator,
+-                                        request_.url);
++         cors::ShouldAllowUnsafeHeaders(
++             *origin_access_list_, request_.request_initiator, request_.url);
+ }
+ 
+ bool CorsURLLoader::HasValidOriginHeader(
+--- a/services/network/url_loader.h
++++ b/services/network/url_loader.h
+@@ -583,6 +583,8 @@
+ 
+   const mojom::RequestMode request_mode_;
+   const mojom::CredentialsMode request_credentials_mode_;
++  // Firefox add-ons (dubna): SetRequestCredentials() needs it for a redirect.
++  const std::optional<url::Origin> isolated_world_origin_;
+ 
+   const bool has_user_activation_ = false;
+ 
+--- a/services/network/url_loader_util.h
++++ b/services/network/url_loader_util.h
+@@ -118,7 +118,8 @@
+     const std::optional<url::Origin>& initiator,
+     net::URLRequest& url_request,
+     const cors::OriginAccessList* origin_access_list,
+-    bool disable_web_security);
++    bool disable_web_security,
++    const std::optional<url::Origin>& isolated_world_origin = std::nullopt);
+ 
+ // Selects between the `client_security_state` fields in
+ // `url_loader_factory_params` and the ClientSecurityState from
+--- a/services/network/url_loader_util.cc
++++ b/services/network/url_loader_util.cc
+@@ -598,7 +598,8 @@
+   SetRequestCredentials(
+       request.url, factory_params.client_security_state, request.mode,
+       request.credentials_mode, request.request_initiator, url_request,
+-      &origin_access_list, factory_params.disable_web_security);
++      &origin_access_list, factory_params.disable_web_security,
++      request.isolated_world_origin);
+   if (request.credentials_mode == mojom::CredentialsMode::kInclude) {
+     url_request.set_storage_access_status(
+         url_request.CalculateStorageAccessStatus());
+@@ -655,17 +656,28 @@
+     const std::optional<url::Origin>& initiator,
+     net::URLRequest& url_request,
+     const cors::OriginAccessList* origin_access_list,
+-    bool disable_web_security) {
++    bool disable_web_security,
++    const std::optional<url::Origin>& isolated_world_origin) {
+   bool policies_allow_credentials = WebPoliciesAllowCredentials(
+       url, client_security_state, request_mode, initiator);
+ 
++  // Firefox add-ons (dubna): a content script's request to a host that the
++  // add-on has permission for is a same-origin one (CalculateResponseTainting()
++  // in cors_url_loader.cc), so it has credentials by default.
++  const bool is_add_on_host =
++      isolated_world_origin && origin_access_list &&
++      origin_access_list->CheckAccessState(*isolated_world_origin, url) ==
++          cors::OriginAccessList::AccessState::kAllowed;
++  const std::optional<url::Origin>& credentials_initiator =
++      is_add_on_host ? isolated_world_origin : initiator;
++
+   bool allow_credentials =
+-      ShouldAllowCredentials(credentials_mode, url, initiator,
++      ShouldAllowCredentials(credentials_mode, url, credentials_initiator,
+                              origin_access_list, disable_web_security) &&
+       policies_allow_credentials;
+ 
+   bool allow_client_certificates =
+-      ShouldSendClientCertificates(credentials_mode, url, initiator,
++      ShouldSendClientCertificates(credentials_mode, url, credentials_initiator,
+                                    origin_access_list, disable_web_security) &&
+       policies_allow_credentials;
+ 
+--- a/extensions/browser/renderer_startup_helper.cc
++++ b/extensions/browser/renderer_startup_helper.cc
+@@ -24,6 +24,7 @@
+ #include "components/guest_view/buildflags/buildflags.h"
+ #include "components/keyed_service/content/browser_context_dependency_manager.h"
+ #include "content/public/browser/browser_context.h"
++#include "content/public/browser/cors_origin_pattern_setter.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "extensions/browser/bad_message.h"
+ #include "extensions/browser/extension_function_dispatcher.h"
+@@ -46,6 +47,7 @@
+ #include "extensions/common/features/feature_channel.h"
+ #include "extensions/common/features/feature_developer_mode_only.h"
+ #include "extensions/common/features/feature_session_type.h"
++#include "extensions/common/firefox_host_permissions.h"
+ #include "extensions/common/manifest_handlers/background_info.h"
+ #include "extensions/common/manifest_handlers/default_locale_handler.h"
+ #include "extensions/common/manifest_handlers/incognito_info.h"
+@@ -541,6 +543,15 @@
+   // Resets registered origin access lists in the BrowserContext asynchronously.
+   NetworkPermissionsUpdater::ResetOriginAccessForExtension(*browser_context_,
+                                                            extension);
++  // Firefox add-ons (dubna): in private windows too, where its content scripts
++  // go on in the open pages, also after the user took it out of them.
++  ExtensionsBrowserClient* client = ExtensionsBrowserClient::Get();
++  if (HasCrossOriginContentScripts(extension) &&
++      client->HasOffTheRecordContext(browser_context_)) {
++    content::CorsOriginPatternSetter::Set(
++        client->GetOffTheRecordContext(browser_context_), extension.origin(),
++        {}, {}, base::DoNothing());
++  }
+ 
+   for (auto& process_extensions_pair : pending_active_extensions_)
+     process_extensions_pair.second.erase(extension.id());
