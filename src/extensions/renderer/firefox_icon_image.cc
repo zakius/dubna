@@ -36,28 +36,39 @@ constexpr int kMaxSize = 160;
 
 }  // namespace
 
-bool FirefoxIconImage(const ScriptContext& script_context,
-                      v8::Local<v8::Object> image,
-                      int size,
-                      v8::Local<v8::Value>* bitmap_value) {
+SkBitmap FirefoxImagePixels(const ScriptContext& script_context,
+                            v8::Local<v8::Object> image,
+                            const gfx::Size& svg_size) {
   const Extension* extension = script_context.extension();
   // A worker has no <img>.
   if (!extension || !IsFirefoxAddOn(*extension) ||
-      !script_context.web_frame() || size <= 0) {
-    return false;
+      !script_context.web_frame()) {
+    return SkBitmap();
   }
   blink::WebElement element =
       blink::WebElement::FromV8Value(script_context.isolate(), image);
   if (element.IsNull() || !element.HasHTMLTagName("img")) {
+    return SkBitmap();
+  }
+  SkBitmap pixels = element.ImageContents();
+  if (pixels.drawsNothing() && element.ImageMimeType() == "image/svg+xml") {
+    // An SVG with only a viewBox has no size of its own.
+    pixels = blink::WebImage::DecodeSVG(
+        blink::WebData(element.CopyOfImageData()), svg_size);
+  }
+  return pixels;
+}
+
+bool FirefoxIconImage(const ScriptContext& script_context,
+                      v8::Local<v8::Object> image,
+                      int size,
+                      v8::Local<v8::Value>* bitmap_value) {
+  if (size <= 0) {
     return false;
   }
   size = std::min(size, kMaxSize);
-  SkBitmap whole = element.ImageContents();
-  if (whole.drawsNothing() && element.ImageMimeType() == "image/svg+xml") {
-    // An SVG with only a viewBox has no size of its own.
-    whole = blink::WebImage::DecodeSVG(
-        blink::WebData(element.CopyOfImageData()), gfx::Size(size, size));
-  }
+  const SkBitmap whole =
+      FirefoxImagePixels(script_context, image, gfx::Size(size, size));
   SkBitmap icon;
   if (whole.drawsNothing() || !icon.tryAllocN32Pixels(size, size)) {
     return false;

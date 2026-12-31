@@ -4,11 +4,27 @@
 #ifndef EXTENSIONS_RENDERER_FIREFOX_ICON_IMAGE_H_
 #define EXTENSIONS_RENDERER_FIREFOX_ICON_IMAGE_H_
 
+#include "third_party/skia/include/core/SkBitmap.h"
 #include "v8/include/v8-forward.h"
+
+namespace gfx {
+class Size;
+}
 
 namespace extensions {
 
 class ScriptContext;
+
+// Firefox add-ons (dubna's webextensions/README.md): the pixels of `image`, an
+// <img> of the add-on's page that may show another site's image. A page can't
+// read those pixels, so the add-on must never get them: a caller sends them to
+// the browser, in objects that the add-on's code can't reach. An SVG without a
+// size of its own is drawn at `svg_size`. Gives an empty bitmap for anything
+// else, for an image without pixels, and for an extension that isn't a Firefox
+// add-on.
+SkBitmap FirefoxImagePixels(const ScriptContext& script_context,
+                            v8::Local<v8::Object> image,
+                            const gfx::Size& svg_size);
 
 // Firefox add-ons (dubna's webextensions/README.md): setIcon() takes the
 // address of another site's image too, which a page may show but not read. So

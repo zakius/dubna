@@ -12388,7 +12388,7 @@
  
  function imageDataSetter(context, key) {
    const f = function(val) {
-@@ -91,12 +92,16 @@ function replaceNotificationOptionURLs(notification_details, callback) {
+@@ -91,12 +92,16 @@
        errors++;
      },
      oncomplete: function(imageData) {
@@ -12406,7 +12406,7 @@
          url_spec.callback(imageData[index]);
        }
        callback(true);
-@@ -104,6 +109,20 @@ function replaceNotificationOptionURLs(notification_details, callback) {
+@@ -104,6 +109,20 @@
    });
  }
  
@@ -12427,7 +12427,7 @@
  function generateHandler(name) {
    return function(
        id, notification_details, success_callback, failure_callback) {
-@@ -113,7 +132,16 @@ function generateHandler(name) {
+@@ -113,10 +132,31 @@
      // copy a complex JSON object.
      const notification_details_copy =
          $JSON.parse($JSON.stringify(notification_details));
@@ -12442,9 +12442,25 @@
 +      if (loading.cleared)
 +        notification_details_copy.cleared = true;
        if (success) {
++        // Firefox add-ons (dubna): the copy with other sites' images, which
++        // the add-on must never get, is only for this call
++        // (firefox_notification_images.h).
          bindingUtil.sendRequest(
-             name, [id, notification_details_copy, success_callback], undefined);
-@@ -132,4 +160,7 @@ apiBridge.registerCustomHook(function(bindingsAPI) {
+-            name, [id, notification_details_copy, success_callback], undefined);
++            name,
++            [
++              id,
++              IsFirefoxAddOn() ?
++                  notificationsPrivate.DrawFirefoxImages(
++                      notification_details_copy) :
++                  notification_details_copy,
++              success_callback,
++            ],
++            undefined);
+         return;
+       }
+       failure_callback('Unable to download all specified images.');
+@@ -132,4 +172,7 @@
  
    apiFunctions.setHandleRequest(
        'update', generateHandler('notifications.update'));
@@ -32094,3 +32110,49 @@
    // Returns true if the script should inject JS source at the given
    // `run_location`.
    virtual bool ShouldInjectJs(
+--- a/extensions/renderer/resources/image_util.js
++++ b/extensions/renderer/resources/image_util.js
+@@ -99,7 +99,10 @@
+       }
+     } catch (e) {
+       if (typeof callbacks.onerror === 'function') {
+-        callbacks.onerror({ problem: 'data_url_unavailable', path: path });
++        // Firefox add-ons (dubna): the <img> goes along, for native code to
++        // read (firefox_notification_images.h).
++        callbacks.onerror(
++            { problem: 'data_url_unavailable', path: path }, undefined, img);
+       }
+     }
+   }
+--- a/chrome/renderer/extensions/api/notifications_native_handler.cc
++++ b/chrome/renderer/extensions/api/notifications_native_handler.cc
+@@ -11,6 +11,7 @@
+ #include "base/memory/raw_ref.h"
+ #include "base/values.h"
+ #include "chrome/common/extensions/api/notifications/notification_style.h"
++#include "chrome/renderer/extensions/api/firefox_notification_images.h"
+ #include "extensions/renderer/script_context.h"
+ #include "gin/data_object_builder.h"
+ #include "ui/base/resource/resource_scale_factor.h"
+@@ -26,6 +27,10 @@
+       base::BindRepeating(
+           &NotificationsNativeHandler::GetNotificationImageSizes,
+           base::Unretained(this)));
++  // Firefox add-ons (dubna)
++  RouteHandlerFunction("DrawFirefoxImages", "notifications",
++                       base::BindRepeating(&DrawFirefoxNotificationImages,
++                                           base::Unretained(context())));
+ }
+ 
+ void NotificationsNativeHandler::GetNotificationImageSizes(
+--- a/chrome/renderer/extensions/BUILD.gn
++++ b/chrome/renderer/extensions/BUILD.gn
+@@ -27,6 +27,8 @@
+     "api/experimental_ai_data_hooks_delegate.h",
+     "api/extension_hooks_delegate.cc",
+     "api/identity_hooks_delegate.cc",
++    "api/firefox_notification_images.cc",
++    "api/firefox_notification_images.h",
+     "api/notifications_native_handler.cc",
+     "api/notifications_native_handler.h",
+     "api/page_capture_custom_bindings.cc",
