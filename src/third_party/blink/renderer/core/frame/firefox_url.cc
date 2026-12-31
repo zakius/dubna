@@ -6,20 +6,13 @@
 #include "third_party/blink/public/platform/web_string.h"
 #include "third_party/blink/public/web/web_firefox_url.h"
 #include "third_party/blink/renderer/core/dom/document.h"
-#include "third_party/blink/renderer/core/dom/element.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
-#include "third_party/blink/renderer/core/html/html_element.h"
-#include "third_party/blink/renderer/core/html_names.h"
-#include "third_party/blink/renderer/core/svg/svg_element.h"
-#include "third_party/blink/renderer/core/svg/svg_uri_reference.h"
-#include "third_party/blink/renderer/core/svg_names.h"
 #include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/bindings/v8_per_context_data.h"
-#include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
-#include "third_party/blink/renderer/platform/heap/persistent.h"
+#include "third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h"
 #include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
 #include "third_party/blink/renderer/platform/weborigin/kurl.h"
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
@@ -34,14 +27,15 @@ const char kFirefoxURLKey[] = "FirefoxURL";
 class FirefoxURL final : public GarbageCollected<FirefoxURL>,
                          public V8PerContextData::Data {
  public:
-  explicit FirefoxURL(const String& id)
-      : id(id),
-        real(StrCat({"chrome-extension://", id})),
-        visible(StrCat({"moz-extension://", id})) {}
+  FirefoxURL(const String& id, bool own)
+      : real(StrCat({"chrome-extension://", id})),
+        visible(StrCat({"moz-extension://", id})),
+        own(own) {}
 
-  const String id;
   const String real;
   const String visible;
+  // Whether this is the add-on's own page or worker, not a content script.
+  const bool own;
 };
 
 FirefoxURL* CurrentAddOn(bool incumbent = false) {
@@ -117,34 +111,10 @@ String TranslateText(const String& text, const String& from, const String& to) {
   return result.ToString();
 }
 
-// Attributes that hold URLs without being one.
-bool HoldsURLs(const QualifiedName& name) {
-  return name == html_names::kStyleAttr || name == html_names::kSrcsetAttr ||
-         name == html_names::kImagesrcsetAttr ||
-         name == html_names::kSrcdocAttr;
-}
-
-// SVG's own list, IsURLAttribute(), has only the elements whose link can run
-// script; an <image> or a <use> loads its href as well.
-bool IsURL(const Element& element, const Attribute& attribute) {
-  return element.IsURLAttribute(attribute) ||
-         (element.IsSVGElement() &&
-          SVGURIReference::IsKnownAttribute(attribute.GetName()));
-}
-
 bool StartsWith(const String& url, const char* scheme) {
   return url.starts_with(scheme) ||
          (url.starts_with("blob:") && StringView(url, 5).starts_with(scheme));
 }
-
-using StyleWriters = GCedHeapHashMap<WeakMember<const Node>, String>;
-StyleWriters& Writers() {
-  DEFINE_STATIC_LOCAL(Persistent<StyleWriters>, writers,
-                      (MakeGarbageCollected<StyleWriters>()));
-  return *writers;
-}
-
-const ContainerNode* g_cloned_style = nullptr;
 
 }  // namespace
 
@@ -159,7 +129,8 @@ void SetFirefoxURLContext(v8::Local<v8::Context> context, const WebString& id) {
   if (state && state->PerContextData() &&
       !state->PerContextData()->GetData(kFirefoxURLKey)) {
     state->PerContextData()->AddData(kFirefoxURLKey,
-                                     MakeGarbageCollected<FirefoxURL>(id));
+                                     MakeGarbageCollected<FirefoxURL>(
+                                         id, !state->World().IsIsolatedWorld()));
     g_firefox_urls = true;
   }
 }
@@ -188,6 +159,41 @@ String FirefoxURLForLoad(const String& url) {
   return url;
 }
 
+String FirefoxOwnURLForScript(const String& url) {
+  if (url.starts_with("chrome-extension://") ||
+      url.starts_with("blob:chrome-extension://")) {
+    auto* addon = CurrentAddOn();
+    return addon && addon->own ? FirefoxURLForScript(url) : url;
+  }
+  return url;
+}
+
+String FirefoxOwnURLForLoad(const String& url) {
+  if (url.starts_with("moz-extension://") ||
+      url.starts_with("blob:moz-extension://")) {
+    auto* addon = CurrentAddOn();
+    return addon && addon->own ? FirefoxURLForLoad(url) : url;
+  }
+  return url;
+}
+
+String FirefoxLoadedURLForScript(const String& url, const KURL& written) {
+  return written.ProtocolIs("moz-extension") &&
+                 ResolveFirefoxURL(written) == KURL(url)
+             ? written.GetString()
+             : FirefoxOwnURLForScript(url);
+}
+
+String TranslateFirefoxOwnTextForScript(const String& text) {
+  if (text.contains("chrome-extension://")) {
+    auto* addon = CurrentAddOn();
+    if (addon && addon->own) {
+      return TranslateText(text, addon->real, addon->visible);
+    }
+  }
+  return text;
+}
+
 String FirefoxPostMessageTarget(const String& origin) {
   // postMessage belongs to the target window. Use the sending world,
   // just as DOMWindow::postMessage uses the incumbent window as source.
@@ -211,57 +217,12 @@ String FirefoxResponseURLForScript(const KURL& url) {
   return FirefoxURLForScript(url.GetString());
 }
 
-String TranslateFirefoxTextForScript(const String& text) {
-  if (text.contains("chrome-extension://")) {
-    if (auto* addon = CurrentAddOn()) {
-      return TranslateText(text, addon->real, addon->visible);
-    }
+KURL ResolveFirefoxURL(const KURL& url, ExecutionContext* context) {
+  if (!url.ProtocolIs("moz-extension") || !context ||
+      context->Fetcher()->Archive()) {
+    return url;
   }
-  return text;
-}
-
-String TranslateFirefoxTextForLoad(const String& text) {
-  if (text.contains("moz-extension://")) {
-    if (auto* addon = CurrentAddOn()) {
-      return TranslateText(text, addon->visible, addon->real);
-    }
-  }
-  return text;
-}
-
-String FirefoxTextForLoad(const String& text, const String& add_on) {
-  if (add_on.empty()) {
-    return text;
-  }
-  return TranslateText(text, StrCat({"moz-extension://", add_on}),
-                       StrCat({"chrome-extension://", add_on}));
-}
-
-AtomicString FirefoxAttributeForScript(const Element& element,
-                                       const Attribute& attribute) {
-  const AtomicString& value = attribute.Value();
-  if (!HasFirefoxURLs()) {
-    return value;
-  }
-  if (HoldsURLs(attribute.GetName())) {
-    return AtomicString(FirefoxTextForScript(value));
-  }
-  if (StartsWith(value, "chrome-extension://") && IsURL(element, attribute)) {
-    return AtomicString(FirefoxURLForScript(value));
-  }
-  return value;
-}
-
-AtomicString FirefoxAttributeForLoad(const Element& element,
-                                     const Attribute& attribute) {
-  const AtomicString& value = attribute.Value();
-  if (HoldsURLs(attribute.GetName())) {
-    return AtomicString(FirefoxTextForLoad(value));
-  }
-  if (StartsWith(value, "moz-extension://") && IsURL(element, attribute)) {
-    return AtomicString(FirefoxURLForLoad(value));
-  }
-  return value;
+  return ResolveFirefoxURL(url, *context->GetSecurityOrigin());
 }
 
 String FirefoxURLForDocument(const Document& document, const String& url) {
@@ -278,44 +239,6 @@ String FirefoxURLForDocument(const Document& document, const String& url) {
       blob ? url.substr(5) : url, StrCat({"moz-extension://", origin->Host()}),
       StrCat({"chrome-extension://", origin->Host()}));
   return blob ? StrCat({"blob:", translated}) : translated;
-}
-
-void FirefoxStyleWritten(Element& style) {
-  if (!HasFirefoxURLs() || g_cloned_style == &style) {
-    return;
-  }
-  if (auto* addon = CurrentAddOn()) {
-    Writers().Set(&style, addon->id);
-  } else if (!Writers().empty()) {
-    Writers().erase(&style);
-  }
-}
-
-String FirefoxStyleText(const Element& style, const String& text) {
-  const auto writer = Writers().find(&style);
-  return writer == Writers().end() ? text
-                                   : FirefoxTextForLoad(text, writer->value);
-}
-
-FirefoxStyleClone::FirefoxStyleClone(const ContainerNode& from,
-                                     ContainerNode& to)
-    : previous_(g_cloned_style) {
-  const auto* element =
-      HasFirefoxURLs() ? DynamicTo<Element>(to) : nullptr;
-  if (!element || !(element->HasTagName(html_names::kStyleTag) ||
-                    element->HasTagName(svg_names::kStyleTag))) {
-    return;
-  }
-  g_cloned_style = &to;
-  const auto writer = Writers().find(&from);
-  if (writer != Writers().end()) {
-    const String add_on = writer->value;
-    Writers().Set(&to, add_on);
-  }
-}
-
-FirefoxStyleClone::~FirefoxStyleClone() {
-  g_cloned_style = previous_;
 }
 
 }  // namespace blink
