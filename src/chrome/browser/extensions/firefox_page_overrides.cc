@@ -10,6 +10,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/url_formatter/url_fixer.h"
 #include "extensions/browser/extension_registry.h"
+#include "extensions/browser/firefox_private_page.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_set.h"
@@ -35,7 +36,8 @@ std::optional<GURL> FirefoxPrivateHomePage(Profile& profile) {
     const Extension* owner =
         ExtensionRegistry::Get(&profile)->enabled_extensions().GetByID(
             home.GetHost());
-    if (!owner || !IncognitoInfo::IsSplitMode(owner)) {
+    if (!owner || (!IncognitoInfo::IsSplitMode(owner) &&
+                   !OpensInFirefoxPrivateTab(owner, home, &profile))) {
       return chrome::ChromeUINewTabURLAsGURL();
     }
   }

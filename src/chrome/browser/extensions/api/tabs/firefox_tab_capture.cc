@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/barrier_closure.h"
 #include "base/base64.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
@@ -63,6 +64,10 @@
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/geometry/size_conversions.h"
 #include "ui/gfx/geometry/size_f.h"
+#include "url/gurl.h"
+#include "url/origin.h"
+#include "url/scheme_host_port.h"
+#include "url/url_constants.h"
 
 namespace extensions {
 
@@ -82,6 +87,9 @@ constexpr int64_t kMaxBytes = 500'000'000;
 // How long the compositor's process stays after a capture. An add-on that
 // captures a long page or many tabs makes one capture after the other.
 constexpr base::TimeDelta kCompositorLinger = base::Seconds(30);
+
+// How long a capture waits for the page's frames, which may be busy.
+constexpr base::TimeDelta kMaxFrameWait = base::Seconds(1);
 
 // The utility process that draws recorded pages, shared by the captures that
 // run at the same time. It lives as long as something holds this.
@@ -217,11 +225,21 @@ class TabCapture : public base::RefCountedThreadSafe<
         view->IsSurfaceAvailableForCopy()) {
       page_ = frame->GetEmbeddingToken();
       // Waits for what the add-on has just changed, the zoom or the scroll
-      // position, to be there too, as Firefox would draw it.
-      frame->InsertVisualStateCallback(
-          base::BindOnce(&TabCapture::CopySurface, this, contents.GetWeakPtr(),
-                         // Unscaled, the image is the surface as it is.
-                         scale == screen_scale ? gfx::Size() : size_));
+      // position, to be there too, as Firefox would draw it, and for frames of
+      // other sites that have just loaded.
+      const std::vector<content::RenderFrameHost*> frames = DrawnFrames(*frame);
+      const auto copy =
+          base::BindRepeating(&TabCapture::CopySurface, this,
+                              contents.GetWeakPtr(),
+                              // Unscaled, the image is the surface as it is.
+                              scale == screen_scale ? gfx::Size() : size_);
+      const base::RepeatingClosure drawn =
+          base::BarrierClosure(frames.size(), copy);
+      for (content::RenderFrameHost* each : frames) {
+        each->InsertVisualStateCallback(base::IgnoreArgs<bool>(drawn));
+      }
+      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+          FROM_HERE, copy, kMaxFrameWait);
       return;
     }
     Record(contents);
@@ -244,12 +262,29 @@ class TabCapture : public base::RefCountedThreadSafe<
     return zoom ? blink::ZoomLevelToZoomFactor(zoom->GetZoomLevel()) : 1;
   }
 
+  // The page and the frames in its viewport that have a process of their own,
+  // and so draw on their own.
+  static std::vector<content::RenderFrameHost*> DrawnFrames(
+      content::RenderFrameHost& page) {
+    std::vector<content::RenderFrameHost*> frames;
+    const gfx::Rect viewport = page.GetView()->GetViewBounds();
+    page.ForEachRenderFrameHost([&](content::RenderFrameHost* frame) {
+      content::RenderWidgetHostView* const view = frame->GetView();
+      if (view && view->IsShowing() &&
+          view->GetViewBounds().Intersects(viewport) &&
+          (!frame->GetParent() || frame->GetParent()->GetView() != view)) {
+        frames.push_back(frame);
+      }
+    });
+    return frames;
+  }
+
   void CopySurface(base::WeakPtr<content::WebContents> contents,
-                   const gfx::Size& image_size,
-                   bool /*frame_submitted*/) {
-    if (!ShowsSamePage(contents.get())) {
+                   const gfx::Size& image_size) {
+    if (copied_ || !ShowsSamePage(contents.get())) {
       return;
     }
+    copied_ = true;
     contents->GetRenderWidgetHostView()->CopyFromSurface(
         gfx::Rect(), image_size, base::TimeDelta(),
         base::BindPostTaskToCurrentDefault(
@@ -381,8 +416,9 @@ class TabCapture : public base::RefCountedThreadSafe<
   int quality_ = kDefaultJpegQuality;
   std::optional<double> scale_;
 
-  // The page that is captured from the screen.
+  // The page that is captured from the screen, and whether it has been.
   std::optional<base::UnguessableToken> page_;
+  bool copied_ = false;
 
   // The area of the page to capture instead of what the tab shows: in CSS
   // pixels at first, then in the image's pixels.
@@ -431,11 +467,23 @@ bool CanFirefoxAddOnCapture(const Extension& extension,
     return false;
   }
 
-  // A data: page or about:blank belongs to no site: unlike Firefox, this asks
-  // for activeTab to capture one, as Chromium does (zakius/dubna#71).
+  // A data: page or about:blank that belongs to no site: Chromium asks for
+  // activeTab, Firefox doesn't. One that a page opened shows what that page put
+  // there, so the add-on needs access to that page.
+  GURL url = contents.GetLastCommittedURL();
+  const url::Origin& origin =
+      contents.GetPrimaryMainFrame()->GetLastCommittedOrigin();
+  if (all_sites && origin.opaque() &&
+      (url.SchemeIs(url::kDataScheme) || url.IsAboutBlank())) {
+    const url::SchemeHostPort& opener =
+        origin.GetTupleOrPrecursorTupleIfOpaque();
+    if (!opener.IsValid()) {
+      return true;
+    }
+    url = opener.GetURL();
+  }
   return permissions.CanCaptureVisiblePage(
-      contents.GetLastCommittedURL(), tab_id, error,
-      CaptureRequirement::kActiveTabOrAllUrls);
+      url, tab_id, error, CaptureRequirement::kActiveTabOrAllUrls);
 }
 
 void CaptureFirefoxTab(content::WebContents& contents,

@@ -10,8 +10,11 @@
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/extension_util.h"
 #include "extensions/browser/extension_web_contents_observer.h"
+#include "extensions/browser/extensions_browser_client.h"
+#include "extensions/common/constants.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "url/gurl.h"
 
 namespace extensions {
 
@@ -38,6 +41,25 @@ bool IsFirefoxPrivatePage(content::RenderFrameHost* frame) {
           ->GetExtensionFromFrame(frame, /*verify_url=*/false);
   return extension && IsFirefoxAddOn(*extension) &&
          util::CanCrossIncognito(extension, web_contents->GetBrowserContext());
+}
+
+bool OpensInFirefoxPrivateTab(const Extension* extension,
+                              const GURL& url,
+                              content::BrowserContext* context) {
+  return extension && IsFirefoxAddOn(*extension) &&
+         url.SchemeIs(kExtensionScheme) && url.GetHost() == extension->id() &&
+         util::IsIncognitoEnabled(extension, context);
+}
+
+content::BrowserContext* GetFirefoxPrivateProfile(
+    const Extension& extension,
+    content::BrowserContext* context) {
+  ExtensionsBrowserClient* const client = ExtensionsBrowserClient::Get();
+  return IsFirefoxAddOn(extension) &&
+                 util::CanCrossIncognito(&extension, context) &&
+                 client->HasOffTheRecordContext(context)
+             ? client->GetOffTheRecordContext(context)
+             : nullptr;
 }
 
 }  // namespace extensions

@@ -18556,7 +18556,7 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/shared_module_info.h"
-@@ -277,6 +278,11 @@ int UnpackedInstaller::GetFlags() {
+@@ -277,6 +278,21 @@
    bool allow_file_access =
        Manifest::ShouldAlwaysAllowFileAccess(mojom::ManifestLocation::kUnpacked);
    ExtensionPrefs* prefs = ExtensionPrefs::Get(browser_context_);
@@ -18564,6 +18564,16 @@
 +  // ID came from its Gecko ID keeps the folder's ID when it loads again.
 +  if (prefs->GetInstalledExtensionInfo(id).has_value()) {
 +    KeepFolderId(extension_path_, id);
++  } else {
++    // dubna, for every extension: one with an ID of its own, from a Gecko ID or
++    // a key, has its file access setting under that ID. Without it here, an
++    // extension kept its file access until the next start of the browser after
++    // the user took it away.
++    for (const auto& record : prefs->GetInstalledExtensionsInfo()) {
++      if (record.extension_path == extension_path_) {
++        id = record.extension_id;
++      }
++    }
 +  }
    if (allow_file_access_.has_value()) {
      allow_file_access = *allow_file_access_;

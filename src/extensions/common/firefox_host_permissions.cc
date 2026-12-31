@@ -3,6 +3,7 @@
 
 #include "extensions/common/firefox_host_permissions.h"
 
+#include <algorithm>
 #include <string_view>
 #include <utility>
 
@@ -10,10 +11,14 @@
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
+#include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/manifest_constants.h"
+#include "extensions/common/manifest_handlers/permissions_parser.h"
+#include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/url_pattern.h"
 #include "extensions/common/url_pattern_set.h"
+#include "url/url_constants.h"
 
 namespace extensions {
 
@@ -44,6 +49,14 @@ bool HasPatternContaining(const URLPatternSet& patterns,
     }
   }
   return false;
+}
+
+bool HasWebHosts(const PermissionSet& permissions) {
+  return std::ranges::any_of(
+      permissions.explicit_hosts(), [](const URLPattern& pattern) {
+        return pattern.MatchesScheme(url::kHttpScheme) ||
+               pattern.MatchesScheme(url::kHttpsScheme);
+      });
 }
 
 }  // namespace
@@ -101,6 +114,12 @@ bool MatchesAllWebUrls(const URLPatternSet& patterns) {
              patterns, URLPattern(URLPattern::SCHEME_HTTP, "http://*/*")) &&
          HasPatternContaining(
              patterns, URLPattern(URLPattern::SCHEME_HTTPS, "https://*/*"));
+}
+
+bool HasCrossOriginContentScripts(const Extension& extension) {
+  return IsFirefoxAddOn(extension) && extension.manifest_version() == 2 &&
+         (HasWebHosts(PermissionsParser::GetRequiredPermissions(&extension)) ||
+          HasWebHosts(PermissionsParser::GetOptionalPermissions(&extension)));
 }
 
 }  // namespace extensions
