@@ -7,8 +7,6 @@
 #include "base/strings/string_util.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
-#include "extensions/common/manifest.h"
-#include "extensions/common/manifest_constants.h"
 
 namespace extensions {
 
@@ -27,13 +25,6 @@ bool IsQuotaError(const std::string& error) {
 }
 
 }  // namespace
-
-bool MissingFirefoxManagedStorage(const Extension* extension,
-                                  StorageAreaNamespace storage_area) {
-  return storage_area == StorageAreaNamespace::kManaged && extension &&
-         IsFirefoxAddOn(*extension) &&
-         !extension->manifest()->FindPath(manifest_keys::kStorageManagedSchema);
-}
 
 std::string FirefoxStorageError(const Extension* extension,
                                 StorageAreaNamespace storage_area,

@@ -16353,7 +16353,7 @@
  #include "extensions/common/mojom/context_type.mojom.h"
  
  using base::trace_event::EstimateMemoryUsage;
-@@ -184,7 +187,9 @@
+@@ -184,7 +187,9 @@ void SettingsFunction::OnWriteOperationFinished(
  
    if (!status.success) {
      CHECK(status.error.has_value());
@@ -16364,27 +16364,7 @@
      return;
    }
  
-@@ -192,6 +197,9 @@
- }
- 
- ExtensionFunction::ResponseAction StorageStorageAreaGetFunction::Run() {
-+  if (MissingFirefoxManagedStorage(extension(), storage_area())) {
-+    return RespondNow(Error(kFirefoxManagedStorageMissing));
-+  }
-   if (args().empty()) {
-     return RespondNow(BadMessage());
-   }
-@@ -286,6 +294,9 @@
- }
- 
- ExtensionFunction::ResponseAction StorageStorageAreaGetKeysFunction::Run() {
-+  if (MissingFirefoxManagedStorage(extension(), storage_area())) {
-+    return RespondNow(Error(kFirefoxManagedStorageMissing));
-+  }
-   StorageFrontend* frontend = StorageFrontend::Get(browser_context());
-   frontend->GetKeys(
-       extension(), storage_area(),
-@@ -343,6 +354,17 @@
+@@ -343,6 +348,17 @@ StorageStorageAreaGetBytesInUseFunction::Run() {
    }
  
    StorageFrontend* frontend = StorageFrontend::Get(browser_context());

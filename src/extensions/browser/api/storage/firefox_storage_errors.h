@@ -12,14 +12,6 @@ namespace extensions {
 
 class Extension;
 
-// Firefox's managed.get() and getKeys() distinguish a missing manifest
-// from a store with no matching keys. Here the policy service only registers
-// an extension with a managed schema.
-bool MissingFirefoxManagedStorage(const Extension* extension,
-                                  StorageAreaNamespace storage_area);
-inline constexpr char kFirefoxManagedStorageMissing[] =
-    "Managed storage manifest not found";
-
 // Firefox add-ons (dubna's webextensions/README.md): the error of a write to
 // `storage_area` that Chromium refused with `error`. Over the area's quota a
 // Firefox add-on gets Firefox's text, "QuotaExceededError: storage.session
