@@ -14932,7 +14932,7 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/permissions/api_permission.h"
  #include "tools/json_schema_compiler/util.h"
-@@ -122,12 +123,13 @@ bool ShouldReleaseAllocationOnUnload(const ExtensionPrefs* prefs,
+@@ -122,12 +123,13 @@
  // corresponding to the given |rules|. On failure, null is returned and |error|
  // is populated.
  std::unique_ptr<RulesetMatcher> CreateSessionScopedMatcher(
@@ -14948,7 +14948,7 @@
  
    auto parse_flags = RulesetSource::kRaiseErrorOnInvalidRules |
                       RulesetSource::kRaiseErrorOnLargeRegexRules;
-@@ -301,6 +303,10 @@ class RulesMonitorService::ApiCallQueue {
+@@ -301,6 +303,10 @@
      ExecuteApiCallIfNecessary();
    }
  
@@ -14959,7 +14959,7 @@
    // Executes the api call or queues it for execution if the ApiCallQueue is not
    // ready or there is an existing api call in progress.
    // `unbound_api_call` will be invoked when the queue is ready, and is
-@@ -458,6 +464,23 @@ void RulesMonitorService::GetDisabledRuleIds(
+@@ -458,6 +464,23 @@
        std::move(callback));
  }
  
@@ -14983,7 +14983,7 @@
  const base::ListValue& RulesMonitorService::GetSessionRulesValue(
      const ExtensionId& extension_id) const {
    static const base::NoDestructor<base::ListValue> empty_rules;
-@@ -680,6 +703,12 @@ void RulesMonitorService::OnExtensionUnloaded(
+@@ -680,6 +703,12 @@
    // before the extension was unloaded.
    file_sequence_bridge_->OnExtensionUnloaded(extension->id());
  
@@ -14996,7 +14996,7 @@
    // Return early if the extension does not have an active indexed ruleset.
    if (!ruleset_manager_.GetMatcherForExtension(extension->id())) {
      return;
-@@ -780,6 +809,10 @@ void RulesMonitorService::UpdateDynamicRulesInternal(
+@@ -780,6 +809,10 @@
    // the usage of `ApiCallQueue`.
    RuleCounts session_rules_count =
        GetRuleCounts(extension_id, kSessionRulesetID);
@@ -15007,7 +15007,7 @@
    RuleCounts available_limit(
        GetDynamicRuleLimit(), GetUnsafeDynamicRuleLimit(),
        GetRegexRuleLimit() - session_rules_count.regex_rule_count);
-@@ -829,6 +862,10 @@ void RulesMonitorService::UpdateSessionRulesInternal(
+@@ -829,6 +862,10 @@
    {
      RuleCounts dynamic_rule_count =
          GetRuleCounts(extension_id, kDynamicRulesetID);
@@ -15018,7 +15018,7 @@
      RuleCounts available_limit(
          GetSessionRuleLimit(), GetUnsafeSessionRuleLimit(),
          GetRegexRuleLimit() - dynamic_rule_count.regex_rule_count);
-@@ -864,7 +901,7 @@ void RulesMonitorService::UpdateSessionRulesInternal(
+@@ -864,7 +901,7 @@
  
    std::string error;
    std::unique_ptr<RulesetMatcher> matcher =
@@ -15027,7 +15027,7 @@
    if (!matcher) {
      std::move(callback).Run(std::move(error));
      return;
-@@ -956,6 +993,10 @@ void RulesMonitorService::UpdateStaticRulesInternal(
+@@ -956,6 +993,10 @@
  
        ruleset_matcher->SetDisabledRuleIds(
            std::move(result.disabled_rule_ids_after_update));
@@ -15038,7 +15038,7 @@
        break;
      }
    }
-@@ -1015,8 +1056,8 @@ void RulesMonitorService::OnInitialRulesetsLoadedFromDisk(
+@@ -1015,8 +1056,8 @@
    if (!session_rules.empty()) {
      std::string error;
      std::unique_ptr<RulesetMatcher> session_matcher =
@@ -15049,6 +15049,19 @@
      DCHECK(session_matcher)
          << "Loading session scoped ruleset failed unexpectedly: " << error;
      matchers.push_back(std::move(session_matcher));
+@@ -1185,7 +1226,11 @@
+ 
+   if (static_ruleset_count > dnr_api::MAX_NUMBER_OF_ENABLED_STATIC_RULESETS) {
+     std::move(callback).Run(
+-        declarative_net_request::kEnabledRulesetCountExceeded);
++        // Firefox add-ons (dubna): Firefox's message.
++        IsFirefoxAddOn(*extension)
++            ? "updatedEnabledRulesets request is exceeding "
++              "MAX_NUMBER_OF_ENABLED_STATIC_RULESETS"
++            : declarative_net_request::kEnabledRulesetCountExceeded);
+     return;
+   }
+ 
 --- a/extensions/browser/api/declarative_net_request/rules_monitor_service.h
 +++ b/extensions/browser/api/declarative_net_request/rules_monitor_service.h
 @@ -131,6 +131,11 @@ class RulesMonitorService : public BrowserContextKeyedAPI,
@@ -19510,7 +19523,14 @@
                }
 --- a/extensions/common/api/declarative_net_request/dnr_manifest_handler.cc
 +++ b/extensions/common/api/declarative_net_request/dnr_manifest_handler.cc
-@@ -15,6 +15,7 @@
+@@ -9,12 +9,14 @@
+ 
+ #include "base/files/file_path.h"
+ #include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "extensions/common/api/declarative_net_request.h"
+ #include "extensions/common/api/declarative_net_request/constants.h"
  #include "extensions/common/api/declarative_net_request/dnr_manifest_data.h"
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension_resource.h"
@@ -19518,7 +19538,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/permissions_parser.h"
  #include "extensions/common/permissions/api_permission.h"
-@@ -40,6 +41,18 @@ bool DNRManifestHandler::Parse(Extension* extension, std::u16string* error) {
+@@ -40,6 +42,18 @@
        PermissionsParser::HasAPIPermission(
            extension,
            mojom::APIPermissionID::kDeclarativeNetRequestWithHostAccess);
@@ -19537,6 +19557,68 @@
    if (!has_permission) {
      *error = ErrorUtils::FormatErrorMessageUTF16(
          errors::kDeclarativeNetRequestPermissionNeeded,
+@@ -56,8 +70,23 @@
+   std::vector<dnr_api::Ruleset> rulesets =
+       std::move(manifest_keys.declarative_net_request->rule_resources);
+ 
+-  if (rulesets.size() >
+-      static_cast<size_t>(dnr_api::MAX_NUMBER_OF_STATIC_RULESETS)) {
++  // Firefox add-ons (dubna): as in Firefox, an add-on over a limit loads with a
++  // warning, and the enabled rulesets over their limit stay off.
++  const bool firefox_add_on = IsFirefoxAddOn(*extension);
++  auto warn_over_limit = [extension](const std::string& message) {
++    extension->AddInstallWarning(
++        InstallWarning("Warning processing declarative_net_request: " + message,
++                       dnr_api::ManifestKeys::kDeclarativeNetRequest));
++  };
++  if (firefox_add_on &&
++      rulesets.size() >
++          static_cast<size_t>(dnr_api::MAX_NUMBER_OF_STATIC_RULESETS)) {
++    warn_over_limit(
++        "Static rulesets are exceeding the MAX_NUMBER_OF_STATIC_RULESETS "
++        "limit (" +
++        base::NumberToString(dnr_api::MAX_NUMBER_OF_STATIC_RULESETS) + ").");
++  } else if (rulesets.size() >
++             static_cast<size_t>(dnr_api::MAX_NUMBER_OF_STATIC_RULESETS)) {
+     *error = ErrorUtils::FormatErrorMessageUTF16(
+         errors::kRulesetCountExceeded,
+         dnr_api::ManifestKeys::kDeclarativeNetRequest,
+@@ -111,6 +140,7 @@
+   rulesets_info.reserve(rulesets.size());
+ 
+   int enabled_ruleset_count = 0;
++  std::vector<std::string> firefox_ignored_rulesets;
+ 
+   std::set<base::FilePath> unique_paths;
+   bool unique_paths_warning = false;
+@@ -123,6 +153,12 @@
+     if (!get_ruleset_info(i, &info))
+       return false;
+ 
++    if (firefox_add_on && info.enabled &&
++        enabled_ruleset_count ==
++            dnr_api::MAX_NUMBER_OF_ENABLED_STATIC_RULESETS) {
++      info.enabled = false;
++      firefox_ignored_rulesets.push_back("\"" + info.manifest_id + "\"");
++    }
+     if (info.enabled)
+       enabled_ruleset_count++;
+ 
+@@ -143,6 +179,14 @@
+     rulesets_info.push_back(std::move(info));
+   }
+ 
++  if (!firefox_ignored_rulesets.empty()) {
++    warn_over_limit(
++        "Enabled static rulesets are exceeding the "
++        "MAX_NUMBER_OF_ENABLED_STATIC_RULESETS limit (" +
++        base::NumberToString(dnr_api::MAX_NUMBER_OF_ENABLED_STATIC_RULESETS) +
++        "): " + base::JoinString(firefox_ignored_rulesets, ", ") + ".");
++  }
++
+   if (enabled_ruleset_count > dnr_api::MAX_NUMBER_OF_ENABLED_STATIC_RULESETS) {
+     *error = ErrorUtils::FormatErrorMessageUTF16(
+         errors::kEnabledRulesetCountExceeded,
 --- a/extensions/common/api/extension_action/action_info.cc
 +++ b/extensions/common/api/extension_action/action_info.cc
 @@ -14,6 +14,7 @@
