@@ -224,6 +224,7 @@ FirefoxProxyRequest GetFirefoxProxyRequest(content::BrowserContext* context,
         "type", api::declarative_net_request::ToString(*info->firefox_type));
   }
   request.details.Set("thirdParty", IsFirefoxThirdParty(*info));
+  request.details.Set("urlClassification", FirefoxUrlClassification());
   request.details.Set("fromCache", false);
   request.window_id = info->frame_data.window_id;
   return request;
