@@ -66,9 +66,9 @@ function load(path, size, callback, failureCallback) {
     }
     try {
       callback(icon);
-    } catch {
-      // An image without pixels.
-      img.onerror();
+    } catch (error) {
+      // SetIconCommon() throws for an <img> that it can't read.
+      failureCallback(error.message);
     }
   };
   img.src = path;

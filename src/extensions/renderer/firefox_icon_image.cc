@@ -12,14 +12,18 @@
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/renderer/script_context.h"
 #include "skia/public/mojom/bitmap.mojom.h"
+#include "third_party/blink/public/platform/web_data.h"
+#include "third_party/blink/public/platform/web_string.h"
 #include "third_party/blink/public/web/web_array_buffer.h"
 #include "third_party/blink/public/web/web_array_buffer_converter.h"
 #include "third_party/blink/public/web/web_element.h"
+#include "third_party/blink/public/web/web_image.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkCanvas.h"
 #include "third_party/skia/include/core/SkImage.h"
 #include "third_party/skia/include/core/SkRect.h"
 #include "third_party/skia/include/core/SkSamplingOptions.h"
+#include "ui/gfx/geometry/size.h"
 #include "v8/include/v8-local-handle.h"
 #include "v8/include/v8-object.h"
 
@@ -47,8 +51,13 @@ bool FirefoxIconImage(const ScriptContext& script_context,
   if (element.IsNull() || !element.HasHTMLTagName("img")) {
     return false;
   }
-  const SkBitmap whole = element.ImageContents();
   size = std::min(size, kMaxSize);
+  SkBitmap whole = element.ImageContents();
+  if (whole.drawsNothing() && element.ImageMimeType() == "image/svg+xml") {
+    // An SVG with only a viewBox has no size of its own.
+    whole = blink::WebImage::DecodeSVG(
+        blink::WebData(element.CopyOfImageData()), gfx::Size(size, size));
+  }
   SkBitmap icon;
   if (whole.drawsNothing() || !icon.tryAllocN32Pixels(size, size)) {
     return false;
