@@ -5999,7 +5999,15 @@
      // If the extension had blocked actions before granting tab permissions,
      // granting active tab will have run the extension. Don't execute further
      // since clicking should run blocked actions *or* the normal extension
-@@ -134,12 +137,16 @@
+@@ -131,15 +134,24 @@
+           ->GetExtensionAction(*extension);
+   DCHECK(extension_action);
+ 
++  // Firefox add-ons (dubna): firefox_active_scripts.cc.
++  if (IsFirefoxActionDisabled(*extension, *extension_action, tab_id)) {
++    return ExtensionAction::ShowAction::kNone;
++  }
++
    ExtensionAction::ShowAction show_action = ExtensionAction::ShowAction::kNone;
    base::OnceClosure dispatch_on_clicked = base::DoNothing();
    if (extension_action->GetIsVisible(tab_id)) {
@@ -6019,7 +6027,7 @@
      }
    }
  
-@@ -189,8 +196,10 @@
+@@ -189,8 +201,10 @@
    SitePermissionsHelper permissions_helper(browser_context_);
    bool refresh_required = std::ranges::any_of(
        extensions, [this, &permissions_helper](const Extension* extension) {
@@ -6032,7 +6040,7 @@
        });
  
    // If a refresh is required this prevents blocked actions (that wouldn't run
-@@ -204,6 +213,8 @@
+@@ -204,6 +218,8 @@
        extensions_to_ignore_active_tab_granted_.insert(extension->id());
      }
      granter->GrantIfRequested(extension, barrier);
@@ -6041,7 +6049,7 @@
    }
  
    if (!refresh_required) {
-@@ -230,7 +241,8 @@
+@@ -230,7 +246,8 @@
      return;
    }
  
@@ -7995,7 +8003,7 @@
 +  // Firefox add-ons (dubna): firefox_active_scripts.cc.
 +  ExtensionActionRunner* runner =
 +      ExtensionActionRunner::GetForWebContents(web_contents);
-+  if (runner && runner->HasOnlyFirefoxClickAccess(*extension_)) {
++  if (runner && runner->FirefoxClickGivesAccess(*extension_)) {
 +    return true;
 +  }
 +
@@ -18478,15 +18486,27 @@
  #include "extensions/browser/network_permissions_updater.h"
  #include "extensions/browser/permissions_manager.h"
  #include "extensions/browser/process_manager.h"
-@@ -30,6 +31,7 @@
+@@ -30,6 +31,8 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_id.h"
 +#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_host_permissions.h"
  #include "extensions/common/manifest_handlers/incognito_info.h"
  #include "extensions/common/mojom/renderer.mojom.h"
  #include "extensions/common/permissions/permission_set.h"
-@@ -225,6 +227,8 @@
+@@ -190,7 +193,9 @@
+   // runtime host permissions feature to work.
+   if (permissions_data->HasAPIPermission(mojom::APIPermissionID::kActiveTab) ||
+       permissions_data->withheld_permissions().effective_hosts().MatchesURL(
+-          url)) {
++          url) ||
++      // Firefox add-ons (dubna): firefox_host_permissions.h.
++      IsFirefoxOptionalSite(*extension, url)) {
+     // Gate activeTab for file urls on extensions having explicit access to file
+     // urls.
+     int valid_schemes = UserScript::ValidUserScriptSchemes();
+@@ -225,6 +230,8 @@
    }
  
    granted_extensions_.Insert(extension);
@@ -18495,7 +18515,7 @@
    PermissionSet new_permissions(std::move(new_apis), ManifestPermissionSet(),
                                  new_hosts.Clone(), new_hosts.Clone());
    permissions_data->UpdateTabSpecificPermissions(tab_id_, new_permissions);
-@@ -341,6 +345,27 @@
+@@ -341,6 +348,27 @@
    ClearGrantedExtensionsAndNotify();
  }
  
@@ -18523,7 +18543,7 @@
  void ActiveTabPermissionGranter::DidFinishNavigation(
      content::NavigationHandle* navigation_handle) {
    // Important: sub-frames don't get granted!
-@@ -367,6 +392,9 @@
+@@ -367,6 +395,9 @@
    if (navigation_handle->IsSameOrigin() && render_frame_host &&
        render_frame_host->GetLastCommittedOrigin().scheme() !=
            content::kChromeUIScheme) {
@@ -23998,7 +24018,7 @@
      // extension process or within the extent of a hosted app. In the latter
 --- a/extensions/renderer/script_injection.cc
 +++ b/extensions/renderer/script_injection.cc
-@@ -22,12 +22,17 @@
+@@ -22,12 +22,18 @@
  #include "content/public/renderer/render_frame.h"
  #include "content/public/renderer/render_thread.h"
  #include "extensions/common/extension_features.h"
@@ -24009,6 +24029,7 @@
  #include "extensions/renderer/dom_activity_logger.h"
  #include "extensions/renderer/extension_frame_helper.h"
  #include "extensions/renderer/extensions_renderer_client.h"
++#include "extensions/renderer/firefox_active_scripts.h"
 +#include "extensions/renderer/firefox_open_pages.h"
 +#include "extensions/renderer/firefox_user_scripts.h"
  #include "extensions/renderer/isolated_world_manager.h"
@@ -24016,7 +24037,7 @@
  #include "extensions/renderer/scripts_run_info.h"
  #include "extensions/renderer/trace_util.h"
  #include "third_party/blink/public/platform/web_isolated_world_info.h"
-@@ -176,6 +181,14 @@
+@@ -176,6 +182,14 @@
        NotifyWillNotInject(ScriptInjector::InjectFailureReason::kNotAllowed);
        return InjectionResult::kFinished;  // We're done.
      case PermissionsData::PageAccess::kWithheld:
@@ -24031,10 +24052,16 @@
        RequestPermissionFromBrowser(std::move(async_updated_callback));
        return InjectionResult::kWaiting;  // Wait around for permission.
      case PermissionsData::PageAccess::kAllowed:
-@@ -250,6 +263,13 @@
+@@ -250,6 +264,19 @@
      return InjectionResult::kFinished;
    }
  
++  // Firefox add-ons (dubna): firefox_active_scripts.h.
++  if (!MayRunFirefoxScriptAgain(host_id(), injector_->ContentScriptId(),
++                                run_location_, *render_frame_)) {
++    return InjectionResult::kFinished;
++  }
++
 +  // Firefox add-ons (dubna): Firefox applies a script's style sheets before
 +  // its code runs.
 +  if (should_inject_or_remove_css && IsFirefoxAddOnHost(host_id())) {
@@ -24045,7 +24072,7 @@
    if (should_inject_js)
      InjectJs(&(scripts_run_info->executing_scripts[host_id().id]),
               &(scripts_run_info->num_js));
-@@ -305,7 +325,10 @@
+@@ -305,7 +332,10 @@
  
    // We limit the number of user script worlds that may be active on a given
    // document. Check if this is within bounds.
@@ -24057,7 +24084,7 @@
      const std::set<std::optional<std::string>>* active_user_script_worlds =
          frame_helper->GetActiveUserScriptWorlds(host_string_id);
  
-@@ -360,6 +383,37 @@
+@@ -360,6 +390,37 @@
                        ChromeTrackEvent::kChromeExtensionScriptInjection,
                        ScriptInjectionForTracing(execution_world, world_id));
  
@@ -24097,7 +24124,7 @@
        blink::mojom::LoadEventBlockingOption::kBlock,
 --- a/extensions/renderer/script_injection_manager.cc
 +++ b/extensions/renderer/script_injection_manager.cc
-@@ -81,6 +81,10 @@ class ScriptInjectionManager::RFOHelper : public content::RenderFrameObserver {
+@@ -81,6 +81,10 @@
    void DidCreateNewDocument() override;
    void DidCreateDocumentElement() override;
    void DidFailProvisionalLoad() override;
@@ -24108,7 +24135,7 @@
    void DidDispatchDOMContentLoadedEvent() override;
    void WillDetach(blink::DetachReason detach_reason) override;
    void OnDestruct() override;
-@@ -188,16 +192,40 @@ void ScriptInjectionManager::RFOHelper::DidDispatchDOMContentLoadedEvent() {
+@@ -188,16 +192,40 @@
        ->GetTaskRunner(blink::TaskType::kInternalDefault)
        ->PostDelayedTask(
            FROM_HERE,
@@ -24151,17 +24178,19 @@
  void ScriptInjectionManager::RFOHelper::WillDetach(
      blink::DetachReason detach_reason) {
    // The frame is closing - invalidate.
-@@ -277,6 +305,9 @@ void ScriptInjectionManager::OnExtensionUnloaded(
+@@ -277,6 +305,11 @@
        ++iter;
      }
    }
 +
 +  // Firefox add-ons (dubna): firefox_open_pages.cc.
 +  RemoveFirefoxStyleSheets(extension_id);
++  // Firefox add-ons (dubna): firefox_active_scripts.cc.
++  ForgetFirefoxScripts(extension_id);
  }
  
  void ScriptInjectionManager::OnInjectionFinished(ScriptInjection* injection) {
-@@ -293,6 +324,9 @@ void ScriptInjectionManager::OnUserScriptsUpdated(
+@@ -293,6 +326,9 @@
        [&changed_host](const std::unique_ptr<ScriptInjection>& injection) {
          return changed_host == injection->host_id();
        });
@@ -24171,7 +24200,7 @@
  }
  
  void ScriptInjectionManager::RemoveObserver(RFOHelper* helper) {
-@@ -389,6 +423,11 @@ void ScriptInjectionManager::InjectScripts(content::RenderFrame* frame,
+@@ -389,6 +425,11 @@
      }
      std::unique_ptr<ScriptInjection> injection(std::move(*iter));
      iter = frame_injections.erase(iter);
@@ -24183,7 +24212,7 @@
      TryToInject(std::move(injection), run_location, &scripts_run_info);
    }
  
-@@ -454,6 +493,9 @@ void ScriptInjectionManager::HandleExecuteCode(
+@@ -454,6 +495,9 @@
        break;
    }
  
@@ -24193,7 +24222,7 @@
    mojom::RunLocation run_at = params->run_at;
    auto injection = std::make_unique<ScriptInjection>(
        std::make_unique<ProgrammaticScriptInjector>(std::move(params),
-@@ -465,6 +507,10 @@ void ScriptInjectionManager::HandleExecuteCode(
+@@ -465,6 +509,10 @@
    mojom::RunLocation run_location = iter == frame_statuses_.end()
                                          ? mojom::RunLocation::kUndefined
                                          : iter->second;
@@ -24232,7 +24261,7 @@
    void set_activity_logging_enabled(bool enabled) {
      activity_logging_enabled_ = enabled;
    }
-@@ -119,6 +125,48 @@
+@@ -119,6 +125,50 @@
                     mojom::RunLocation run_location,
                     ScriptsRunInfo* scripts_run_info);
  
@@ -24268,6 +24297,8 @@
 +      mojom::RunLocation run_location);
 +  void CountFirefoxInsertedCss(const mojom::ExecuteCodeParams& params);
 +  void RemoveFirefoxStyleSheets(const ExtensionId& extension_id);
++  // Firefox add-ons (dubna): firefox_active_scripts.cc.
++  void ForgetFirefoxScripts(const ExtensionId& extension_id);
 +  // The Firefox add-ons whose scripts this process has.
 +  struct FirefoxContentScripts {
 +    bool ran_in_open_pages = false;
@@ -24452,7 +24483,14 @@
  }
  
  mojom::CSSInjection::Operation UserScriptInjector::GetCSSInjectionOperation()
-@@ -190,7 +197,7 @@
+@@ -187,10 +194,14 @@
+   return mojom::CSSInjection::Operation::kAdd;
+ }
+ 
++std::string UserScriptInjector::ContentScriptId() const {
++  return script_id_;
++}
++
  bool UserScriptInjector::ShouldInjectJs(
      mojom::RunLocation run_location,
      const std::set<std::string>& executing_scripts) const {
@@ -24461,7 +24499,7 @@
           !script_->js_scripts().empty() &&
           ShouldInjectScripts(script_->js_scripts(), executing_scripts);
  }
-@@ -243,16 +250,34 @@
+@@ -243,16 +254,34 @@
    }
  #endif
  
@@ -24501,7 +24539,7 @@
  }
  
  std::vector<blink::WebScriptSource> UserScriptInjector::GetJsSources(
-@@ -263,7 +288,7 @@
+@@ -263,7 +292,7 @@
    DCHECK(script_);
    std::vector<blink::WebScriptSource> sources;
  
@@ -24510,7 +24548,7 @@
  
    const UserScript::ContentList& js_scripts = script_->js_scripts();
    sources.reserve(js_scripts.size() +
-@@ -272,6 +297,12 @@
+@@ -272,6 +301,12 @@
    // user scripts.
    if (script_->emulate_greasemonkey())
      sources.push_back(GetGreasemonkeyApi().GetSource());
@@ -24523,7 +24561,7 @@
    for (const std::unique_ptr<UserScript::Content>& file : js_scripts) {
      const GURL& script_url = file->url();
      // Check if the script is already injected.
-@@ -313,8 +344,10 @@
+@@ -313,8 +348,10 @@
        continue;
      }
  
@@ -24538,7 +24576,7 @@
    *num_injected_stylesheets += sources.size();
 --- a/extensions/renderer/user_script_injector.h
 +++ b/extensions/renderer/user_script_injector.h
-@@ -33,7 +33,8 @@ class UserScriptInjector : public ScriptInjector,
+@@ -33,7 +33,8 @@
    UserScriptInjector(const UserScript* user_script,
                       UserScriptSet* user_script_set,
                       bool is_declarative,
@@ -24548,7 +24586,15 @@
  
    UserScriptInjector(const UserScriptInjector&) = delete;
    UserScriptInjector& operator=(const UserScriptInjector&) = delete;
-@@ -110,6 +111,10 @@ class UserScriptInjector : public ScriptInjector,
+@@ -57,6 +58,7 @@
+   bool ShouldInjectJs(
+       mojom::RunLocation run_location,
+       const std::set<std::string>& executing_scripts) const override;
++  std::string ContentScriptId() const override;
+   bool ShouldInjectOrRemoveCss(
+       mojom::RunLocation run_location,
+       const std::set<std::string>& injected_stylesheets) const override;
+@@ -110,6 +112,10 @@
    // `mojom::InjectionType::kDeclarativeScript`.
    const mojom::InjectionType script_type_;
  
@@ -31592,7 +31638,7 @@
    if (request.credentials_mode == mojom::CredentialsMode::kInclude) {
      url_request.set_storage_access_status(
          url_request.CalculateStorageAccessStatus());
-@@ -655,17 +656,48 @@
+@@ -655,17 +656,50 @@
      const std::optional<url::Origin>& initiator,
      net::URLRequest& url_request,
      const cors::OriginAccessList* origin_access_list,
@@ -31620,10 +31666,12 @@
 +  if (is_add_on_host) {
 +    url_request.cookie_setting_overrides().Put(
 +        net::CookieSettingOverride::kForceEnableThirdPartyCookies);
-+    // The page could read the answer from the HTTP cache with a CORS request
-+    // of its own, which has no such cookies.
++    // The page could read the answer from the HTTP cache with a request of its
++    // own, which has no such cookies: a CORS request, or one to its own origin
++    // from a frame in another site's page.
 +    if (credentials_mode != mojom::CredentialsMode::kOmit &&
-+        !(initiator && initiator->IsSameOriginWith(url))) {
++        !(initiator && initiator->IsSameOriginWith(url) &&
++          url_request.site_for_cookies().IsFirstParty(url))) {
 +      url_request.SetLoadFlags(url_request.load_flags() |
 +                               net::LOAD_DISABLE_CACHE);
 +    }
@@ -31752,7 +31800,20 @@
    switch (access_result.effective_same_site) {
 --- a/chrome/browser/extensions/extension_action_runner.h
 +++ b/chrome/browser/extensions/extension_action_runner.h
-@@ -200,6 +200,19 @@
+@@ -80,6 +80,12 @@
+   // requirement, this will grant activeTab permission to the extension.
+   void RunBlockedActions(const Extension* extension);
+ 
++  // Firefox add-ons (dubna): whether a click gave `extension` its only access
++  // to the page, so that another click runs its scripts in the frames that
++  // opened since, or would give it access to a site that it may only ask for.
++  // Firefox keeps the add-on's row in its menu clickable then.
++  bool FirefoxClickGivesAccess(const Extension& extension);
++
+   // Grants activeTab to `extensions` (this should only be done if this is
+   // through a direct user action). If the committed page is still loading and
+   // has not yet painted, the grant is skipped while `on_granted` is still
+@@ -200,6 +206,15 @@
    // wants permission to run, or that it has been run).
    void NotifyChange(const Extension* extension);
  
@@ -31760,15 +31821,11 @@
 +  // content scripts as in Firefox, and that run, once the click gave it
 +  // activeTab (firefox_active_scripts.cc).
 +  static bool ClickRunsFirefoxScripts(const Extension& extension);
++  // Whether `extension` disabled its button on the tab: a click does nothing.
++  static bool IsFirefoxActionDisabled(const Extension& extension,
++                                      const ExtensionAction& action,
++                                      int tab_id);
 +  void RunFirefoxScripts(const Extension& extension);
-+
-+ public:
-+  // Whether a click gave `extension` its only access to the page, so that
-+  // another click runs its scripts in the frames that opened since. Firefox
-+  // keeps the add-on's row in its menu clickable then.
-+  bool HasOnlyFirefoxClickAccess(const Extension& extension);
-+
-+ private:
    // content::WebContentsObserver implementation.
    void DidFinishNavigation(
        content::NavigationHandle* navigation_handle) override;
@@ -31892,3 +31949,16 @@
    void DidFinishNavigation(
        content::NavigationHandle* navigation_handle) override;
    void WebContentsDestroyed() override;
+--- a/extensions/renderer/script_injector.h
++++ b/extensions/renderer/script_injector.h
+@@ -74,6 +74,10 @@
+   // Returns the associated `PromiseResultOption` for script evaluation.
+   virtual blink::mojom::PromiseResultOption ShouldWaitForPromise() const = 0;
+ 
++  // Firefox add-ons (dubna): the ID of a content script, or an empty string
++  // (firefox_active_scripts.h).
++  virtual std::string ContentScriptId() const;
++
+   // Returns true if the script should inject JS source at the given
+   // `run_location`.
+   virtual bool ShouldInjectJs(
