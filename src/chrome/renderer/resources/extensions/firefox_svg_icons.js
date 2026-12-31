@@ -1,7 +1,7 @@
 // Copyright 2026 The oganesson Authors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 
-// Firefox add-ons (dubna's webextensions/README.md): the SVG files that a
+// Firefox add-ons (dubna's webextensions/README.md): the image files that a
 // Firefox add-on's page gives setIcon() (set_icon.js). Firefox draws an SVG
 // icon at any size, so the page draws it here at the size it is for. The
 // browser gets the manifest's icons drawn itself (firefox_svg_images.h).
@@ -13,6 +13,9 @@ const IsFirefoxAddOn = requireNative('setIcon').IsFirefoxAddOn;
 
 // The width of an action icon at 1x, as ExtensionAction::ActionIconSize().
 const ACTION_ICON_SIZE = 16;
+
+// The widest icon that the browser takes (kActionIconMaxSize in icon_util.cc).
+const MAX_ICON_SIZE = 10 * ACTION_ICON_SIZE;
 
 // Whether `path` is an SVG file that this module draws.
 function drawsSvg(path) {
@@ -37,9 +40,12 @@ function draw(source, naturalWidth, naturalHeight, size) {
   return context.getImageData(0, 0, size, size);
 }
 
-// Draws the image at `path` in a `size` px square and calls `callback` with
-// the ImageData, or `failureCallback` with an error message, as set_icon.js
-// loads other images.
+// Draws the image at `path` in a `size` px square, or without a `size` in one
+// that fits the image, and calls `callback` with the ImageData, or
+// `failureCallback` with an error message, as set_icon.js loads other images.
+// The page may show another site's image but not read its pixels: `callback`
+// then gets the <img>, which SetIconCommon() reads itself
+// (firefox_icon_image.h).
 function load(path, size, callback, failureCallback) {
   const img = new Image();
   img.onerror = function() {
@@ -48,16 +54,22 @@ function load(path, size, callback, failureCallback) {
     failureCallback(message);
   };
   img.onload = function() {
-    let imageData;
+    // An SVG with only a viewBox has its aspect ratio as natural size.
+    const width = img.naturalWidth;
+    const height = img.naturalHeight;
+    let icon;
     try {
-      // An SVG with only a viewBox has its aspect ratio as natural size.
-      imageData = draw(img, img.naturalWidth, img.naturalHeight, size);
+      icon = draw(img, width, height,
+                  size || Math.min(Math.max(width, height), MAX_ICON_SIZE));
     } catch {
-      // The page may show another site's image, but not read its pixels.
-      img.onerror();
-      return;
+      icon = img;
     }
-    callback(imageData);
+    try {
+      callback(icon);
+    } catch {
+      // An image without pixels.
+      img.onerror();
+    }
   };
   img.src = path;
 }

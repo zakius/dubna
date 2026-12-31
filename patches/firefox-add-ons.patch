@@ -21722,7 +21722,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +449,39 @@
+@@ -289,6 +449,43 @@
      ]
    }
  
@@ -21757,6 +21757,10 @@
 +    # answer of an API.
 +    "firefox_early_responses.cc",
 +    "firefox_early_responses.h",
++
++    # Firefox add-ons (dubna): setIcon() with another site's image.
++    "firefox_icon_image.cc",
++    "firefox_icon_image.h",
 +  ]
 +
    if (enable_pdf) {
@@ -23695,23 +23699,23 @@
  
  function loadImagePathForServiceWorker(path, callback, failureCallback) {
    let fetchPromise = fetch(path);
-@@ -69,7 +72,14 @@ function loadImagePathForNonServiceWorker(path, callback, failureCallback) {
+@@ -69,7 +72,14 @@
    img.src = path;
  }
  
 -function loadImagePath(path, callback, failureCallback) {
 +function loadImagePath(path, callback, failureCallback, size, drawAtSize) {
 +  // Firefox add-ons (dubna): an SVG is drawn at the size it is for, and so is
-+  // Firefox's choice among several sizes.
-+  if (!inServiceWorker && size &&
-+      (drawAtSize || firefoxSvgIcons.drawsSvg(path))) {
-+    firefoxSvgIcons.load(path, size, callback, failureCallback);
++  // Firefox's choice among several sizes; any other image at its own size.
++  if (!inServiceWorker && IsFirefoxAddOn()) {
++    const sized = drawAtSize || firefoxSvgIcons.drawsSvg(path);
++    firefoxSvgIcons.load(path, sized && size, callback, failureCallback);
 +    return;
 +  }
    if (inServiceWorker) {
      loadImagePathForServiceWorker(path, callback, failureCallback);
    } else {
-@@ -103,11 +113,14 @@ function setIcon(details, callback, failureCallback) {
+@@ -103,11 +113,14 @@
      return;
    }
  
@@ -23727,7 +23731,7 @@
      } else if (typeof details.imageData == 'object' &&
                 Object.getOwnPropertyNames(details.imageData).length !== 0) {
        for (var sizeKey in details.imageData) {
-@@ -116,14 +129,21 @@ function setIcon(details, callback, failureCallback) {
+@@ -116,14 +129,21 @@
      } else {
        imageUtil.verifyImageData(false);
      }
@@ -23753,7 +23757,7 @@
        var detailKeyCount = 0;
        for (var iconSize in details.path) {
          ++detailKeyCount;
-@@ -141,7 +161,7 @@ function setIcon(details, callback, failureCallback) {
+@@ -141,7 +161,7 @@
                  // Only report the first error.
                  failureCallback = null;
                }
@@ -23762,7 +23766,7 @@
        }
        if (detailKeyCount == 0) {
          throw new Error('The path property must not be empty.');
-@@ -159,15 +179,109 @@ function setIcon(details, callback, failureCallback) {
+@@ -159,15 +179,109 @@
    throw new Error('Either the path or imageData property must be specified.');
  }
  
@@ -24314,16 +24318,17 @@
    FrameStatusMap frame_statuses_;
 --- a/extensions/renderer/set_icon_natives.cc
 +++ b/extensions/renderer/set_icon_natives.cc
-@@ -12,6 +12,8 @@
+@@ -12,6 +12,9 @@
  
  #include "base/functional/bind.h"
  #include "base/strings/string_number_conversions.h"
 +#include "extensions/common/extension.h"
 +#include "extensions/common/firefox_add_on.h"
++#include "extensions/renderer/firefox_icon_image.h"
  #include "extensions/renderer/script_context.h"
  #include "gin/data_object_builder.h"
  #include "skia/public/mojom/bitmap.mojom.h"
-@@ -78,6 +80,19 @@ void SetIconNatives::AddRoutes() {
+@@ -78,6 +81,19 @@
    RouteHandlerFunction("SetIconCommon",
                         base::BindRepeating(&SetIconNatives::SetIconCommon,
                                             base::Unretained(this)));
@@ -24343,7 +24348,18 @@
  }
  
  bool SetIconNatives::ConvertImageDataToBitmapValue(
-@@ -244,6 +259,24 @@ void SetIconNatives::SetIconCommon(
+@@ -197,7 +213,9 @@
+       return false;
+     }
+     v8::Local<v8::Value> image_data_bitmap;
+-    if (!ConvertImageDataToBitmapValue(image_data, &image_data_bitmap))
++    // Firefox add-ons (dubna): another site's image (firefox_icon_image.h).
++    if (!FirefoxIconImage(*context(), image_data, size, &image_data_bitmap) &&
++        !ConvertImageDataToBitmapValue(image_data, &image_data_bitmap))
+       return false;
+     (*bitmap_set_value)
+         ->Set(v8_context, key, image_data_bitmap)
+@@ -244,6 +262,24 @@
      }
      dict_builder.Set("tabId", tab_id);
    }
