@@ -216,6 +216,10 @@ String FirefoxResponseURLForScript(const KURL& url) {
   return FirefoxURLForScript(url.GetString());
 }
 
+KURL ResolveFirefoxURL(const KURL& url, const ExecutionContext* context) {
+  return context ? ResolveFirefoxURL(url, *context->GetSecurityOrigin()) : url;
+}
+
 String FirefoxURLForDocument(const Document& document, const String& url) {
   if (!StartsWith(url, "moz-extension://") || !document.domWindow()) {
     return url;

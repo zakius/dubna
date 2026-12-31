@@ -29763,16 +29763,15 @@
    return false;
 --- a/third_party/blink/renderer/core/css/style_rule_import.cc
 +++ b/third_party/blink/renderer/core/css/style_rule_import.cc
-@@ -37,6 +37,8 @@
- #include "third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h"
- #include "third_party/blink/renderer/platform/loader/fetch/resource_loader_options.h"
- #include "third_party/blink/renderer/platform/loader/subresource_integrity.h"
-+#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
-+#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
- 
- namespace blink {
- 
-@@ -161,13 +163,19 @@
+@@ -27,6 +27,7 @@
+ #include "third_party/blink/renderer/core/css/style_sheet_contents.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/execution_context/security_context.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/inspector/inspector_audits_issue.h"
+ #include "third_party/blink/renderer/core/loader/resource/css_style_sheet_resource.h"
+@@ -161,13 +162,18 @@
    }
  
    KURL abs_url;
@@ -29787,8 +29786,7 @@
    }
  
 +  // The sheets in the chain have the addresses that they loaded from.
-+  abs_url = ResolveFirefoxURL(
-+      abs_url, *document->GetExecutionContext()->GetSecurityOrigin());
++  abs_url = ResolveFirefoxURL(abs_url, document->GetExecutionContext());
 +
    // Check for a cycle in our import chain.  If we encounter a stylesheet
    // in our parent chain with the same URL, then just bail.
@@ -30606,37 +30604,35 @@
  }
 --- a/third_party/blink/renderer/core/html/html_frame_element_base.cc
 +++ b/third_party/blink/renderer/core/html/html_frame_element_base.cc
-@@ -49,6 +49,8 @@
- #include "third_party/blink/renderer/core/page/page.h"
- #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
- #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
-+#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
-+#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
- #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
- #include "third_party/blink/renderer/platform/wtf/text/string_to_number.h"
- 
-@@ -177,7 +179,10 @@
+@@ -35,6 +35,7 @@
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/frame/csp/content_security_policy.h"
+ #include "third_party/blink/renderer/core/frame/frame_console.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_client.h"
+@@ -177,7 +178,9 @@
  
    // If the frame will inherit its origin from the owner, then use the owner's
    // origin when constructing the container policy.
 -  KURL url = GetDocument().CompleteURL(url_);
 +  // The frame commits with the origin of the address that the load resolves.
 +  KURL url =
-+      ResolveFirefoxURL(GetDocument().CompleteURL(url_),
-+                        *GetExecutionContext()->GetSecurityOrigin());
++      ResolveFirefoxURL(GetDocument().CompleteURL(url_), GetExecutionContext());
    if (Document::ShouldInheritSecurityOriginFromOwner(url))
      return GetExecutionContext()->GetSecurityOrigin();
  
 --- a/third_party/blink/renderer/core/loader/image_loader.cc
 +++ b/third_party/blink/renderer/core/loader/image_loader.cc
-@@ -79,6 +79,7 @@
- #include "third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h"
- #include "third_party/blink/renderer/platform/loader/fetch/resource_loading_log.h"
- #include "third_party/blink/renderer/platform/scheduler/public/event_loop.h"
-+#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
- #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
- #include "third_party/blink/renderer/platform/weborigin/security_policy.h"
- 
+@@ -43,6 +43,7 @@
+ #include "third_party/blink/renderer/core/dom/events/event.h"
+ #include "third_party/blink/renderer/core/dom/increment_load_event_delay_count.h"
+ #include "third_party/blink/renderer/core/execution_context/agent.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/frame/deprecation/deprecation.h"
+ #include "third_party/blink/renderer/core/frame/frame_owner.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
 @@ -603,6 +604,7 @@
        pending_error_event_.Cancel();
  
@@ -30653,7 +30649,7 @@
 +      // The memory cache has the resolved address.
 +      url = ResolveFirefoxURL(
 +          resolver_document.CompleteURL(stripped_image_source_url),
-+          *document.GetExecutionContext()->GetSecurityOrigin());
++          document.GetExecutionContext());
      }
    }
    return url;
@@ -30678,16 +30674,15 @@
        delay_until_do_update_from_element_;
 --- a/third_party/blink/renderer/core/script/module_map.cc
 +++ b/third_party/blink/renderer/core/script/module_map.cc
-@@ -17,6 +17,8 @@
- #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
- #include "third_party/blink/renderer/platform/loader/fetch/integrity_metadata.h"
- #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
-+#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
-+#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+@@ -6,6 +6,7 @@
  
- namespace blink {
- 
-@@ -222,8 +224,7 @@
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/renderer/core/frame/csp/content_security_policy.h"
++#include "third_party/blink/renderer/core/frame/firefox_url.h"
+ #include "third_party/blink/renderer/core/frame/web_feature.h"
+ #include "third_party/blink/renderer/core/loader/modulescript/module_script_fetch_request.h"
+ #include "third_party/blink/renderer/core/loader/modulescript/module_script_loader.h"
+@@ -222,8 +223,7 @@
    // <spec step="2">If moduleMap[url] is "fetching", wait in parallel until that
    // entry's value changes, then queue a task on the networking task source to
    // proceed with running the following steps.</spec>
@@ -30697,14 +30692,15 @@
    // `entry` stays valid across the Fetch() below (which may synchronously evict
    // it from `map_`) because it is an on-stack strong reference.
    bool is_new_entry = false;
-@@ -292,9 +293,15 @@
+@@ -292,9 +292,16 @@
      entry->AddClient(client, request.GetModuleImportPhase());
  }
  
 +ModuleMap::Key ModuleMap::MakeKey(const KURL& url, ModuleType type) const {
-+  const auto* context = ExecutionContext::From(modulator_->GetScriptState());
-+  return std::make_pair(ResolveFirefoxURL(url, *context->GetSecurityOrigin()),
-+                        type);
++  return std::make_pair(
++      ResolveFirefoxURL(url,
++                        ExecutionContext::From(modulator_->GetScriptState())),
++      type);
 +}
 +
  ModuleScript* ModuleMap::GetFetchedModuleScript(const KURL& url,

@@ -11,6 +11,7 @@
 
 namespace blink {
 class Document;
+class ExecutionContext;
 class KURL;
 
 // Whether this process ever had an add-on's script context. Most processes have
@@ -59,6 +60,11 @@ CORE_EXPORT String TranslateFirefoxOwnTextForScript(const String& text);
 inline String FirefoxOwnTextForScript(const String& text) {
   return HasFirefoxURLs() ? TranslateFirefoxOwnTextForScript(text) : text;
 }
+
+// The address that a load of `url` in `context` gets (url/firefox_url.h), for
+// what is decided before the load. A detached document has no context and loads
+// nothing.
+KURL ResolveFirefoxURL(const KURL& url, const ExecutionContext* context);
 
 // Resolves the add-on's own address in one of its own documents, where markup
 // and style sheets have no calling script. Other documents get `url` back.
