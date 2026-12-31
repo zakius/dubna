@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "base/supports_user_data.h"
+#include "content/public/browser/browser_context.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/extension_util.h"
@@ -60,6 +61,24 @@ content::BrowserContext* GetFirefoxPrivateProfile(
                  client->HasOffTheRecordContext(context)
              ? client->GetOffTheRecordContext(context)
              : nullptr;
+}
+
+content::BrowserContext* GetFirefoxFunctionContext(
+    const Extension* extension,
+    std::string_view name,
+    content::BrowserContext* context) {
+  if (!context->IsOffTheRecord() || !extension || !IsFirefoxAddOn(*extension) ||
+      !util::CanCrossIncognito(extension, context)) {
+    return context;
+  }
+  const bool runs_in_normal_profile =
+      name.starts_with("tabs.") || name.starts_with("tabGroups.") ||
+      (name.starts_with("windows.") && name != "windows.create") ||
+      (name.starts_with("downloads.") && name != "downloads.download") ||
+      name.starts_with("sessions.") || name == "cookies.getAllCookieStores";
+  return runs_in_normal_profile
+             ? ExtensionsBrowserClient::Get()->GetOriginalContext(context)
+             : context;
 }
 
 }  // namespace extensions

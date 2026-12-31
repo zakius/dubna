@@ -4,6 +4,8 @@
 #ifndef EXTENSIONS_BROWSER_FIREFOX_PRIVATE_PAGE_H_
 #define EXTENSIONS_BROWSER_FIREFOX_PRIVATE_PAGE_H_
 
+#include <string_view>
+
 class GURL;
 
 namespace content {
@@ -48,6 +50,19 @@ bool OpensInFirefoxPrivateTab(const Extension* extension,
 // normal profile, and null for every other extension.
 content::BrowserContext* GetFirefoxPrivateProfile(
     const Extension& extension,
+    content::BrowserContext* context);
+
+// The profile that `extension`'s call of the API function `name` runs in, when
+// it comes from a page of `context`. In Firefox a call from a private tab sees
+// what one from the background sees: the tabs, windows, downloads and cookie
+// stores of both, for an add-on that the user allows in private windows. Such a
+// call runs in the normal profile, from where Chromium's code reaches both. A
+// call that makes something by the page's own profile keeps it: a window, or a
+// download, which must not get into the normal history. `extension` may be
+// null.
+content::BrowserContext* GetFirefoxFunctionContext(
+    const Extension* extension,
+    std::string_view name,
     content::BrowserContext* context);
 
 }  // namespace extensions

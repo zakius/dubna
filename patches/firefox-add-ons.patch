@@ -17791,15 +17791,27 @@
    raw_ptr<content::WebContents> web_contents_;
 --- a/extensions/browser/extension_function.cc
 +++ b/extensions/browser/extension_function.cc
-@@ -44,6 +44,7 @@
+@@ -44,6 +44,8 @@
  #include "extensions/browser/extension_registry.h"
  #include "extensions/browser/extension_util.h"
  #include "extensions/browser/extensions_browser_client.h"
 +#include "extensions/browser/firefox_function_errors.h"
++#include "extensions/browser/firefox_private_page.h"
  #include "extensions/browser/renderer_startup_helper.h"
  #include "extensions/browser/service_worker/service_worker_keepalive.h"
  #include "extensions/common/constants.h"
-@@ -744,6 +745,11 @@ void ExtensionFunction::SendResponseImpl(bool success) {
+@@ -567,7 +569,9 @@
+     shutdown_subscription_ = base::CallbackListSubscription();
+     return;
+   }
+-  browser_context_ = dispatcher_->browser_context();
++  // Firefox add-ons (dubna): firefox_private_page.h.
++  browser_context_ = extensions::GetFirefoxFunctionContext(
++      extension(), name(), dispatcher_->browser_context());
+   context_id_ = extensions::util::GetBrowserContextId(browser_context_);
+   shutdown_subscription_ =
+       BrowserContextShutdownNotifierFactory::GetInstance()
+@@ -744,6 +748,11 @@
  
    ResponseType response =
        success ? ResponseType::kSucceeded : ResponseType::kFailed;
