@@ -97,9 +97,7 @@ void SetFirefoxPermissions(const Extension& extension,
     SortBy(order, *packed.permissions);
   }
   packed.origins.emplace();
-  for (const URLPattern& pattern : extension.manifest_version() < 3
-                                       ? set.explicit_hosts()
-                                       : set.effective_hosts()) {
+  for (const URLPattern& pattern : set.explicit_hosts()) {
     packed.origins->push_back(pattern.GetAsString());
   }
   SortBy(order, *packed.origins);

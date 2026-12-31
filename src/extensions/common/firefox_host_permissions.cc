@@ -18,6 +18,7 @@
 #include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/url_pattern.h"
 #include "extensions/common/url_pattern_set.h"
+#include "url/gurl.h"
 #include "url/url_constants.h"
 
 namespace extensions {
@@ -52,11 +53,11 @@ bool HasPatternContaining(const URLPatternSet& patterns,
 }
 
 bool HasWebHosts(const PermissionSet& permissions) {
-  return std::ranges::any_of(
-      permissions.explicit_hosts(), [](const URLPattern& pattern) {
-        return pattern.MatchesScheme(url::kHttpScheme) ||
-               pattern.MatchesScheme(url::kHttpsScheme);
-      });
+  return std::ranges::any_of(permissions.explicit_hosts(),
+                             [](const URLPattern& pattern) {
+                               return pattern.MatchesScheme(url::kHttpScheme) ||
+                                      pattern.MatchesScheme(url::kHttpsScheme);
+                             });
 }
 
 }  // namespace
@@ -120,6 +121,13 @@ bool HasCrossOriginContentScripts(const Extension& extension) {
   return IsFirefoxAddOn(extension) && extension.manifest_version() == 2 &&
          (HasWebHosts(PermissionsParser::GetRequiredPermissions(&extension)) ||
           HasWebHosts(PermissionsParser::GetOptionalPermissions(&extension)));
+}
+
+bool IsFirefoxOptionalSite(const Extension& extension, const GURL& url) {
+  return IsFirefoxAddOn(extension) && extension.manifest_version() >= 3 &&
+         PermissionsParser::GetOptionalPermissions(&extension)
+             .explicit_hosts()
+             .MatchesURL(url);
 }
 
 }  // namespace extensions

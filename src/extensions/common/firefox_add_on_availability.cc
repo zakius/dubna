@@ -102,9 +102,14 @@ bool IsAvailable(std::string_view api_full_name,
   if (api_full_name == "clipboard.onClipboardDataChanged") {
     return !IsFirefoxAddOn(*extension);
   }
-  return api_full_name == "webRequest.filterResponseData"
-             ? HasFirefoxResponseFilters(*extension)
-             : IsFirefoxAddOn(*extension);
+  // The permission is checked here, as a dependency on its feature would keep
+  // Manifest V3 add-ons out (IsAvailableToFirefoxAddOn()).
+  if (api_full_name == "webRequest.filterResponseData") {
+    return HasFirefoxResponseFilters(*extension) &&
+           extension->permissions_data()->HasAPIPermission(
+               mojom::APIPermissionID::kWebRequestBlocking);
+  }
+  return IsFirefoxAddOn(*extension);
 }
 
 }  // namespace

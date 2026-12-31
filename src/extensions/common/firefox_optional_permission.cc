@@ -105,6 +105,12 @@ bool IsOptionalOnlyForFirefoxAddOn(const Extension& extension,
          extension.manifest_version() >= 3 && IsFirefoxAddOn(extension);
 }
 
+bool IsAvailableToFirefoxAddOn(const Extension& extension,
+                               mojom::APIPermissionID permission) {
+  return permission == mojom::APIPermissionID::kWebRequestBlocking &&
+         IsFirefoxAddOn(extension);
+}
+
 bool IsUnknownPermissionForFirefoxAddOn(const Extension& extension,
                                         std::string_view name) {
   return IsFirefoxAddOn(extension) &&

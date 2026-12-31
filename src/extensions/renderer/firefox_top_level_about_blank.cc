@@ -3,6 +3,7 @@
 
 #include "extensions/renderer/firefox_top_level_about_blank.h"
 
+#include "content/public/renderer/render_frame.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/firefox_host_permissions.h"
@@ -10,6 +11,7 @@
 #include "extensions/common/permissions/permission_set.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "extensions/common/user_script.h"
+#include "extensions/renderer/extension_frame_helper.h"
 #include "extensions/renderer/renderer_extension_registry.h"
 #include "third_party/blink/public/platform/web_security_origin.h"
 #include "third_party/blink/public/web/web_document.h"
@@ -49,10 +51,15 @@ bool MayScriptFirefoxTopLevelAboutBlank(
   }
   const Extension* extension =
       RendererExtensionRegistry::Get()->GetByID(extension_id);
-  return extension && IsFirefoxAddOn(*extension) &&
-         MatchesAllWebUrls(extension->permissions_data()
-                               ->active_permissions()
-                               .explicit_hosts());
+  if (!extension || !IsFirefoxAddOn(*extension)) {
+    return false;
+  }
+  const PermissionsData& permissions = *extension->permissions_data();
+  const int tab_id =
+      ExtensionFrameHelper::Get(content::RenderFrame::FromWebFrame(frame))
+          ->tab_id();
+  return permissions.HasActiveTab(tab_id) ||
+         MatchesAllWebUrls(permissions.active_permissions().explicit_hosts());
 }
 
 bool MayRunFirefoxContentScriptInTopLevelAboutBlank(

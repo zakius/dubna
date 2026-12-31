@@ -2,10 +2,10 @@
  "date": "2026-12-31",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
  "commits": {
-  "oganesson": "59ea1b55fd4574003cdbee62db7a6e3e452110fb",
-  "dubna": "2404b3e594d7509f181fef780e672dfb584ce643"
+  "oganesson": "f02d7c4243eb0eb553ee3999d4668cd5760b32d6",
+  "dubna": "5933ff3cccec13139811e9673f9ee01f619ad3e3"
  },
- "passing": 722,
+ "passing": 723,
  "ported": 746,
  "total": 765,
  "tests": {
@@ -46,9 +46,12 @@
   },
   "browser/components/extensions/test/browser/browser_ext_activeScript.js": {
    "port": "firefox/browser_ext_activeScript.py",
-   "passed": false,
-   "error": "FAIL: test_action_active_script (firefox.browser_ext_activeScript.ActiveScriptTest.test_action_active_script): AssertionError: timed out after 10s waiting for the message 'scriptCount'; the add-ons logged: ['\"Uncaught (in promise) Error: Missing host permission for the tab\", source: chrome-extension",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_action_active_script",
+    "test_unified_extensions_panel"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_autocompletepopup.js": {
    "port": "firefox/browser_ext_autocompletepopup.py",
@@ -1474,7 +1477,7 @@
   "browser/components/extensions/test/browser/browser_ext_settings_overrides_default_search.js": {
    "port": "firefox/browser_ext_settings_overrides_default_search.py",
    "passed": false,
-   "error": "FAIL: test_extension_setting_default_engine (firefox.browser_ext_settings_overrides_default_search.DefaultSearchTest.test_extension_setting_default_engine): AssertionError: browser.test: Default engine is Startpage - Expected: Startpage, Actual: DuckDuckGo",
+   "error": "FAIL: test_extension_setting_default_engine (firefox.browser_ext_settings_overrides_default_search.DefaultSearchTest.test_extension_setting_default_engine): AssertionError: browser.test: Default engine is Google - Expected: Google, Actual: DuckDuckGo",
    "passing": [
     "test_hidden_engine"
    ]
@@ -2667,7 +2670,7 @@
   "browser/components/extensions/test/xpcshell/test_ext_menu_caller.js": {
    "port": "firefox/test_ext_menu_caller.py",
    "passed": false,
-   "error": "FAIL: test_create_menu_ext_error (firefox.test_ext_menu_caller.MenuCallerTest.test_create_menu_ext_error): AssertionError: browser.test: Message source - Expected: chrome-extension://gkhjefddmgciggnmefmckkjghbfcgbjh/511a5c5c-f4e5-45e4-b29c-6b22a5b53a0b.js, Actual: chrome-extension://gkhjefddmgciggnm",
+   "error": "FAIL: test_create_menu_ext_error (firefox.test_ext_menu_caller.MenuCallerTest.test_create_menu_ext_error): AssertionError: browser.test: Message source - Expected: chrome-extension://fjonhibdglmjelajikglmcafphopdhke/2e29fc2f-f24e-49f5-a2b4-3f1ac9c53f00.js, Actual: chrome-extension://fjonhibdglmjelaj",
    "passing": []
   },
   "browser/components/extensions/test/xpcshell/test_ext_menu_startup.js": {
@@ -2692,7 +2695,7 @@
   "browser/components/extensions/test/xpcshell/test_ext_settings_overrides_defaults.js": {
    "port": "firefox/test_ext_settings_overrides_defaults.py",
    "passed": false,
-   "error": "FAIL: test_changing_to_app_provided_default (firefox.test_ext_settings_overrides_defaults.SettingsOverridesDefaultsTest.test_changing_to_app_provided_default): AssertionError: browser.test: Expected default engine - Expected: Kagi, Actual: DuckDuckGo",
+   "error": "FAIL: test_changing_to_app_provided_default (firefox.test_ext_settings_overrides_defaults.SettingsOverridesDefaultsTest.test_changing_to_app_provided_default): AssertionError: browser.test: Expected default engine - Expected: Qwant, Actual: DuckDuckGo",
    "passing": []
   },
   "browser/components/extensions/test/xpcshell/test_ext_settings_overrides_search.js": {
@@ -4393,7 +4396,8 @@
    "passed": true,
    "error": null,
    "passing": [
-    "test_01_getSecurityInfo"
+    "test_01_getSecurityInfo",
+    "test_01_getSecurityInfo_mv3"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_webrequest_hsts.html": {
@@ -5744,7 +5748,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_import_attributes.js": {
    "port": "firefox/test_ext_import_attributes.py",
    "passed": false,
-   "error": "FAIL: test_synthetic_modules (firefox.test_ext_import_attributes.ImportAttributesTest.test_synthetic_modules): AssertionError: browser.test: JSON module import failed: Failed to fetch dynamically imported module: chrome-extension://odccgbgpnkgohkninnekpgjgmhmooife/data.json | Promise rejected, expec",
+   "error": "FAIL: test_synthetic_modules (firefox.test_ext_import_attributes.ImportAttributesTest.test_synthetic_modules): AssertionError: browser.test: JSON module import failed: Failed to fetch dynamically imported module: chrome-extension://depeoibminfmikabkploijabfchkocij/data.json | Promise rejected, expec",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_incognito.js": {
@@ -6818,9 +6822,10 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_eventPage_StreamFilter.js": {
    "port": "firefox/test_ext_webRequest_eventPage_StreamFilter.py",
    "passed": false,
-   "error": "FAIL: test_active_mv3 (firefox.test_ext_webRequest_eventPage_StreamFilter.WebRequestEventPageStreamFilterTest.test_active_mv3): AssertionError: timed out after 10s waiting for the message 'streamfilter:started'; the add-ons logged: ['\"You do not have permission to use blocking webRequest listeners. ",
+   "error": "FAIL: test_inactive_mv2 (firefox.test_ext_webRequest_eventPage_StreamFilter.WebRequestEventPageStreamFilterTest.test_inactive_mv2): AssertionError: timed out after 60s waiting for the event page to stop",
    "passing": [
-    "test_active_mv2"
+    "test_active_mv2",
+    "test_active_mv3"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_filterResponseData.js": {
@@ -6897,7 +6902,8 @@
    "error": null,
    "passing": [
     "test_01_webRequest_mergecsp",
-    "test_02_remove_and_replace_csp_mv2"
+    "test_02_remove_and_replace_csp_mv2",
+    "test_03_remove_and_replace_csp_mv3"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_webRequest_permission.js": {

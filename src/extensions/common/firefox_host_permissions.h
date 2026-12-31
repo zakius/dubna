@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+class GURL;
+
 namespace extensions {
 
 class Extension;
@@ -60,6 +62,12 @@ bool MatchesAllWebUrls(const URLPatternSet& patterns);
 // a page is open; until then the network service's list of the add-on's hosts
 // (cors_util.h) lacks it, so CORS holds.
 bool HasCrossOriginContentScripts(const Extension& extension);
+
+// Whether a click on the button of `extension` gives it activeTab at `url`
+// without that permission: a Firefox add-on with Manifest V3 that may ask for
+// the site (Firefox's addActiveTabPermission()). Its required sites are among
+// them in Firefox; here those are withheld ones.
+bool IsFirefoxOptionalSite(const Extension& extension, const GURL& url);
 
 }  // namespace extensions
 
