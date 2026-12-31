@@ -3251,7 +3251,11 @@
  #include "content/public/browser/navigation_controller.h"
  #include "content/public/browser/navigation_entry.h"
  #include "content/public/browser/navigation_handle.h"
-@@ -67,6 +82,7 @@
+@@ -64,9 +79,11 @@
+ #include "extensions/browser/extension_user_activation_service.h"
+ #include "extensions/browser/extension_zoom_request_client.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_private_page.h"
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
@@ -3259,7 +3263,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/incognito_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -84,6 +100,7 @@
+@@ -84,6 +101,7 @@
  #endif
  
  #if !BUILDFLAG(IS_ANDROID)
@@ -3267,7 +3271,7 @@
  #include "chrome/browser/ui/browser_commands.h"
  #include "chrome/browser/ui/unload_controller.h"
  #include "chrome/browser/ui/waap/initial_webui_window_metrics_manager.h"
-@@ -497,6 +514,11 @@ ExtensionFunction::ResponseAction TabsGetCurrentFunction::Run() {
+@@ -497,6 +515,11 @@
    // a tab, return nothing (making the returned value undefined to the
    // extension), rather than an error.
    content::WebContents* caller_contents = GetSenderWebContents();
@@ -3279,7 +3283,7 @@
    if (caller_contents && ExtensionTabUtil::GetTabId(caller_contents) >= 0) {
      return RespondNow(ArgumentList(tabs::Get::Results::Create(
          CreateTabObjectHelper(caller_contents, extension(),
-@@ -584,8 +606,15 @@ ExtensionFunction::ResponseAction TabsQueryFunction::Run() {
+@@ -584,8 +607,15 @@
      // not grant access to the content of the tabs, only to seeing their URLs
      // and meta data.
      std::string error;
@@ -3297,7 +3301,7 @@
        return RespondNow(Error(std::move(error)));
      }
    }
-@@ -791,6 +820,14 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -791,6 +821,14 @@
      return false;
    }
  
@@ -3312,7 +3316,7 @@
  #if BUILDFLAG(ENABLE_EXTENSIONS)
    auto* tab_lifecycle_unit_external =
        resource_coordinator::TabLifecycleUnitExternal::FromWebContents(
-@@ -804,7 +841,8 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -804,7 +842,8 @@
      return false;
    }
  
@@ -3322,7 +3326,7 @@
                     tab_lifecycle_unit_external->GetTabState() ==
                         ::mojom::LifecycleUnitState::DISCARDED)) {
      return false;
-@@ -820,6 +858,30 @@ bool TabsQueryFunction::MatchesTab(::tabs::TabInterface* candidate_tab,
+@@ -820,6 +859,30 @@
      return false;
    }
  
@@ -3353,7 +3357,7 @@
    // "title" and "url" properties are considered privileged data and can
    // only be checked if the extension has access to the tab's data.
    // Otherwise, this tab is considered not matched.
-@@ -894,6 +956,8 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+@@ -894,6 +957,8 @@
  
    validated_url_ = chrome::ChromeUINewTabURLAsGURL();
    if (original_url_) {
@@ -3362,7 +3366,7 @@
      base::expected<GURL, std::string> maybe_url =
          ExtensionTabUtil::PrepareURLForNavigation(*original_url_, extension(),
                                                    browser_context());
-@@ -911,6 +975,20 @@ ExtensionFunction::ResponseAction TabsCreateFunction::Run() {
+@@ -911,6 +976,20 @@
    }
  #endif
  
@@ -3383,7 +3387,19 @@
    opener_tab_id_ = create_properties.opener_tab_id;
  
    // TODO(jstritar): Add a constant, chrome.tabs.TAB_ID_ACTIVE, that
-@@ -1148,8 +1226,24 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+@@ -1008,7 +1087,10 @@
+   // needed, create one.
+   bool needs_original_profile = false;
+   if (validated_url_.SchemeIs(kExtensionScheme) &&
+-      (!extension() || !IncognitoInfo::IsSplitMode(extension()))) {
++      (!extension() || !IncognitoInfo::IsSplitMode(extension())) &&
++      // Firefox add-ons (dubna): firefox_private_page.h.
++      !OpensInFirefoxPrivateTab(extension(), validated_url_,
++                                browser_context())) {
+     needs_original_profile = true;
+   }
+ 
+@@ -1148,8 +1230,24 @@
                                            content::WebContents* opener_tab) {
    OpenTabHelper::Params options;
  
@@ -3408,7 +3424,7 @@
    options.index = index_;
    options.split_with_tab_id = split_with_tab_id_;
  
-@@ -1167,6 +1261,12 @@ void TabsCreateFunction::OpenTabInBrowser(BrowserWindowInterface& browser,
+@@ -1167,6 +1265,12 @@
  
    content::WebContents* new_contents = result.value();
  
@@ -3421,7 +3437,7 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1276,8 +1376,12 @@ ExtensionFunction::ResponseAction TabsDuplicateFunction::Run() {
+@@ -1276,8 +1380,12 @@
    // for it.
    CHECK(tab_interface);
  
@@ -3435,7 +3451,7 @@
  
    if (!new_tab) {
      return RespondNow(Error(ErrorUtils::FormatErrorMessage(
-@@ -1399,10 +1503,14 @@ ExtensionFunction::ResponseAction TabsHighlightFunction::Run() {
+@@ -1399,10 +1507,14 @@
  
    tab_list->HighlightTabs(active_tab->GetHandle(), tabs);
  
@@ -3452,7 +3468,7 @@
  }
  
  TabsUpdateFunction::TabsUpdateFunction() = default;
-@@ -1449,6 +1557,17 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1449,6 +1561,17 @@
    TabListInterface* tab_list =
        TabListInterface::From(window->GetBrowserWindowInterface());
    CHECK(tab_list);
@@ -3470,7 +3486,7 @@
    if (!UpdateActiveTab(*params, *window->profile(),
                         *window->GetBrowserWindowInterface(), *tab_list,
                         tab_index, error)) {
-@@ -1470,6 +1589,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1470,6 +1593,16 @@
          kCannotUpdateMuteCaptured, base::NumberToString(tab_id))));
    }
  
@@ -3487,7 +3503,7 @@
    if (params->update_properties.opener_tab_id) {
      int opener_id = *params->update_properties.opener_tab_id;
      content::WebContents* opener_contents = nullptr;
-@@ -1526,6 +1655,16 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1526,6 +1659,16 @@
      }
    }
  
@@ -3504,7 +3520,7 @@
    // TODO(rafaelw): handle setting remaining tab properties:
    // -title
    // -favIconUrl
-@@ -1544,6 +1683,8 @@ ExtensionFunction::ResponseAction TabsUpdateFunction::Run() {
+@@ -1544,6 +1687,8 @@
                                    ? contents->GetVisibleURL().spec()
                                    : std::string();
  
@@ -3513,7 +3529,7 @@
      if (!UpdateURL(original_contents, updated_url, tab_id, &error)) {
        return RespondNow(Error(std::move(error)));
      }
-@@ -1683,6 +1824,14 @@ bool TabsUpdateFunction::UpdateHighlightedTab(
+@@ -1683,6 +1828,14 @@
      }
    }
  
@@ -3528,7 +3544,7 @@
    if (selected_tabs.empty()) {
      // We don't allow no tabs to be selected.
      error = kCannotUnhighlightAllTabsError;
-@@ -1694,7 +1843,8 @@ bool TabsUpdateFunction::UpdateHighlightedTab(
+@@ -1694,7 +1847,8 @@
    // tab in the selection.
    ::tabs::TabInterface* active_tab = tab_list.GetActiveTab();
    ::tabs::TabHandle tab_to_activate = active_tab->GetHandle();
@@ -3538,7 +3554,7 @@
      tab_to_activate = target_tab.GetHandle();
    } else if (!selected_tabs.contains(tab_to_activate)) {
      tab_to_activate = *selected_tabs.begin();
-@@ -1756,6 +1906,9 @@ bool TabsUpdateFunction::UpdateURL(content::WebContents* web_contents,
+@@ -1756,6 +1910,9 @@
    // will stay in the omnibox - see https://crbug.com/40693812.
    load_params.transition_type = ui::PAGE_TRANSITION_FROM_API;
  
@@ -3548,7 +3564,7 @@
  #if BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
    if (extension()) {
      enterprise_connectors::ExtensionActorTracker::SetActiveActor(
-@@ -1801,6 +1954,42 @@ ExtensionFunction::ResponseAction TabsMoveFunction::Run() {
+@@ -1801,6 +1958,42 @@
  
    size_t num_tabs = 0;
    std::string error;
@@ -3591,7 +3607,7 @@
    if (params->tab_ids.as_integers) {
      std::vector<int>& tab_ids = *params->tab_ids.as_integers;
      num_tabs = tab_ids.size();
-@@ -1969,7 +2158,12 @@ bool TabsMoveFunction::MoveTab(int tab_id,
+@@ -1969,7 +2162,12 @@
    CHECK(tab);
  
    if (*new_index != tab_index) {
@@ -3605,7 +3621,7 @@
      // The actual new index may be different from requested one if the
      // requested index was invalid.
      *new_index = source_tab_list->GetIndexOfTab(tab->GetHandle());
-@@ -2254,6 +2448,16 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
+@@ -2254,6 +2452,16 @@
      }
    }
  
@@ -3622,7 +3638,7 @@
    // Move all tabs to the target browser, appending to the end each time. Only
    // tabs that are not already in the target browser are moved.
    for (size_t i = 0; i < tab_ids.size(); ++i) {
-@@ -2312,6 +2516,10 @@ ExtensionFunction::ResponseAction TabsGroupFunction::Run() {
+@@ -2312,6 +2520,10 @@
      return RespondNow(
          Error(ExtensionTabUtil::kTabStripDoesNotSupportTabGroupsError));
    }
@@ -3633,7 +3649,7 @@
    group_id = ExtensionTabUtil::GetGroupId(*final_group);
    CHECK_GT(group_id, 0, base::NotFatalUntil::M161);
  
-@@ -2553,6 +2761,15 @@ ExtensionFunction::ResponseAction TabsDetectLanguageFunction::Run() {
+@@ -2553,6 +2765,15 @@
      return RespondNow(Error(kCannotDetermineLanguageOfUnloadedTab));
    }
  
@@ -3649,7 +3665,7 @@
    if (!TranslateService::IsTranslatableURL(contents->GetLastCommittedURL())) {
      return RespondNow(Error(kLanguageDetectionNotSupported));
    }
-@@ -2632,6 +2849,12 @@ void TabsDetectLanguageFunction::RespondWithLanguage(
+@@ -2632,6 +2853,12 @@
    Release();  // Balanced in Run()
  }
  
@@ -3662,7 +3678,7 @@
  // static
  bool TabsCaptureVisibleTabFunction::disable_throttling_for_test_ = false;
  
-@@ -2676,6 +2899,15 @@ content::WebContents* TabsCaptureVisibleTabFunction::GetWebContentsForID(
+@@ -2676,6 +2903,15 @@
    }
    content::WebContents* contents = tab->GetContents();
  
@@ -3678,7 +3694,7 @@
    if (!extension()->permissions_data()->CanCaptureVisiblePage(
            contents->GetLastCommittedURL(),
            sessions::SessionTabHelper::IdForTab(contents).id(), error,
-@@ -2717,6 +2949,23 @@ ExtensionFunction::ResponseAction TabsCaptureVisibleTabFunction::Run() {
+@@ -2717,6 +2953,23 @@
        /*new_url=*/std::string(), js_callstack());
  #endif
  
@@ -3702,7 +3718,7 @@
    // NOTE: CaptureAsync() may invoke its callback from a background thread,
    // hence the BindPostTask().
    const CaptureResult capture_result = CaptureAsync(
-@@ -2743,7 +2992,9 @@ void TabsCaptureVisibleTabFunction::GetQuotaLimitHeuristics(
+@@ -2743,7 +2996,9 @@
  }
  
  bool TabsCaptureVisibleTabFunction::ShouldSkipQuotaLimiting() const {
@@ -3713,7 +3729,7 @@
  }
  
  void TabsCaptureVisibleTabFunction::OnCaptureSuccess(const SkBitmap& bitmap) {
-@@ -2991,6 +3242,13 @@ ExtensionFunction::ResponseAction TabsSetZoomFunction::Run() {
+@@ -2991,6 +3246,13 @@
    if (!zoom_controller) {
      return RespondNow(Error(tabs_constants::kCannotSetZoomThisTabError));
    }
@@ -3727,7 +3743,7 @@
    double zoom_level = params->zoom_factor > 0
                            ? blink::ZoomFactorToZoomLevel(params->zoom_factor)
                            : zoom_controller->GetDefaultZoomLevel();
-@@ -3001,6 +3259,14 @@ ExtensionFunction::ResponseAction TabsSetZoomFunction::Run() {
+@@ -3001,6 +3263,14 @@
      return RespondNow(Error(tabs_constants::kCannotZoomDisabledTabError));
    }
  
@@ -3742,7 +3758,7 @@
    return RespondNow(NoArguments());
  }
  
-@@ -3023,7 +3289,10 @@ ExtensionFunction::ResponseAction TabsGetZoomFunction::Run() {
+@@ -3023,7 +3293,10 @@
      return RespondNow(Error(tabs_constants::kCannotGetZoomThisTabError));
    }
    const double zoom_level = zoom_controller->GetZoomLevel();
@@ -3754,7 +3770,7 @@
  
    return RespondNow(ArgumentList(tabs::GetZoom::Results::Create(zoom_factor)));
  }
-@@ -3111,6 +3380,11 @@ ExtensionFunction::ResponseAction TabsGetZoomSettingsFunction::Run() {
+@@ -3111,6 +3384,11 @@
    ZoomModeToZoomSettings(zoom_mode, &zoom_settings);
    zoom_settings.default_zoom_factor =
        blink::ZoomLevelToZoomFactor(zoom_controller->GetDefaultZoomLevel());
@@ -3766,7 +3782,7 @@
  
    return RespondNow(
        ArgumentList(api::tabs::GetZoomSettings::Results::Create(zoom_settings)));
-@@ -3120,13 +3394,32 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3120,13 +3398,32 @@
    std::optional<tabs::Discard::Params> params =
        tabs::Discard::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
@@ -3800,7 +3816,7 @@
      std::string error;
  
      int tab_index = -1;
-@@ -3177,7 +3470,8 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3177,7 +3474,8 @@
      return RespondNow(Error(params->tab_id
                                  ? ErrorUtils::FormatErrorMessage(
                                        tabs_constants::kCannotDiscardTab,
@@ -3810,7 +3826,7 @@
                                  : kCannotFindTabToDiscard));
    }
  
-@@ -3186,6 +3480,10 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3186,6 +3484,10 @@
            contents, extension(), source_context_type(), nullptr, -1))));
  }
  
@@ -3821,7 +3837,7 @@
  TabsDiscardFunction::TabsDiscardFunction() = default;
  TabsDiscardFunction::~TabsDiscardFunction() = default;
  
-@@ -3203,6 +3501,12 @@ ExtensionFunction::ResponseAction TabsGoForwardFunction::Run() {
+@@ -3203,6 +3505,12 @@
    }
  
    content::NavigationController& controller = web_contents->GetController();
@@ -3834,7 +3850,7 @@
    if (!controller.CanGoForward()) {
      return RespondNow(Error(tabs_constants::kNotFoundNextPageError));
    }
-@@ -3232,6 +3536,12 @@ ExtensionFunction::ResponseAction TabsGoBackFunction::Run() {
+@@ -3232,6 +3540,12 @@
    }
  
    content::NavigationController& controller = web_contents->GetController();
@@ -6883,7 +6899,27 @@
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/browser_window_util.h"
  #include "chrome/browser/extensions/chrome_extension_function_details.h"
-@@ -200,6 +202,14 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
+@@ -27,6 +29,7 @@
+ #include "content/public/browser/site_instance.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/browser/extension_function.h"
++#include "extensions/browser/firefox_private_page.h"
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/manifest_handlers/incognito_info.h"
+@@ -105,7 +108,10 @@
+   bool needs_original_profile =
+       validated_url.SchemeIs(kExtensionScheme) &&
+       (!function.extension() ||
+-       !IncognitoInfo::IsSplitMode(function.extension()));
++       !IncognitoInfo::IsSplitMode(function.extension())) &&
++      // Firefox add-ons (dubna): firefox_private_page.h.
++      !OpensInFirefoxPrivateTab(function.extension(), validated_url,
++                                function.browser_context());
+ 
+   bool fallback_to_tabbed_browser = false;
+ 
+@@ -200,6 +206,14 @@
        active ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
               : ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
  
@@ -6898,7 +6934,7 @@
    // If splitWithTabId is specified, determine the relative positioning of the
    // new tab. Defaults to the right of the target tab if index is not specified.
    tabs::TabInterface* split_tab = nullptr;
-@@ -251,7 +261,10 @@ base::expected<content::WebContents*, std::string> OpenTabHelper::OpenTab(
+@@ -251,7 +265,10 @@
  
    MaybeSetPdfNavigateParams(function, navigate_params);
  
@@ -15705,15 +15741,16 @@
      "runtime_api_delegate.cc",
 --- a/extensions/browser/api/runtime/runtime_api.cc
 +++ b/extensions/browser/api/runtime/runtime_api.cc
-@@ -40,6 +40,7 @@
+@@ -40,6 +40,8 @@
  #include "extensions/browser/extension_prefs.h"
  #include "extensions/browser/extension_system.h"
  #include "extensions/browser/extensions_browser_client.h"
 +#include "extensions/browser/firefox_page_window.h"
++#include "extensions/browser/firefox_private_page.h"
  #include "extensions/browser/lazy_context_id.h"
  #include "extensions/browser/lazy_context_task_queue.h"
  #include "extensions/browser/process_manager_factory.h"
-@@ -52,6 +53,7 @@
+@@ -52,6 +54,7 @@
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
  #include "extensions/common/extension_id.h"
@@ -15721,7 +15758,7 @@
  #include "extensions/common/manifest_handlers/background_info.h"
  #include "extensions/common/manifest_handlers/shared_module_info.h"
  #include "extensions/common/mojom/view_type.mojom.h"
-@@ -278,6 +280,7 @@ void RuntimeAPI::RegisterPrefs(PrefRegistrySimple* registry) {
+@@ -278,6 +281,7 @@
    registry->RegisterBooleanPref(kPrefLastRestartWasDueToDelayedRestartApi,
                                  false);
    registry->RegisterDoublePref(kPrefLastRestartAfterDelayTime, 0.0);
@@ -15729,7 +15766,7 @@
  }
  
  template <>
-@@ -687,6 +690,8 @@ void RuntimeEventRouter::DispatchOnInstalledEvent(
+@@ -687,6 +691,8 @@
    } else {
      info.Set(kInstallReason, kInstallReasonInstall);
    }
@@ -15738,7 +15775,7 @@
    event_args->data.Append(std::move(info));
    EventRouter* event_router = EventRouter::Get(context);
    DCHECK(event_router);
-@@ -972,6 +977,11 @@ void RuntimeAPI::MaybeDispatchInstallOrUpdateLoadedEvent(
+@@ -972,8 +978,19 @@
  
  ExtensionFunction::ResponseAction RuntimeGetBackgroundPageFunction::Run() {
    if (!BackgroundInfo::HasBackgroundPage(extension())) {
@@ -15749,8 +15786,16 @@
 +    }
      return RespondNow(Error(kNoBackgroundPageError));
    }
++  // Firefox add-ons (dubna): nor does a private page see the background
++  // (firefox_private_page.h).
++  if (browser_context()->IsOffTheRecord() &&
++      GetFirefoxPrivateProfile(*extension(), browser_context())) {
++    return RespondNow(NoArguments());
++  }
    ExtensionHost* host = ProcessManager::Get(browser_context())
-@@ -1002,6 +1012,11 @@ void RuntimeGetBackgroundPageFunction::OnPageLoaded(
+                             ->GetBackgroundHostForExtension(extension_id());
+   const auto context_id =
+@@ -1002,6 +1019,11 @@
  }
  
  ExtensionFunction::ResponseAction RuntimeOpenOptionsPageFunction::Run() {
@@ -15762,7 +15807,7 @@
    RuntimeAPI* api = RuntimeAPI::GetFactoryInstance()->Get(browser_context());
    api->OpenOptionsPage(
        extension(), browser_context(),
-@@ -1022,13 +1037,20 @@ ExtensionFunction::ResponseAction RuntimeSetUninstallURLFunction::Run() {
+@@ -1022,13 +1044,20 @@
    std::optional<api::runtime::SetUninstallURL::Params> params =
        api::runtime::SetUninstallURL::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
@@ -15786,7 +15831,7 @@
    return RespondNow(NoArguments());
  }
  
-@@ -1224,12 +1246,15 @@ RuntimeGetContextsFunction::GetFrameContexts() {
+@@ -1224,12 +1253,15 @@
        case mojom::ViewType::kAppWindow:
        case mojom::ViewType::kBackgroundContents:
        case mojom::ViewType::kComponent:
@@ -15803,7 +15848,25 @@
        case mojom::ViewType::kExtensionPopup:
          return api::runtime::ContextType::kPopup;
        case mojom::ViewType::kTabContents:
-@@ -1261,6 +1286,15 @@ RuntimeGetContextsFunction::GetFrameContexts() {
+@@ -1255,12 +1287,33 @@
+ 
+   ProcessManager::FrameSet frames =
+       process_manager->GetRenderFrameHostsForExtension(extension()->id());
++  // Firefox add-ons (dubna): the pages of both profiles, whichever asks
++  // (firefox_private_page.h).
++  if (content::BrowserContext* private_profile =
++          GetFirefoxPrivateProfile(*extension(), browser_context())) {
++    content::BrowserContext* const other_profile =
++        browser_context()->IsOffTheRecord()
++            ? ExtensionsBrowserClient::Get()->GetOriginalContext(
++                  browser_context())
++            : private_profile;
++    frames.merge(ProcessManager::Get(other_profile)
++                     ->GetRenderFrameHostsForExtension(extension()->id()));
++  }
+   std::vector<api::runtime::ExtensionContext> results;
+ 
+   for (content::RenderFrameHost* host : frames) {
      content::WebContents* web_contents =
          content::WebContents::FromRenderFrameHost(host);
      CHECK(web_contents);
@@ -15819,7 +15882,7 @@
  
      auto context_type = get_context_type(web_contents);
      if (context_type == api::runtime::ContextType::kNone) {
-@@ -1280,6 +1314,13 @@ RuntimeGetContextsFunction::GetFrameContexts() {
+@@ -1280,6 +1333,13 @@
      context.document_url = host->GetLastCommittedURL().spec();
      context.document_origin = host->GetLastCommittedOrigin().Serialize();
      context.incognito = host->GetBrowserContext()->IsOffTheRecord();
@@ -17833,7 +17896,7 @@
  #include "extensions/common/manifest_handlers/background_info.h"
  #include "extensions/common/manifest_handlers/cross_origin_isolation_info.h"
  #include "extensions/common/manifest_handlers/csp_info.h"
-@@ -155,8 +156,14 @@ void GenerateBackgroundPageContents(const Extension* extension,
+@@ -155,8 +156,14 @@
    *mime_type = "text/html";
    *charset = "utf-8";
    *data = "<!DOCTYPE html>\n<body>\n";
@@ -17849,7 +17912,17 @@
      *data += script.relative_path().AsUTF8Unsafe();
      *data += "\"></script>\n";
    }
-@@ -975,6 +982,17 @@ class ExtensionURLLoader : public network::mojom::URLLoader {
+@@ -203,7 +210,8 @@
+   // Only allow incognito toplevel navigations to extension resources in
+   // split mode. In spanning mode, the extension must run in a single process,
+   // and an incognito tab prevents that.
+-  return IncognitoInfo::IsSplitMode(extension);
++  // Firefox add-ons (dubna): firefox_private_page.h.
++  return IncognitoInfo::IsSplitMode(extension) || IsFirefoxAddOn(*extension);
+ }
+ 
+ // Returns true if an chrome-extension:// resource should be allowed to load.
+@@ -975,6 +983,17 @@
          BuildHttpHeaders(content_security_policy, cross_origin_embedder_policy,
                           cross_origin_opener_policy, origin_trial_tokens,
                           send_cors_header, include_allow_service_worker_header);
@@ -27668,15 +27741,61 @@
        &WebRequestProxyingWebSocket::OnHeadersReceivedCompleteForAuth,
 --- a/extensions/browser/api/messaging/extension_message_port.cc
 +++ b/extensions/browser/api/messaging/extension_message_port.cc
-@@ -32,6 +32,7 @@
+@@ -32,6 +32,8 @@
  #include "extensions/browser/extension_registry.h"
  #include "extensions/browser/extension_web_contents_observer.h"
  #include "extensions/browser/extensions_browser_client.h"
 +#include "extensions/browser/firefox_event_page.h"
++#include "extensions/browser/firefox_private_page.h"
  #include "extensions/browser/message_tracker.h"
  #include "extensions/browser/process_manager.h"
  #include "extensions/browser/process_manager_observer.h"
-@@ -685,6 +686,15 @@
+@@ -152,6 +154,11 @@
+     pm_observation_.Observe(ProcessManager::Get(port_->browser_context_));
+   }
+ 
++  // Firefox add-ons (dubna): firefox_private_page.h.
++  void TrackFirefoxPrivatePages(ProcessManager* process_manager) {
++    private_pm_observation_.Observe(process_manager);
++  }
++
+   void TrackTabFrames(content::WebContents* tab) { Observe(tab); }
+ 
+  private:
+@@ -232,6 +239,8 @@
+ 
+   base::ScopedObservation<ProcessManager, ProcessManagerObserver>
+       pm_observation_{this};
++  base::ScopedObservation<ProcessManager, ProcessManagerObserver>
++      private_pm_observation_{this};
+   raw_ptr<ExtensionMessagePort> port_;  // Owns this ContextTracker.
+ };
+ 
+@@ -299,6 +308,23 @@
+   for (const WorkerId& running_worker_id : running_workers)
+     port->RegisterWorker(running_worker_id);
+ 
++  // Firefox add-ons (dubna): the add-on's pages in private windows hear the
++  // others too (firefox_private_page.h).
++  const Extension* const extension = ExtensionRegistry::Get(browser_context)
++                                         ->enabled_extensions()
++                                         .GetByID(extension_id);
++  if (content::BrowserContext* private_profile =
++          extension ? GetFirefoxPrivateProfile(*extension, browser_context)
++                    : nullptr) {
++    ProcessManager* const private_manager =
++        ProcessManager::Get(private_profile);
++    port->context_tracker_->TrackFirefoxPrivatePages(private_manager);
++    for (content::RenderFrameHost* render_frame_host :
++         private_manager->GetRenderFrameHostsForExtension(extension_id)) {
++      port->RegisterFrame(render_frame_host);
++    }
++  }
++
+   return port;
+ }
+ 
+@@ -685,6 +711,15 @@
    // This is important for long-lived ports, which only keep an extension
    // alive so long as they are being actively used.
    IncrementLazyKeepaliveCount(Activity::MESSAGE);
@@ -27692,7 +27811,7 @@
    // Since we are now receiving a message, we can mark any asynchronous reply
    // that may have been pending for this port as no longer pending.
    asynchronous_reply_pending_ = false;
-@@ -703,6 +713,14 @@
+@@ -703,6 +738,14 @@
    if (host && BackgroundInfo::HasLazyBackgroundPage(host->extension())) {
      pm->IncrementLazyKeepaliveCount(host->extension(), activity_type,
                                      PortIdToString(port_id_));
@@ -27707,7 +27826,7 @@
    }
  
    // Keep track of the background host, so when we decrement, we only do so if
-@@ -734,6 +752,13 @@
+@@ -734,6 +777,13 @@
    ProcessManager* pm = ProcessManager::Get(browser_context_);
    ExtensionHost* host = pm->GetBackgroundHostForExtension(extension_id_);
    if (host && host == background_host_ptr_) {
@@ -31245,3 +31364,25 @@
  
    for (auto& process_extensions_pair : pending_active_extensions_)
      process_extensions_pair.second.erase(extension.id());
+--- a/chrome/browser/extensions/api/runtime/chrome_runtime_api_delegate.cc
++++ b/chrome/browser/extensions/api/runtime/chrome_runtime_api_delegate.cc
+@@ -42,6 +42,7 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension_features.h"
+ #include "extensions/common/extension_id.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_handlers/incognito_info.h"
+ #include "extensions/common/manifest_handlers/options_page_info.h"
+@@ -411,7 +412,10 @@
+   // mode extension, this API could only be called from a regular profile, since
+   // that's the only place it's running.
+   DCHECK(!profile->IsOffTheRecord() ||
+-         extensions::IncognitoInfo::IsSplitMode(extension));
++         extensions::IncognitoInfo::IsSplitMode(extension) ||
++         // Firefox add-ons (dubna): or from a tab of a private window
++         // (firefox_private_page.h).
++         extensions::IsFirefoxAddOn(*extension));
+ 
+   BrowserWindowInterface* browser =
+       extensions::browser_window_util::GetLastActiveNormalBrowserWithProfile(
