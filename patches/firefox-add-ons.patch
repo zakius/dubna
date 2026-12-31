@@ -1101,7 +1101,7 @@
      "external_component_loader.cc",
      "external_component_loader.h",
      "external_install_error.h",
-@@ -389,6 +630,30 @@
+@@ -389,6 +630,31 @@
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -1116,6 +1116,7 @@
 +
 +    # Firefox add-ons (dubna): onClicked's OnClickData, and the middle click.
 +    "firefox_action_click.cc",
++    "firefox_active_scripts.cc",
 +    "firefox_action_click.h",
 +
 +    # Firefox add-ons (dubna): menus.onShown, onHidden and refresh().
@@ -1132,7 +1133,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +901,9 @@
+@@ -636,6 +902,9 @@
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -1142,7 +1143,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +926,18 @@
+@@ -658,6 +927,18 @@
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -1161,7 +1162,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +1016,55 @@
+@@ -736,6 +1017,55 @@
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1217,7 +1218,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +1072,7 @@
+@@ -743,6 +1073,7 @@
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -1225,7 +1226,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1312,9 @@
+@@ -982,6 +1313,9 @@
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -1235,7 +1236,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1415,7 @@
+@@ -1082,6 +1416,7 @@
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -5987,7 +5988,18 @@
  #include "chrome/browser/extensions/tab_helper.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/extensions/reload_page_dialog_controller.h"
-@@ -134,12 +135,16 @@ ExtensionAction::ShowAction ExtensionActionRunner::RunAction(
+@@ -98,7 +99,9 @@
+     bool grant_tab_permissions) {
+   int tab_id = sessions::SessionTabHelper::IdForTab(web_contents()).id();
+ 
+-  if (grant_tab_permissions && GetBlockedActions(extension->id())) {
++  // Firefox add-ons (dubna): firefox_active_scripts.cc.
++  if (grant_tab_permissions && GetBlockedActions(extension->id()) &&
++      !ClickRunsFirefoxScripts(*extension)) {
+     // If the extension had blocked actions before granting tab permissions,
+     // granting active tab will have run the extension. Don't execute further
+     // since clicking should run blocked actions *or* the normal extension
+@@ -134,12 +137,16 @@
    ExtensionAction::ShowAction show_action = ExtensionAction::ShowAction::kNone;
    base::OnceClosure dispatch_on_clicked = base::DoNothing();
    if (extension_action->GetIsVisible(tab_id)) {
@@ -6007,6 +6019,38 @@
      }
    }
  
+@@ -189,8 +196,10 @@
+   SitePermissionsHelper permissions_helper(browser_context_);
+   bool refresh_required = std::ranges::any_of(
+       extensions, [this, &permissions_helper](const Extension* extension) {
+-        return permissions_helper.PageNeedsRefreshToRun(
+-            GetBlockedActions(extension->id()));
++        // Firefox add-ons (dubna): firefox_active_scripts.cc.
++        return !ClickRunsFirefoxScripts(*extension) &&
++               permissions_helper.PageNeedsRefreshToRun(
++                   GetBlockedActions(extension->id()));
+       });
+ 
+   // If a refresh is required this prevents blocked actions (that wouldn't run
+@@ -204,6 +213,8 @@
+       extensions_to_ignore_active_tab_granted_.insert(extension->id());
+     }
+     granter->GrantIfRequested(extension, barrier);
++    // Firefox add-ons (dubna): firefox_active_scripts.cc.
++    RunFirefoxScripts(*extension);
+   }
+ 
+   if (!refresh_required) {
+@@ -230,7 +241,8 @@
+     return;
+   }
+ 
+-  if (WantsToRun(extension)) {
++  // Firefox add-ons (dubna): firefox_active_scripts.cc.
++  if (WantsToRun(extension) && !ClickRunsFirefoxScripts(*extension)) {
+     RunBlockedActions(extension);
+   }
+ }
 --- a/chrome/browser/extensions/extension_context_menu_model.cc
 +++ b/chrome/browser/extensions/extension_context_menu_model.cc
 @@ -23,6 +23,7 @@
@@ -7925,7 +7969,7 @@
  #include "extensions/browser/permissions/site_permissions_helper.h"
  #include "extensions/browser/pref_names.h"
  #include "extensions/buildflags/buildflags.h"
-@@ -290,6 +292,18 @@ ui::ImageModel ExtensionActionViewModel::GetIcon(
+@@ -290,6 +292,18 @@
      return ui::ImageModel();
    }
  
@@ -7944,7 +7988,21 @@
    return ui::ImageModel::FromImageSkia(
        gfx::ImageSkia(GetIconImageSource(web_contents, size), size));
  }
-@@ -807,9 +821,11 @@ ExtensionActionViewModel::GetIconImageSource(content::WebContents* web_contents,
+@@ -427,6 +441,13 @@
+     return true;
+   }
+ 
++  // Firefox add-ons (dubna): firefox_active_scripts.cc.
++  ExtensionActionRunner* runner =
++      ExtensionActionRunner::GetForWebContents(web_contents);
++  if (runner && runner->HasOnlyFirefoxClickAccess(*extension_)) {
++    return true;
++  }
++
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   extensions::SidePanelService* side_panel_service =
+       extensions::SidePanelService::Get(profile_);
+@@ -807,9 +828,11 @@
    std::unique_ptr<IconWithBadgeImageSource::Badge> badge;
    std::string badge_text = extension_action_->GetDisplayBadgeText(tab_id);
    if (!badge_text.empty()) {
@@ -13148,7 +13206,7 @@
      // a bool to indicate whether the operation completed successfully.
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -133,6 +133,17 @@ source_set("browser_sources") {
+@@ -133,6 +133,17 @@
      "api/declarative_net_request/file_backed_ruleset_source.h",
      "api/declarative_net_request/file_sequence_helper.cc",
      "api/declarative_net_request/file_sequence_helper.h",
@@ -13166,7 +13224,7 @@
      "api/declarative_net_request/flat_ruleset_indexer.cc",
      "api/declarative_net_request/flat_ruleset_indexer.h",
      "api/declarative_net_request/global_rules_tracker.cc",
-@@ -179,6 +190,10 @@ source_set("browser_sources") {
+@@ -179,6 +190,10 @@
      "api/declarative_webrequest/webrequest_rules_registry.h",
      "api/execute_code_function.cc",
      "api/execute_code_function.h",
@@ -13177,7 +13235,7 @@
      "api/web_accessible_resources/web_accessible_resources_router.cc",
      "api/web_accessible_resources/web_accessible_resources_router.h",
      "api/web_contents_capture_client.cc",
-@@ -303,6 +318,53 @@ source_set("browser_sources") {
+@@ -303,6 +318,57 @@
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -13185,6 +13243,8 @@
 +    "firefox_action_values.h",
 +    "firefox_action_window.cc",
 +    "firefox_action_window.h",
++    "firefox_about_blank.cc",
++    "firefox_about_blank.h",
 +    "firefox_active_tab_document.cc",
 +    "firefox_active_tab_document.h",
 +    "firefox_background_crash.cc",
@@ -13222,6 +13282,8 @@
 +    "api/web_request/firefox_response_filter_pump.h",
 +    "api/web_request/firefox_response_filters.cc",
 +    "api/web_request/firefox_response_filters.h",
++    "api/web_request/firefox_restricted_headers.cc",
++    "api/web_request/firefox_restricted_headers.h",
 +    "api/web_request/firefox_security_info.cc",
 +    "api/web_request/firefox_security_info.h",
 +    "api/web_request/firefox_web_request_errors.cc",
@@ -13231,7 +13293,7 @@
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
-@@ -702,6 +764,7 @@ source_set("browser_sources") {
+@@ -702,6 +768,7 @@
      "//ui/color",
      "//ui/display",
      "//ui/menus",
@@ -18424,7 +18486,7 @@
  #include "extensions/common/manifest_handlers/incognito_info.h"
  #include "extensions/common/mojom/renderer.mojom.h"
  #include "extensions/common/permissions/permission_set.h"
-@@ -225,6 +227,8 @@ void ActiveTabPermissionGranter::GrantIfRequested(
+@@ -225,6 +227,8 @@
    }
  
    granted_extensions_.Insert(extension);
@@ -18433,19 +18495,41 @@
    PermissionSet new_permissions(std::move(new_apis), ManifestPermissionSet(),
                                  new_hosts.Clone(), new_hosts.Clone());
    permissions_data->UpdateTabSpecificPermissions(tab_id_, new_permissions);
-@@ -367,6 +371,15 @@ void ActiveTabPermissionGranter::DidFinishNavigation(
+@@ -341,6 +345,27 @@
+   ClearGrantedExtensionsAndNotify();
+ }
+ 
++// Firefox add-ons (dubna): theirs ends with the page, as in Firefox. The
++// renderers hear of it before the new page commits, or its first content
++// scripts would still run there.
++void ActiveTabPermissionGranter::ReadyToCommitNavigation(
++    content::NavigationHandle* navigation_handle) {
++  if (navigation_handle->IsInPrimaryMainFrame() &&
++      !navigation_handle->IsSameDocument()) {
++    ClearFirefoxAddOns();
++  }
++}
++
++void ActiveTabPermissionGranter::ClearFirefoxAddOns() {
++  ExtensionSet firefox_add_ons;
++  for (const scoped_refptr<const Extension>& extension : granted_extensions_) {
++    if (IsFirefoxAddOn(*extension)) {
++      firefox_add_ons.Insert(extension);
++    }
++  }
++  ClearGrantedExtensionsAndNotify(firefox_add_ons);
++}
++
+ void ActiveTabPermissionGranter::DidFinishNavigation(
+     content::NavigationHandle* navigation_handle) {
+   // Important: sub-frames don't get granted!
+@@ -367,6 +392,9 @@
    if (navigation_handle->IsSameOrigin() && render_frame_host &&
        render_frame_host->GetLastCommittedOrigin().scheme() !=
            content::kChromeUIScheme) {
-+    // Firefox add-ons (dubna): theirs ends with the page, as in Firefox.
-+    ExtensionSet firefox_add_ons;
-+    for (const scoped_refptr<const Extension>& extension :
-+         granted_extensions_) {
-+      if (IsFirefoxAddOn(*extension)) {
-+        firefox_add_ons.Insert(extension);
-+      }
-+    }
-+    ClearGrantedExtensionsAndNotify(firefox_add_ons);
++    // Firefox add-ons (dubna): again, for one that got it since
++    // ReadyToCommitNavigation().
++    ClearFirefoxAddOns();
      return;
    }
  
@@ -18738,6 +18822,30 @@
    URLLoaderFactoryManager::WillInjectContentScriptsWhenNavigationCommits(
        base::PassKey<ScriptInjectionTracker>(), navigation,
        extensions_injecting_content_scripts);
+@@ -902,6 +989,23 @@
+ }
+ 
+ // static
++void ScriptInjectionTracker::WillRunFirefoxScripts(
++    base::PassKey<ExtensionActionRunner> pass_key,
++    content::RenderFrameHost& frame,
++    const Extension& extension) {
++  const GURL& url = frame.GetLastCommittedURL();
++  if (DoStaticContentScriptsMatch(extension, frame, url) ||
++      DoDynamicContentScriptsMatch(extension, frame, url)) {
++    HandleProgrammaticScriptInjection(PassKey(), ScriptType::kContentScript,
++                                      &frame, extension);
++  }
++  if (DoUserScriptsMatch(extension, frame, url)) {
++    HandleProgrammaticScriptInjection(PassKey(), ScriptType::kUserScript,
++                                      &frame, extension);
++  }
++}
++
++// static
+ void ScriptInjectionTracker::WillExecuteCode(
+     base::PassKey<ScriptExecutor> pass_key,
+     ScriptType script_type,
 --- a/extensions/browser/unpacked_installer.cc
 +++ b/extensions/browser/unpacked_installer.cc
 @@ -48,6 +48,7 @@
@@ -19156,7 +19264,7 @@
 +  // the browser's own uBlock Origin has too.
 +  "webRequest.filterResponseData": {
 +    "requires_delegated_availability_check": true,
-+    "dependencies": ["permission:webRequest", "permission:webRequestBlocking"]
++    "dependencies": ["permission:webRequest"]
 +  },
    "webRequestInternal": [{
      "internal": true,
@@ -20749,17 +20857,24 @@
  #include <utility>
  
  #include "base/command_line.h"
-@@ -19,6 +20,9 @@
+@@ -14,11 +15,16 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/values.h"
+ #include "content/public/common/url_constants.h"
++#include "extensions/common/api/content_scripts.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension.h"
  #include "extensions/common/extensions_client.h"
  #include "extensions/common/features/feature.h"
  #include "extensions/common/features/feature_provider.h"
++#include "extensions/common/firefox_add_on.h"
 +#include "extensions/common/firefox_data_collection.h"
 +#include "extensions/common/firefox_host_permissions.h"
 +#include "extensions/common/firefox_optional_permission.h"
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handler.h"
-@@ -190,6 +194,22 @@ void ParseHostPermissions(Extension* extension,
+@@ -190,6 +196,22 @@
        continue;
      }
  
@@ -20782,7 +20897,7 @@
      // It's probably an unknown API permission. Do not throw an error so
      // extensions can retain backwards compatibility (http://crbug.com/42742).
      extension->AddInstallWarning(
-@@ -252,6 +272,28 @@ bool ParseHelper(Extension* extension,
+@@ -252,6 +274,33 @@
        continue;
      }
  
@@ -20808,10 +20923,15 @@
 +      continue;
 +    }
 +
++    // Firefox add-ons (dubna): firefox_optional_permission.h.
++    if (IsAvailableToFirefoxAddOn(*extension, iter->id())) {
++      continue;
++    }
++
      // Sneaky check for "experimental", which we always allow for extensions
      // installed from the Webstore. This way we can allowlist extensions to
      // have access to experimental in just the store, and not have to push a
-@@ -281,10 +323,22 @@ bool ParseHelper(Extension* extension,
+@@ -281,10 +330,22 @@
      api_permissions->erase(*iter);
    }
  
@@ -20834,7 +20954,7 @@
      // Iterate through unhandled permissions (in |host_data|) and add an install
      // warning for each.
      for (const auto& permission_str : host_data) {
-@@ -308,6 +362,10 @@ void RemoveNonAllowedOptionalPermissions(
+@@ -308,6 +369,10 @@
      if (api_permission->info()->supports_optional()) {
        continue;
      }
@@ -20845,7 +20965,7 @@
      // A permission that doesn't support being optional was listed in optional
      // permissions. Add a warning, and slate it for removal from the set.
      install_warnings.emplace_back(
-@@ -463,6 +521,11 @@ bool PermissionsParser::Parse(Extension* extension, std::u16string* error) {
+@@ -463,6 +528,11 @@
        extension, initial_required_permissions_->host_permissions,
        &initial_optional_permissions_->host_permissions);
  
@@ -20857,6 +20977,27 @@
    return true;
  }
  
+@@ -525,6 +595,20 @@
+   extension->permissions_parser()
+       ->initial_required_permissions_->scriptable_hosts =
+       scriptable_hosts.Clone();
++
++  // Firefox add-ons (dubna): the sites of a Manifest V3 add-on's content
++  // scripts are host permissions too (Firefox's getManifestOrigins()).
++  if (IsFirefoxAddOn(*extension) && extension->manifest_version() >= 3) {
++    std::vector<std::string> patterns;
++    for (const URLPattern& pattern : scriptable_hosts) {
++      patterns.push_back(pattern.GetAsString());
++    }
++    InitialPermissions& required =
++        *extension->permissions_parser()->initial_required_permissions_;
++    ParseHostPermissions(
++        extension, api::content_scripts::ManifestKeys::kContentScripts,
++        patterns, required.api_permissions, &required.host_permissions);
++  }
+ }
+ 
+ // static
 --- a/extensions/common/manifest_handlers/web_accessible_resources_info.cc
 +++ b/extensions/common/manifest_handlers/web_accessible_resources_info.cc
 @@ -21,6 +21,10 @@
@@ -21077,7 +21218,7 @@
  struct DispatchEventParams {
 --- a/extensions/common/mojom/frame.mojom
 +++ b/extensions/common/mojom/frame.mojom
-@@ -11,6 +11,7 @@ import "extensions/common/mojom/extra_response_data.mojom";
+@@ -11,6 +11,7 @@
  import "extensions/common/mojom/host_id.mojom";
  import "extensions/common/mojom/injection_type.mojom";
  import "extensions/common/mojom/extension_id.mojom";
@@ -21085,7 +21226,7 @@
  import "extensions/common/mojom/match_origin_as_fallback.mojom";
  import "extensions/common/mojom/message_port.mojom";
  import "extensions/common/mojom/run_location.mojom";
-@@ -21,6 +22,7 @@ import "mojo/public/mojom/base/values.mojom";
+@@ -21,6 +22,7 @@
  import "ui/gfx/geometry/mojom/geometry.mojom";
  import "url/mojom/url.mojom";
  import "third_party/blink/public/mojom/devtools/console_message.mojom";
@@ -21093,7 +21234,7 @@
  
  // Allows an extension to execute code in a tab.
  struct ExecuteCodeParams {
-@@ -126,6 +128,11 @@ interface LocalFrame {
+@@ -126,6 +128,16 @@
    // Tell the render view which browser window it's being attached to.
    UpdateBrowserWindowId(int32 window_id);
  
@@ -21102,10 +21243,15 @@
 +  // extensions/browser/firefox_private_page.h.
 +  SetFirefoxPrivatePage();
 +
++  // Firefox add-ons (dubna): runs the content scripts of `extension_id` that
++  // match the frame, after a click gave it access. See
++  // chrome/browser/extensions/firefox_active_scripts.cc.
++  RunFirefoxScripts(ExtensionId extension_id);
++
    // Dispatch the Port.onConnect event for message channels.
    DispatchOnConnect(
      extensions.mojom.PortId port_id,
-@@ -234,4 +241,23 @@ interface LocalFrameHost {
+@@ -234,4 +246,23 @@
      string channel_name, extensions.mojom.PortId port_id,
      pending_associated_remote<extensions.mojom.MessagePort> port,
      pending_associated_receiver<extensions.mojom.MessagePortHost> port_host);
@@ -21131,15 +21277,16 @@
  };
 --- a/extensions/common/mojom/frame_mojom_unittest.cc
 +++ b/extensions/common/mojom/frame_mojom_unittest.cc
-@@ -50,6 +50,7 @@ class TestFrameImpl : public mojom::LocalFrame, public mojom::LocalFrameHost {
+@@ -50,6 +50,8 @@
                                  const std::string& script_id,
                                  const GURL& url) override {}
    void UpdateBrowserWindowId(int32_t window_id) override {}
 +  void SetFirefoxPrivatePage() override {}
++  void RunFirefoxScripts(const ExtensionId& extension_id) override {}
    void DispatchOnConnect(
        const PortId& port_id,
        mojom::ChannelType channel_type,
-@@ -120,6 +121,14 @@ class TestFrameImpl : public mojom::LocalFrame, public mojom::LocalFrameHost {
+@@ -120,6 +122,14 @@
                          mojo::PendingAssociatedRemote<mojom::MessagePort> port,
                          mojo::PendingAssociatedReceiver<mojom::MessagePortHost>
                              port_host) override {}
@@ -21365,7 +21512,7 @@
                                               ContentScriptType::kCss, error)) {
 --- a/extensions/renderer/BUILD.gn
 +++ b/extensions/renderer/BUILD.gn
-@@ -17,6 +17,14 @@ source_set("renderer") {
+@@ -17,6 +17,14 @@
      "activity_log_converter_strategy.h",
      "api/context_menus_custom_bindings.cc",
      "api/context_menus_custom_bindings.h",
@@ -21380,7 +21527,7 @@
      "api/core_extensions_renderer_api_provider.cc",
      "api/core_extensions_renderer_api_provider.h",
      "api/declarative_content_hooks_delegate.cc",
-@@ -27,8 +35,45 @@ source_set("renderer") {
+@@ -27,8 +35,45 @@
      "api/feedback_private_hooks_delegate.h",
      "api/file_system_natives.cc",
      "api/file_system_natives.h",
@@ -21426,7 +21573,7 @@
      "api/messaging/gin_port.cc",
      "api/messaging/gin_port.h",
      "api/messaging/message_target.cc",
-@@ -99,6 +144,44 @@ source_set("renderer") {
+@@ -99,6 +144,44 @@
      "bindings/declarative_event.h",
      "bindings/event_emitter.cc",
      "bindings/event_emitter.h",
@@ -21471,7 +21618,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +327,79 @@ source_set("renderer") {
+@@ -244,6 +327,83 @@
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -21479,6 +21626,10 @@
 +    # Firefox add-ons (dubna): menus.onShown's tab, undefined without one.
 +    "bindings/firefox_menu_shown_tab.cc",
 +    "bindings/firefox_menu_shown_tab.h",
++
++    # Firefox add-ons (dubna): content scripts that a click runs.
++    "firefox_active_scripts.cc",
++    "firefox_active_scripts.h",
 +
 +    # Firefox add-ons (dubna): what the schemas mark only for Firefox add-ons.
 +    "firefox_add_on_bindings.cc",
@@ -21551,7 +21702,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +443,39 @@ source_set("renderer") {
+@@ -289,6 +449,39 @@
      ]
    }
  
@@ -22838,7 +22989,7 @@
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/native_extension_bindings_system.h"
  #include "extensions/renderer/script_context.h"
-@@ -62,8 +64,10 @@ bool RenderFrameMatches(const ExtensionFrameHelper* frame_helper,
+@@ -62,8 +64,10 @@
                          int match_window_id,
                          int match_tab_id,
                          const ExtensionId& match_extension_id) {
@@ -22850,7 +23001,7 @@
      return false;
  
    // Not all frames have a valid ViewType, e.g. devtools, most GuestViews, and
-@@ -80,11 +84,12 @@ bool RenderFrameMatches(const ExtensionFrameHelper* frame_helper,
+@@ -80,11 +84,12 @@
      return false;
  
    if (match_window_id != extension_misc::kUnknownWindowId &&
@@ -22865,7 +23016,7 @@
      return false;
  
    // Returning handles to frames that haven't created a script context yet
-@@ -136,7 +141,8 @@ ExtensionFrameHelper::ExtensionFrameHelper(content::RenderFrame* render_frame,
+@@ -136,7 +141,8 @@
                                             Dispatcher* extension_dispatcher)
      : content::RenderFrameObserver(render_frame),
        content::RenderFrameObserverTracker<ExtensionFrameHelper>(render_frame),
@@ -22875,7 +23026,7 @@
    g_frame_helpers.Get().insert(this);
    if (render_frame->GetWebFrame()
            ->GetDocumentLoader()
-@@ -186,6 +192,8 @@ v8::Local<v8::Array> ExtensionFrameHelper::GetV8MainFrames(
+@@ -186,6 +192,8 @@
    DCHECK(context == isolate->GetCurrentContext());
    std::vector<content::RenderFrame*> render_frames =
        GetExtensionFrames(extension_id, browser_window_id, tab_id, view_type);
@@ -22884,7 +23035,7 @@
    v8::Local<v8::Array> v8_frames = v8::Array::New(isolate);
  
    int v8_index = 0;
-@@ -234,9 +242,15 @@ v8::Local<v8::Value> ExtensionFrameHelper::GetV8BackgroundPageMainFrame(
+@@ -234,9 +242,15 @@
    content::RenderFrame* main_frame = GetBackgroundPageFrame(extension_id);
    blink::WebLocalFrame* web_frame =
        main_frame ? main_frame->GetWebFrame() : nullptr;
@@ -22901,7 +23052,7 @@
      return v8::Undefined(isolate);
    }
  }
-@@ -559,6 +573,11 @@ void ExtensionFrameHelper::UpdateBrowserWindowId(int32_t window_id) {
+@@ -559,6 +573,17 @@
    browser_window_id_ = window_id;
  }
  
@@ -22910,35 +23061,54 @@
 +  is_firefox_private_page_ = true;
 +}
 +
++// Firefox add-ons (dubna): firefox_active_scripts.cc.
++void ExtensionFrameHelper::RunFirefoxScripts(const ExtensionId& extension_id) {
++  extension_dispatcher_->script_injection_manager()->RunFirefoxScripts(
++      render_frame(), extension_id);
++}
++
  void ExtensionFrameHelper::DispatchOnConnect(
      const PortId& port_id,
      extensions::mojom::ChannelType channel_type,
 --- a/extensions/renderer/extension_frame_helper.h
 +++ b/extensions/renderer/extension_frame_helper.h
-@@ -109,6 +109,9 @@ class ExtensionFrameHelper
+@@ -20,6 +20,7 @@
+ #include "extensions/common/mojom/frame.mojom.h"
+ #include "extensions/common/mojom/renderer_host.mojom.h"
+ #include "extensions/common/mojom/view_type.mojom.h"
++#include "extensions/renderer/firefox_active_scripts.h"
+ #include "mojo/public/cpp/bindings/associated_receiver.h"
+ #include "mojo/public/cpp/bindings/associated_remote.h"
+ #include "mojo/public/cpp/bindings/pending_associated_receiver.h"
+@@ -109,6 +110,12 @@
    mojom::ViewType view_type() const { return view_type_; }
    int tab_id() const { return tab_id_; }
    int browser_window_id() const { return browser_window_id_; }
 +  // Firefox add-ons (dubna): firefox_views.h.
++  FirefoxActiveScripts& firefox_active_scripts() {
++    return firefox_active_scripts_;
++  }
 +  bool is_firefox_private_page() const { return is_firefox_private_page_; }
 +  int firefox_view_order() const { return firefox_view_order_; }
    bool did_create_current_document_element() const {
      return did_create_current_document_element_;
    }
-@@ -130,6 +133,7 @@ class ExtensionFrameHelper
+@@ -130,6 +137,8 @@
                                  const std::string& script_id,
                                  const GURL& url) override;
    void UpdateBrowserWindowId(int32_t window_id) override;
 +  void SetFirefoxPrivatePage() override;
++  void RunFirefoxScripts(const ExtensionId& extension_id) override;
    void DispatchOnConnect(
        const PortId& port_id,
        extensions::mojom::ChannelType channel_type,
-@@ -213,6 +217,10 @@ class ExtensionFrameHelper
+@@ -213,6 +222,11 @@
  
    raw_ptr<Dispatcher> extension_dispatcher_;
  
 +  // Firefox add-ons (dubna): firefox_views.h.
 +  bool is_firefox_private_page_ = false;
++  FirefoxActiveScripts firefox_active_scripts_;
 +  const int firefox_view_order_;
 +
    // Whether or not the current document element has been created. This starts
@@ -24051,7 +24221,18 @@
  #include "extensions/common/mojom/frame.mojom.h"
  #include "extensions/common/mojom/host_id.mojom-forward.h"
  #include "extensions/common/mojom/run_location.mojom-shared.h"
-@@ -119,6 +121,48 @@ class ScriptInjectionManager : public UserScriptSetManager::Observer {
+@@ -72,6 +74,10 @@
+                                const GURL& document_url,
+                                ExtensionFrameHelper* frame_helper);
+ 
++  // Firefox add-ons (dubna): firefox_active_scripts.cc.
++  void RunFirefoxScripts(content::RenderFrame* frame,
++                         const ExtensionId& extension_id);
++
+   void set_activity_logging_enabled(bool enabled) {
+     activity_logging_enabled_ = enabled;
+   }
+@@ -119,6 +125,48 @@
                     mojom::RunLocation run_location,
                     ScriptsRunInfo* scripts_run_info);
  
@@ -24232,17 +24413,18 @@
      arguments->Return(promise);
 --- a/extensions/renderer/user_script_injector.cc
 +++ b/extensions/renderer/user_script_injector.cc
-@@ -18,6 +18,9 @@
+@@ -18,6 +18,10 @@
  #include "extensions/common/permissions/permissions_data.h"
  #include "extensions/grit/extensions_renderer_generated_resources.h"
  #include "extensions/renderer/extension_frame_helper.h"
++#include "extensions/renderer/firefox_active_scripts.h"
 +#include "extensions/renderer/firefox_open_pages.h"
 +#include "extensions/renderer/firefox_top_level_about_blank.h"
 +#include "extensions/renderer/firefox_user_scripts.h"
  #include "extensions/renderer/injection_host.h"
  #include "extensions/renderer/script_context.h"
  #include "extensions/renderer/scripts_run_info.h"
-@@ -123,13 +126,15 @@ std::optional<blink::ExtensionScriptStreamer> TakeScriptStreamerIfAvailable(
+@@ -123,13 +127,15 @@
  UserScriptInjector::UserScriptInjector(const UserScript* script,
                                         UserScriptSet* script_list,
                                         bool is_declarative,
@@ -24260,7 +24442,7 @@
    user_script_set_observation_.Observe(script_list);
  }
  
-@@ -177,7 +182,8 @@ blink::mojom::PromiseResultOption UserScriptInjector::ShouldWaitForPromise()
+@@ -177,7 +183,8 @@
  }
  
  mojom::CSSOrigin UserScriptInjector::GetCssOrigin() const {
@@ -24270,7 +24452,7 @@
  }
  
  mojom::CSSInjection::Operation UserScriptInjector::GetCSSInjectionOperation()
-@@ -190,7 +196,7 @@ mojom::CSSInjection::Operation UserScriptInjector::GetCSSInjectionOperation()
+@@ -190,7 +197,7 @@
  bool UserScriptInjector::ShouldInjectJs(
      mojom::RunLocation run_location,
      const std::set<std::string>& executing_scripts) const {
@@ -24279,7 +24461,7 @@
           !script_->js_scripts().empty() &&
           ShouldInjectScripts(script_->js_scripts(), executing_scripts);
  }
-@@ -243,6 +249,16 @@ PermissionsData::PageAccess UserScriptInjector::CanExecuteOnFrame(
+@@ -243,16 +250,34 @@
    }
  #endif
  
@@ -24296,7 +24478,30 @@
    GURL effective_document_url =
        ScriptContext::GetEffectiveDocumentURLForInjection(
            web_frame, web_frame->GetDocument().Url(),
-@@ -263,7 +279,7 @@ std::vector<blink::WebScriptSource> UserScriptInjector::GetJsSources(
+           script_->match_origin_as_fallback());
+ 
+-  return injection_host->CanExecuteOnFrame(
+-      effective_document_url,
+-      content::RenderFrame::FromWebFrame(web_frame),
+-      tab_id,
+-      is_declarative_);
++  content::RenderFrame* render_frame =
++      content::RenderFrame::FromWebFrame(web_frame);
++  const PermissionsData::PageAccess access = injection_host->CanExecuteOnFrame(
++      effective_document_url, render_frame, tab_id, is_declarative_);
++  // Firefox add-ons (dubna): firefox_active_scripts.h.
++  if (access == PermissionsData::PageAccess::kAllowed &&
++      WaitsForFirefoxClick(host_id_, *render_frame) &&
++      injection_host->CanExecuteOnFrame(effective_document_url, render_frame,
++                                        /*tab_id=*/-1, is_declarative_) !=
++          PermissionsData::PageAccess::kAllowed) {
++    return PermissionsData::PageAccess::kDenied;
++  }
++  return access;
+ }
+ 
+ std::vector<blink::WebScriptSource> UserScriptInjector::GetJsSources(
+@@ -263,7 +288,7 @@
    DCHECK(script_);
    std::vector<blink::WebScriptSource> sources;
  
@@ -24305,7 +24510,7 @@
  
    const UserScript::ContentList& js_scripts = script_->js_scripts();
    sources.reserve(js_scripts.size() +
-@@ -272,6 +288,12 @@ std::vector<blink::WebScriptSource> UserScriptInjector::GetJsSources(
+@@ -272,6 +297,12 @@
    // user scripts.
    if (script_->emulate_greasemonkey())
      sources.push_back(GetGreasemonkeyApi().GetSource());
@@ -24318,7 +24523,7 @@
    for (const std::unique_ptr<UserScript::Content>& file : js_scripts) {
      const GURL& script_url = file->url();
      // Check if the script is already injected.
-@@ -313,8 +335,10 @@ std::vector<ScriptInjector::CSSSource> UserScriptInjector::GetCssSources(
+@@ -313,8 +344,10 @@
        continue;
      }
  
@@ -25434,7 +25639,25 @@
  
    // If the request is to a URL that we can determine is an LNA request from
    // just the URL, then trigger the LNA prompt. We only trigger this for request
-@@ -968,6 +975,14 @@
+@@ -796,6 +803,17 @@
+     NOTREACHED();
+   }
+ 
++  // Firefox add-ons (dubna): the add-on may have lost its permission for the
++  // host since the redirect came, and with it the user's cookies there.
++  if (isolated_world_origin_) {
++    url_loader_util::SetRequestCredentials(
++        new_url ? *new_url : *deferred_redirect_url_,
++        factory_params_->client_security_state, request_mode_,
++        request_credentials_mode_, url_request_->initiator(), *url_request_,
++        &origin_access_list_.get(), factory_params_->disable_web_security,
++        isolated_world_origin_);
++  }
++
+   // Note: There are some ordering dependencies here.
+   // `CalculateStorageAccessStatus` depends on
+   // `url_request->cookie_setting_overrides()`. `SetFetchMetadataHeaders`
+@@ -968,6 +986,14 @@
        devtools_request_id().value_or(""));
    response->pvt_token_removed_due_to_cookies =
        pvt_token_removed_due_to_cookies_;
@@ -25449,7 +25672,7 @@
    if (response->load_timing_internal_info) {
      response->load_timing_internal_info->accept_ch_frame_received =
          accept_ch_frame_received_;
-@@ -1034,7 +1049,7 @@
+@@ -1034,7 +1060,7 @@
        redirect_info.new_url, factory_params_->client_security_state,
        request_mode_, request_credentials_mode_, url_request_->initiator(),
        *url_request_, &origin_access_list_.get(),
@@ -27184,7 +27407,7 @@
  #include "extensions/renderer/api/web_request_event_handling_tracker.h"
  #include "extensions/renderer/native_extension_bindings_system.h"
  #include "extensions/renderer/script_context.h"
-@@ -84,6 +87,14 @@ void WebRequestNatives::AddRoutes() {
+@@ -84,6 +87,14 @@
        "IsPerContextEventDispatchEnabled",
        base::BindRepeating(&WebRequestNatives::IsPerContextEventDispatchEnabled,
                            base::Unretained(this)));
@@ -27199,7 +27422,7 @@
    RouteHandlerFunction("TrackListener",
                         base::BindRepeating(&WebRequestNatives::TrackListener,
                                             base::Unretained(this)));
-@@ -109,6 +120,8 @@ void WebRequestNatives::AllowAsyncResponsesForAllEvents(
+@@ -109,6 +120,8 @@
        extension && extension->manifest_version() >= 3 &&
        Manifest::IsPolicyLocation(extension->location());
    always_allowed_async_handlers |= IsBundledUBlock(extension);
@@ -27208,7 +27431,7 @@
  
    args.GetReturnValue().Set(always_allowed_async_handlers);
  }
-@@ -126,6 +139,39 @@ void WebRequestNatives::IsPerContextEventDispatchEnabled(
+@@ -126,6 +139,36 @@
        extensions_features::kWebRequestPerContextEventDispatch));
  }
  
@@ -27227,10 +27450,7 @@
 +  CHECK(args[0]->IsString());  // eventName
 +
 +  const Extension* extension = context()->extension();
-+  // Chromium gives webRequestBlocking to no Manifest V3 add-on. An error here
-+  // would end the script of one that asked for it as Firefox wants.
-+  if (!extension || !extensions::IsFirefoxAddOn(*extension) ||
-+      extension->manifest_version() >= 3) {
++  if (!extension || !extensions::IsFirefoxAddOn(*extension)) {
 +    args.GetReturnValue().Set(false);
 +    return;
 +  }
@@ -28022,18 +28242,19 @@
  class DownloadsSearchFunction : public DownloadsFunction {
 --- a/extensions/browser/api/web_request/extension_web_request_event_router.cc
 +++ b/extensions/browser/api/web_request/extension_web_request_event_router.cc
-@@ -38,6 +38,10 @@
+@@ -38,6 +38,11 @@
  #include "extensions/browser/api/declarative_webrequest/webrequest_rules_registry.h"
  #include "extensions/browser/api/extensions_api_client.h"
  #include "extensions/browser/api/web_accessible_resources/web_accessible_resources_router.h"
 +#include "extensions/browser/api/web_request/firefox_request_details.h"
++#include "extensions/browser/api/web_request/firefox_restricted_headers.h"
 +#include "extensions/browser/api/web_request/firefox_security_info.h"
 +#include "extensions/browser/api/web_request/firefox_web_request_errors.h"
 +#include "extensions/browser/api/web_request/firefox_web_request_start.h"
  #include "extensions/browser/api/web_request/permission_helper.h"
  #include "extensions/browser/api/web_request/web_request_api_constants.h"
  #include "extensions/browser/api/web_request/web_request_api_helpers.h"
-@@ -64,6 +68,8 @@
+@@ -64,6 +69,8 @@
  #include "extensions/common/event_args.h"
  #include "extensions/common/extension_features.h"
  #include "extensions/common/extension_id.h"
@@ -28042,7 +28263,7 @@
  #include "extensions/common/mojom/event_dispatcher.mojom.h"
  
  #if BUILDFLAG(ENABLE_GUEST_VIEW)
-@@ -526,11 +532,13 @@ void ClearCrossContextData(content::BrowserContext* browser_context) {
+@@ -526,11 +533,13 @@
  }  // namespace
  
  WebRequestEventRouter::WebRequestEventRouter(content::BrowserContext* context)
@@ -28057,7 +28278,7 @@
    // TODO(crbug.com/40264286): This overlaps with OnOTRBrowserContextDestroyed.
    // We should decide whether this can be cleaned up.
    OnBrowserContextShutdown(browser_context_);
-@@ -710,7 +718,10 @@ helpers::EventResponseDelta CalculateDelta(
+@@ -710,7 +719,10 @@
            response->cancel, response->new_url);
      case WebRequestEventRouter::EventTypes::kOnBeforeSendHeaders: {
        net::HttpRequestHeaders* old_headers = blocked_request->request_headers;
@@ -28069,7 +28290,7 @@
        return helpers::CalculateOnBeforeSendHeadersDelta(
            blocked_request->browser_context, response->extension_id,
            response->extension_install_time, response->cancel, old_headers,
-@@ -1004,6 +1015,11 @@ int WebRequestEventRouter::OnBeforeRequest(
+@@ -1004,6 +1016,11 @@
    RawListeners listeners = GetMatchingListeners(
        browser_context, web_request::OnBeforeRequest::kEventName, request,
        &extra_info_spec);
@@ -28081,7 +28302,7 @@
    if (!listeners.empty() && !GetAndSetSignaled(browser_context, request->id,
                                                 EventTypes::kOnBeforeRequest)) {
      std::unique_ptr<WebRequestEventDetails> event_details(
-@@ -1073,6 +1089,14 @@ int WebRequestEventRouter::OnBeforeRequest(
+@@ -1073,6 +1090,14 @@
            ClearPendingCallbacks(*request);
            DCHECK_EQ(1u, actions.size());
            DCHECK(action.redirect_url);
@@ -28096,7 +28317,7 @@
            OnDNRActionMatched(browser_context, *request, action);
            *new_url = GetNewUrl(action.extension_id, action.redirect_url.value(),
                                 browser_context);
-@@ -1202,6 +1226,73 @@ void WebRequestEventRouter::OnSendHeaders(
+@@ -1202,6 +1227,73 @@
    DispatchEvent(browser_context, request, listeners, std::move(event_details));
  }
  
@@ -28170,7 +28391,7 @@
  int WebRequestEventRouter::OnHeadersReceived(
      content::BrowserContext* browser_context,
      WebRequestInfo* request,
-@@ -1237,6 +1328,8 @@ int WebRequestEventRouter::OnHeadersReceived(
+@@ -1237,6 +1329,8 @@
          CreateEventDetails(*request, extra_info_spec));
      event_details->SetResponseHeaders(*request, original_response_headers);
      event_details->SetSecurityInfo(*request);
@@ -28179,7 +28400,7 @@
  
      initialize_blocked_requests |= DispatchEvent(
          browser_context, request, listeners, std::move(event_details));
-@@ -1618,6 +1711,12 @@ bool WebRequestEventRouter::DispatchEvent(
+@@ -1618,6 +1712,12 @@
  
    int num_blocking_sources = 0;
  
@@ -28192,10 +28413,18 @@
    if (per_context_dispatch) {
      num_blocking_sources = DispatchEventToTargets(browser_context, request,
                                                    listeners, *event_details);
-@@ -2206,6 +2305,10 @@ void WebRequestEventRouter::AppendResponseDelta(
+@@ -2206,6 +2306,18 @@
  
    helpers::EventResponseDelta delta =
        CalculateDelta(&blocked_request, &response, extra_info_spec);
++  // Firefox add-ons (dubna): firefox_restricted_headers.h.
++  const Extension* extension =
++      ExtensionRegistry::Get(blocked_request.browser_context)
++          ->GetInstalledExtension(extension_id);
++  if (extension && IsFirefoxAddOn(*extension) &&
++      extension->manifest_version() >= 3) {
++    RemoveRestrictedHeaderChanges(delta);
++  }
 +  // Firefox add-ons (dubna): MergeOnHeadersReceivedResponses().
 +  delta.firefox_add_on =
 +      !delta.deleted_response_headers.empty() &&
@@ -28203,7 +28432,7 @@
  
    activity_monitor::OnWebRequestApiUsed(
        blocked_request.browser_context, extension_id,
-@@ -2367,6 +2470,12 @@ bool WebRequestEventRouter::AddEventListener(
+@@ -2367,6 +2479,12 @@
    listener->histogram_value = GetEventHistogramValue(event_name);
    listener->filter = std::move(filter);
    listener->extra_info_spec = extra_info_spec;
@@ -28216,7 +28445,7 @@
  
    if (is_lazy) {
      // Replace any inactive listener that already exists for this sub-event
-@@ -2410,11 +2519,16 @@ bool WebRequestEventRouter::AddEventListener(
+@@ -2410,11 +2528,16 @@
                                   browser_context_id, *listener) > 0u;
    }
  
@@ -28233,7 +28462,7 @@
  
    return true;
  }
-@@ -2773,6 +2887,12 @@ bool WebRequestEventRouter::HasExtraHeadersListenerForRequest(
+@@ -2773,6 +2896,12 @@
      }
    }
  
@@ -28246,7 +28475,7 @@
    // Check declarative net request API rulesets.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
        ->ruleset_manager()
-@@ -2790,10 +2910,15 @@ bool WebRequestEventRouter::HasSecurityInfoListenerForRequest(
+@@ -2790,10 +2919,15 @@
  
    int extra_info_spec = 0;
    for (const char* name : kWebRequestEvents) {
@@ -28263,7 +28492,7 @@
    }
  
    // SecurityInfo is not supported in declarative requests.
-@@ -2814,6 +2939,12 @@ bool WebRequestEventRouter::HasAnyExtraHeadersListener(
+@@ -2814,6 +2948,12 @@
      return true;
    }
  
@@ -28276,7 +28505,7 @@
    // The RulesMonitorService instance is shared between the regular and
    // the OTR BrowserContext, so it doesn't matter which one we use.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
-@@ -2834,6 +2965,11 @@ bool WebRequestEventRouter::HasAnySecurityInfoListener(
+@@ -2834,6 +2974,11 @@
      return true;
    }
  
@@ -28288,7 +28517,7 @@
    // SecurityInfo is not supported in declarative requests.
    return false;
  }
-@@ -3028,6 +3164,28 @@ WebRequestEventRouter::GetBlockedRequestForEvent(
+@@ -3028,6 +3173,28 @@
    return blocked_request;
  }
  
@@ -28317,7 +28546,7 @@
  bool WebRequestEventRouter::IsPageLoad(const WebRequestInfo& request) const {
    return request.web_request_type == WebRequestResourceType::MAIN_FRAME;
  }
-@@ -3151,9 +3309,12 @@ bool WebRequestEventRouter::ListenerMatchesRequest(
+@@ -3151,9 +3318,12 @@
      return false;
    }
  
@@ -28332,7 +28561,7 @@
      return false;
    }
  
-@@ -3303,13 +3464,23 @@ int WebRequestEventRouter::ExecuteDeltas(
+@@ -3303,13 +3473,23 @@
      helpers::MergeOnBeforeRequestResponses(
          *request, blocked_request.response_deltas, blocked_request.new_url,
          &extension_id, &ignored_actions);
@@ -28361,7 +28590,7 @@
    } else if (blocked_request.event == EventTypes::kOnHeadersReceived) {
      CHECK(!blocked_request.callback.is_null());
      helpers::MergeOnHeadersReceivedResponses(
-@@ -3545,6 +3716,55 @@ void WebRequestEventRouter::OnRulesRegistryReady(void* browser_context_id,
+@@ -3545,6 +3725,55 @@
                        0 /* extra_info_spec */);
  }
  
@@ -31363,7 +31592,7 @@
    if (request.credentials_mode == mojom::CredentialsMode::kInclude) {
      url_request.set_storage_access_status(
          url_request.CalculateStorageAccessStatus());
-@@ -655,17 +656,43 @@
+@@ -655,17 +656,48 @@
      const std::optional<url::Origin>& initiator,
      net::URLRequest& url_request,
      const cors::OriginAccessList* origin_access_list,
@@ -31382,17 +31611,22 @@
 +          cors::OriginAccessList::AccessState::kAllowed;
 +  const std::optional<url::Origin>& credentials_initiator =
 +      is_add_on_host ? isolated_world_origin : initiator;
-+  // As in Firefox, it has the user's cookies there although the page is of
++  // As in Firefox, it has the user's cookies there although the tab is of
 +  // another site: SameSite=None's, and those without SameSite
-+  // (URLRequestHttpJob). A cookie setting for the host still holds. This runs
-+  // again for each redirect, so a host without permission gets none.
++  // (URLRequestHttpJob). A frame's script has all of them on the frame's own
++  // site (NetworkServiceNetworkDelegate::OnShouldForceIgnoreSiteForCookies()).
++  // A cookie setting for the host still holds. This runs again for each
++  // redirect, so a host without permission gets none.
 +  if (is_add_on_host) {
 +    url_request.cookie_setting_overrides().Put(
 +        net::CookieSettingOverride::kForceEnableThirdPartyCookies);
 +    // The page could read the answer from the HTTP cache with a CORS request
 +    // of its own, which has no such cookies.
-+    url_request.SetLoadFlags(url_request.load_flags() |
-+                             net::LOAD_DISABLE_CACHE);
++    if (credentials_mode != mojom::CredentialsMode::kOmit &&
++        !(initiator && initiator->IsSameOriginWith(url))) {
++      url_request.SetLoadFlags(url_request.load_flags() |
++                               net::LOAD_DISABLE_CACHE);
++    }
 +  } else if (isolated_world_origin) {
 +    url_request.cookie_setting_overrides().Remove(
 +        net::CookieSettingOverride::kForceEnableThirdPartyCookies);
@@ -31516,3 +31750,145 @@
    DCHECK(access_result.effective_same_site !=
           CookieEffectiveSameSite::UNDEFINED);
    switch (access_result.effective_same_site) {
+--- a/chrome/browser/extensions/extension_action_runner.h
++++ b/chrome/browser/extensions/extension_action_runner.h
+@@ -200,6 +200,19 @@
+   // wants permission to run, or that it has been run).
+   void NotifyChange(const Extension* extension);
+ 
++  // Firefox add-ons (dubna): whether a click on `extension`'s button runs its
++  // content scripts as in Firefox, and that run, once the click gave it
++  // activeTab (firefox_active_scripts.cc).
++  static bool ClickRunsFirefoxScripts(const Extension& extension);
++  void RunFirefoxScripts(const Extension& extension);
++
++ public:
++  // Whether a click gave `extension` its only access to the page, so that
++  // another click runs its scripts in the frames that opened since. Firefox
++  // keeps the add-on's row in its menu clickable then.
++  bool HasOnlyFirefoxClickAccess(const Extension& extension);
++
++ private:
+   // content::WebContentsObserver implementation.
+   void DidFinishNavigation(
+       content::NavigationHandle* navigation_handle) override;
+--- a/extensions/browser/script_injection_tracker.h
++++ b/extensions/browser/script_injection_tracker.h
+@@ -119,6 +119,14 @@
+       base::PassKey<ExtensionWebContentsObserver> pass_key,
+       content::NavigationHandle* navigation);
+ 
++  // Firefox add-ons (dubna): called before a click on `extension`'s button runs
++  // its content scripts in `frame`
++  // (chrome/browser/extensions/firefox_active_scripts.cc).
++  static void WillRunFirefoxScripts(
++      base::PassKey<ExtensionActionRunner> pass_key,
++      content::RenderFrameHost& frame,
++      const Extension& extension);
++
+   // Called before ExtensionMsg_ExecuteCode is sent to a renderer process
+   // (typically when handling chrome.tabs.executeScript or a similar API call).
+   // If `is_withheld` is true (because host access is currently withheld), the
+--- a/services/network/network_service_network_delegate.cc
++++ b/services/network/network_service_network_delegate.cc
+@@ -20,6 +20,7 @@
+ #include "net/base/isolation_info.h"
+ #include "net/base/load_flags.h"
+ #include "net/base/net_errors.h"
++#include "net/base/schemeful_site.h"
+ #include "net/cookies/cookie_setting_override.h"
+ #include "net/cookies/cookie_util.h"
+ #include "net/url_request/clear_site_data.h"
+@@ -36,6 +37,7 @@
+ #include "services/network/url_loader.h"
+ #include "services/network/url_loader_util.h"
+ #include "url/gurl.h"
++#include "url/origin.h"
+ 
+ #if BUILDFLAG(ENABLE_WEBSOCKETS)
+ #include "services/network/websocket.h"
+@@ -311,6 +313,19 @@
+   if (should_force_ignore_site_for_cookies_callback_for_testing_) {
+     should_force_ignore_site_for_cookies_callback_for_testing_.Run(request);
+   }
++  // Firefox add-ons (dubna): as in Firefox, a content script in another site's
++  // frame has the SameSite cookies too for what it asks of the frame's own
++  // site. Only its requests have this override (SetRequestCredentials() in
++  // url_loader_util.cc).
++  if (request.initiator() &&
++      request.cookie_setting_overrides().Has(
++          net::CookieSettingOverride::kForceEnableThirdPartyCookies) &&
++      std::ranges::all_of(request.url_chain(), [&](const GURL& url) {
++        return net::SchemefulSite::IsSameSite(*request.initiator(),
++                                              url::Origin::Create(url));
++      })) {
++    return true;
++  }
+   return url_loader_util::ShouldForceIgnoreSiteForCookies(
+       request.url_chain(), request.initiator(), request.site_for_cookies(),
+       network_context_->cors_origin_access_list());
+--- a/extensions/common/permissions/permissions_data.h
++++ b/extensions/common/permissions/permissions_data.h
+@@ -168,6 +168,10 @@
+   bool HasAPIPermission(std::string_view permission_name) const;
+   bool HasAPIPermissionForTab(int tab_id,
+                               mojom::APIPermissionID permission) const;
++  // Firefox add-ons (dubna): whether a click gave a Firefox add-on activeTab on
++  // the tab, also on a page without a host to grant, such as about:blank.
++  bool HasActiveTab(int tab_id) const;
++  const ExtensionId& extension_id() const { return extension_id_; }
+   bool CheckAPIPermissionWithParam(
+       mojom::APIPermissionID permission,
+       const APIPermission::CheckParam* param) const;
+--- a/extensions/common/permissions/permissions_data.cc
++++ b/extensions/common/permissions/permissions_data.cc
+@@ -371,6 +371,13 @@
+   return tab_permissions && tab_permissions->HasAPIPermission(permission);
+ }
+ 
++// Firefox add-ons (dubna): only activeTab gives one permissions for a tab, as
++// Firefox has no tabCapture.
++bool PermissionsData::HasActiveTab(int tab_id) const {
++  base::AutoLock auto_lock(runtime_lock_);
++  return GetTabSpecificPermissions(tab_id) != nullptr;
++}
++
+ bool PermissionsData::CheckAPIPermissionWithParam(
+     APIPermissionID permission,
+     const APIPermission::CheckParam* param) const {
+--- a/extensions/browser/scripting_utils.cc
++++ b/extensions/browser/scripting_utils.cc
+@@ -18,6 +18,7 @@
+ #include "extensions/browser/extension_system.h"
+ #include "extensions/browser/extension_util.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_about_blank.h"
+ #include "extensions/browser/load_and_localize_file.h"
+ #include "extensions/browser/script_executor.h"
+ #include "extensions/browser/scripting_constants.h"
+@@ -503,6 +504,10 @@
+                                     int tab_id,
+                                     content::RenderFrameHost* frame,
+                                     std::string* error) {
++  // Firefox add-ons (dubna): firefox_about_blank.h.
++  if (MayScriptFirefoxAboutBlank(permissions, tab_id, *frame)) {
++    return true;
++  }
+   GURL url = frame->GetLastCommittedURL();
+   if (url.is_empty()) {
+     // Main frame cases. Check if the extension can inject into the pending
+--- a/extensions/browser/permissions/active_tab_permission_granter.h
++++ b/extensions/browser/permissions/active_tab_permission_granter.h
+@@ -99,7 +99,12 @@
+                              int tab_id,
+                              content::BrowserContext* browser_context);
+ 
++  // Firefox add-ons (dubna): ends the activeTab of the Firefox add-ons.
++  void ClearFirefoxAddOns();
++
+   // content::WebContentsObserver implementation.
++  void ReadyToCommitNavigation(
++      content::NavigationHandle* navigation_handle) override;
+   void DidFinishNavigation(
+       content::NavigationHandle* navigation_handle) override;
+   void WebContentsDestroyed() override;

@@ -19,7 +19,8 @@ class UserScript;
 // Firefox add-ons (dubna's webextensions/README.md): Firefox runs
 // tabs.executeScript() with matchAboutBlank, and scripting.executeScript(),
 // in a tab's top-level about:blank with an opaque origin when the add-on's
-// host permissions match every http and https URL ("<all_urls>", "*://*/*"):
+// host permissions match every http and https URL ("<all_urls>", "*://*/*"), or
+// when a click gave it activeTab there:
 // such a document has no origin that a pattern could match
 // (MozDocumentMatcher::Matches() and DocInfo::IsTopLevelOpaqueAboutBlank() in
 // Firefox's WebExtensionPolicy.cpp). Chromium's renderer refuses it, since the
@@ -28,8 +29,8 @@ class UserScript;
 // sandboxed page's popup), Chromium's check decides by the opener's origin.
 // Whether the Firefox add-on `extension_id` may script `frame` so, for the
 // renderer's check of a programmatic injection. Other extensions keep
-// Chromium's refusal. scripting.executeScript() still gets the refusal, from
-// its browser-side check (HasPermissionToInjectIntoFrame()).
+// Chromium's refusal. The browser's own check for scripting.executeScript() is
+// extensions/browser/firefox_about_blank.h.
 bool MayScriptFirefoxTopLevelAboutBlank(
     const ExtensionId& extension_id,
     blink::WebLocalFrame* frame,

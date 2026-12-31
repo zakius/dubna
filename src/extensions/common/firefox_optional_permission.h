@@ -41,6 +41,12 @@ bool IsOptionalOnlyForFirefoxAddOn(const Extension& extension,
                                    std::string_view key,
                                    mojom::APIPermissionID permission);
 
+// Whether a Firefox add-on gets the permission though Chromium keeps it from
+// other Manifest V3 extensions: webRequestBlocking, which Chromium leaves to
+// those that a policy installs.
+bool IsAvailableToFirefoxAddOn(const Extension& extension,
+                               mojom::APIPermissionID permission);
+
 // Whether Firefox doesn't know the permission `name`, such as "offscreen", so
 // that a Firefox add-on doesn't get it. An add-on whose manifest also names
 // Chrome's permissions then takes the path that it takes in Firefox, as in
