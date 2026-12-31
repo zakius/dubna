@@ -1,0 +1,30 @@
+# A site's worker can't load a disabled extension's web-accessible files, so the site can't tell that
+# the extension is installed (dubna#485). A document already couldn't.
+--- a/extensions/browser/extension_protocols.cc
++++ b/extensions/browser/extension_protocols.cc
+@@ -57,6 +57,7 @@
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/common/child_process_id.h"
+ #include "content/public/common/content_features.h"
++#include "content/public/common/url_constants.h"
+ #include "extensions/browser/component_extension_resource_manager.h"
+ #include "extensions/browser/content_verifier/content_verifier.h"
+ #include "extensions/browser/content_verifier/content_verify_job.h"
+@@ -710,6 +711,17 @@
+     scoped_refptr<const Extension> extension =
+         registry->GenerateInstalledExtensionsSet().GetByIDorGUID(extension_id);
+     const ExtensionSet& enabled_extensions = registry->enabled_extensions();
++    // dubna: a site can't tell a disabled extension from one that isn't
++    // installed. A document's ResourceRequestPolicy knows only the enabled ones,
++    // but a worker doesn't ask it. Like that policy, this lets the browser's own
++    // pages load any extension's files.
++    const std::optional<url::Origin>& initiator = request_.request_initiator;
++    if (extension && !enabled_extensions.Contains(extension->id()) &&
++        initiator && initiator->scheme() != content::kChromeUIScheme &&
++        initiator->scheme() != content::kChromeDevToolsScheme) {
++      CompleteRequestAndDeleteThis(net::ERR_FAILED);
++      return;
++    }
+     const ProcessMap* process_map = ProcessMap::Get(browser_context_);
+     bool incognito_enabled =
+         extensions::util::IsIncognitoEnabled(extension_id, browser_context_);
