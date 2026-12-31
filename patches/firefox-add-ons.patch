@@ -27762,8 +27762,18 @@
    void TrackTabFrames(content::WebContents* tab) { Observe(tab); }
  
   private:
-@@ -232,6 +239,8 @@
+@@ -230,8 +237,18 @@
+     port_->UnregisterWorker(worker_id);
+   }
  
++  // Firefox add-ons (dubna): the private profile goes with its last window,
++  // and the port may live on in the normal profile.
++  void OnProcessManagerShutdown(ProcessManager* manager) override {
++    if (private_pm_observation_.IsObservingSource(manager)) {
++      private_pm_observation_.Reset();
++    }
++  }
++
    base::ScopedObservation<ProcessManager, ProcessManagerObserver>
        pm_observation_{this};
 +  base::ScopedObservation<ProcessManager, ProcessManagerObserver>
@@ -27771,7 +27781,7 @@
    raw_ptr<ExtensionMessagePort> port_;  // Owns this ContextTracker.
  };
  
-@@ -299,6 +308,23 @@
+@@ -299,6 +316,23 @@
    for (const WorkerId& running_worker_id : running_workers)
      port->RegisterWorker(running_worker_id);
  
@@ -27795,7 +27805,7 @@
    return port;
  }
  
-@@ -685,6 +711,15 @@
+@@ -685,6 +719,15 @@
    // This is important for long-lived ports, which only keep an extension
    // alive so long as they are being actively used.
    IncrementLazyKeepaliveCount(Activity::MESSAGE);
@@ -27811,7 +27821,7 @@
    // Since we are now receiving a message, we can mark any asynchronous reply
    // that may have been pending for this port as no longer pending.
    asynchronous_reply_pending_ = false;
-@@ -703,6 +738,14 @@
+@@ -703,6 +746,14 @@
    if (host && BackgroundInfo::HasLazyBackgroundPage(host->extension())) {
      pm->IncrementLazyKeepaliveCount(host->extension(), activity_type,
                                      PortIdToString(port_id_));
@@ -27826,7 +27836,7 @@
    }
  
    // Keep track of the background host, so when we decrement, we only do so if
-@@ -734,6 +777,13 @@
+@@ -734,6 +785,13 @@
    ProcessManager* pm = ProcessManager::Get(browser_context_);
    ExtensionHost* host = pm->GetBackgroundHostForExtension(extension_id_);
    if (host && host == background_host_ptr_) {
