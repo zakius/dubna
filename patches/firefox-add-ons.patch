@@ -3760,7 +3760,7 @@
 +  // (firefox_tab_capture.h).
 +  if (IsFirefoxAddOn(*extension())) {
 +    CaptureFirefoxTab(
-+        *contents, image_details,
++        *extension(), *contents, std::move(image_details),
 +        base::BindOnce(
 +            [](scoped_refptr<TabsCaptureVisibleTabFunction> function,
 +               FirefoxTabCapture capture) {

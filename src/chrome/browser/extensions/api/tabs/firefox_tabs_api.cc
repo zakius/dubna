@@ -3,10 +3,12 @@
 
 #include "chrome/browser/extensions/api/tabs/firefox_tabs_api.h"
 
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/memory/scoped_refptr.h"
 #include "chrome/browser/extensions/api/tabs/firefox_tab_capture.h"
 #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
 #include "chrome/browser/extensions/api/tabs/tabs_util.h"
@@ -14,8 +16,6 @@
 #include "chrome/browser/extensions/extension_tab_util.h"
 #include "chrome/browser/extensions/window_controller.h"
 #include "chrome/common/extensions/api/tabs.h"
-#include "content/public/browser/navigation_handle.h"
-#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 
 #if !BUILDFLAG(IS_ANDROID)
@@ -56,60 +56,19 @@ content::WebContents* GetTab(ExtensionFunction& function,
 
 }  // namespace
 
-TabsCaptureTabFunction::TabsCaptureTabFunction() = default;
-
-TabsCaptureTabFunction::~TabsCaptureTabFunction() = default;
-
 ExtensionFunction::ResponseAction TabsCaptureTabFunction::Run() {
   std::optional<tabs::CaptureTab::Params> params =
       tabs::CaptureTab::Params::Create(args());
   EXTENSION_FUNCTION_VALIDATE(params);
   std::string error;
   content::WebContents* contents = GetTab(*this, params->tab_id, &error);
-  if (!contents) {
+  if (!contents ||
+      !CanFirefoxAddOnCapture(*extension(), *contents,
+                              /*active_tab_suffices=*/false, &error)) {
     return RespondNow(Error(std::move(error)));
   }
-  details_ = std::move(params->options);
-
-  // tabs.create() answers before the tab has a page.
-  if (!contents->GetPrimaryMainFrame()->GetEmbeddingToken() &&
-      contents->IsLoading()) {
-    AddRef();  // Balanced in EndWait().
-    Observe(contents);
-    return RespondLater();
-  }
-  Capture(*contents);
-  return did_respond() ? AlreadyResponded() : RespondLater();
-}
-
-void TabsCaptureTabFunction::DidFinishNavigation(
-    content::NavigationHandle* navigation) {
-  if (navigation->IsInPrimaryMainFrame() && navigation->HasCommitted()) {
-    DidStopLoading();
-  }
-}
-
-void TabsCaptureTabFunction::DidStopLoading() {
-  content::WebContents& contents = *web_contents();
-  Observe(nullptr);
-  Capture(contents);
-  EndWait();
-}
-
-void TabsCaptureTabFunction::WebContentsDestroyed() {
-  Respond(Error(kFirefoxInvisibleTabError));
-  EndWait();
-}
-
-void TabsCaptureTabFunction::Capture(content::WebContents& contents) {
-  std::string error;
-  if (!CanFirefoxAddOnCapture(*extension(), contents,
-                              /*active_tab_suffices=*/false, &error)) {
-    Respond(Error(std::move(error)));
-    return;
-  }
   CaptureFirefoxTab(
-      contents, details_,
+      *extension(), *contents, std::move(params->options),
       base::BindOnce(
           [](scoped_refptr<TabsCaptureTabFunction> function,
              FirefoxTabCapture capture) {
@@ -119,10 +78,7 @@ void TabsCaptureTabFunction::Capture(content::WebContents& contents) {
                     : function->Error(std::move(capture.error())));
           },
           base::WrapRefCounted(this)));
-}
-
-void TabsCaptureTabFunction::EndWait() {
-  Release();  // Balanced in Run().
+  return did_respond() ? AlreadyResponded() : RespondLater();
 }
 
 ExtensionFunction::ResponseAction TabsWarmupFunction::Run() {
