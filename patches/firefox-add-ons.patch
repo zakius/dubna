@@ -19147,7 +19147,7 @@
      "mojom/frame.mojom",
      "mojom/host_id.mojom",
      "mojom/injection_type.mojom",
-@@ -402,6 +408,62 @@
+@@ -402,6 +408,64 @@
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -19178,6 +19178,8 @@
 +    "firefox_locale_files.h",
 +    "firefox_messages_permission.cc",
 +    "firefox_messages_permission.h",
++    "firefox_native_application.cc",
++    "firefox_native_application.h",
 +    "firefox_manifest_warnings.cc",
 +    "firefox_manifest_warnings.h",
 +    "firefox_menus_permission.cc",
@@ -19210,7 +19212,7 @@
      "frame_context_data.h",
      "hashed_extension_id.cc",
      "hashed_extension_id.h",
-@@ -557,6 +619,10 @@
+@@ -557,6 +621,10 @@
      "url_pattern_set.h",
      "user_script.cc",
      "user_script.h",
@@ -22351,12 +22353,13 @@
  }
 --- a/extensions/renderer/api/runtime_hooks_delegate.cc
 +++ b/extensions/renderer/api/runtime_hooks_delegate.cc
-@@ -24,14 +24,18 @@
+@@ -24,14 +24,19 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
 +#include "extensions/common/firefox_add_on.h"
 +#include "extensions/common/firefox_gecko_id.h"
++#include "extensions/common/firefox_native_application.h"
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_handlers/externally_connectable.h"
  #include "extensions/common/manifest_handlers/web_accessible_resources_info.h"
@@ -22370,7 +22373,20 @@
  #include "extensions/renderer/bindings/js_runner.h"
  #include "extensions/renderer/extension_frame_helper.h"
  #include "extensions/renderer/get_script_context.h"
-@@ -400,6 +404,18 @@ RequestResult RuntimeHooksDelegate::GetURL(
+@@ -253,6 +258,12 @@
+           "NativeMessageTarget object.");
+     }
+ #endif
++    // Firefox add-ons (dubna): a name that Firefox's schema refuses throws.
++    if (std::string error = FirefoxNativeApplicationError(
++            script_context->extension(), gin::V8ToString(isolate, target_arg));
++        !error.empty()) {
++      return base::unexpected(std::move(error));
++    }
+     return base::ok(gin::V8ToString(isolate, target_arg));
+   }
+ 
+@@ -400,6 +411,18 @@
      GURL::Replacements replacements;
      replacements.SetHostStr(extension->guid());
      url = url.ReplaceComponents(replacements);
@@ -22389,7 +22405,7 @@
    }
  
    RequestResult result(RequestResult::HANDLED);
-@@ -438,6 +454,18 @@ RequestResult RuntimeHooksDelegate::HandleRequest(
+@@ -438,6 +461,18 @@
  
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
  
@@ -22408,7 +22424,7 @@
    Handler handler = nullptr;
    for (const auto& handler_entry : kHandlers) {
      if (handler_entry.method == method_name) {
-@@ -493,6 +521,14 @@ RequestResult RuntimeHooksDelegate::HandleGetManifest(
+@@ -493,6 +528,14 @@
    CHECK(script_context->extension()->manifest()->value());
  
    RequestResult result(RequestResult::HANDLED);
@@ -28924,7 +28940,7 @@
      uint64_t request_id,
 --- a/chrome/browser/extensions/api/messaging/BUILD.gn
 +++ b/chrome/browser/extensions/api/messaging/BUILD.gn
-@@ -67,6 +67,14 @@
+@@ -67,6 +67,18 @@
      sources += [ "launch_context_win.cc" ]
    }
  
@@ -28933,6 +28949,10 @@
 +    sources += [
 +      "firefox_native_message_error.cc",
 +      "firefox_native_message_error.h",
++
++      # Native applications registered for Firefox.
++      "firefox_native_host_launcher.cc",
++      "firefox_native_host_launcher.h",
 +    ]
 +  }
 +
@@ -28941,15 +28961,16 @@
      "//content/public/browser",
 --- a/chrome/browser/extensions/api/messaging/native_message_process_host.cc
 +++ b/chrome/browser/extensions/api/messaging/native_message_process_host.cc
-@@ -22,6 +22,7 @@
+@@ -22,6 +22,8 @@
  #include "base/task/thread_pool.h"
  #include "base/types/expected.h"
  #include "build/build_config.h"
++#include "chrome/browser/extensions/api/messaging/firefox_native_host_launcher.h"
 +#include "chrome/browser/extensions/api/messaging/firefox_native_message_error.h"
  #include "chrome/browser/extensions/api/messaging/native_messaging_host_manifest.h"
  #include "chrome/browser/extensions/api/messaging/native_messaging_launch_from_native.h"
  #include "chrome/browser/extensions/api/messaging/native_messaging_logging.h"
-@@ -68,10 +69,12 @@
+@@ -68,10 +70,12 @@
  NativeMessageProcessHost::NativeMessageProcessHost(
      const ExtensionId& source_extension_id,
      const std::string& native_host_name,
@@ -28963,12 +28984,28 @@
        launcher_(std::move(launcher)),
        closed_(false),
  #if BUILDFLAG(IS_POSIX)
-@@ -117,18 +120,21 @@
-                                   source_extension_id, native_host_name),
-           /* require_native_initiated_connections = */ false,
-           /* connect_id = */ "", /* error_arg = */ "",
+@@ -111,24 +115,31 @@
+     std::string* error_message) {
+   return NativeMessageProcessHost::CreateWithLauncher(
+       source_extension_id, native_host_name,
+-      NativeProcessLauncher::CreateDefault(
+-          allow_user_level, native_view,
+-          GetProfilePathIfEnabled(Profile::FromBrowserContext(browser_context),
+-                                  source_extension_id, native_host_name),
+-          /* require_native_initiated_connections = */ false,
+-          /* connect_id = */ "", /* error_arg = */ "",
 -          Profile::FromBrowserContext(browser_context)));
-+          Profile::FromBrowserContext(browser_context)),
++      // Firefox add-ons (dubna): applications registered for Firefox too.
++      WithFirefoxNativeHosts(
++          browser_context, source_extension_id, allow_user_level,
++          NativeProcessLauncher::CreateDefault(
++              allow_user_level, native_view,
++              GetProfilePathIfEnabled(
++                  Profile::FromBrowserContext(browser_context),
++                  source_extension_id, native_host_name),
++              /* require_native_initiated_connections = */ false,
++              /* connect_id = */ "", /* error_arg = */ "",
++              Profile::FromBrowserContext(browser_context))),
 +      HasFirefoxNativeMessageErrors(browser_context, source_extension_id));
  }
  
@@ -28988,7 +29025,7 @@
  
    return process;
  }
-@@ -324,6 +330,12 @@
+@@ -324,6 +335,12 @@
      if (message_size > kMaximumNativeMessageSize) {
        NM_LOG(ERROR) << "Native Messaging host tried sending a message that is "
                      << message_size << " bytes long.";
@@ -29001,7 +29038,7 @@
        Close(kHostInputOutputError);
        return;
      }
-@@ -414,7 +426,11 @@
+@@ -414,7 +431,11 @@
  #endif
      read_stream_.reset();
      write_stream_.reset();
@@ -29049,7 +29086,7 @@
  
 --- a/extensions/renderer/api/messaging/gin_port.cc
 +++ b/extensions/renderer/api/messaging/gin_port.cc
-@@ -11,6 +11,7 @@
+@@ -11,10 +11,12 @@
  #include "extensions/common/api/messaging/message.h"
  #include "extensions/common/mojom/event_dispatcher.mojom.h"
  #include "extensions/common/mojom/message_port.mojom.h"
@@ -29057,7 +29094,27 @@
  #include "extensions/renderer/api/messaging/messaging_util.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
  #include "extensions/renderer/bindings/api_event_handler.h"
-@@ -178,7 +179,10 @@
+ #include "extensions/renderer/bindings/event_emitter.h"
++#include "extensions/renderer/bindings/firefox_schema_view.h"
+ #include "extensions/renderer/console.h"
+ #include "extensions/renderer/get_script_context.h"
+ #include "gin/arguments.h"
+@@ -105,6 +107,14 @@
+     ScriptContext* script_context = GetScriptContextFromV8Context(context);
+     console::AddMessage(script_context,
+                         blink::mojom::ConsoleMessageLevel::kError, error);
++    // Firefox add-ons (dubna): in Firefox, a native application's message that
++    // isn't JSON ends the connection.
++    if (channel_type_ == mojom::ChannelType::kNative &&
++        firefox_schema_view::IsFirefoxContext(context)) {
++      SetFirefoxPortError(script_context, self, "An unexpected error occurred");
++      delegate_->ClosePort(context, port_id_);
++      DispatchOnDisconnect(context);
++    }
+   }
+ }
+ 
+@@ -178,7 +188,10 @@
    }
  
    if (state_ == State::kDisconnected) {
@@ -29069,7 +29126,7 @@
      return;
    }
  
-@@ -189,7 +193,8 @@
+@@ -189,7 +202,8 @@
    // rather than throwing an error. But it really seems like it should be an
    // error. Let's see how this goes.
    if (!message) {
@@ -29097,7 +29154,7 @@
  #include "extensions/renderer/bindings/get_per_context_data.h"
  #include "extensions/renderer/console.h"
  #include "extensions/renderer/gc_callback.h"
-@@ -622,6 +624,14 @@ void OneTimeMessageHandler::OnAllCallbacksCollected(
+@@ -622,6 +624,14 @@
    // tracked anymore.
    data->receivers.erase(port_id);
  
@@ -29112,7 +29169,7 @@
    // A different receiver may reply so don't close the channel.
    CloseReceiverMessagePortOrChannel(script_context, port_id,
                                      /*close_channel=*/false,
-@@ -692,7 +702,11 @@ bool OneTimeMessageHandler::DeliverMessageToReceiver(
+@@ -692,7 +702,11 @@
      // check the results of the listeners to determine if a listener indicated
      // it intended to respond asynchronously.
      if (port.event_name == messaging_util::kOnMessageEvent ||
@@ -29125,7 +29182,16 @@
        auto listener_throws_error_callback =
            CreateListenerErrorCallback(target_port_id);
        CallbackID listener_throws_error_callback_id = CallbackID::Create();
-@@ -863,6 +877,8 @@ bool OneTimeMessageHandler::DisconnectOpener(ScriptContext* script_context,
+@@ -762,6 +776,8 @@
+   v8::Local<v8::Value> v8_message = messaging_util::MessageToV8(
+       v8_context, std::move(message),
+       port.channel_type == mojom::ChannelType::kNative, &error);
++  // Firefox add-ons (dubna): firefox_port_error.h.
++  SetFirefoxNoReplyError(v8_context, port.channel_type, error);
+ 
+   if (v8_message.IsEmpty()) {
+     // If the parsing fails, send back a v8::Undefined() message.
+@@ -863,6 +879,8 @@
    } else if (opener.async_type == binding::AsyncResponseType::kCallback) {
      error = "The message port closed before a response was received.";
    }
@@ -29134,7 +29200,7 @@
  
    bindings_system_->api_system()->request_handler()->CompleteRequest(
        opener.request_id, v8::LocalVector<v8::Value>(v8::Isolate::GetCurrent()),
-@@ -881,8 +897,10 @@ void OneTimeMessageHandler::CloseReceiverMessagePortOrChannel(
+@@ -881,8 +899,10 @@
  
    // If there was an error send it back to the message sender.
    if (close_channel && error) {
@@ -29147,7 +29213,7 @@
      return;
    }
  
-@@ -1092,7 +1110,11 @@ std::optional<std::string> OneTimeMessageHandler::GetErrorMessageFromValue(
+@@ -1092,7 +1112,11 @@
      v8::Isolate* isolate,
      v8::Local<v8::Context> context,
      v8::Local<v8::Value> possible_error_value) {
@@ -32344,3 +32410,22 @@
    // Check if this event crosses incognito boundaries when it shouldn't.
    if (crosses_incognito && !permission_helper->CanCrossIncognito(extension)) {
      return PermissionsData::PageAccess::kDenied;
+--- a/chrome/browser/extensions/api/messaging/launch_context.h
++++ b/chrome/browser/extensions/api/messaging/launch_context.h
+@@ -62,6 +62,16 @@
+       std::string native_host_name,
+       scoped_refptr<base::TaskRunner> background_task_runner,
+       NativeProcessLauncher::LaunchedCallback callback);
++
++  // Firefox add-ons (dubna): starts the application `native_host_name` that is
++  // registered for Firefox and allows the add-on `gecko_id`, or gives
++  // RESULT_NOT_FOUND (firefox_native_host_launcher.cc).
++  static std::unique_ptr<LaunchContext> StartFirefoxHost(
++      const std::string& gecko_id,
++      bool allow_user_level_hosts,
++      const std::string& native_host_name,
++      NativeProcessLauncher::LaunchedCallback callback);
++
+ #if BUILDFLAG(IS_WIN)
+   ~LaunchContext() override;
+ #else
