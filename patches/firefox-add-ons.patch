@@ -28380,17 +28380,18 @@
      return;
 --- a/extensions/browser/api/messaging/message_service.cc
 +++ b/extensions/browser/api/messaging/message_service.cc
-@@ -50,6 +50,9 @@
+@@ -50,6 +50,10 @@
  #include "extensions/browser/extension_util.h"
  #include "extensions/browser/extension_web_contents_observer.h"
  #include "extensions/browser/extensions_browser_client.h"
 +#include "extensions/browser/firefox_background_wait.h"
 +#include "extensions/browser/firefox_event_page.h"
 +#include "extensions/browser/firefox_page_window.h"
++#include "extensions/browser/firefox_private_page.h"
  #include "extensions/browser/message_service_api.h"
  #include "extensions/browser/message_tracker.h"
  #include "extensions/browser/pref_names.h"
-@@ -62,6 +65,7 @@
+@@ -62,6 +66,7 @@
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
  #include "extensions/common/extension_id.h"
@@ -28398,7 +28399,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/background_info.h"
  #include "extensions/common/manifest_handlers/externally_connectable.h"
-@@ -240,7 +244,9 @@
+@@ -240,7 +245,9 @@
                         worker_id.thread_id == context_info.worker_thread_id;
                }) != service_workers.end());
    } else {
@@ -28409,7 +28410,7 @@
      CHECK(process_manager->GetBackgroundHostForExtension(extension->id()));
    }
  }
-@@ -619,6 +625,10 @@
+@@ -619,6 +626,10 @@
    if (source_render_frame_host) {
      source_contents =
          WebContents::FromRenderFrameHost(source_render_frame_host);
@@ -28420,7 +28421,7 @@
    }
  
    ExtensionApiFrameIdMap::FrameData source_frame;
-@@ -631,6 +641,12 @@
+@@ -631,6 +642,12 @@
    std::optional<url::Origin> source_origin;
    if (source_render_frame_host)
      source_origin = source_render_frame_host->GetLastCommittedOrigin();
@@ -28433,7 +28434,7 @@
  
    if (source_tab) {
      DCHECK(source_render_frame_host);
-@@ -651,6 +667,14 @@
+@@ -651,6 +668,14 @@
            source_render_frame_host->GetGlobalId());
      }
  #endif
@@ -28448,7 +28449,22 @@
    }
  
    std::unique_ptr<OpenChannelParams> params =
-@@ -1328,7 +1352,12 @@
+@@ -843,7 +868,13 @@
+   DCHECK(
+       ExtensionsBrowserClient::Get()->IsSameContext(source_context, context_));
+   content::WebContents* receiver_contents =
+-      messaging_delegate_->GetWebContentsByTabId(source_context, tab_id);
++      // Firefox add-ons (dubna): firefox_private_page.h.
++      messaging_delegate_->GetWebContentsByTabId(
++          GetFirefoxFunctionContext(ExtensionRegistry::Get(source_context)
++                                        ->enabled_extensions()
++                                        .GetByID(extension_id),
++                                    "tabs.connect", source_context),
++          tab_id);
+   if (!receiver_contents || receiver_contents->GetController().NeedsReload()) {
+     // The tab isn't loaded yet. Don't attempt to connect.
+     opener_port->DispatchOnDisconnect(kReceivingEndDoesntExistError);
+@@ -1328,7 +1359,12 @@
    bool is_worker_based = false;
    if (!is_event_page)
      is_worker_based = BackgroundInfo::IsServiceWorkerBased(extension);
@@ -28462,7 +28478,7 @@
      return false;
  
    // If the extension uses spanning incognito mode, make sure we're always
-@@ -1337,6 +1366,15 @@
+@@ -1337,6 +1373,15 @@
    if (!IncognitoInfo::IsSplitMode(extension))
      context = ExtensionsBrowserClient::Get()->GetOriginalContext(context);
  

@@ -74,12 +74,19 @@ content::BrowserContext* GetFirefoxFunctionContext(
     return context;
   }
   static constexpr std::string_view kNamespaces[] = {
-      "action.",        "browserAction.", "downloads.", "pageAction.",
-      "scripting.",     "sessions.",      "tabGroups.", "tabs.",
+      "action.",        "browserAction.", "downloads.", "find.",
+      "pageAction.",    "scripting.",     "search.",    "sessions.",
+      "sidebarAction.", "tabGroups.",     "tabs.",      "theme.",
       "webNavigation.", "windows.",
   };
+  static constexpr std::string_view kFunctions[] = {
+      "cookies.getAllCookieStores",
+      "declarativeNetRequest.getMatchedRules",
+      "runtime.getContexts",
+      "userScripts.execute",
+  };
   const bool runs_in_normal_profile =
-      name == "cookies.getAllCookieStores" ||
+      std::ranges::contains(kFunctions, name) ||
       (name != "downloads.download" && name != "windows.create" &&
        std::ranges::any_of(kNamespaces, [name](std::string_view prefix) {
          return name.starts_with(prefix);
