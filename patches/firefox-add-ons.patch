@@ -438,7 +438,15 @@
  #include "chrome/browser/extensions/chrome_content_browser_client_extensions_part.h"
  #include "chrome/browser/extensions/chrome_extension_cookies.h"
  #include "chrome/browser/extensions/extension_util.h"
-@@ -6288,6 +6289,8 @@ std::unique_ptr<blink::URLLoaderThrottle> CreateGoogleURLLoaderThrottle(
+@@ -711,6 +712,7 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_set.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_handlers/background_info.h"
+ #include "extensions/common/mojom/api_permission_id.mojom.h"
+ #include "extensions/common/mojom/context_type.mojom.h"
+@@ -6288,6 +6290,8 @@
                policy::policy_prefs::kForceGoogleSafeSearch),
            profile->GetPrefs()->GetInteger(
                policy::policy_prefs::kForceYouTubeRestrict),
@@ -447,7 +455,19 @@
            profile->GetPrefs()->GetString(prefs::kAllowedDomainsForApps)
  #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
                ,
-@@ -6998,6 +7001,8 @@ void ChromeContentBrowserClient::
+@@ -6828,8 +6832,11 @@
+   // gets approval from ChildProcessSecurityPolicy. Keep this logic in sync with
+   // ExtensionWebContentsObserver::RenderFrameCreated.
+   Manifest::Type type = extension->GetType();
++  // Firefox add-ons (dubna): Firefox gives an add-on's pages no file, whatever
++  // the add-on may do in a file: page.
+   if ((type == Manifest::Type::kExtension ||
+        type == Manifest::Type::kLegacyPackagedApp) &&
++      !extensions::IsFirefoxAddOn(*extension) &&
+       extensions::util::AllowFileAccess(extension->id(), browser_context)) {
+     factories->emplace(
+         url::kFileScheme,
+@@ -6998,6 +7005,8 @@
    if (extension) {
      InitializeFileURLLoaderFactoryForExtension(
          render_process_id, browser_context, extension, factories);
@@ -456,7 +476,7 @@
    }
  
    // This logic should match
-@@ -7657,7 +7662,9 @@ ChromeContentBrowserClient::CreateLoginDelegate(
+@@ -7657,7 +7666,9 @@
        web_contents, browser_context, auth_info, request_id,
        is_request_for_primary_main_frame_navigation, is_request_for_navigation,
        url, response_headers, do_not_prompt_for_login, guest,
@@ -26727,7 +26747,7 @@
           GetDocument().GetStyleEngine().InspectorStyleSheets()) {
 --- a/third_party/blink/renderer/core/frame/build.gni
 +++ b/third_party/blink/renderer/core/frame/build.gni
-@@ -247,6 +247,20 @@
+@@ -247,6 +247,22 @@
    "window_properties.h",
    "window_or_worker_global_scope.cc",
    "window_or_worker_global_scope.h",
@@ -26739,6 +26759,8 @@
 +  "firefox_content_script.h",
 +  "firefox_gecko_members.cc",
 +  "firefox_gecko_members.h",
++  "firefox_own_file.cc",
++  "firefox_own_file.h",
 +  "firefox_page_objects.cc",
 +  "firefox_page_objects.h",
 +  "firefox_popup_width.cc",
@@ -30917,17 +30939,18 @@
  }
 --- a/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.cc
 +++ b/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.cc
-@@ -21,6 +21,9 @@
+@@ -21,6 +21,10 @@
   *  Boston, MA 02110-1301 USA
   */
  
 +#include "third_party/blink/renderer/core/frame/firefox_content_object.h"
 +#include "third_party/blink/renderer/core/frame/firefox_gecko_members.h"
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
 +#include "third_party/blink/renderer/core/frame/firefox_url.h"
  #include "third_party/blink/renderer/core/xmlhttprequest/xml_http_request.h"
  
  #include <memory>
-@@ -267,8 +270,19 @@
+@@ -267,8 +271,19 @@
  };
  
  XMLHttpRequest* XMLHttpRequest::Create(ScriptState* script_state) {
@@ -30948,7 +30971,7 @@
  }
  
  XMLHttpRequest* XMLHttpRequest::Create(ExecutionContext* context) {
-@@ -287,6 +301,13 @@
+@@ -287,6 +302,13 @@
                                                  context->GetAgentClusterID())
                                            : nullptr) {}
  
@@ -30962,7 +30985,7 @@
  XMLHttpRequest::~XMLHttpRequest() {
    binary_response_builder_ = nullptr;
    length_downloaded_to_blob_ = 0;
-@@ -543,7 +564,7 @@
+@@ -543,7 +565,7 @@
    KURL response_url(response_.ResponseUrl());
    if (!response_url.IsNull())
      response_url.RemoveFragmentIdentifier();
@@ -30971,7 +30994,19 @@
  }
  
  XMLHttpRequestUpload* XMLHttpRequest::upload() {
-@@ -1055,8 +1076,9 @@
+@@ -1045,7 +1067,10 @@
+       !cors::ContainsOnlyCorsSafelistedHeaders(request_headers_);
+ 
+   ResourceRequest request(url_);
+-  request.SetRequestorOrigin(GetExecutionContext()->GetSecurityOrigin());
++  // Firefox add-ons (dubna): a content script may ask for the file it runs in.
++  request.SetRequestorOrigin(
++      FirefoxRequestOrigin(*GetExecutionContext(), world_, url_,
++                           GetExecutionContext()->GetSecurityOrigin()));
+   request.SetIsolatedWorldOrigin(isolated_world_security_origin_);
+   request.SetHttpMethod(method_);
+   request.SetRequestContext(mojom::blink::RequestContextType::XML_HTTP_REQUEST);
+@@ -1055,8 +1080,9 @@
                        : network::mojom::RequestMode::kCors);
    request.SetTargetAddressSpace(network::mojom::IPAddressSpace::kUnknown);
    request.SetCredentialsMode(
@@ -31831,15 +31866,16 @@
      // TODO(crbug.com/517967197): Explore stripping the direct launch scheme
 --- a/third_party/blink/renderer/core/fetch/fetch_manager.cc
 +++ b/third_party/blink/renderer/core/fetch/fetch_manager.cc
-@@ -60,6 +60,7 @@
+@@ -60,6 +60,8 @@
  #include "third_party/blink/renderer/core/fetch/trust_token_to_mojom.h"
  #include "third_party/blink/renderer/core/fileapi/blob.h"
  #include "third_party/blink/renderer/core/frame/csp/content_security_policy.h"
 +#include "third_party/blink/renderer/core/frame/firefox_content_object.h"
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
  #include "third_party/blink/renderer/core/frame/frame.h"
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/frame/local_frame_client.h"
-@@ -74,6 +75,7 @@
+@@ -74,6 +76,7 @@
  #include "third_party/blink/renderer/core/streams/readable_stream.h"
  #include "third_party/blink/renderer/core/typed_arrays/dom_array_buffer.h"
  #include "third_party/blink/renderer/core/workers/shared_worker_global_scope.h"
@@ -31847,7 +31883,7 @@
  #include "third_party/blink/renderer/platform/bindings/exception_state.h"
  #include "third_party/blink/renderer/platform/bindings/script_forbidden_scope.h"
  #include "third_party/blink/renderer/platform/bindings/script_state.h"
-@@ -108,6 +110,7 @@
+@@ -108,6 +111,7 @@
  #include "third_party/blink/renderer/platform/network/http_names.h"
  #include "third_party/blink/renderer/platform/network/network_utils.h"
  #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
@@ -31855,7 +31891,7 @@
  #include "third_party/blink/renderer/platform/weborigin/kurl.h"
  #include "third_party/blink/renderer/platform/weborigin/scheme_registry.h"
  #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
-@@ -399,7 +402,10 @@
+@@ -399,7 +403,10 @@
        : execution_context_(ec),
          fetch_request_data_(data),
          script_state_(script_state),
@@ -31867,7 +31903,7 @@
          signal_(signal),
          abort_handle_(signal->AddAlgorithm(
              BindOnce(&FetchLoaderBase::Abort, WrapWeakPersistent(this)))) {
-@@ -674,7 +680,8 @@
+@@ -674,7 +681,8 @@
        integrity_verifier_(nullptr),
        request_started_time_(base::TimeTicks::Now()) {
    DCHECK(World());
@@ -31877,6 +31913,31 @@
  }
  
  FetchManager::Loader::~Loader() {
+@@ -999,6 +1007,12 @@
+   }
+ 
+   const KURL& url = fetch_request_data_->Url();
++  // Firefox add-ons (dubna): a content script may fetch the file it runs in.
++  if (IsFirefoxOwnFile(*execution_context_, world_, url)) {
++    PerformHTTPFetch(exception_state);
++    return;
++  }
++
+   // "- |request|'s url's origin is same origin with |request|'s origin,
+   //    |request|'s tainted origin flag is unset, and the CORS flag is unset"
+   // Note tainted origin flag is always unset here.
+@@ -1184,7 +1198,10 @@
+   // We use ResourceRequest class for HTTPRequest.
+   // FIXME: Support body.
+   ResourceRequest request(fetch_request_data_->Url());
+-  request.SetRequestorOrigin(fetch_request_data_->Origin());
++  // Firefox add-ons (dubna): firefox_own_file.h.
++  request.SetRequestorOrigin(FirefoxRequestOrigin(
++      *execution_context_, world_, fetch_request_data_->Url(),
++      fetch_request_data_->Origin()));
+   request.SetNavigationRedirectChain(
+       fetch_request_data_->NavigationRedirectChain());
+   request.SetIsolatedWorldOrigin(fetch_request_data_->IsolatedWorldOrigin());
 --- a/content/browser/devtools/protocol/page_handler.cc
 +++ b/content/browser/devtools/protocol/page_handler.cc
 @@ -87,6 +87,7 @@
@@ -33021,6 +33082,26 @@
    // Check if this event crosses incognito boundaries when it shouldn't.
    if (crosses_incognito && !permission_helper->CanCrossIncognito(extension)) {
      return PermissionsData::PageAccess::kDenied;
+@@ -158,6 +171,19 @@
+         return request_access;
+       }
+ 
++      // Firefox add-ons (dubna): an add-on for every host sees what a file:
++      // page asks for, also without access to files, and one for fewer hosts
++      // doesn't, as in Firefox. That page's origin is opaque here.
++      if (initiator && extensions::IsFirefoxAddOn(*extension) &&
++          initiator->GetTupleOrPrecursorTupleIfOpaque().scheme() ==
++              url::kFileScheme) {
++        return extension->permissions_data()
++                       ->active_permissions()
++                       .HasEffectiveAccessToAllHosts()
++                   ? request_access
++                   : GetHostAccessForURL(*extension, GURL("file:///"), tab_id);
++      }
++
+       if (!initiator || initiator->opaque()) {
+         return request_access;
+       }
 --- a/chrome/browser/extensions/api/messaging/launch_context.h
 +++ b/chrome/browser/extensions/api/messaging/launch_context.h
 @@ -62,6 +62,16 @@

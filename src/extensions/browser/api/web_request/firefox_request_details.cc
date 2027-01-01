@@ -382,10 +382,17 @@ void AddFirefoxRequestDetails(const WebRequestInfo& info,
     return;
   }
   const int tab_id = details.FindInt("tabId").value_or(-1);
+  // An add-on for every host gets a file: page's address without access to
+  // files too, as in Firefox.
+  const bool has_all_hosts = extension->permissions_data()
+                                 ->active_permissions()
+                                 .HasEffectiveAccessToAllHosts();
   auto has_access = [&](const std::string& url) {
-    return WebRequestPermissions::CanExtensionAccessInitiator(
-        permission_helper, extension_id, url::Origin::Create(GURL(url)), tab_id,
-        crosses_incognito);
+    const GURL page(url);
+    return (has_all_hosts && page.SchemeIsFile()) ||
+           WebRequestPermissions::CanExtensionAccessInitiator(
+               permission_helper, extension_id, url::Origin::Create(page),
+               tab_id, crosses_incognito);
   };
 
   base::DictValue shown = info.firefox_details->Clone();
