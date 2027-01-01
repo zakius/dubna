@@ -58,8 +58,8 @@ void AddFirefoxPageObjects(ScriptContext* script_context);
 
 // What the script of `other` gets for `object`, the view that the script of
 // `owner` in the same document has of a page's object: its own DOM object or
-// window, as in Firefox, else its own view. An empty handle if `object` is no
-// such view, or with an error thrown if the document is gone.
+// window, as in Firefox, else its own view. Undefined if the document is gone,
+// and an empty handle if `object` is no such view.
 v8::Local<v8::Value> FirefoxPageObjectFor(v8::Local<v8::Context> owner,
                                           v8::Local<v8::Context> other,
                                           v8::Local<v8::Object> object);

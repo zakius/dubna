@@ -39,8 +39,8 @@ bool PrepareFirefoxUserScript(blink::WebLocalFrame* frame,
                               std::vector<blink::WebScriptSource>& sources);
 
 // Gives `script_context` a V8 security token of its own, if it is a user
-// script's world, or the content scripts' of an add-on that may have user
-// scripts. Blink gives one add-on's worlds in frames of one origin the same
+// script's world, or the content scripts' of a Manifest V2 add-on that may have
+// user scripts. Blink gives one add-on's worlds in frames of one origin the same
 // token, and V8 then shows a script the other world's functions on the call
 // stack (Function.prototype.caller, Error.prepareStackTrace), with which it
 // gets that world's globals. Blink still checks access to other frames by their

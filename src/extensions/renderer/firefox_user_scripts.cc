@@ -183,10 +183,12 @@ bool PrepareFirefoxUserScript(blink::WebLocalFrame* frame,
 
 void SeparateFirefoxUserScripts(ScriptContext* script_context) {
   const Extension* extension = script_context->extension();
-  if (IsFirefoxUserScriptContext(*script_context) ||
+  if (!extension || !IsFirefoxAddOn(*extension)) {
+    return;
+  }
+  if (script_context->context_type() == mojom::ContextType::kUserScript ||
       (script_context->context_type() == mojom::ContextType::kContentScript &&
-       extension && extension->manifest_version() == 2 &&
-       IsFirefoxAddOn(*extension) &&
+       extension->manifest_version() == 2 &&
        extension->manifest()->FindKey("user_scripts"))) {
     script_context->v8_context()->UseDefaultSecurityToken();
   }
