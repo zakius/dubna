@@ -12,13 +12,15 @@
 namespace extensions {
 
 // Firefox add-ons (dubna's webextensions/README.md): gives `values`, the
-// results of the scripting or userScripts API's function `name` in `context`,
-// if a Firefox add-on's, the form they have in Firefox:
+// results of the scripting, userScripts or tabs API's function `name` in
+// `context`, if a Firefox add-on's, the form they have in Firefox:
 //
 // - scripting.executeScript() and userScripts.execute(): a frame's `error`
 //   becomes the value that the script threw, from the {clone} or the
 //   {name, message} that the browser passes on (firefox_scripting.h). A frame
 //   without one has a `result`, which is undefined if the script gave none.
+// - Those two and tabs.executeScript(): an object that a script gave is its
+//   structured clone, such as a Map, where Chromium passes JSON.
 // - scripting.getRegisteredContentScripts(): the keys of each script are in
 //   Firefox's order. An add-on may compare scripts as JSON, and the browser's
 //   values come with their keys sorted.

@@ -41,14 +41,15 @@ class InstallPromptData;
 // Firefox installs it with xpinstall.signatures.required set to false; one
 // without a Gecko ID has no ID, as in Firefox. It doesn't install over an
 // installed add-on of its ID that isn't from an unsigned .xpi: a site could
-// otherwise take that add-on's ID and storage. That is checked before the
-// install prompt opens and again when the install happens, after the user
-// accepts it (CrxInstaller's install check). It installs packed after the
-// install prompt, with the ID from its Gecko ID, as a .crx from another site
-// does when the user allows it. On Android only what Firefox for Android runs
-// gets that far (firefox_xpi_platform.h). One that fails, a broken signature
-// among them, gets a load error, with Firefox's reason: loading it unpacked
-// would skip the prompt.
+// otherwise take that add-on's ID and storage. And as in Firefox, a theme and
+// another add-on don't take each other's place, in an update neither. Both are
+// checked before the install prompt opens and again when the install happens,
+// after the user accepts it (CrxInstaller's install check). It installs packed
+// after the install prompt, with the ID from its Gecko ID, as a .crx from
+// another site does when the user allows it. On Android only what Firefox for
+// Android runs gets that far (firefox_xpi_platform.h). One that fails, a broken
+// signature among them, gets a load error, with Firefox's reason: loading it
+// unpacked would skip the prompt.
 bool InstallXpiDownload(Profile* profile, const download::DownloadItem& item);
 
 // Installs the .xpi at `xpi` as the update to `version` of the installed
@@ -75,6 +76,19 @@ void InstallXpiUpdate(
     scoped_refptr<const Extension> accepted,
     base::OnceCallback<void(scoped_refptr<const Extension>)> needs_permissions,
     base::OnceClosure done);
+
+// Installs the .xpi at `xpi`, if it is a static theme, for management.install()
+// (firefox_theme_installer.h), once it passes InstallXpiDownload()'s checks and
+// the user accepts the install prompt. The theme then takes the current one's
+// place. Any other add-on is refused before the prompt: one with a key that a
+// theme doesn't have, such as background or permissions, and a theme with
+// theme_experiment, whose style sheets are for Firefox's own interface.
+//
+// `done` gets the theme's Gecko ID, or an empty one when it didn't install,
+// unless `profile` goes away; the caller then deletes `xpi`.
+void InstallXpiTheme(Profile* profile,
+                     const base::FilePath& xpi,
+                     base::OnceCallback<void(const std::string&)> done);
 
 // Adds the warning of an unsigned .xpi that InstallXpiDownload() installs to
 // its install prompt, before the permissions: Mozilla hasn't checked the

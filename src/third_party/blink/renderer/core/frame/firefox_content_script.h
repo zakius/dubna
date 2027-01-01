@@ -35,7 +35,10 @@ v8::Local<v8::Value> RunFirefoxContentScript(ScriptState* script_state,
 // result for the frame is made of, as one object, or a promise for it:
 //
 // - {result: <value>}, the last script's result, awaited if it's a promise.
-//   Without `result` if that is undefined.
+//   Without `result` if that is undefined. An object is its structured clone,
+//   so that a Map or a Date arrives as one, in storage's format
+//   (extensions/common/firefox_storage_clone.h), and the add-on's renderer
+//   reads it (firefox_scripting_results.h).
 // - {error: {clone: "<base64>", message: "<message>"}}, what a script threw, or
 //   what the last one's promise rejected with: the bytes that
 //   v8::ValueSerializer writes, and for an Error its message, which the browser

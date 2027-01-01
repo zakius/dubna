@@ -8,6 +8,7 @@
 #include <tuple>
 
 #include "base/containers/span.h"
+#include "extensions/common/firefox_storage_clone.h"
 #include "extensions/renderer/bindings/firefox_schema_view.h"
 #include "extensions/renderer/bindings/firefox_storage_clone.h"
 #include "gin/converter.h"
@@ -95,6 +96,25 @@ v8::Local<v8::Value> ReadError(v8::Local<v8::Context> context,
   return value;
 }
 
+// A script's `result`, from what the browser passes on: an object comes as its
+// clone. Undefined if that can't be read, as in ReadError().
+v8::Local<v8::Value> ReadResult(v8::Local<v8::Context> context,
+                                v8::Local<v8::Value> result) {
+  if (!result->IsObject()) {
+    return result;
+  }
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  v8::Local<v8::Value> clone =
+      ReadProperty(context, result.As<v8::Object>(), kFirefoxStorageCloneKey);
+  if (!clone->IsString()) {
+    return result;
+  }
+  // Also written in the page's process.
+  v8::Local<v8::Value> value =
+      ReadFirefoxClone(context, gin::V8ToString(isolate, clone));
+  return value.IsEmpty() ? v8::Undefined(isolate).As<v8::Value>() : value;
+}
+
 void GiveOutcome(v8::Local<v8::Context> context, v8::Local<v8::Object> result) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   v8::Local<v8::Value> error = ReadProperty(context, result, "error");
@@ -105,7 +125,7 @@ void GiveOutcome(v8::Local<v8::Context> context, v8::Local<v8::Object> result) {
   } else {
     std::ignore = result->CreateDataProperty(
         context, gin::StringToSymbol(isolate, "result"),
-        ReadProperty(context, result, "result"));
+        ReadResult(context, ReadProperty(context, result, "result")));
   }
 }
 
@@ -116,7 +136,10 @@ void GiveFirefoxScriptingResults(v8::Local<v8::Context> context,
                                  const v8::LocalVector<v8::Value>& values) {
   const bool is_execute =
       name == "scripting.executeScript" || name == "userScripts.execute";
-  if ((!is_execute && name != "scripting.getRegisteredContentScripts") ||
+  // tabs.executeScript() gives the frames' results themselves.
+  const bool is_execute_code = name == "tabs.executeScript";
+  if ((!is_execute && !is_execute_code &&
+       name != "scripting.getRegisteredContentScripts") ||
       values.empty() || values[0].IsEmpty() || !values[0]->IsArray() ||
       !firefox_schema_view::IsFirefoxContext(context)) {
     return;
@@ -136,7 +159,10 @@ void GiveFirefoxScriptingResults(v8::Local<v8::Context> context,
       continue;
     }
     v8::Local<v8::Object> item = value.As<v8::Object>();
-    if (is_execute) {
+    if (is_execute_code) {
+      std::ignore =
+          items->CreateDataProperty(context, i, ReadResult(context, item));
+    } else if (is_execute) {
       GiveOutcome(context, item);
       OrderKeys(context, item, kInjectionResultKeys);
     } else {

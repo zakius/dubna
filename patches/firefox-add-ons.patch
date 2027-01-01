@@ -438,7 +438,15 @@
  #include "chrome/browser/extensions/chrome_content_browser_client_extensions_part.h"
  #include "chrome/browser/extensions/chrome_extension_cookies.h"
  #include "chrome/browser/extensions/extension_util.h"
-@@ -6288,6 +6289,8 @@ std::unique_ptr<blink::URLLoaderThrottle> CreateGoogleURLLoaderThrottle(
+@@ -711,6 +712,7 @@
+ #include "extensions/common/constants.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_set.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_handlers/background_info.h"
+ #include "extensions/common/mojom/api_permission_id.mojom.h"
+ #include "extensions/common/mojom/context_type.mojom.h"
+@@ -6288,6 +6290,8 @@
                policy::policy_prefs::kForceGoogleSafeSearch),
            profile->GetPrefs()->GetInteger(
                policy::policy_prefs::kForceYouTubeRestrict),
@@ -447,7 +455,19 @@
            profile->GetPrefs()->GetString(prefs::kAllowedDomainsForApps)
  #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
                ,
-@@ -6998,6 +7001,8 @@ void ChromeContentBrowserClient::
+@@ -6828,8 +6832,11 @@
+   // gets approval from ChildProcessSecurityPolicy. Keep this logic in sync with
+   // ExtensionWebContentsObserver::RenderFrameCreated.
+   Manifest::Type type = extension->GetType();
++  // Firefox add-ons (dubna): Firefox gives an add-on's pages no file, whatever
++  // the add-on may do in a file: page.
+   if ((type == Manifest::Type::kExtension ||
+        type == Manifest::Type::kLegacyPackagedApp) &&
++      !extensions::IsFirefoxAddOn(*extension) &&
+       extensions::util::AllowFileAccess(extension->id(), browser_context)) {
+     factories->emplace(
+         url::kFileScheme,
+@@ -6998,6 +7005,8 @@
    if (extension) {
      InitializeFileURLLoaderFactoryForExtension(
          render_process_id, browser_context, extension, factories);
@@ -456,7 +476,7 @@
    }
  
    // This logic should match
-@@ -7657,7 +7662,9 @@ ChromeContentBrowserClient::CreateLoginDelegate(
+@@ -7657,7 +7666,9 @@
        web_contents, browser_context, auth_info, request_id,
        is_request_for_primary_main_frame_navigation, is_request_for_navigation,
        url, response_headers, do_not_prompt_for_login, guest,
@@ -1064,7 +1084,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +533,43 @@
+@@ -329,6 +533,47 @@
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -1092,6 +1112,10 @@
 +    "firefox_xpi_installer.cc",
 +    "firefox_xpi_installer.h",
 +
++    # Firefox add-ons (dubna): management.install().
++    "firefox_theme_installer.cc",
++    "firefox_theme_installer.h",
++
 +    # Firefox add-ons (dubna): what the install prompt and the extensions page
 +    # say of an add-on's data collection.
 +    "firefox_data_collection_ui.cc",
@@ -1108,7 +1132,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -346,6 +587,10 @@
+@@ -346,6 +591,10 @@
      "extension_view_host.h",
      "extension_view_host_factory.cc",
      "extension_view_host_factory.h",
@@ -1119,7 +1143,7 @@
      "external_component_loader.cc",
      "external_component_loader.h",
      "external_install_error.h",
-@@ -389,6 +634,31 @@
+@@ -389,6 +638,31 @@
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -1151,7 +1175,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +906,9 @@
+@@ -636,6 +910,9 @@
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -1161,7 +1185,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +931,18 @@
+@@ -658,6 +935,18 @@
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -1180,7 +1204,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +1021,55 @@
+@@ -736,6 +1025,55 @@
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1236,7 +1260,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +1077,7 @@
+@@ -743,6 +1081,7 @@
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -1244,7 +1268,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1317,9 @@
+@@ -982,6 +1321,9 @@
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -1254,7 +1278,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1420,7 @@
+@@ -1082,6 +1424,7 @@
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -1954,7 +1978,7 @@
  #include "extensions/common/image_util.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/mojom/view_type.mojom.h"
-@@ -160,6 +167,10 @@ bool OpenPopupInBrowser(BrowserWindowInterface& browser,
+@@ -160,6 +167,10 @@
        !extensions_container->ShowToolbarActionPopupForAPICall(
            extension.id(), std::move(callback))) {
      *error = kFailedToOpenPopupGenericError;
@@ -1965,7 +1989,7 @@
      return false;
    }
  
-@@ -184,6 +195,11 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -184,6 +195,11 @@
    ExtensionActionManager* manager =
        ExtensionActionManager::Get(browser_context());
    extension_action_ = manager->GetExtensionAction(*extension());
@@ -1977,7 +2001,7 @@
    if (!extension_action_) {
      // TODO(kalman): Ideally the browserAction/pageAction APIs wouldn't even
      // exist for extensions that don't have one declared. This should come as
-@@ -194,6 +210,13 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -194,6 +210,13 @@
    // Populates the tab_id_ and details_ members.
    EXTENSION_FUNCTION_VALIDATE(ExtractDataFromArguments());
  
@@ -1991,7 +2015,7 @@
    // Find the WebContents that contains this tab id if one is required.
    if (tab_id_ != ExtensionAction::kDefaultTabId) {
      content::WebContents* contents_out_param = nullptr;
-@@ -210,7 +233,8 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -210,7 +233,8 @@
      EXTENSION_FUNCTION_VALIDATE(extension_action_->action_type() !=
                                  ActionInfo::Type::kPage);
    }
@@ -2001,7 +2025,7 @@
  }
  
  bool ExtensionActionFunction::ExtractDataFromArguments() {
-@@ -267,6 +291,12 @@ void ExtensionActionFunction::NotifyChange() {
+@@ -267,6 +291,12 @@
  }
  
  void ExtensionActionFunction::SetVisible(bool visible) {
@@ -2014,7 +2038,7 @@
    if (extension_action_->GetIsVisible(tab_id_) == visible) {
      return;
    }
-@@ -362,8 +392,12 @@ ExtensionActionSetPopupFunction::RunExtensionAction() {
+@@ -362,8 +392,12 @@
    // back to an empty string (URL) will cause no popup to be shown (even if
    // one is specified in the manifest).
    if (!popup_string->empty()) {
@@ -2029,7 +2053,35 @@
        return RespondNow(Error(manifest_errors::kInvalidExtensionPopupPath));
      }
    }
-@@ -435,8 +469,8 @@
+@@ -404,7 +438,9 @@
+   if (!ParseColor(*color_value, color)) {
+     return RespondNow(Error(extension_misc::kInvalidColorError));
+   }
+-  extension_action_->SetBadgeBackgroundColor(tab_id_, color);
++  // Firefox add-ons (dubna): a transparent one isn't none.
++  extension_action_->SetBadgeBackgroundColor(
++      tab_id_, FirefoxActionValues::StoredBadgeColor(*extension(), color));
+   NotifyChange();
+   return RespondNow(NoArguments());
+ }
+@@ -419,10 +455,13 @@
+     return RespondNow(Error(extension_misc::kInvalidColorError));
+   }
+ 
+-  if (SkColorGetA(color) == SK_AlphaTRANSPARENT) {
++  // Firefox add-ons (dubna): Firefox takes a transparent one.
++  if (SkColorGetA(color) == SK_AlphaTRANSPARENT &&
++      !IsFirefoxAddOn(*extension())) {
+     return RespondNow(Error(extension_misc::kInvalidColorError));
+   }
+-  extension_action_->SetBadgeTextColor(tab_id_, color);
++  extension_action_->SetBadgeTextColor(
++      tab_id_, FirefoxActionValues::StoredBadgeColor(*extension(), color));
+   NotifyChange();
+   return RespondNow(NoArguments());
+ }
+@@ -434,8 +473,8 @@
+ 
  ExtensionFunction::ResponseAction
  ExtensionActionGetPopupFunction::RunExtensionAction() {
 -  return RespondNow(
@@ -2039,8 +2091,7 @@
  }
  
  ExtensionFunction::ResponseAction
- ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
-@@ -464,7 +498,9 @@ ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
+@@ -464,7 +503,9 @@
  ExtensionFunction::ResponseAction
  ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
    base::ListValue list;
@@ -2051,7 +2102,7 @@
    list.Append(static_cast<int>(SkColorGetR(color)));
    list.Append(static_cast<int>(SkColorGetG(color)));
    list.Append(static_cast<int>(SkColorGetB(color)));
-@@ -475,7 +511,10 @@ ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
+@@ -475,7 +516,10 @@
  ExtensionFunction::ResponseAction
  ActionGetBadgeTextColorFunction::RunExtensionAction() {
    base::ListValue list;
@@ -2063,7 +2114,7 @@
    list.Append(static_cast<int>(SkColorGetR(color)));
    list.Append(static_cast<int>(SkColorGetG(color)));
    list.Append(static_cast<int>(SkColorGetB(color)));
-@@ -496,7 +535,8 @@ ExtensionFunction::ResponseAction ActionGetUserSettingsFunction::Run() {
+@@ -496,7 +540,8 @@
    // This API is only available to extensions with the "action" key in the
    // manifest, so they should always have an action.
    CHECK(action, base::NotFatalUntil::M161);
@@ -2073,7 +2124,7 @@
             base::NotFatalUntil::M161);
  
    const bool is_pinned =
-@@ -523,6 +563,14 @@ ExtensionFunction::ResponseAction ActionOpenPopupFunction::Run() {
+@@ -523,6 +568,14 @@
    EXTENSION_FUNCTION_VALIDATE(extension());
    const base::Value& options = args()[0];
  
@@ -2088,7 +2139,7 @@
    // TODO(crbug.com/40057101): Support specifying the tab ID? This is
    // kind of racy (because really what the extension probably cares about is
    // the document ID; tab ID persists across pages, whereas document ID would
-@@ -606,6 +654,14 @@ BrowserActionOpenPopupFunction::BrowserActionOpenPopupFunction() = default;
+@@ -606,6 +659,14 @@
  BrowserActionOpenPopupFunction::~BrowserActionOpenPopupFunction() = default;
  
  ExtensionFunction::ResponseAction BrowserActionOpenPopupFunction::Run() {
@@ -8117,7 +8168,7 @@
  #include "chrome/grit/generated_resources.h"
  #include "components/sessions/content/session_tab_helper.h"
  #include "content/public/browser/web_contents.h"
-@@ -41,6 +42,7 @@
+@@ -41,12 +42,14 @@
  #include "extensions/browser/extension_action_manager.h"
  #include "extensions/browser/extension_prefs.h"
  #include "extensions/browser/extension_registry.h"
@@ -8125,7 +8176,14 @@
  #include "extensions/browser/permissions/site_permissions_helper.h"
  #include "extensions/browser/pref_names.h"
  #include "extensions/buildflags/buildflags.h"
-@@ -290,6 +292,18 @@
+ #include "extensions/common/api/extension_action/action_info.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_features.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/models/image_model.h"
+@@ -290,6 +293,18 @@
      return ui::ImageModel();
    }
  
@@ -8144,7 +8202,7 @@
    return ui::ImageModel::FromImageSkia(
        gfx::ImageSkia(GetIconImageSource(web_contents, size), size));
  }
-@@ -427,6 +441,13 @@
+@@ -427,6 +442,13 @@
      return true;
    }
  
@@ -8158,7 +8216,7 @@
  #if BUILDFLAG(ENABLE_EXTENSIONS)
    extensions::SidePanelService* side_panel_service =
        extensions::SidePanelService::Get(profile_);
-@@ -807,9 +828,11 @@
+@@ -807,9 +829,14 @@
    std::unique_ptr<IconWithBadgeImageSource::Badge> badge;
    std::string badge_text = extension_action_->GetDisplayBadgeText(tab_id);
    if (!badge_text.empty()) {
@@ -8168,6 +8226,9 @@
 -        extension_action_->GetBadgeBackgroundColor(tab_id));
 +        extensions::FirefoxActionValues::BadgeBackgroundColor(
 +            *extension_action_, *extension_, tab_id));
++    badge->firefox_text_only =
++        extensions::IsFirefoxAddOn(*extension_) &&
++        SkColorGetA(badge->background_color) == SK_AlphaTRANSPARENT;
    }
    image_source->SetBadge(std::move(badge));
  
@@ -15695,12 +15756,14 @@
  #endif  // EXTENSIONS_BROWSER_API_I18N_I18N_API_H_
 --- a/extensions/browser/api/management/BUILD.gn
 +++ b/extensions/browser/api/management/BUILD.gn
-@@ -9,6 +9,8 @@ assert(enable_extensions_core,
+@@ -9,6 +9,10 @@
  
  source_set("management") {
    sources = [
 +    "firefox_management.cc",
 +    "firefox_management.h",
++    "firefox_management_install.cc",
++    "firefox_management_install.h",
      "management_api.cc",
      "management_api.h",
      "management_api_constants.h",
@@ -15842,7 +15905,7 @@
  ManagementAPI::ManagementAPI(content::BrowserContext* context)
 --- a/extensions/browser/api/management/management_api.h
 +++ b/extensions/browser/api/management/management_api.h
-@@ -6,6 +6,7 @@
+@@ -6,12 +6,14 @@
  #define EXTENSIONS_BROWSER_API_MANAGEMENT_MANAGEMENT_API_H_
  
  #include <memory>
@@ -15850,7 +15913,14 @@
  #include <string>
  
  #include "base/compiler_specific.h"
-@@ -292,6 +293,10 @@ class ManagementEventRouter : public ExtensionRegistryObserver {
+ #include "base/memory/raw_ptr.h"
+ #include "base/scoped_observation.h"
+ #include "components/keyed_service/core/keyed_service.h"
++#include "extensions/browser/api/management/firefox_management_install.h"
+ #include "extensions/browser/api/management/management_api_delegate.h"
+ #include "extensions/browser/browser_context_keyed_api_factory.h"
+ #include "extensions/browser/event_router.h"
+@@ -292,6 +294,10 @@
  
   private:
    // ExtensionRegistryObserver implementation.
@@ -15861,7 +15931,7 @@
    void OnExtensionLoaded(content::BrowserContext* browser_context,
                           const Extension* extension) override;
    void OnExtensionUnloaded(content::BrowserContext* browser_context,
-@@ -305,9 +310,16 @@ class ManagementEventRouter : public ExtensionRegistryObserver {
+@@ -305,9 +311,16 @@
                                extensions::UninstallReason reason) override;
  
    // Dispatches management api events to listening extensions.
@@ -19496,7 +19566,20 @@
    "dom": {
      "channel": "stable",
      "contexts": ["privileged_extension", "content_script"]
-@@ -695,15 +706,27 @@
+@@ -373,6 +384,12 @@
+     "channel": "stable",
+     "extension_types": ["extension", "legacy_packaged_app", "platform_app"]
+   },
++  // Firefox add-ons (dubna): Firefox's management.install().
++  "management.install": {
++    "requires_delegated_availability_check": true,
++    "dependencies": ["permission:management"],
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  },
+   "management.installReplacementWebApp": {
+     "dependencies": ["manifest:replacement_web_app"],
+     "extension_types": ["extension", "platform_app"],
+@@ -695,15 +712,27 @@
        "chrome-untrusted://terminal/html/terminal_ssh.html*"
      ]
    }],
@@ -19529,7 +19612,7 @@
      "contexts": [
        "privileged_extension",
        "offscreen_extension",
-@@ -712,6 +735,27 @@
+@@ -712,6 +741,27 @@
      ],
      "disallow_for_service_workers": true,
      "feature_flag": "ApiRuntimeGetDocumentId"
@@ -19557,7 +19640,7 @@
    },
    "runtime.getURL": {
      "contexts": [
-@@ -810,14 +854,29 @@
+@@ -810,14 +860,29 @@
        "chrome-untrusted://terminal/*"
      ]
    }],
@@ -19592,7 +19675,7 @@
    "scripting.globalParams": {
      "channel": "trunk",
      "dependencies": ["permission:scripting"],
-@@ -881,9 +940,15 @@
+@@ -881,9 +946,15 @@
        "content_script"
      ]
    },
@@ -19610,7 +19693,7 @@
    "system.cpu": {
      "dependencies": ["permission:system.cpu"],
      "contexts": ["privileged_extension"]
-@@ -976,6 +1041,12 @@
+@@ -976,6 +1047,12 @@
      "dependencies": ["permission:webRequest"],
      "contexts": ["privileged_extension"]
    },
@@ -20032,6 +20115,52 @@
            }
          }
        }
+@@ -315,6 +321,45 @@
+         }
+       },
+       {
++        "name": "install",
++        "firefox_only": true,
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: installs and enables a theme from a URL.",
++        "parameters": [
++          {
++            "name": "options",
++            "type": "object",
++            "properties": {
++              "url": {
++                "type": "string",
++                "description": "The URL of the theme's XPI file."
++              },
++              "hash": {
++                "type": "string",
++                "optional": true,
++                "description": "A hash of the XPI file: sha256 or sha512, a colon and the hexadecimal digest."
++              }
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": [
++            {
++              "name": "result",
++              "type": "object",
++              "properties": {
++                "id": {
++                  "type": "string",
++                  "description": "The theme's Gecko ID."
++                }
++              }
++            }
++          ]
++        }
++      },
++      {
+         "name": "uninstallSelf",
+         "description": "Uninstalls the calling extension. Note: This function can be used without requesting the 'management' permission in the manifest. This function does not work in managed environments when the user is not allowed to uninstall the specified extension/app.",
+         "parameters": [
 --- a/extensions/common/api/messaging/messaging_endpoint.h
 +++ b/extensions/common/api/messaging/messaging_endpoint.h
 @@ -64,6 +64,12 @@ struct MessagingEndpoint {
@@ -22072,7 +22201,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +327,100 @@
+@@ -244,6 +327,102 @@
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -22166,6 +22295,8 @@
 +    "firefox_shadow_root.h",
 +
 +    # Firefox add-ons (dubna): runtime.onPerformanceWarning.
++    "firefox_resource_timing.cc",
++    "firefox_resource_timing.h",
 +    "firefox_running_script.cc",
 +    "firefox_running_script.h",
 +    "firefox_worker.cc",
@@ -22173,7 +22304,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +466,43 @@
+@@ -289,6 +468,47 @@
      ]
    }
  
@@ -22188,6 +22319,10 @@
 +    "bindings/firefox_action_tab_ids.h",
 +    "bindings/firefox_command_shortcuts.cc",
 +    "bindings/firefox_command_shortcuts.h",
++    "bindings/firefox_answer.cc",
++    "bindings/firefox_answer.h",
++    "bindings/firefox_badge_color.cc",
++    "bindings/firefox_badge_color.h",
 +    "bindings/firefox_download_times.cc",
 +    "bindings/firefox_download_times.h",
 +    "bindings/firefox_enums.cc",
@@ -22675,15 +22810,16 @@
    Handler handler = nullptr;
    for (const auto& handler_entry : kHandlers) {
      if (handler_entry.method == method_name) {
-@@ -493,6 +528,14 @@
+@@ -493,6 +528,15 @@
    CHECK(script_context->extension()->manifest()->value());
  
    RequestResult result(RequestResult::HANDLED);
-+  // Firefox add-ons (dubna): with Firefox's `applications`.
++  // Firefox add-ons (dubna): with Firefox's `applications` and addresses.
 +  if (IsFirefoxAddOn(*script_context->extension())) {
 +    result.return_value = content::V8ValueConverter::Create()->ToV8Value(
 +        FirefoxRuntimeManifest(
-+            *script_context->extension()->manifest()->value()),
++            *script_context->extension()->manifest()->value(),
++            script_context->extension()->url()),
 +        script_context->v8_context());
 +    return result;
 +  }
@@ -22756,11 +22892,12 @@
    // `id`, parsing its `webRequest.RequestFilter`. A listener whose filter
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -24,6 +24,16 @@
+@@ -24,6 +24,17 @@
  #include "extensions/renderer/bindings/api_type_reference_map.h"
  #include "extensions/renderer/bindings/binding_access_checker.h"
  #include "extensions/renderer/bindings/declarative_event.h"
 +#include "extensions/renderer/bindings/firefox_action_tab_ids.h"
++#include "extensions/renderer/bindings/firefox_badge_color.h"
 +#include "extensions/renderer/bindings/firefox_command_shortcuts.h"
 +#include "extensions/renderer/bindings/firefox_download_times.h"
 +#include "extensions/renderer/bindings/firefox_enums.h"
@@ -22773,7 +22910,7 @@
  #include "gin/arguments.h"
  #include "gin/per_context_data.h"
  #include "gin/public/gin_embedders.h"
-@@ -401,6 +411,9 @@ v8::Local<v8::Object> APIBinding::CreateInstance(
+@@ -401,6 +412,9 @@
      }
    }
  
@@ -22783,7 +22920,7 @@
    binding_hooks_->InitializeInstance(context, object);
  
    return object;
-@@ -607,6 +620,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -607,6 +621,9 @@
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -22793,7 +22930,7 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
-@@ -615,6 +631,57 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -615,6 +632,57 @@
  
    v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
  
@@ -22851,7 +22988,7 @@
    bool invalid_invocation = false;
    v8::Local<v8::Function> custom_callback;
    binding::ResultModifierFunction result_modifier;
-@@ -663,8 +730,16 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -663,8 +731,16 @@
    }
  
    if (invalid_invocation) {
@@ -22870,7 +23007,7 @@
      return;
    }
  
-@@ -697,8 +772,17 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -697,8 +773,20 @@
      }
    }
    if (!parse_result.succeeded()) {
@@ -22881,6 +23018,9 @@
 +                         *parse_result.error, *arguments);
 +    return;
 +  }
++
++  // Firefox add-ons (dubna): firefox_badge_color.h.
++  WriteFirefoxBadgeColorInHex(context, name, *parse_result.arguments_list);
 +
 +  // Firefox add-ons (dubna): firefox_script_arguments.h.
 +  if (std::string firefox_error = FirefoxScriptRegistrationError(
@@ -23848,7 +23988,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/content_capabilities_handler.h"
  #include "extensions/common/manifest_handlers/devtools_page_handler.h"
-@@ -45,10 +47,24 @@
+@@ -45,10 +47,25 @@
  #include "extensions/renderer/bindings/api_binding_hooks.h"
  #include "extensions/renderer/bindings/api_binding_js_util.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -23859,6 +23999,7 @@
  #include "extensions/renderer/extension_js_runner.h"
 +#include "extensions/renderer/firefox_browser_object.h"
 +#include "extensions/renderer/firefox_draw_window.h"
++#include "extensions/renderer/firefox_resource_timing.h"
 +#include "extensions/renderer/firefox_dump.h"
 +#include "extensions/renderer/firefox_early_responses.h"
 +#include "extensions/renderer/firefox_gecko_members.h"
@@ -23873,7 +24014,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
-@@ -248,6 +264,10 @@
+@@ -248,6 +265,10 @@
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
@@ -23884,7 +24025,7 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +280,11 @@
+@@ -260,6 +281,11 @@
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
@@ -23896,7 +24037,7 @@
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +575,12 @@
+@@ -550,7 +576,12 @@
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -23910,7 +24051,7 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +628,29 @@
+@@ -598,6 +629,31 @@
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
@@ -23934,13 +24075,15 @@
 +  AddFirefoxGeckoMembers(context);
 +  // Firefox add-ons (dubna): firefox_draw_window.h.
 +  AddFirefoxDrawWindow(context);
++  // Firefox add-ons (dubna): firefox_resource_timing.h.
++  AddFirefoxResourceTiming(context);
 +  // Firefox add-ons (dubna): window.wrappedJSObject, cloneInto() and
 +  // exportFunction() in content scripts (firefox_page_objects.h).
 +  AddFirefoxPageObjects(context);
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -612,6 +665,10 @@
+@@ -612,6 +668,10 @@
  
  void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      ScriptContext* context) {
@@ -23951,7 +24094,7 @@
    v8::Isolate* isolate = context->isolate();
    v8::HandleScope handle_scope(isolate);
    v8::Local<v8::Context> v8_context = context->v8_context();
-@@ -645,7 +702,9 @@
+@@ -645,7 +705,9 @@
    const Extension* extension = context->extension();
    // Create `browser` accessor if this is an extension script context.
    if (extension && extension->is_extension()) {
@@ -23962,7 +24105,7 @@
    } else if (is_webpage &&
               (CanWebpageContextConnectExternally(context) ||
                base::FeatureList::IsEnabled(
-@@ -656,6 +715,12 @@
+@@ -656,6 +718,12 @@
      set_accessor_on_browser = true;
    }
  
@@ -23975,7 +24118,7 @@
    DCHECK(GetBindingsDataFromContext(v8_context));
  
    auto set_accessor =
-@@ -663,8 +728,11 @@
+@@ -663,8 +731,11 @@
         set_accessor_on_browser](std::string_view accessor_name) {
          v8::Local<v8::String> api_name =
              gin::StringToSymbol(isolate, accessor_name);
@@ -23988,7 +24131,7 @@
          if (!chrome_success.IsJust() || !chrome_success.FromJust()) {
            return false;
          }
-@@ -678,7 +746,7 @@
+@@ -678,7 +749,7 @@
              return false;
            }
            v8::Maybe<bool> browser_success = (*browser)->SetLazyDataProperty(
@@ -23997,7 +24140,7 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +868,40 @@
+@@ -800,6 +871,40 @@
      }
    }
  
@@ -24038,7 +24181,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -842,6 +944,9 @@
+@@ -842,6 +947,9 @@
    // contexts because they are guaranteed to have at least one API registered
    // (e.g., 'runtime'), which will force the creation of the `browser` object
    // in `set_accessor`.
@@ -24048,7 +24191,7 @@
  }
  
  void NativeExtensionBindingsSystem::DispatchEventInContext(
-@@ -982,6 +1087,19 @@
+@@ -982,6 +1090,19 @@
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -24068,7 +24211,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1149,23 @@
+@@ -1031,11 +1152,23 @@
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -24095,7 +24238,7 @@
  
    v8::Maybe<bool> success =
        apis->CreateDataProperty(context, api_name, root_binding);
-@@ -1144,6 +1274,7 @@
+@@ -1144,6 +1277,7 @@
  
    auto params = mojom::RequestParams::New();
    params->name = request->method_name;
@@ -26727,7 +26870,7 @@
           GetDocument().GetStyleEngine().InspectorStyleSheets()) {
 --- a/third_party/blink/renderer/core/frame/build.gni
 +++ b/third_party/blink/renderer/core/frame/build.gni
-@@ -247,6 +247,20 @@
+@@ -247,6 +247,22 @@
    "window_properties.h",
    "window_or_worker_global_scope.cc",
    "window_or_worker_global_scope.h",
@@ -26739,6 +26882,8 @@
 +  "firefox_content_script.h",
 +  "firefox_gecko_members.cc",
 +  "firefox_gecko_members.h",
++  "firefox_own_file.cc",
++  "firefox_own_file.h",
 +  "firefox_page_objects.cc",
 +  "firefox_page_objects.h",
 +  "firefox_popup_width.cc",
@@ -26935,7 +27080,15 @@
                                    selected_frame, data);
 --- a/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
 +++ b/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
-@@ -99,6 +99,7 @@
+@@ -74,6 +74,7 @@
+ #include "third_party/blink/renderer/platform/loader/fetch/back_forward_cache_loader_helper.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/console_logger.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/detachable_use_counter.h"
++#include "third_party/blink/renderer/platform/loader/fetch/firefox_resource_timing.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/fetch_client_settings_object_snapshot.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/fetch_context.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/fetch_initiator_type_names.h"
+@@ -99,6 +100,7 @@
  #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
  #include "third_party/blink/renderer/platform/scheduler/public/agent_group_scheduler.h"
  #include "third_party/blink/renderer/platform/scheduler/public/thread_scheduler.h"
@@ -26943,7 +27096,7 @@
  #include "third_party/blink/renderer/platform/weborigin/known_ports.h"
  #include "third_party/blink/renderer/platform/weborigin/origin_access_entry.h"
  #include "third_party/blink/renderer/platform/weborigin/reporting_disposition.h"
-@@ -1385,6 +1386,13 @@
+@@ -1385,6 +1387,13 @@
  
    uint64_t identifier = CreateUniqueIdentifier();
    ResourceRequest& resource_request = params.MutableResourceRequest();
@@ -26957,7 +27110,7 @@
    resource_request.SetInspectorId(identifier);
    resource_request.SetFromOriginDirtyStyleSheet(
        params.IsFromOriginDirtyStyleSheet());
-@@ -2667,7 +2675,13 @@
+@@ -2667,7 +2676,13 @@
  
    PendingResourceTimingInfo info = resource_timing_info_map_.Take(resource);
    if (!info.is_null()) {
@@ -26972,6 +27125,28 @@
        PopulateAndAddResourceTimingInfo(resource, std::move(info), response_end);
      }
    }
+@@ -3336,6 +3351,21 @@
+     }
+   }
+ 
++  // Firefox add-ons (dubna): firefox_resource_timing.h. Not after a redirect or
++  // from a service worker, whose hosts the add-on may have no access to.
++  if (KeepsFirefoxResourceTiming() &&
++      !resource->GetResourceRequest().GetRedirectInfo().has_value() &&
++      !resource->GetResponse().WasFetchedViaServiceWorker() &&
++      (!info->allow_timing_details ||
++       !resource->GetResponse().IsCorsSameOrigin())) {
++    info->firefox_info = CreateResourceTimingInfo(info->start_time, initial_url,
++                                                  &resource->GetResponse(),
++                                                  /*for_firefox_add_on=*/true);
++    info->firefox_info->render_blocking_status = info->render_blocking_status;
++    info->firefox_info->response_end = info->response_end;
++    info->firefox_info->initiator_url = info->initiator_url;
++  }
++
+   Context().AddResourceTiming(std::move(info), initiator_type);
+ }
+ 
 --- a/third_party/devtools-frontend/src/front_end/core/host/InspectorFrontendHostAPI.ts
 +++ b/third_party/devtools-frontend/src/front_end/core/host/InspectorFrontendHostAPI.ts
 @@ -515,6 +515,8 @@ export interface ExtensionDescriptor {
@@ -29359,7 +29534,7 @@
      uint64_t request_id,
 --- a/chrome/browser/extensions/api/messaging/BUILD.gn
 +++ b/chrome/browser/extensions/api/messaging/BUILD.gn
-@@ -67,6 +67,18 @@
+@@ -67,6 +67,20 @@
      sources += [ "launch_context_win.cc" ]
    }
  
@@ -29370,6 +29545,8 @@
 +      "firefox_native_message_error.h",
 +
 +      # Native applications registered for Firefox.
++      "firefox_native_host_exit.cc",
++      "firefox_native_host_exit.h",
 +      "firefox_native_host_launcher.cc",
 +      "firefox_native_host_launcher.h",
 +    ]
@@ -29380,16 +29557,17 @@
      "//content/public/browser",
 --- a/chrome/browser/extensions/api/messaging/native_message_process_host.cc
 +++ b/chrome/browser/extensions/api/messaging/native_message_process_host.cc
-@@ -22,6 +22,8 @@
+@@ -22,6 +22,9 @@
  #include "base/task/thread_pool.h"
  #include "base/types/expected.h"
  #include "build/build_config.h"
++#include "chrome/browser/extensions/api/messaging/firefox_native_host_exit.h"
 +#include "chrome/browser/extensions/api/messaging/firefox_native_host_launcher.h"
 +#include "chrome/browser/extensions/api/messaging/firefox_native_message_error.h"
  #include "chrome/browser/extensions/api/messaging/native_messaging_host_manifest.h"
  #include "chrome/browser/extensions/api/messaging/native_messaging_launch_from_native.h"
  #include "chrome/browser/extensions/api/messaging/native_messaging_logging.h"
-@@ -68,10 +70,12 @@
+@@ -68,10 +71,12 @@
  NativeMessageProcessHost::NativeMessageProcessHost(
      const ExtensionId& source_extension_id,
      const std::string& native_host_name,
@@ -29403,7 +29581,19 @@
        launcher_(std::move(launcher)),
        closed_(false),
  #if BUILDFLAG(IS_POSIX)
-@@ -111,24 +115,31 @@
+@@ -87,6 +92,11 @@
+ NativeMessageProcessHost::~NativeMessageProcessHost() {
+   CHECK(task_runner_->BelongsToCurrentThread(), base::NotFatalUntil::M161);
+ 
++  // Firefox add-ons (dubna): an application never outlives the browser.
++  if (firefox_add_on_ && process_.IsValid()) {
++    EndFirefoxNativeHost(std::move(process_));
++  }
++
+   if (process_.IsValid()) {
+ // Kill the host process if necessary to make sure we don't leave zombies.
+ // TODO(crbug.com/41367359): On OSX EnsureProcessTerminated() may
+@@ -111,24 +121,31 @@
      std::string* error_message) {
    return NativeMessageProcessHost::CreateWithLauncher(
        source_extension_id, native_host_name,
@@ -29444,7 +29634,7 @@
  
    return process;
  }
-@@ -324,6 +335,12 @@
+@@ -324,6 +341,12 @@
      if (message_size > kMaximumNativeMessageSize) {
        NM_LOG(ERROR) << "Native Messaging host tried sending a message that is "
                      << message_size << " bytes long.";
@@ -29457,7 +29647,7 @@
        Close(kHostInputOutputError);
        return;
      }
-@@ -414,7 +431,11 @@
+@@ -414,7 +437,11 @@
  #endif
      read_stream_.reset();
      write_stream_.reset();
@@ -29565,15 +29755,16 @@
  #include "extensions/renderer/api/messaging/message_target.h"
  #include "extensions/renderer/api/messaging/messaging_util.h"
  #include "extensions/renderer/bindings/api_binding_types.h"
-@@ -29,6 +30,7 @@
+@@ -29,6 +30,8 @@
  #include "extensions/renderer/bindings/api_bindings_system.h"
  #include "extensions/renderer/bindings/api_event_handler.h"
  #include "extensions/renderer/bindings/api_request_handler.h"
++#include "extensions/renderer/bindings/firefox_answer.h"
 +#include "extensions/renderer/bindings/firefox_schema_view.h"
  #include "extensions/renderer/bindings/get_per_context_data.h"
  #include "extensions/renderer/console.h"
  #include "extensions/renderer/gc_callback.h"
-@@ -622,6 +624,14 @@
+@@ -622,6 +625,14 @@
    // tracked anymore.
    data->receivers.erase(port_id);
  
@@ -29588,7 +29779,7 @@
    // A different receiver may reply so don't close the channel.
    CloseReceiverMessagePortOrChannel(script_context, port_id,
                                      /*close_channel=*/false,
-@@ -692,7 +702,11 @@
+@@ -692,7 +703,11 @@
      // check the results of the listeners to determine if a listener indicated
      // it intended to respond asynchronously.
      if (port.event_name == messaging_util::kOnMessageEvent ||
@@ -29601,7 +29792,7 @@
        auto listener_throws_error_callback =
            CreateListenerErrorCallback(target_port_id);
        CallbackID listener_throws_error_callback_id = CallbackID::Create();
-@@ -762,6 +776,8 @@
+@@ -762,6 +777,8 @@
    v8::Local<v8::Value> v8_message = messaging_util::MessageToV8(
        v8_context, std::move(message),
        port.channel_type == mojom::ChannelType::kNative, &error);
@@ -29610,7 +29801,7 @@
  
    if (v8_message.IsEmpty()) {
      // If the parsing fails, send back a v8::Undefined() message.
-@@ -863,6 +879,8 @@
+@@ -863,6 +880,8 @@
    } else if (opener.async_type == binding::AsyncResponseType::kCallback) {
      error = "The message port closed before a response was received.";
    }
@@ -29619,7 +29810,7 @@
  
    bindings_system_->api_system()->request_handler()->CompleteRequest(
        opener.request_id, v8::LocalVector<v8::Value>(v8::Isolate::GetCurrent()),
-@@ -881,8 +899,10 @@
+@@ -881,8 +900,10 @@
  
    // If there was an error send it back to the message sender.
    if (close_channel && error) {
@@ -29632,7 +29823,30 @@
      return;
    }
  
-@@ -1092,7 +1112,11 @@
+@@ -947,6 +968,22 @@
+   std::string message_creation_error;
+   std::optional<Message> message = messaging_util::MessageFromV8(
+       context, value, port_id.serialization_format, &message_creation_error);
++  // Firefox add-ons (dubna): firefox_answer.h.
++  if (v8::Local<v8::Value> firefox_answer;
++      !message &&
++      !(firefox_answer = ClearFirefoxAnswer(context, value)).IsEmpty()) {
++    message_creation_error.clear();
++    message = messaging_util::MessageFromV8(context, firefox_answer,
++                                            port_id.serialization_format,
++                                            &message_creation_error);
++    if (!message) {
++      // Firefox tells only the sender.
++      CloseReceiverMessagePortOrChannel(script_context, port_id,
++                                        /*close_channel=*/true,
++                                        message_creation_error);
++      return;
++    }
++  }
+   if (!message) {
+     // Throw an error in the listener context.
+     arguments->ThrowTypeError(message_creation_error);
+@@ -1092,7 +1129,11 @@
      v8::Isolate* isolate,
      v8::Local<v8::Context> context,
      v8::Local<v8::Value> possible_error_value) {
@@ -30902,17 +31116,18 @@
  }
 --- a/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.cc
 +++ b/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.cc
-@@ -21,6 +21,9 @@
+@@ -21,6 +21,10 @@
   *  Boston, MA 02110-1301 USA
   */
  
 +#include "third_party/blink/renderer/core/frame/firefox_content_object.h"
 +#include "third_party/blink/renderer/core/frame/firefox_gecko_members.h"
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
 +#include "third_party/blink/renderer/core/frame/firefox_url.h"
  #include "third_party/blink/renderer/core/xmlhttprequest/xml_http_request.h"
  
  #include <memory>
-@@ -267,8 +270,19 @@
+@@ -267,8 +271,19 @@
  };
  
  XMLHttpRequest* XMLHttpRequest::Create(ScriptState* script_state) {
@@ -30933,7 +31148,7 @@
  }
  
  XMLHttpRequest* XMLHttpRequest::Create(ExecutionContext* context) {
-@@ -287,6 +301,13 @@
+@@ -287,6 +302,13 @@
                                                  context->GetAgentClusterID())
                                            : nullptr) {}
  
@@ -30947,7 +31162,7 @@
  XMLHttpRequest::~XMLHttpRequest() {
    binary_response_builder_ = nullptr;
    length_downloaded_to_blob_ = 0;
-@@ -543,7 +564,7 @@
+@@ -543,7 +565,7 @@
    KURL response_url(response_.ResponseUrl());
    if (!response_url.IsNull())
      response_url.RemoveFragmentIdentifier();
@@ -30956,7 +31171,19 @@
  }
  
  XMLHttpRequestUpload* XMLHttpRequest::upload() {
-@@ -1055,8 +1076,9 @@
+@@ -1045,7 +1067,10 @@
+       !cors::ContainsOnlyCorsSafelistedHeaders(request_headers_);
+ 
+   ResourceRequest request(url_);
+-  request.SetRequestorOrigin(GetExecutionContext()->GetSecurityOrigin());
++  // Firefox add-ons (dubna): a content script may ask for the file it runs in.
++  request.SetRequestorOrigin(
++      FirefoxRequestOrigin(*GetExecutionContext(), world_, url_,
++                           GetExecutionContext()->GetSecurityOrigin()));
+   request.SetIsolatedWorldOrigin(isolated_world_security_origin_);
+   request.SetHttpMethod(method_);
+   request.SetRequestContext(mojom::blink::RequestContextType::XML_HTTP_REQUEST);
+@@ -1055,8 +1080,9 @@
                        : network::mojom::RequestMode::kCors);
    request.SetTargetAddressSpace(network::mojom::IPAddressSpace::kUnknown);
    request.SetCredentialsMode(
@@ -31441,7 +31668,23 @@
      }
 --- a/third_party/blink/renderer/core/loader/link_loader.cc
 +++ b/third_party/blink/renderer/core/loader/link_loader.cc
-@@ -165,7 +165,7 @@
+@@ -34,6 +34,7 @@
+ #include "base/metrics/histogram_functions.h"
+ #include "third_party/blink/public/mojom/fetch/fetch_api_request.mojom-shared.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/frame/web_feature.h"
+@@ -46,6 +47,7 @@
+ #include "third_party/blink/renderer/core/loader/resource/css_style_sheet_resource.h"
+ #include "third_party/blink/renderer/core/loader/shared_dictionary_hint_type.h"
+ #include "third_party/blink/renderer/core/page/viewport_description.h"
++#include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
+ #include "third_party/blink/renderer/platform/heap/prefinalizer.h"
+ #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/resource_client.h"
+@@ -165,14 +167,20 @@
      ResourceClient* link_client,
      RenderBlockingBehavior render_blocking_behavior) {
    ExecutionContext* context = document.GetExecutionContext();
@@ -31450,6 +31693,20 @@
    resource_request.SetReferrerPolicy(params.referrer_policy);
  
    mojom::blink::FetchPriorityHint fetch_priority_hint =
+       GetFetchPriorityAttributeValue(params.fetch_priority_hint);
+   resource_request.SetFetchPriorityHint(fetch_priority_hint);
+ 
+-  ResourceLoaderOptions options(context->GetCurrentWorld());
++  // Firefox add-ons (dubna): as in Firefox, a link is the page's when that gave
++  // it its address, also when a content script then puts it in the document.
++  const DOMWrapperWorld* world = context->GetCurrentWorld();
++  ResourceLoaderOptions options(params.firefox_href_from_page &&
++                                        IsFirefoxContentScript(*context, world)
++                                    ? nullptr
++                                    : world);
+   options.initiator_info.name = local_name;
+ 
+   FetchParameters link_fetch_params(std::move(resource_request), options);
 --- a/third_party/blink/renderer/core/css/css_style_declaration.h
 +++ b/third_party/blink/renderer/core/css/css_style_declaration.h
 @@ -21,6 +21,7 @@
@@ -31816,15 +32073,16 @@
      // TODO(crbug.com/517967197): Explore stripping the direct launch scheme
 --- a/third_party/blink/renderer/core/fetch/fetch_manager.cc
 +++ b/third_party/blink/renderer/core/fetch/fetch_manager.cc
-@@ -60,6 +60,7 @@
+@@ -60,6 +60,8 @@
  #include "third_party/blink/renderer/core/fetch/trust_token_to_mojom.h"
  #include "third_party/blink/renderer/core/fileapi/blob.h"
  #include "third_party/blink/renderer/core/frame/csp/content_security_policy.h"
 +#include "third_party/blink/renderer/core/frame/firefox_content_object.h"
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
  #include "third_party/blink/renderer/core/frame/frame.h"
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/frame/local_frame_client.h"
-@@ -74,6 +75,7 @@
+@@ -74,6 +76,7 @@
  #include "third_party/blink/renderer/core/streams/readable_stream.h"
  #include "third_party/blink/renderer/core/typed_arrays/dom_array_buffer.h"
  #include "third_party/blink/renderer/core/workers/shared_worker_global_scope.h"
@@ -31832,7 +32090,7 @@
  #include "third_party/blink/renderer/platform/bindings/exception_state.h"
  #include "third_party/blink/renderer/platform/bindings/script_forbidden_scope.h"
  #include "third_party/blink/renderer/platform/bindings/script_state.h"
-@@ -108,6 +110,7 @@
+@@ -108,6 +111,7 @@
  #include "third_party/blink/renderer/platform/network/http_names.h"
  #include "third_party/blink/renderer/platform/network/network_utils.h"
  #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
@@ -31840,7 +32098,7 @@
  #include "third_party/blink/renderer/platform/weborigin/kurl.h"
  #include "third_party/blink/renderer/platform/weborigin/scheme_registry.h"
  #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
-@@ -399,7 +402,10 @@
+@@ -399,7 +403,10 @@
        : execution_context_(ec),
          fetch_request_data_(data),
          script_state_(script_state),
@@ -31852,7 +32110,7 @@
          signal_(signal),
          abort_handle_(signal->AddAlgorithm(
              BindOnce(&FetchLoaderBase::Abort, WrapWeakPersistent(this)))) {
-@@ -674,7 +680,8 @@
+@@ -674,7 +681,8 @@
        integrity_verifier_(nullptr),
        request_started_time_(base::TimeTicks::Now()) {
    DCHECK(World());
@@ -31862,6 +32120,31 @@
  }
  
  FetchManager::Loader::~Loader() {
+@@ -999,6 +1007,12 @@
+   }
+ 
+   const KURL& url = fetch_request_data_->Url();
++  // Firefox add-ons (dubna): a content script may fetch the file it runs in.
++  if (IsFirefoxOwnFile(*execution_context_, world_, url)) {
++    PerformHTTPFetch(exception_state);
++    return;
++  }
++
+   // "- |request|'s url's origin is same origin with |request|'s origin,
+   //    |request|'s tainted origin flag is unset, and the CORS flag is unset"
+   // Note tainted origin flag is always unset here.
+@@ -1184,7 +1198,10 @@
+   // We use ResourceRequest class for HTTPRequest.
+   // FIXME: Support body.
+   ResourceRequest request(fetch_request_data_->Url());
+-  request.SetRequestorOrigin(fetch_request_data_->Origin());
++  // Firefox add-ons (dubna): firefox_own_file.h.
++  request.SetRequestorOrigin(FirefoxRequestOrigin(
++      *execution_context_, world_, fetch_request_data_->Url(),
++      fetch_request_data_->Origin()));
+   request.SetNavigationRedirectChain(
+       fetch_request_data_->NavigationRedirectChain());
+   request.SetIsolatedWorldOrigin(fetch_request_data_->IsolatedWorldOrigin());
 --- a/content/browser/devtools/protocol/page_handler.cc
 +++ b/content/browser/devtools/protocol/page_handler.cc
 @@ -87,6 +87,7 @@
@@ -32111,16 +32394,17 @@
  
 --- a/third_party/blink/renderer/core/loader/image_loader.cc
 +++ b/third_party/blink/renderer/core/loader/image_loader.cc
-@@ -43,6 +43,8 @@
+@@ -43,6 +43,9 @@
  #include "third_party/blink/renderer/core/dom/events/event.h"
  #include "third_party/blink/renderer/core/dom/increment_load_event_delay_count.h"
  #include "third_party/blink/renderer/core/execution_context/agent.h"
++#include "third_party/blink/renderer/core/frame/firefox_canvas.h"
 +#include "third_party/blink/renderer/core/frame/firefox_gecko_members.h"
 +#include "third_party/blink/renderer/core/frame/firefox_url.h"
  #include "third_party/blink/renderer/core/frame/deprecation/deprecation.h"
  #include "third_party/blink/renderer/core/frame/frame_owner.h"
  #include "third_party/blink/renderer/core/frame/local_frame.h"
-@@ -202,7 +204,12 @@
+@@ -202,7 +205,12 @@
                return false;
              }
              Image* image = GetContent()->GetImage();
@@ -32134,7 +32418,17 @@
                // If the image is of a type that doesn't need decode,
                // resolve the promise.
                request->Resolve();
-@@ -603,6 +610,9 @@
+@@ -468,6 +476,9 @@
+   } else {
+     url = ImageSourceToKURL(image_source_url);
+   }
++  // Firefox add-ons (dubna): firefox_canvas.h.
++  firefox_reader_ =
++      FirefoxImageReader(*document.GetExecutionContext(), world, url);
+   ImageResourceContent* new_image_content = nullptr;
+   if (!url.IsNull() && !url.IsEmpty()) {
+     // Unlike raw <img>, we block mixed content inside of <picture> or
+@@ -603,6 +614,9 @@
        pending_error_event_.Cancel();
  
      UpdateImageState(new_image_content);
@@ -32144,7 +32438,7 @@
  
      UpdateLayoutObject();
      // If newImage exists and is cached, addObserver() will result in the load
-@@ -723,7 +733,10 @@
+@@ -723,7 +737,10 @@
            RuntimeEnabledFeatures::SvgUseNestedResourceDocumentsEnabled()
                ? element_->OriginatingTreeScope().GetDocument()
                : document;
@@ -32176,7 +32470,17 @@
  
    // Returns true if a the owner of this loader should consider the image being
    // loaded as "potentially available", i.e that it may eventually become
-@@ -238,6 +242,7 @@
+@@ -155,6 +159,9 @@
+   void LoadDeferredImage(bool force_blocking = false,
+                          bool update_from_microtask = false);
+ 
++  // Firefox add-ons (dubna): FirefoxImageReader() of this image.
++  int32_t FirefoxReader() const { return firefox_reader_; }
++
+  protected:
+   void ImageChanged(ImageResourceContent*, CanDeferInvalidation) override;
+   void ImageNotifyFinished(ImageResourceContent*) override;
+@@ -238,6 +245,7 @@
    Member<ImageResourceContent> image_content_for_image_document_;
  
    AtomicString failed_load_url_;
@@ -32184,6 +32488,15 @@
    base::WeakPtr<Task> pending_task_;  // owned by Microtask
    std::unique_ptr<IncrementLoadEventDelayCount>
        delay_until_do_update_from_element_;
+@@ -265,6 +273,8 @@
+   bool image_complete_ : 1;
+   bool suppress_error_events_ : 1;
+ 
++  int32_t firefox_reader_ = 0;
++
+   LazyImageLoadState lazy_image_load_state_;
+ 
+   // DecodeRequest represents a single request to the Decode() function. The
 --- a/third_party/blink/renderer/core/script/module_map.cc
 +++ b/third_party/blink/renderer/core/script/module_map.cc
 @@ -6,6 +6,7 @@
@@ -33006,6 +33319,26 @@
    // Check if this event crosses incognito boundaries when it shouldn't.
    if (crosses_incognito && !permission_helper->CanCrossIncognito(extension)) {
      return PermissionsData::PageAccess::kDenied;
+@@ -158,6 +171,19 @@
+         return request_access;
+       }
+ 
++      // Firefox add-ons (dubna): an add-on for every host sees what a file:
++      // page asks for, also without access to files, and one for fewer hosts
++      // doesn't, as in Firefox. That page's origin is opaque here.
++      if (initiator && extensions::IsFirefoxAddOn(*extension) &&
++          initiator->GetTupleOrPrecursorTupleIfOpaque().scheme() ==
++              url::kFileScheme) {
++        return extension->permissions_data()
++                       ->active_permissions()
++                       .HasEffectiveAccessToAllHosts()
++                   ? request_access
++                   : GetHostAccessForURL(*extension, GURL("file:///"), tab_id);
++      }
++
+       if (!initiator || initiator->opaque()) {
+         return request_access;
+       }
 --- a/chrome/browser/extensions/api/messaging/launch_context.h
 +++ b/chrome/browser/extensions/api/messaging/launch_context.h
 @@ -62,6 +62,16 @@
@@ -33300,23 +33633,31 @@
  
  #include <math.h>
  
-@@ -1533,7 +1534,8 @@
+@@ -923,6 +924,7 @@
+ 
+   if (IsRenderingContext2D()) {
+     origin_clean_ = true;
++    firefox_reader_ = 0;
+     // When a tainted 2D canvas is reshaped to the same size, Reshape() drops
+     // the backing and CcLayer, so fall through to invalidate paint.
+     if (old_size == new_size && was_origin_clean) {
+@@ -1533,7 +1535,8 @@
      return String();
    }
  
 -  if (!OriginClean()) {
 +  // Firefox add-ons (dubna): firefox_canvas.h.
-+  if (!OriginClean() && !FirefoxAddOnMayReadCanvas()) {
++  if (!OriginClean() && !FirefoxAddOnMayReadCanvas(this)) {
      exception_state.ThrowSecurityError("Tainted canvases may not be exported.");
      return String();
    }
-@@ -1551,7 +1553,8 @@
+@@ -1551,7 +1554,8 @@
                                 const String& mime_type,
                                 const ScriptValue& quality_argument,
                                 ExceptionState& exception_state) {
 -  if (!OriginClean()) {
 +  // Firefox add-ons (dubna): firefox_canvas.h.
-+  if (!OriginClean() && !FirefoxAddOnMayReadCanvas()) {
++  if (!OriginClean() && !FirefoxAddOnMayReadCanvas(this)) {
      exception_state.ThrowSecurityError("Tainted canvases may not be exported.");
      return;
    }
@@ -33336,7 +33677,7 @@
  
 -  if (!OriginClean()) {
 +  // Firefox add-ons (dubna): firefox_canvas.h.
-+  if (!OriginClean() && !FirefoxAddOnMayReadCanvas()) {
++  if (!OriginClean() && !FirefoxAddOnMayReadCanvas(this)) {
      exception_state.ThrowSecurityError(
          "A tainted OffscreenCanvas may not be exported.");
      return EmptyPromise();
@@ -33368,7 +33709,7 @@
  
 -  if (!OriginClean()) {
 +  // Firefox add-ons (dubna): firefox_canvas.h.
-+  if (!OriginClean() && !FirefoxAddOnMayReadCanvas()) {
++  if (!OriginClean() && !FirefoxAddOnMayReadCanvas(Host())) {
      exception_state.ThrowSecurityError(
          "The canvas has been tainted by cross-origin data.");
    } else if (!sw || !sh) {
@@ -34258,3 +34599,617 @@
    is_callback_object_callable_ = callback_object->IsCallable();
  
    // Set |callback_relevant_script_state_| iff the creation context and the
+--- a/extensions/browser/api/management/management_api_delegate.h
++++ b/extensions/browser/api/management/management_api_delegate.h
+@@ -149,6 +149,15 @@
+   virtual GURL GetEffectiveUpdateURL(
+       const Extension& extension,
+       content::BrowserContext* context) const = 0;
++
++  // Firefox add-ons (dubna): management.install() of the theme at `url`, with
++  // `hash`, "sha256:…", unless it is empty. `done` gets the theme's Gecko ID,
++  // or an empty one when it didn't install.
++  virtual void InstallFirefoxTheme(
++      content::BrowserContext* context,
++      const GURL& url,
++      const std::string& hash,
++      base::OnceCallback<void(const std::string&)> done) const = 0;
+ };
+ 
+ }  // namespace extensions
+--- a/chrome/browser/extensions/api/management/chrome_management_api_delegate.h
++++ b/chrome/browser/extensions/api/management/chrome_management_api_delegate.h
+@@ -76,6 +76,11 @@
+                   bool grayscale) const override;
+   GURL GetEffectiveUpdateURL(const Extension& extension,
+                              content::BrowserContext* context) const override;
++  void InstallFirefoxTheme(
++      content::BrowserContext* context,
++      const GURL& url,
++      const std::string& hash,
++      base::OnceCallback<void(const std::string&)> done) const override;
+ };
+ 
+ }  // namespace extensions
+--- a/chrome/browser/extensions/api/management/chrome_management_api_delegate.cc
++++ b/chrome/browser/extensions/api/management/chrome_management_api_delegate.cc
+@@ -11,7 +11,9 @@
+ #include "chrome/browser/extensions/chrome_extension_function_details.h"
+ #include "chrome/browser/extensions/extension_management.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
++#include "chrome/browser/extensions/firefox_theme_installer.h"
+ #include "chrome/browser/extensions/launch_util.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/webui/extensions/extension_icon_source.h"
+ #include "chrome/common/extensions/manifest_handlers/app_launch_info.h"
+ #include "extensions/browser/api/management/management_api.h"
+@@ -248,4 +250,13 @@
+   return extension_management->GetEffectiveUpdateURL(extension);
+ }
+ 
++void ChromeManagementAPIDelegate::InstallFirefoxTheme(
++    content::BrowserContext* context,
++    const GURL& url,
++    const std::string& hash,
++    base::OnceCallback<void(const std::string&)> done) const {
++  DownloadAndInstallFirefoxTheme(Profile::FromBrowserContext(context), url,
++                                 hash, std::move(done));
++}
++
+ }  // namespace extensions
+--- a/chrome/browser/ui/autofill/chrome_autofill_client.cc
++++ b/chrome/browser/ui/autofill/chrome_autofill_client.cc
+@@ -58,6 +58,7 @@
+ #include "chrome/browser/consent_auditor/consent_auditor_factory.h"
+ #include "chrome/browser/critical_actions/critical_action_factory.h"
+ #include "chrome/browser/device_reauth/chrome_device_authenticator_factory.h"
++#include "chrome/browser/extensions/api/web_navigation/firefox_web_navigation.h"
+ #include "chrome/browser/glic/public/glic_enabling.h"
+ #include "chrome/browser/glic/public/glic_feature.h"
+ #include "chrome/browser/glic/public/glic_invoke_options.h"
+@@ -116,6 +117,7 @@
+ #include "components/autofill/content/browser/content_identity_credential_delegate.h"
+ #include "components/autofill/content/browser/integrators/custom_form_controls/custom_form_control_script_runner.h"
+ #include "components/autofill/content/browser/integrators/email_verifier/email_verifier_delegate.h"
++#include "components/autofill/content/browser/renderer_forms_from_browser_form.h"
+ #include "components/autofill/core/browser/actor/actor_autofill_manager.h"
+ #include "components/autofill/core/browser/at_memory/at_memory_enablement_util.h"
+ #include "components/autofill/core/browser/at_memory/at_memory_manager.h"
+@@ -1569,10 +1571,33 @@
+   }
+ 
+   // Convert element_bounds to be in screen space.
+-  const gfx::Rect client_area = web_contents()->GetContainerBounds();
++  // Firefox add-ons (dubna): the bounds count from the tab, also for a guest
++  // in it, such as an add-on's options page in the extensions page.
++  const gfx::Rect client_area =
++      web_contents()->GetOutermostWebContents()->GetContainerBounds();
+   const gfx::RectF element_bounds_in_screen_space =
+       open_args.element_bounds + client_area.OffsetFromOrigin();
+ 
++#if !BUILDFLAG(IS_ANDROID)
++  // Firefox add-ons (dubna): in an add-on's page, a click on a field whose
++  // datalist is open closes it, as in Firefox.
++  if (suggestion_controller_ && !open_args.suggestions.empty() &&
++      open_args.suggestions[0].type == SuggestionType::kDatalistEntry &&
++      open_args.trigger_source ==
++          AutofillSuggestionTriggerSource::kFormControlElementClicked &&
++      suggestion_controller_->element_bounds() ==
++          element_bounds_in_screen_space) {
++    content::RenderFrameHost* frame = FindRenderFrameHostByToken(
++        *web_contents(), open_args.field_id.frame_token);
++    if (frame &&
++        extensions::IsFirefoxAddOnPage(frame->GetLastCommittedURL(),
++                                       web_contents()->GetBrowserContext())) {
++      suggestion_controller_->Hide(SuggestionHidingReason::kUserAborted);
++      return;
++    }
++  }
++#endif
++
+   // Deletes or reuses the old `suggestion_controller_`.
+   suggestion_controller_ = AutofillSuggestionController::GetOrCreate(
+       suggestion_controller_, delegate, web_contents(),
+--- a/chrome/browser/webauthn/BUILD.gn
++++ b/chrome/browser/webauthn/BUILD.gn
+@@ -280,6 +280,12 @@
+     public += [ "chrome_web_authentication_delegate.h" ]
+     sources += [ "chrome_web_authentication_delegate.cc" ]
+ 
++    # Firefox add-ons (dubna): an add-on's requests.
++    sources += [
++      "firefox_webauthn.cc",
++      "firefox_webauthn.h",
++    ]
++
+     deps += [
+       ":unexportable_key_utils",
+       "//chrome/browser/signin",
+--- a/chrome/browser/webauthn/chrome_web_authentication_delegate.h
++++ b/chrome/browser/webauthn/chrome_web_authentication_delegate.h
+@@ -41,6 +41,12 @@
+       content::BrowserContext* browser_context,
+       const url::Origin& caller_origin,
+       const std::string& relying_party_id) override;
++  bool IsRefused(content::RenderFrameHost& render_frame_host,
++                 const url::Origin& caller_origin,
++                 const std::string& relying_party_id) override;
++  std::optional<std::string> GetClientDataOrigin(
++      content::BrowserContext* browser_context,
++      const url::Origin& caller_origin) override;
+   std::optional<std::string> MaybeGetRelyingPartyIdOverride(
+       const std::string& claimed_relying_party_id,
+       const url::Origin& caller_origin) override;
+--- a/chrome/browser/webauthn/chrome_web_authentication_delegate.cc
++++ b/chrome/browser/webauthn/chrome_web_authentication_delegate.cc
+@@ -33,6 +33,7 @@
+ #include "chrome/browser/signin/identity_manager_factory.h"
+ #include "chrome/browser/sync/sync_service_factory.h"
+ #include "chrome/browser/ui/passwords/passwords_client_ui_delegate.h"
++#include "chrome/browser/webauthn/firefox_webauthn.h"
+ #include "chrome/browser/webauthn/passkey_model_factory.h"
+ #include "chrome/browser/webauthn/unexportable_key_utils.h"
+ #include "chrome/browser/webauthn/webauthn_pref_names.h"
+@@ -218,6 +219,20 @@
+   return ExtensionCanAssertRpId(*extension, relying_party_id);
+ }
+ 
++bool ChromeWebAuthenticationDelegate::IsRefused(
++    content::RenderFrameHost& render_frame_host,
++    const url::Origin& caller_origin,
++    const std::string& relying_party_id) {
++  return IsFirefoxWebAuthnRefused(render_frame_host, caller_origin,
++                                  relying_party_id);
++}
++
++std::optional<std::string> ChromeWebAuthenticationDelegate::GetClientDataOrigin(
++    content::BrowserContext* browser_context,
++    const url::Origin& caller_origin) {
++  return FirefoxWebAuthnOrigin(browser_context, caller_origin);
++}
++
+ std::optional<std::string>
+ ChromeWebAuthenticationDelegate::MaybeGetRelyingPartyIdOverride(
+     const std::string& claimed_relying_party_id,
+--- a/content/public/browser/web_authentication_delegate.h
++++ b/content/public/browser/web_authentication_delegate.h
+@@ -79,6 +79,16 @@
+       const url::Origin& caller_origin,
+       const std::string& relying_party_id);
+ 
++  // Firefox add-ons (dubna's firefox_webauthn.h): whether the request is
++  // refused before the checks above, and the origin that the client data of a
++  // request of `caller_origin` has in place of it.
++  virtual bool IsRefused(RenderFrameHost& render_frame_host,
++                         const url::Origin& caller_origin,
++                         const std::string& relying_party_id);
++  virtual std::optional<std::string> GetClientDataOrigin(
++      BrowserContext* browser_context,
++      const url::Origin& caller_origin);
++
+   // SupportsResidentKeys returns true if this implementation of
+   // |AuthenticatorRequestClientDelegate| supports resident keys for WebAuthn
+   // requests originating from |render_frame_host|. If false then requests to
+--- a/content/public/browser/web_authentication_delegate.cc
++++ b/content/public/browser/web_authentication_delegate.cc
+@@ -58,6 +58,19 @@
+   return false;
+ }
+ 
++bool WebAuthenticationDelegate::IsRefused(
++    RenderFrameHost& render_frame_host,
++    const url::Origin& caller_origin,
++    const std::string& relying_party_id) {
++  return false;
++}
++
++std::optional<std::string> WebAuthenticationDelegate::GetClientDataOrigin(
++    BrowserContext* browser_context,
++    const url::Origin& caller_origin) {
++  return std::nullopt;
++}
++
+ bool WebAuthenticationDelegate::SupportsResidentKeys(
+     RenderFrameHost* render_frame_host) {
+ #if !BUILDFLAG(IS_ANDROID)
+--- a/content/browser/webauth/webauth_request_security_checker_impl.cc
++++ b/content/browser/webauth/webauth_request_security_checker_impl.cc
+@@ -185,6 +185,14 @@
+   }
+ 
+ #if !BUILDFLAG(IS_ANDROID)
++  // Firefox add-ons (dubna): what Firefox refuses an add-on.
++  if (GetContentClient()->browser()->GetWebAuthenticationDelegate()->IsRefused(
++          *render_frame_host_, caller_origin, relying_party_id)) {
++    std::move(callback).Run(
++        blink::mojom::AuthenticatorStatus::BAD_RELYING_PARTY_ID);
++    return nullptr;
++  }
++
+   // Extensions are not supported on Android.
+   if (GetContentClient()
+           ->browser()
+--- a/content/browser/webauth/authenticator_common_impl.cc
++++ b/content/browser/webauth/authenticator_common_impl.cc
+@@ -1462,6 +1462,10 @@
+         req_state_->caller_origin,
+         GetRenderFrameHost()->GetOutermostMainFrame()->GetLastCommittedOrigin(),
+         options->challenge, is_cross_origin_iframe);
++    // Firefox add-ons (dubna): an add-on's origin is Firefox's.
++    client_data_json_params.firefox_origin =
++        GetWebAuthenticationDelegate()->GetClientDataOrigin(
++            GetBrowserContext(), req_state_->caller_origin);
+     if (options->remote_desktop_client_override) {
+       client_data_json_params.origin =
+           options->remote_desktop_client_override->origin;
+@@ -2076,6 +2080,10 @@
+         webauthn::ClientDataRequestType::kWebAuthnGet, caller_origin,
+         GetRenderFrameHost()->GetOutermostMainFrame()->GetLastCommittedOrigin(),
+         public_key_options->challenge, is_cross_origin_iframe);
++    // Firefox add-ons (dubna): an add-on's origin is Firefox's.
++    client_data_json_params.firefox_origin =
++        GetWebAuthenticationDelegate()->GetClientDataOrigin(GetBrowserContext(),
++                                                            caller_origin);
+     if (payment_options) {
+       client_data_json_params.type =
+           webauthn::ClientDataRequestType::kPaymentGet;
+--- a/components/webauthn/core/browser/client_data_json.h
++++ b/components/webauthn/core/browser/client_data_json.h
+@@ -43,6 +43,8 @@
+   url::Origin top_origin;
+   std::optional<std::vector<uint8_t>> challenge;
+   bool is_cross_origin_iframe = false;
++  // Firefox add-ons (dubna's firefox_webauthn.h): written in place of `origin`.
++  std::optional<std::string> firefox_origin;
+ };
+ 
+ // Builds the CollectedClientData[1] dictionary with the given values,
+--- a/components/webauthn/core/browser/client_data_json.cc
++++ b/components/webauthn/core/browser/client_data_json.cc
+@@ -97,7 +97,8 @@
+       ToJSONString(webauthn::Base64UrlEncodeOmitPadding(*params.challenge)));
+ 
+   ret.append(R"(,"origin":)");
+-  ret.append(ToJSONString(params.origin.Serialize()));
++  ret.append(ToJSONString(
++      params.firefox_origin.value_or(params.origin.Serialize())));
+ 
+   if (params.is_cross_origin_iframe) {
+     ret.append(R"(,"crossOrigin":true)");
+--- a/chrome/browser/guest_view/chrome_guest_view_manager_delegate.cc
++++ b/chrome/browser/guest_view/chrome_guest_view_manager_delegate.cc
+@@ -6,11 +6,18 @@
+ 
+ #include "build/build_config.h"
+ #include "build/buildflag.h"
++#include "chrome/browser/extensions/api/web_navigation/firefox_web_navigation.h"
+ #include "chrome/browser/glic/host/guest_util.h"
+ #include "chrome/browser/performance_manager/public/guest_view_policy.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/task_manager/web_contents_tags.h"
++#include "chrome/browser/ui/autofill/autofill_client_provider.h"
++#include "chrome/browser/ui/autofill/autofill_client_provider_factory.h"
+ #include "chrome/common/buildflags.h"
+ #include "components/captive_portal/core/buildflags.h"
++#include "content/public/browser/security_principal.h"
++#include "content/public/browser/site_instance.h"
++#include "content/public/browser/web_contents.h"
+ #include "extensions/buildflags/buildflags.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -21,7 +28,6 @@
+ 
+ #if BUILDFLAG(ENABLE_CAPTIVE_PORTAL_DETECTION)
+ #include "chrome/browser/captive_portal/captive_portal_service_factory.h"
+-#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ssl/chrome_security_blocking_page_factory.h"
+ #include "components/captive_portal/content/captive_portal_tab_helper.h"
+ #endif
+@@ -51,6 +57,17 @@
+ 
+   performance_manager::GuestViewAssociatedToWebContents(guest_web_contents);
+ 
++  // Firefox add-ons (dubna): a datalist opens in an add-on's options page in
++  // the extensions page too, as in its popup (ExtensionViewHost).
++  const content::SecurityPrincipal& owner =
++      guest_web_contents->GetSiteInstance()->GetSecurityPrincipal();
++  if (IsFirefoxAddOnPage(owner.GetDeprecatedSiteURL(),
++                         guest_web_contents->GetBrowserContext())) {
++    autofill::AutofillClientProviderFactory::GetForProfile(
++        Profile::FromBrowserContext(guest_web_contents->GetBrowserContext()))
++        .CreateClientForWebContents(guest_web_contents);
++  }
++
+ #if BUILDFLAG(ENABLE_CAPTIVE_PORTAL_DETECTION)
+   // Attach Captive Portal helper to the WebView.
+   // TODO(crbug.com/40202416): update CaptivePortalTabHelper to handle MPArch
+--- a/chrome/browser/ui/views/autofill/popup/popup_base_view.cc
++++ b/chrome/browser/ui/views/autofill/popup/popup_base_view.cc
+@@ -522,7 +522,9 @@
+ gfx::Rect PopupBaseView::GetContentAreaBounds() const {
+   content::WebContents* web_contents = GetWebContents();
+   if (web_contents) {
+-    return web_contents->GetContainerBounds();
++    // Firefox add-ons (dubna): an add-on's options page in the extensions page
++    // is as small as its content, so the tab is what the popup has to fit in.
++    return web_contents->GetOutermostWebContents()->GetContainerBounds();
+   }
+ 
+   // If the |web_contents| is null, simply return an empty rect. The most common
+--- a/third_party/blink/renderer/core/html/canvas/canvas_image_source.h
++++ b/third_party/blink/renderer/core/html/canvas/canvas_image_source.h
+@@ -59,6 +59,8 @@
+   // a CanvasPattern is "origin clean", and that pattern may be used on
+   // another canvas, which may not be already tainted.
+   virtual bool WouldTaintOrigin() const = 0;
++  // Firefox add-ons (dubna): FirefoxImageReader() of its image, or 0.
++  virtual int32_t FirefoxReader() const { return 0; }
+ 
+   virtual bool IsVideoElement() const { return false; }
+   virtual bool IsCanvasElement() const { return false; }
+--- a/third_party/blink/renderer/core/html/canvas/image_element_base.h
++++ b/third_party/blink/renderer/core/html/canvas/image_element_base.h
+@@ -37,6 +37,7 @@
+                                                const gfx::SizeF&) override;
+ 
+   bool WouldTaintOrigin() const override;
++  int32_t FirefoxReader() const override;
+ 
+   gfx::SizeF ElementSize(const gfx::SizeF& default_object_size,
+                          const RespectImageOrientationEnum) const override;
+--- a/third_party/blink/renderer/core/html/canvas/image_element_base.cc
++++ b/third_party/blink/renderer/core/html/canvas/image_element_base.cc
+@@ -95,6 +95,10 @@
+   return CachedImage() && !CachedImage()->IsCorsSameOrigin();
+ }
+ 
++int32_t ImageElementBase::FirefoxReader() const {
++  return GetImageLoader().FirefoxReader();
++}
++
+ gfx::SizeF ImageElementBase::ElementSize(
+     const gfx::SizeF& default_object_size,
+     const RespectImageOrientationEnum respect_orientation) const {
+--- a/third_party/blink/renderer/core/html/canvas/canvas_rendering_context_host.h
++++ b/third_party/blink/renderer/core/html/canvas/canvas_rendering_context_host.h
+@@ -78,6 +78,9 @@
+   void NotifyCachesOfSwitchingFrame();
+   virtual bool OriginClean() const = 0;
+   virtual void SetOriginTainted() = 0;
++  // Firefox add-ons (dubna): an image was drawn whose FirefoxImageReader() is
++  // `reader`. FirefoxReader() is then the one world that may read the canvas.
++  virtual void TaintForFirefoxReader(int32_t reader) {}
+   virtual CanvasRenderingContext* RenderingContext() const = 0;
+   virtual CanvasResourceDispatcher* GetOrCreateResourceDispatcher() = 0;
+   virtual void DiscardResourceDispatcher() = 0;
+--- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.h
++++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.h
+@@ -181,7 +181,16 @@
+   }
+ 
+   bool OriginClean() const override;
+-  void SetOriginTainted() override { origin_clean_ = false; }
++  void SetOriginTainted() override {
++    origin_clean_ = false;
++    firefox_reader_ = 0;
++  }
++  // Firefox add-ons (dubna).
++  void TaintForFirefoxReader(int32_t reader) override {
++    firefox_reader_ = origin_clean_ || firefox_reader_ == reader ? reader : 0;
++    origin_clean_ = false;
++  }
++  int32_t FirefoxReader() const override { return firefox_reader_; }
+ 
+   unsigned IncrementFramesSinceLastCommit() {
+     return ++frames_since_last_commit_;
+@@ -487,6 +496,7 @@
+   std::unique_ptr<SharedContextRateLimiter> rate_limiter_;
+   gfx::HDRMetadata hdr_metadata_;
+   bool origin_clean_;
++  int32_t firefox_reader_ = 0;
+   bool needs_unbuffered_input_ = false;
+   bool style_is_visible_ = false;
+   bool is_content_drawable_ = false;
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/canvas_2d_recorder_context.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/canvas_2d_recorder_context.cc
+@@ -2263,6 +2263,12 @@
+     SetOriginTaintedByContent();
+     EnsureStateFilterResolved();
+   }
++  // Firefox add-ons (dubna): firefox_canvas.h.
++  if (int32_t reader = image_source->FirefoxReader()) {
++    if (CanvasRenderingContextHost* host = GetCanvasRenderingContextHost()) {
++      host->TaintForFirefoxReader(reader);
++    }
++  }
+ }
+ 
+ void Canvas2DRecorderContext::drawImage(CanvasImageSource* image_source,
+--- a/third_party/blink/public/mojom/timing/resource_timing.mojom
++++ b/third_party/blink/public/mojom/timing/resource_timing.mojom
+@@ -142,4 +142,9 @@
+   // ServiceWorker. This is |kUnspecified| if the response is not from
+   // ServiceWorker.
+   network.mojom.FetchResponseSource service_worker_response_source;
++
++  // Firefox add-ons (dubna): the same with the details that the page doesn't
++  // get, for an add-on's script. Never leaves the process that loads the
++  // resource (firefox_resource_timing.h).
++  ResourceTimingInfo? firefox_info;
+ };
+--- a/third_party/blink/renderer/platform/loader/BUILD.gn
++++ b/third_party/blink/renderer/platform/loader/BUILD.gn
+@@ -62,6 +62,8 @@
+     "fetch/fetch_parameters.h",
+     "fetch/fetch_utils.cc",
+     "fetch/fetch_utils.h",
++    "fetch/firefox_resource_timing.cc",
++    "fetch/firefox_resource_timing.h",
+     "fetch/guardrail_policy_asset_type.h",
+     "fetch/https_state.cc",
+     "fetch/https_state.h",
+--- a/third_party/blink/renderer/platform/loader/fetch/resource_timing_utils.h
++++ b/third_party/blink/renderer/platform/loader/fetch/resource_timing_utils.h
+@@ -20,7 +20,10 @@
+ BLINK_PLATFORM_EXPORT mojom::blink::ResourceTimingInfoPtr
+ CreateResourceTimingInfo(base::TimeTicks start_time,
+                          const KURL& initial_url,
+-                         const ResourceResponse* response);
++                         const ResourceResponse* response,
++                         // Firefox add-ons (dubna): for the page, or with
++                         // every detail for an add-on.
++                         bool for_firefox_add_on = false);
+ }  // namespace blink
+ 
+ #endif  // THIRD_PARTY_BLINK_RENDERER_PLATFORM_LOADER_FETCH_RESOURCE_TIMING_UTILS_H_
+--- a/third_party/blink/renderer/platform/loader/fetch/resource_timing_utils.cc
++++ b/third_party/blink/renderer/platform/loader/fetch/resource_timing_utils.cc
+@@ -44,7 +44,8 @@
+ mojom::blink::ResourceTimingInfoPtr CreateResourceTimingInfo(
+     base::TimeTicks start_time,
+     const KURL& initial_url,
+-    const ResourceResponse* response) {
++    const ResourceResponse* response,
++    bool for_firefox_add_on) {
+   mojom::blink::ResourceTimingInfoPtr info =
+       mojom::blink::ResourceTimingInfo::New();
+   info->start_time = start_time;
+@@ -54,7 +55,7 @@
+     return info;
+   }
+ 
+-  if (response->TimingAllowPassed()) {
++  if (response->TimingAllowPassed() || for_firefox_add_on) {
+     info->allow_timing_details = true;
+     info->server_timing = ParseServerTimingFromHeaderValueToMojo(
+         response->HttpHeaderField(http_names::kServerTiming));
+@@ -111,7 +112,8 @@
+           ? response->GetServiceWorkerRouterInfo()->ToMojo()
+           : nullptr;
+ 
+-  bool allow_response_details = response->IsCorsSameOrigin();
++  bool allow_response_details =
++      response->IsCorsSameOrigin() || for_firefox_add_on;
+ 
+   info->content_type = g_empty_string;
+   info->content_encoding = g_empty_string;
+--- a/third_party/blink/renderer/core/timing/performance_resource_timing.h
++++ b/third_party/blink/renderer/core/timing/performance_resource_timing.h
+@@ -41,6 +41,7 @@
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/renderer/core/timing/performance_entry.h"
+ #include "third_party/blink/renderer/core/timing/performance_server_timing.h"
++#include "third_party/blink/renderer/platform/loader/fetch/firefox_resource_timing.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+ #include "third_party/blink/renderer/platform/mojo/heap_mojo_receiver.h"
+ #include "third_party/blink/renderer/platform/wtf/forward.h"
+@@ -155,7 +156,8 @@
+   bool cross_origin_isolated_capability_;
+ 
+   HeapVector<Member<PerformanceServerTiming>> server_timing_;
+-  mojom::blink::ResourceTimingInfoPtr info_;
++  // Firefox add-ons (dubna): who reads it decides which details it has.
++  FirefoxResourceTiming info_;
+ };
+ 
+ }  // namespace blink
+--- a/third_party/blink/renderer/core/loader/link_load_parameters.h
++++ b/third_party/blink/renderer/core/loader/link_load_parameters.h
+@@ -60,6 +60,8 @@
+   // navigated to).
+   std::optional<base::UnguessableToken> recursive_prefetch_token;
+   Reason reason;
++  // Firefox add-ons (dubna): a page's script gave the link its address.
++  bool firefox_href_from_page = false;
+ };
+ 
+ }  // namespace blink
+--- a/third_party/blink/renderer/core/html/html_link_element.h
++++ b/third_party/blink/renderer/core/html/html_link_element.h
+@@ -68,6 +68,8 @@
+   }
+ 
+   KURL Href() const;
++  // Firefox add-ons (dubna): LinkLoadParameters::firefox_href_from_page.
++  bool IsFirefoxHrefFromPage() const { return firefox_href_from_page_; }
+   const AtomicString& Rel() const;
+   String Media() const { return media_; }
+   String TypeValue() const { return type_; }
+@@ -215,6 +217,8 @@
+   Member<scheduler::TaskAttributionInfo> load_initiator_task_state_;
+ 
+   bool created_by_parser_;
++
++  bool firefox_href_from_page_ = false;
+ };
+ 
+ }  // namespace blink
+--- a/third_party/blink/renderer/core/html/html_link_element.cc
++++ b/third_party/blink/renderer/core/html/html_link_element.cc
+@@ -50,6 +50,7 @@
+ #include "third_party/blink/renderer/core/origin_trials/origin_trial_context.h"
+ #include "third_party/blink/renderer/core/scheduler/task_attribution_util.h"
+ #include "third_party/blink/renderer/core/skeleton/skeleton_loader.h"
++#include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+ #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/task_attribution_info.h"
+@@ -144,6 +145,11 @@
+   } else if (name == html_names::kHrefAttr) {
+     // Log href attribute before logging resource fetching in process().
+     LogUpdateAttributeIfIsolatedWorldAndInDocument("link", params);
++    // Firefox add-ons (dubna): LinkLoadParameters::firefox_href_from_page.
++    if (ExecutionContext* context = GetExecutionContext()) {
++      const DOMWrapperWorld* world = context->GetCurrentWorld();
++      firefox_href_from_page_ = !world || world->IsMainWorld();
++    }
+     HandleExpectHrefChanges(params.old_value, value);
+     MaybeHandlePaymentLink();
+     HandleSkeletonPrefetchLink();
+--- a/third_party/blink/renderer/core/html/link_style.cc
++++ b/third_party/blink/renderer/core/html/link_style.cc
+@@ -340,7 +340,7 @@
+     return;
+   }
+ 
+-  const LinkLoadParameters params(
++  LinkLoadParameters params(
+       owner_->RelAttribute(),
+       GetCrossOriginAttributeValue(
+           owner_->FastGetAttribute(html_names::kCrossoriginAttr)),
+@@ -352,6 +352,8 @@
+       owner_->FastGetAttribute(html_names::kImagesrcsetAttr),
+       owner_->FastGetAttribute(html_names::kImagesizesAttr),
+       owner_->FastGetAttribute(html_names::kBlockingAttr), reason);
++  // Firefox add-ons (dubna): whose link it is.
++  params.firefox_href_from_page = owner_->IsFirefoxHrefFromPage();
+ 
+   TextEncoding charset = GetCharset();
+ 
+--- a/chrome/browser/ui/extensions/icon_with_badge_image_source.h
++++ b/chrome/browser/ui/extensions/icon_with_badge_image_source.h
+@@ -39,6 +39,9 @@
+     std::string text;
+     SkColor text_color;
+     SkColor background_color;
++    // Firefox add-ons (dubna): a transparent background isn't none, but
++    // leaves the text alone.
++    bool firefox_text_only = false;
+   };
+ 
+   using GetColorProviderCallback =
+--- a/chrome/browser/ui/extensions/icon_with_badge_image_source.cc
++++ b/chrome/browser/ui/extensions/icon_with_badge_image_source.cc
+@@ -209,6 +209,12 @@
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): see `firefox_text_only`.
++  if (badge_->firefox_text_only) {
++    badge_text_->Draw(canvas);
++    return;
++  }
++
+   SkColor background_color =
+       GetBadgeBackgroundColor(badge_.get(), get_color_provider_callback_.Run());
+   cc::PaintFlags rect_flags;

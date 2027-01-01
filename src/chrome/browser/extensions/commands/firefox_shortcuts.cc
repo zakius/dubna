@@ -175,6 +175,11 @@ void ResetFirefoxCommand(content::BrowserContext* context,
 void SetFirefoxCommandDetails(content::BrowserContext* context,
                               const Extension& extension,
                               base::ListValue& commands) {
+  const base::DictValue* named =
+      extension.manifest()->FindDictPath(manifest_keys::kCommands);
+  commands.EraseIf([named](const base::Value& command) {
+    return !named || !named->Find(*command.GetDict().FindString("name"));
+  });
   base::DictValue descriptions = ReadDescriptions(context, extension);
   for (base::Value& command : commands) {
     base::DictValue& result = command.GetDict();
