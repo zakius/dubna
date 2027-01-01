@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 """release_notes.py on a throwaway repo: the first release lists the latest
 changes, a later one the changes since its tag, docs-only commits are left
-out, a merged pull request shows as its commits, a release without changes
-says it's a rebuild, and notes that touch
-WebExtensions end with the Firefox test score."""
+out, a merged pull request shows as its title and its steps, which are dubna's
+commits where it moves the submodule, a release without changes says it's a
+rebuild, and notes that touch WebExtensions end with the Firefox test score."""
 import json
 import subprocess
 import tempfile
@@ -65,17 +65,61 @@ class ReleaseNotesTest(unittest.TestCase):
         for left_out in ('Feature A', 'README', 'CI'):
             self.assertNotIn(left_out, text)
 
+    def merge(self, number, title, *commits):
+        """Merges a pull request with COMMITS, functions that make them, as GitHub does."""
+        self.git('checkout', '-q', '-b', f'pr{number}')
+        for commit in commits:
+            commit()
+        self.git('checkout', '-q', '-')
+        self.git('merge', '-q', '--no-ff', '-m', f'Merge pull request #{number} from o/pr{number}',
+                 '-m', title, f'pr{number}')
+
+    def changes(self):
+        """The notes' lines after "Changes since"."""
+        return notes(self.repo, SKIP, limit=20).split('\n\n', 1)[1].splitlines()
+
     def test_pull_request(self):
-        """The commits of a merged pull request, without the merge itself."""
+        """Its title, and its steps when it has more than one."""
         self.commit('src/a.cc', 'Feature A')
         self.git('tag', 'v1')
-        self.git('checkout', '-q', '-b', 'feature')
-        self.commit('src/b.cc', 'Feature B')
-        self.git('checkout', '-q', '-')
-        self.git('merge', '-q', '--no-ff', '-m', 'Merge pull request #1', 'feature')
-        text = notes(self.repo, SKIP, limit=20)
-        self.assertIn('Feature B', text)
-        self.assertNotIn('Merge pull request', text)
+        self.merge(1, 'Feature B', lambda: self.commit('src/b.cc', 'Add B'))
+        self.merge(2, 'Features C and D', lambda: self.commit('src/c.cc', 'Feature C'),
+                   lambda: self.commit('docs/c.md', 'Docs: C'),
+                   lambda: self.commit('src/d.cc', 'Feature D'))
+        self.merge(3, 'Docs', lambda: self.commit('docs/e.md', 'Docs: E'))
+        self.assertEqual(self.changes(), ['- Features C and D (#2)', '  - Feature C',
+                                          '  - Feature D', '- Feature B (#1)'])
+
+    def test_many_steps(self):
+        self.commit('src/a.cc', 'Feature A')
+        self.git('tag', 'v1')
+        self.merge(1, 'A batch', *[lambda n=n: self.commit(f'src/{n}.cc', f'Step {n}')
+                                   for n in range(1, 12)])
+        changes = self.changes()
+        self.assertEqual(changes[:2] + changes[-2:],
+                         ['- A batch (#1)', '  - Step 1', '  - Step 8', '  - and 3 more'])
+
+    def test_pull_request_that_moves_dubna(self):
+        """dubna's commits that ship are the steps, not the browser's moves to them."""
+        dubna = Path(self.repo, 'dubna')
+        dubna.mkdir()
+        dubna = str(dubna)
+        self.git('init', '-q', repo=dubna)
+        self.commit('src/a.cc', 'Feature A', repo=dubna)
+        self.commit('README.md', 'Move dubna')
+        self.git('tag', 'v1')
+        self.commit('patches/b.patch', 'dubna: B (#7)', repo=dubna)
+        self.commit('site/b.html', 'Site: B', repo=dubna)
+        self.merge(1, 'The batch', lambda: self.commit('patches/series', 'Move dubna for B'),
+                   lambda: self.commit('src/c.cc', 'C'))
+        self.assertEqual(self.changes(), ['- The batch (#1)', '  - dubna: B (zakius/dubna#7)',
+                                          '  - C'])
+        # Only what doesn't ship changed in dubna.
+        self.git('tag', '-d', 'v1')  # both tags are of the same second
+        self.git('tag', 'v2')
+        self.commit('site/c.html', 'Site: C', repo=dubna)
+        self.merge(2, 'Move dubna', lambda: self.commit('README.md', 'Move dubna for the site'))
+        self.assertIn('A rebuild of v2', notes(self.repo, SKIP, limit=20))
 
     def test_skip_pattern(self):
         self.commit('src/a.cc', 'Feature A')

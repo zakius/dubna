@@ -39,6 +39,12 @@ class SiteTest(unittest.TestCase):
                          '<p>WebExtensions climb (<a href="https://github.com/zakius/dubna/issues/85">'
                          'zakius/dubna#85</a>): L2 861 → 882.</p>')
 
+    def test_notes_of_a_pull_request(self):
+        self.assertEqual(notes_html('- A batch (#7)\n  - Step <1>\n  - Step 2\n- Alone (#8)', 'tennessine'),
+                         '<ul><li>A batch <a href="https://github.com/zakius/tennessine/pull/7">#7</a>'
+                         '<ul><li>Step &lt;1&gt;</li><li>Step 2</li></ul></li>'
+                         '<li>Alone <a href="https://github.com/zakius/tennessine/pull/8">#8</a></li></ul>')
+
     def test_feed(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'releases.xml'

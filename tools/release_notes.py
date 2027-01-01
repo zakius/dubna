@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
-"""The notes of a GitHub release: the commits since the previous release, one
-line each, from their subjects. Our commit subjects already say what changed
-for the user, so no one writes the notes. Commits that only touch SKIP paths
-(docs, CI, test and dev tooling) are left out.
+"""The notes of a GitHub release: what landed since the previous release. A
+pull request shows as its title, and below it the subjects of its commits, its
+steps, the first STEPS of them. Our titles and subjects already say what
+changed for the user, so no one writes the notes. Commits that only touch SKIP
+paths (docs, CI, test and dev tooling) are left out, and so is a pull request
+with no others.
+
+A shared change is in dubna, and the browser's pull request only moves the
+submodule to it. So the steps are dubna's commits behind that move, those that
+touch what the browsers build (SHIPPED), and then the browser's own.
 
 Notes that touch WebExtensions end with the score of Firefox's own WebExtensions
 tests (webextensions/README.md, "Test score"): how many pass, of all the test
@@ -29,6 +35,10 @@ from pathlib import Path
 
 # The score of the dubna tree that holds this file: the browser's submodule.
 TEST_SCORE = Path(__file__).resolve().parent.parent / 'webextensions/score/oganesson-firefox-tests.json'
+# The parts of dubna that a browser is built from.
+SHIPPED = ('patches/', 'src/', 'l10n/', 'rust/')
+STEPS = 8
+MERGE = re.compile(r'Merge pull request #(\d+) ')
 WEBEXTENSIONS = re.compile(r'WebExtensions|Firefox add-on', re.IGNORECASE)
 
 
@@ -60,6 +70,59 @@ def dubna_webextensions_changed(repo, since):
     return changed.strip() != ''
 
 
+def dubna_steps(repo, before, after):
+    """The subjects of the commits that a move of the dubna submodule between
+    two of the repo's commits brings to the browser, oldest first. Their #N
+    names dubna, since the notes are in the browser's repo. None when dubna's
+    checkout lacks a commit, or `before` has no submodule."""
+    try:
+        old = git(repo, 'rev-parse', f'{before}:dubna').strip()
+        new = git(repo, 'rev-parse', f'{after}:dubna').strip()
+        log = git(str(Path(repo, 'dubna')), 'log', '--no-merges', '--reverse', '--format=%s',
+                  f'{old}..{new}', '--', *SHIPPED)
+    except subprocess.CalledProcessError:
+        return None
+    return re.sub(r'(?<![\w/])#(\d+)', r'zakius/dubna#\1', log).splitlines()
+
+
+def change(repo, skip, sha):
+    """The lines for one commit of main, a merged pull request or not. None at
+    all when it changes nothing that ships."""
+    subject, _, body = git(repo, 'show', '-s', '--format=%s%n%b', sha).strip().partition('\n')
+    title = f'{subject} ({sha})'
+    commits = ['-1', sha]
+    pull = MERGE.match(subject)
+    if pull:
+        # GitHub puts the pull request's title in the merge's body. The merge's
+        # first parent is main before it.
+        title = f'{body.strip() or subject} (#{pull[1]})'
+        commits = [f'{sha}^1..{sha}']
+
+    own = []
+    log = git(repo, 'log', '--no-merges', '--reverse', '--format=%x00%s', '--name-only', *commits)
+    for record in log.split('\0')[1:]:
+        step, *files = [line for line in record.splitlines() if line]
+        own.append((step, {f for f in files if not skipped(f, skip)}))
+
+    shared = None
+    if any('dubna' in files for _, files in own):
+        shared = dubna_steps(repo, f'{sha}^1', sha)
+    if shared is not None:
+        # dubna's subjects stand for a commit that only moves dubna and lists its new patch.
+        own = [(step, files) for step, files in own
+               if 'dubna' not in files or files - {'dubna', 'patches/series'}]
+    steps = (shared or []) + [step for step, files in own if files]
+
+    if not steps:
+        return []
+    lines = [f'- {title}']
+    if len(steps) > 1:
+        lines += [f'  - {step}' for step in steps[:STEPS]]
+    if len(steps) > STEPS:
+        lines.append(f'  - and {len(steps) - STEPS} more')
+    return lines
+
+
 def test_score(path):
     """The Firefox test score's line, or None without a score."""
     if not path.is_file():
@@ -72,17 +135,14 @@ def test_score(path):
 def notes(repo, skip, limit, score=TEST_SCORE):
     tags = [t for t in git(repo, 'tag', '--merged', 'HEAD', '--sort=-creatordate', 'v*').split()]
     span = f'{tags[0]}..HEAD' if tags else 'HEAD'
-    lines = []
-    # One record per commit: hash and subject, then its changed files.
-    log = git(repo, 'log', '--no-merges', '--format=%x00%h %s', '--name-only', span)
-    for record in log.split('\0')[1:]:
-        head, *files = [line for line in record.splitlines() if line]
-        if files and all(skipped(f, skip) for f in files):
-            continue
-        sha, subject = head.split(' ', 1)
-        lines.append(f'- {subject} ({sha})')
+    lines, changes = [], 0
+    for sha in git(repo, 'log', '--first-parent', '--format=%h', span).split():
+        if not tags and changes == limit:
+            break
+        found = change(repo, skip, sha)
+        lines += found
+        changes += bool(found)
     if not tags:
-        lines = lines[:limit]
         text = ['First release on GitHub. The latest changes:', '', *lines]
     elif not lines:
         return f'A rebuild of {tags[0]}, without changes to the browser.'
