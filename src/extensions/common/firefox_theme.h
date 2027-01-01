@@ -27,6 +27,10 @@ const base::DictValue* GetFirefoxDarkTheme(const Extension& extension);
 // A theme that is installed already keeps loading.
 std::string FirefoxThemeError(const Extension& extension);
 
+// Whether the add-on of `manifest` is a theme that FirefoxThemeError() has
+// nothing against, without theme_experiment: one of colours and images alone.
+bool IsFirefoxStaticTheme(const base::DictValue& manifest);
+
 // What ThemeHandler reads in place of that theme, null when there is none: the
 // frame image alone, which Chromium's theme code then makes safe to decode as
 // the theme installs, and keeps for the next start. Chromium's keys take only

@@ -1084,7 +1084,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +533,43 @@
+@@ -329,6 +533,47 @@
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -1112,6 +1112,10 @@
 +    "firefox_xpi_installer.cc",
 +    "firefox_xpi_installer.h",
 +
++    # Firefox add-ons (dubna): management.install().
++    "firefox_theme_installer.cc",
++    "firefox_theme_installer.h",
++
 +    # Firefox add-ons (dubna): what the install prompt and the extensions page
 +    # say of an add-on's data collection.
 +    "firefox_data_collection_ui.cc",
@@ -1128,7 +1132,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -346,6 +587,10 @@
+@@ -346,6 +591,10 @@
      "extension_view_host.h",
      "extension_view_host_factory.cc",
      "extension_view_host_factory.h",
@@ -1139,7 +1143,7 @@
      "external_component_loader.cc",
      "external_component_loader.h",
      "external_install_error.h",
-@@ -389,6 +634,31 @@
+@@ -389,6 +638,31 @@
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -1171,7 +1175,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +906,9 @@
+@@ -636,6 +910,9 @@
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -1181,7 +1185,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +931,18 @@
+@@ -658,6 +935,18 @@
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -1200,7 +1204,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +1021,55 @@
+@@ -736,6 +1025,55 @@
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1256,7 +1260,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +1077,7 @@
+@@ -743,6 +1081,7 @@
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -1264,7 +1268,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1317,9 @@
+@@ -982,6 +1321,9 @@
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -1274,7 +1278,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1420,7 @@
+@@ -1082,6 +1424,7 @@
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -15715,12 +15719,14 @@
  #endif  // EXTENSIONS_BROWSER_API_I18N_I18N_API_H_
 --- a/extensions/browser/api/management/BUILD.gn
 +++ b/extensions/browser/api/management/BUILD.gn
-@@ -9,6 +9,8 @@ assert(enable_extensions_core,
+@@ -9,6 +9,10 @@
  
  source_set("management") {
    sources = [
 +    "firefox_management.cc",
 +    "firefox_management.h",
++    "firefox_management_install.cc",
++    "firefox_management_install.h",
      "management_api.cc",
      "management_api.h",
      "management_api_constants.h",
@@ -15862,7 +15868,7 @@
  ManagementAPI::ManagementAPI(content::BrowserContext* context)
 --- a/extensions/browser/api/management/management_api.h
 +++ b/extensions/browser/api/management/management_api.h
-@@ -6,6 +6,7 @@
+@@ -6,12 +6,14 @@
  #define EXTENSIONS_BROWSER_API_MANAGEMENT_MANAGEMENT_API_H_
  
  #include <memory>
@@ -15870,7 +15876,14 @@
  #include <string>
  
  #include "base/compiler_specific.h"
-@@ -292,6 +293,10 @@ class ManagementEventRouter : public ExtensionRegistryObserver {
+ #include "base/memory/raw_ptr.h"
+ #include "base/scoped_observation.h"
+ #include "components/keyed_service/core/keyed_service.h"
++#include "extensions/browser/api/management/firefox_management_install.h"
+ #include "extensions/browser/api/management/management_api_delegate.h"
+ #include "extensions/browser/browser_context_keyed_api_factory.h"
+ #include "extensions/browser/event_router.h"
+@@ -292,6 +294,10 @@
  
   private:
    // ExtensionRegistryObserver implementation.
@@ -15881,7 +15894,7 @@
    void OnExtensionLoaded(content::BrowserContext* browser_context,
                           const Extension* extension) override;
    void OnExtensionUnloaded(content::BrowserContext* browser_context,
-@@ -305,9 +310,16 @@ class ManagementEventRouter : public ExtensionRegistryObserver {
+@@ -305,9 +311,16 @@
                                extensions::UninstallReason reason) override;
  
    // Dispatches management api events to listening extensions.
@@ -19516,7 +19529,20 @@
    "dom": {
      "channel": "stable",
      "contexts": ["privileged_extension", "content_script"]
-@@ -695,15 +706,27 @@
+@@ -373,6 +384,12 @@
+     "channel": "stable",
+     "extension_types": ["extension", "legacy_packaged_app", "platform_app"]
+   },
++  // Firefox add-ons (dubna): Firefox's management.install().
++  "management.install": {
++    "requires_delegated_availability_check": true,
++    "dependencies": ["permission:management"],
++    "platforms": ["chromeos", "linux", "mac", "win"]
++  },
+   "management.installReplacementWebApp": {
+     "dependencies": ["manifest:replacement_web_app"],
+     "extension_types": ["extension", "platform_app"],
+@@ -695,15 +712,27 @@
        "chrome-untrusted://terminal/html/terminal_ssh.html*"
      ]
    }],
@@ -19549,7 +19575,7 @@
      "contexts": [
        "privileged_extension",
        "offscreen_extension",
-@@ -712,6 +735,27 @@
+@@ -712,6 +741,27 @@
      ],
      "disallow_for_service_workers": true,
      "feature_flag": "ApiRuntimeGetDocumentId"
@@ -19577,7 +19603,7 @@
    },
    "runtime.getURL": {
      "contexts": [
-@@ -810,14 +854,29 @@
+@@ -810,14 +860,29 @@
        "chrome-untrusted://terminal/*"
      ]
    }],
@@ -19612,7 +19638,7 @@
    "scripting.globalParams": {
      "channel": "trunk",
      "dependencies": ["permission:scripting"],
-@@ -881,9 +940,15 @@
+@@ -881,9 +946,15 @@
        "content_script"
      ]
    },
@@ -19630,7 +19656,7 @@
    "system.cpu": {
      "dependencies": ["permission:system.cpu"],
      "contexts": ["privileged_extension"]
-@@ -976,6 +1041,12 @@
+@@ -976,6 +1047,12 @@
      "dependencies": ["permission:webRequest"],
      "contexts": ["privileged_extension"]
    },
@@ -20052,6 +20078,52 @@
            }
          }
        }
+@@ -315,6 +321,45 @@
+         }
+       },
+       {
++        "name": "install",
++        "firefox_only": true,
++        "platforms": ["chromeos", "linux", "mac", "win"],
++        "description": "Firefox's: installs and enables a theme from a URL.",
++        "parameters": [
++          {
++            "name": "options",
++            "type": "object",
++            "properties": {
++              "url": {
++                "type": "string",
++                "description": "The URL of the theme's XPI file."
++              },
++              "hash": {
++                "type": "string",
++                "optional": true,
++                "description": "A hash of the XPI file: sha256 or sha512, a colon and the hexadecimal digest."
++              }
++            }
++          }
++        ],
++        "returns_async": {
++          "name": "callback",
++          "optional": true,
++          "parameters": [
++            {
++              "name": "result",
++              "type": "object",
++              "properties": {
++                "id": {
++                  "type": "string",
++                  "description": "The theme's Gecko ID."
++                }
++              }
++            }
++          ]
++        }
++      },
++      {
+         "name": "uninstallSelf",
+         "description": "Uninstalls the calling extension. Note: This function can be used without requesting the 'management' permission in the manifest. This function does not work in managed environments when the user is not allowed to uninstall the specified extension/app.",
+         "parameters": [
 --- a/extensions/common/api/messaging/messaging_endpoint.h
 +++ b/extensions/common/api/messaging/messaging_endpoint.h
 @@ -64,6 +64,12 @@ struct MessagingEndpoint {
@@ -34354,6 +34426,64 @@
    is_callback_object_callable_ = callback_object->IsCallable();
  
    // Set |callback_relevant_script_state_| iff the creation context and the
+--- a/extensions/browser/api/management/management_api_delegate.h
++++ b/extensions/browser/api/management/management_api_delegate.h
+@@ -149,6 +149,15 @@
+   virtual GURL GetEffectiveUpdateURL(
+       const Extension& extension,
+       content::BrowserContext* context) const = 0;
++
++  // Firefox add-ons (dubna): management.install() of the theme at `url`, with
++  // `hash`, "sha256:…", unless it is empty. `done` gets the theme's Gecko ID,
++  // or an empty one when it didn't install.
++  virtual void InstallFirefoxTheme(
++      content::BrowserContext* context,
++      const GURL& url,
++      const std::string& hash,
++      base::OnceCallback<void(const std::string&)> done) const = 0;
+ };
+ 
+ }  // namespace extensions
+--- a/chrome/browser/extensions/api/management/chrome_management_api_delegate.h
++++ b/chrome/browser/extensions/api/management/chrome_management_api_delegate.h
+@@ -76,6 +76,11 @@
+                   bool grayscale) const override;
+   GURL GetEffectiveUpdateURL(const Extension& extension,
+                              content::BrowserContext* context) const override;
++  void InstallFirefoxTheme(
++      content::BrowserContext* context,
++      const GURL& url,
++      const std::string& hash,
++      base::OnceCallback<void(const std::string&)> done) const override;
+ };
+ 
+ }  // namespace extensions
+--- a/chrome/browser/extensions/api/management/chrome_management_api_delegate.cc
++++ b/chrome/browser/extensions/api/management/chrome_management_api_delegate.cc
+@@ -11,7 +11,9 @@
+ #include "chrome/browser/extensions/chrome_extension_function_details.h"
+ #include "chrome/browser/extensions/extension_management.h"
+ #include "chrome/browser/extensions/extension_tab_util.h"
++#include "chrome/browser/extensions/firefox_theme_installer.h"
+ #include "chrome/browser/extensions/launch_util.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/webui/extensions/extension_icon_source.h"
+ #include "chrome/common/extensions/manifest_handlers/app_launch_info.h"
+ #include "extensions/browser/api/management/management_api.h"
+@@ -248,4 +250,13 @@
+   return extension_management->GetEffectiveUpdateURL(extension);
+ }
+ 
++void ChromeManagementAPIDelegate::InstallFirefoxTheme(
++    content::BrowserContext* context,
++    const GURL& url,
++    const std::string& hash,
++    base::OnceCallback<void(const std::string&)> done) const {
++  DownloadAndInstallFirefoxTheme(Profile::FromBrowserContext(context), url,
++                                 hash, std::move(done));
++}
++
+ }  // namespace extensions
 --- a/chrome/browser/ui/autofill/chrome_autofill_client.cc
 +++ b/chrome/browser/ui/autofill/chrome_autofill_client.cc
 @@ -58,6 +58,7 @@

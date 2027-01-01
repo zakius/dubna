@@ -33,6 +33,7 @@ constexpr auto kFeatures = std::to_array<std::string_view>({
     "declarativeNetRequest.testMatchOutcome",
     "dns.dohSettings",
     "find",
+    "management.install",
     "menus",
     "menus.overrideContext",
     "notifications.onShown",

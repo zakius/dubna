@@ -76,6 +76,19 @@ void InstallXpiUpdate(
     base::OnceCallback<void(scoped_refptr<const Extension>)> needs_permissions,
     base::OnceClosure done);
 
+// Installs the .xpi at `xpi`, if it is a static theme, for management.install()
+// (firefox_theme_installer.h), once it passes InstallXpiDownload()'s checks and
+// the user accepts the install prompt. The theme then takes the current one's
+// place. Any other add-on is refused before the prompt: one with a key that a
+// theme doesn't have, such as background or permissions, and a theme with
+// theme_experiment, whose style sheets are for Firefox's own interface.
+//
+// `done` gets the theme's Gecko ID, or an empty one when it didn't install,
+// unless `profile` goes away; the caller then deletes `xpi`.
+void InstallXpiTheme(Profile* profile,
+                     const base::FilePath& xpi,
+                     base::OnceCallback<void(const std::string&)> done);
+
 // Adds the warning of an unsigned .xpi that InstallXpiDownload() installs to
 // its install prompt, before the permissions: Mozilla hasn't checked the
 // add-on, so it should come only from a source the user trusts. Nothing for

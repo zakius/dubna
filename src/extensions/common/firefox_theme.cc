@@ -16,6 +16,28 @@
 
 namespace extensions {
 
+namespace {
+
+// The key of `manifest` that a theme may not have, or null.
+const std::string* FindKeyNotOfTheme(const base::DictValue& manifest) {
+  // Firefox's ManifestBase and ThemeManifest, and what Chromium itself writes
+  // into the manifest of an add-on it installs or loads.
+  constexpr auto kThemeKeys = base::MakeFixedFlatSet<std::string_view>(
+      {"applications", "author", "browser_specific_settings", "dark_theme",
+       "default_locale", "description", "developer", "homepage_url", "icons",
+       "install_origins", "manifest_version", "name", "short_name", "theme",
+       "theme_experiment", "version", manifest_keys::kCurrentLocale,
+       manifest_keys::kDifferentialFingerprint, manifest_keys::kPublicKey});
+  for (const auto [key, value] : manifest) {
+    if (!kThemeKeys.contains(key)) {
+      return &key;
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
+
 const base::DictValue* GetFirefoxTheme(const Extension& extension) {
   return IsFirefoxAddOn(extension)
              ? extension.manifest()->FindDictPath(manifest_keys::kTheme)
@@ -29,23 +51,16 @@ const base::DictValue* GetFirefoxDarkTheme(const Extension& extension) {
 }
 
 std::string FirefoxThemeError(const Extension& extension) {
-  if (!GetFirefoxTheme(extension)) {
-    return std::string();
-  }
-  // Firefox's ManifestBase and ThemeManifest, and what Chromium itself writes
-  // into the manifest of an add-on it installs or loads.
-  constexpr auto kThemeKeys = base::MakeFixedFlatSet<std::string_view>(
-      {"applications", "author", "browser_specific_settings", "dark_theme",
-       "default_locale", "description", "developer", "homepage_url", "icons",
-       "install_origins", "manifest_version", "name", "short_name", "theme",
-       "theme_experiment", "version", manifest_keys::kCurrentLocale,
-       manifest_keys::kDifferentialFingerprint, manifest_keys::kPublicKey});
-  for (const auto [key, value] : *extension.manifest()->value()) {
-    if (!kThemeKeys.contains(key)) {
-      return "Unexpected property \"" + key + "\"";
-    }
-  }
-  return std::string();
+  const std::string* key =
+      GetFirefoxTheme(extension)
+          ? FindKeyNotOfTheme(*extension.manifest()->value())
+          : nullptr;
+  return key ? "Unexpected property \"" + *key + "\"" : std::string();
+}
+
+bool IsFirefoxStaticTheme(const base::DictValue& manifest) {
+  return manifest.FindDict(manifest_keys::kTheme) &&
+         !manifest.contains("theme_experiment") && !FindKeyNotOfTheme(manifest);
 }
 
 std::optional<base::DictValue> FirefoxThemeForChromium(
