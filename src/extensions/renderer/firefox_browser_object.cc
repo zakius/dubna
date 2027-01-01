@@ -3,7 +3,10 @@
 
 #include "extensions/renderer/firefox_browser_object.h"
 
+#include <algorithm>
+#include <array>
 #include <iterator>
+#include <string_view>
 #include <tuple>
 
 #include "extensions/common/extension.h"
@@ -11,6 +14,8 @@
 #include "extensions/common/features/feature.h"
 #include "extensions/common/features/feature_provider.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/firefox_gecko_id.h"
+#include "extensions/common/manifest.h"
 #include "extensions/common/mojom/context_type.mojom.h"
 #include "extensions/renderer/firefox_members.h"
 #include "extensions/renderer/firefox_menu_target_element.h"
@@ -18,10 +23,13 @@
 #include "extensions/renderer/script_context.h"
 #include "gin/converter.h"
 #include "v8/include/v8-context.h"
+#include "v8/include/v8-exception.h"
 #include "v8/include/v8-function-callback.h"
 #include "v8/include/v8-isolate.h"
 #include "v8/include/v8-object.h"
+#include "v8/include/v8-microtask-queue.h"
 #include "v8/include/v8-primitive.h"
+#include "v8/include/v8-script.h"
 
 namespace extensions {
 
@@ -31,6 +39,14 @@ namespace {
 constexpr char kMarkKey[] = "firefox_browser_object";
 // On chrome's object of an API: browser's object of it.
 constexpr char kBrowserApiKey[] = "firefox_browser_api";
+
+// The Gecko IDs of the add-ons whose content scripts tell Firefox from Chrome
+// by window.chrome.
+constexpr auto kNeedsNoWindowChrome = std::to_array<std::string_view>({
+    // GNOME Shell integration: it gives extensions.gnome.org its
+    // chrome.runtime.sendMessage() only without a window.chrome.
+    "chrome-gnome-shell@gnome.org",
+});
 
 v8::Local<v8::Private> GetKey(const char* name) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
@@ -145,6 +161,36 @@ v8::Local<v8::Object> FindFirefoxBrowserApi(v8::Local<v8::Context> context,
     return v8::Local<v8::Object>();
   }
   return browser_api.As<v8::Object>();
+}
+
+void HideFirefoxWindowChrome(const ScriptContext& script_context) {
+  const Extension* extension = script_context.extension();
+  if (!extension || !IsFirefoxAddOn(*extension) ||
+      script_context.context_type() != mojom::ContextType::kContentScript ||
+      !std::ranges::contains(kNeedsNoWindowChrome,
+                             GeckoId(*extension->manifest()->value()))) {
+    return;
+  }
+  v8::Isolate* isolate = script_context.isolate();
+  v8::Local<v8::Context> context = script_context.v8_context();
+  v8::Context::Scope scope(context);
+  v8::MicrotasksScope microtasks(context,
+                                 v8::MicrotasksScope::kDoNotRunMicrotasks);
+  // A second run, when the add-on's permissions change, throws: the constants
+  // are there.
+  v8::TryCatch try_catch(isolate);
+  v8::Local<v8::Script> script;
+  if (v8::Script::Compile(
+          context,
+          gin::StringToV8(isolate,
+                          "const chrome = globalThis.chrome, browser = chrome;"))
+          .ToLocal(&script)) {
+    std::ignore = script->Run(context);
+  }
+  for (const char* name : {"chrome", "browser"}) {
+    std::ignore = context->Global()->Delete(
+        context, gin::StringToSymbol(isolate, name));
+  }
 }
 
 }  // namespace extensions

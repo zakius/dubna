@@ -24036,7 +24036,17 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1084,19 @@
+@@ -842,6 +944,9 @@
+   // contexts because they are guaranteed to have at least one API registered
+   // (e.g., 'runtime'), which will force the creation of the `browser` object
+   // in `set_accessor`.
++
++  // Firefox add-ons (dubna): firefox_browser_object.h.
++  HideFirefoxWindowChrome(*context);
+ }
+ 
+ void NativeExtensionBindingsSystem::DispatchEventInContext(
+@@ -982,6 +1087,19 @@
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -24056,7 +24066,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1146,23 @@
+@@ -1031,11 +1149,23 @@
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -24083,7 +24093,7 @@
  
    v8::Maybe<bool> success =
        apis->CreateDataProperty(context, api_name, root_binding);
-@@ -1144,6 +1271,7 @@
+@@ -1144,6 +1274,7 @@
  
    auto params = mojom::RequestParams::New();
    params->name = request->method_name;
