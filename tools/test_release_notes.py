@@ -113,12 +113,22 @@ class ReleaseNotesTest(unittest.TestCase):
         self.commit('patches/b.patch', 'dubna: B (#7)', repo=dubna)
         self.commit('patches/other.patch', "Only the other browser's", repo=dubna)
         self.commit('site/b.html', 'Site: B', repo=dubna)
-        series = 'dubna/patches/b.patch\n'
         self.merge(1, 'The batch',
-                   lambda: self.commit('patches/series', 'Move dubna for B', text=series),
+                   lambda: self.commit('patches/series', 'Move dubna for B',
+                                       text='dubna/patches/b.patch\n'),
                    lambda: self.commit('src/c.cc', 'C'))
-        self.assertEqual(self.changes(), ['- The batch (#1)', '  - C',
-                                          '  - dubna: B (zakius/dubna#7)'])
+        batch = ['- The batch (#1)', '  - C', '  - dubna: B (zakius/dubna#7)']
+        self.assertEqual(self.changes(), batch)
+        # oganesson's series names the patches from its own patches/. This move brings
+        # no commit of dubna's, but takes up an older patch.
+        self.commit('site/b2.html', 'Site: B again', repo=dubna)
+        self.merge(4, 'The other patch too',
+                   lambda: self.commit('patches/series', 'Take up the other patch',
+                                       text='../dubna/patches/b.patch\n../dubna/patches/other.patch\n'))
+        self.assertEqual(self.changes(), ['- The other patch too (#4)', *batch])
+        self.commit('patches/other.patch', 'The other patch, changed', repo=dubna)
+        self.merge(5, 'Move dubna', lambda: self.commit('README.md', 'Move dubna'))
+        self.assertEqual(self.changes(), ['- Move dubna (#5)', '- The other patch too (#4)', *batch])
         # Only what doesn't ship changed in dubna.
         self.git('tag', '-d', 'v1')  # both tags are of the same second
         self.git('tag', 'v2')

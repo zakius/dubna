@@ -82,7 +82,8 @@ def dubna_steps(repo, before, after):
         dubna = str(Path(repo, 'dubna'))
         git(dubna, 'merge-base', '--is-ancestor', old, new)  # fails when it isn't
         series = git(repo, 'show', f'{after}:patches/series')
-        patches = re.findall(r'^dubna/(patches/\S+)', series, re.MULTILINE)
+        # tennessine's series names them dubna/patches/, oganesson's ../dubna/patches/.
+        patches = re.findall(r'^(?:\.\./)?dubna/(patches/\S+)', series, re.MULTILINE)
         log = git(dubna, 'log', '--no-merges', '--reverse', '--format=%s', f'{old}..{new}', '--',
                   *SHIPPED, *patches)
     except subprocess.CalledProcessError:
@@ -113,9 +114,10 @@ def change(repo, skip, sha):
     if any('dubna' in files for _, files in own):
         shared = dubna_steps(repo, f'{sha}^1', sha)
     if shared is not None:
-        # dubna's subjects stand for a commit that only moves dubna and lists its new patch.
-        own = [(step, files) for step, files in own
-               if 'dubna' not in files or files - {'dubna', 'patches/series'}]
+        # dubna's subjects stand for a commit that only moves dubna and lists its new
+        # patch. Without any, a changed series takes up or drops an older patch.
+        moves = {'dubna', 'patches/series'} if shared else {'dubna'}
+        own = [(step, files) for step, files in own if 'dubna' not in files or files - moves]
     steps = [step for step, files in own if files] + (shared or [])
 
     if not steps:
