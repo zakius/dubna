@@ -524,7 +524,7 @@ bool CanReadPage(const Extension& extension, content::WebContents& contents) {
   GURL url = contents.GetLastCommittedURL();
   const url::Origin& origin =
       contents.GetPrimaryMainFrame()->GetLastCommittedOrigin();
-  if (HasAccessToAllSites(extension) && origin.opaque() &&
+  if (HasAccessToAllSites(extension) &&
       (url.SchemeIs(url::kDataScheme) || url.IsAboutBlank())) {
     const url::SchemeHostPort& opener =
         origin.GetTupleOrPrecursorTupleIfOpaque();
