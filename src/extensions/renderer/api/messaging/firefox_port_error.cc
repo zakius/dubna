@@ -46,6 +46,10 @@ constexpr std::string_view kThrownWithoutError =
     "Error message from listener couldn't be parsed or was empty.";
 constexpr std::string_view kCouldNotSerialize = "Could not serialize message.";
 
+// messaging_util.cc's kErrorMalformedJSONMessage.
+constexpr std::string_view kMalformedJson =
+    "The sender sent an invalid JSON message; message ignored.";
+
 // message_service.cc's kReceivingEndIncompatibleMessageSerializationFormat.
 constexpr std::string_view kOtherSerialization =
     "Could not establish connection. Receiving end uses different message "
@@ -100,7 +104,7 @@ void SetFirefoxNoReplyError(v8::Local<v8::Context> context,
     return;
   }
   if (channel_type == mojom::ChannelType::kNative &&
-      error == kNativeHostExited) {
+      (error == kNativeHostExited || error == kMalformedJson)) {
     error = "An unexpected error occurred";
   } else if (error == kOtherSerialization) {
     error = kNobodyListens;

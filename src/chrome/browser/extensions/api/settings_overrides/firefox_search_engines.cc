@@ -27,15 +27,14 @@
 #include "base/values.h"
 #include "chrome/browser/favicon/favicon_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/search_engines/template_url_prepopulate_data_resolver_factory.h"
 #include "components/favicon/core/favicon_service.h"
 #include "components/favicon_base/favicon_types.h"
 #include "components/keyed_service/core/service_access_type.h"
-#include "components/prefs/pref_service.h"
-#include "components/search_engines/default_search_manager.h"
 #include "components/search_engines/firefox_add_on_engine.h"
 #include "components/search_engines/template_url.h"
 #include "components/search_engines/template_url_data.h"
-#include "components/search_engines/template_url_data_util.h"
+#include "components/search_engines/template_url_prepopulate_data_resolver.h"
 #include "components/search_engines/template_url_service.h"
 #include "extensions/browser/disable_reason.h"
 #include "extensions/browser/extension_prefs.h"
@@ -60,6 +59,9 @@
 namespace extensions {
 
 namespace {
+
+// In the extension prefs of an add-on that the user turned off.
+constexpr char kTurnedOffPref[] = "firefox_search_turned_off";
 
 constexpr int kIconSize = 32;
 constexpr size_t kMaxIconFileSize = 1024 * 1024;
@@ -209,6 +211,26 @@ std::u16string FreeKeyword(TemplateURLService& service,
   }
 }
 
+// The browser's own engine of that name in the user's list, null if none.
+TemplateURL* BrowsersOwnEngine(TemplateURLService& service,
+                               const std::u16string& name) {
+  for (TemplateURL* engine : service.GetTemplateURLs()) {
+    if (engine->prepopulate_id() != 0 && engine->short_name() == name) {
+      return engine;
+    }
+  }
+  return nullptr;
+}
+
+// Whether `name`, which isn't in the user's list, is one of the browser's own.
+bool WasRemovedByUser(Profile& profile, const std::u16string& name) {
+  const TemplateURLPrepopulateData::Resolver& resolver =
+      *TemplateURLPrepopulateData::ResolverFactory::GetForProfile(&profile);
+  return std::ranges::any_of(
+      resolver.GetPrepopulatedEngines(),
+      [&](const auto& engine) { return engine->short_name() == name; });
+}
+
 std::string ReadIconFile(const ExtensionResource& file) {
   std::string bytes;
   if (!base::ReadFileToStringWithMaxSize(file.GetFilePath(), &bytes,
@@ -222,7 +244,7 @@ std::string ReadIconFile(const ExtensionResource& file) {
 
 FirefoxSearchEngines::FirefoxSearchEngines(Profile* profile,
                                            TemplateURLService* service)
-    : profile_(profile), service_(service) {
+    : profile_(profile), service_(service), default_search_(profile, service) {
   if (!service_) {
     return;
   }
@@ -236,6 +258,16 @@ FirefoxSearchEngines::FirefoxSearchEngines(Profile* profile,
 }
 
 FirefoxSearchEngines::~FirefoxSearchEngines() = default;
+
+void FirefoxSearchEngines::OnExtensionWillBeInstalled(
+    content::BrowserContext* browser_context,
+    const Extension* extension,
+    bool is_update,
+    const std::string& old_name) {
+  if (!is_update && IsFirefoxAddOn(*extension) && SearchProvider(*extension)) {
+    just_installed_.insert(extension->id());
+  }
+}
 
 void FirefoxSearchEngines::OnExtensionLoaded(
     content::BrowserContext* browser_context,
@@ -265,18 +297,23 @@ void FirefoxSearchEngines::OnExtensionUnloaded(
     favicons->DeleteFaviconMappings({extension->url()},
                                     favicon_base::IconType::kFavicon);
   }
-  if (!service_->loaded()) {
-    return;
-  }
   // An update or a reload brings the add-on back at once, and its engine may be
   // the user's default. An update that needs the user's consent disables it.
-  DisableReasonSet disabled =
-      ExtensionPrefs::Get(profile_)->GetDisableReasons(extension->id());
+  ExtensionPrefs& prefs = *ExtensionPrefs::Get(profile_);
+  DisableReasonSet disabled = prefs.GetDisableReasons(extension->id());
   disabled.erase(disable_reason::DISABLE_RELOAD);
   if (disabled.empty() && reason != UnloadedExtensionReason::UNINSTALL &&
       reason != UnloadedExtensionReason::BLOCKLIST) {
     return;
   }
+  if (reason != UnloadedExtensionReason::UNINSTALL) {
+    prefs.UpdateExtensionPref(extension->id(), kTurnedOffPref,
+                              base::Value(true));
+  }
+  if (!service_->loaded()) {
+    return;
+  }
+  default_search_.OnStopped(extension->id());
   TemplateURL* engine =
       service_->GetTemplateURLForGUID(FirefoxAddOnEngineGuid(extension->id()));
   if (engine) {
@@ -297,8 +334,13 @@ void FirefoxSearchEngines::OnServiceLoaded() {
 }
 
 void FirefoxSearchEngines::RegisterAll() {
-  const ExtensionSet& enabled =
-      ExtensionRegistry::Get(profile_)->enabled_extensions();
+  const ExtensionRegistry& registry = *ExtensionRegistry::Get(profile_);
+  const ExtensionSet& enabled = registry.enabled_extensions();
+  for (const auto& extension : registry.GenerateInstalledExtensionsSet()) {
+    if (IsFirefoxAddOn(*extension) && !enabled.Contains(extension->id())) {
+      default_search_.OnStopped(extension->id());
+    }
+  }
   // A copy: Remove() changes the service's list.
   for (TemplateURL* engine : service_->GetTemplateURLs()) {
     std::string_view add_on = AddOnOfFirefoxEngine(engine->sync_guid());
@@ -314,70 +356,89 @@ void FirefoxSearchEngines::RegisterAll() {
 }
 
 void FirefoxSearchEngines::Register(const Extension& extension) {
-  TemplateURL* engine =
-      service_->GetTemplateURLForGUID(FirefoxAddOnEngineGuid(extension.id()));
+  const FirefoxDefaultSearch::Start start = TakeStart(extension.id());
   std::optional<TemplateURLData> data = EngineOf(extension);
-  if (!data) {
-    // An update can take the engine away.
-    if (engine) {
-      Remove(engine);
+  TemplateURL* engine = nullptr;
+  bool is_own = false;
+  if (data) {
+    engine = BrowsersOwnEngine(*service_, data->short_name());
+    is_own = !engine && !WasRemovedByUser(*profile_, data->short_name());
+    if (is_own) {
+      engine = AddOrUpdate(extension, *std::move(data));
     }
-    return;
   }
 
+  const bool asks_for_default =
+      engine &&
+      SearchProvider(extension)->FindBool("is_default").value_or(false);
+  default_search_.OnStarted(extension, asks_for_default ? engine : nullptr,
+                            start);
+  if (is_own) {
+    return;
+  }
+  // An update can take the engine away.
+  if (TemplateURL* old = service_->GetTemplateURLForGUID(
+          FirefoxAddOnEngineGuid(extension.id()))) {
+    Remove(old);
+  }
+}
+
+FirefoxDefaultSearch::Start FirefoxSearchEngines::TakeStart(
+    const ExtensionId& extension_id) {
+  ExtensionPrefs& prefs = *ExtensionPrefs::Get(profile_);
+  bool turned_off = false;
+  prefs.ReadPrefAsBoolean(extension_id, kTurnedOffPref, &turned_off);
+  if (turned_off) {
+    prefs.UpdateExtensionPref(extension_id, kTurnedOffPref, std::nullopt);
+  }
+  if (just_installed_.erase(extension_id)) {
+    return FirefoxDefaultSearch::Start::kInstall;
+  }
+  return turned_off ? FirefoxDefaultSearch::Start::kEnable
+                    : FirefoxDefaultSearch::Start::kOther;
+}
+
+TemplateURL* FirefoxSearchEngines::AddOrUpdate(const Extension& extension,
+                                               TemplateURLData data) {
+  TemplateURL* engine = service_->GetTemplateURLForGUID(data.sync_guid);
   if (engine && !engine->last_modified().is_null()) {
     // The user has given it another shortcut in Settings.
-    data->SetKeyword(engine->keyword());
-    data->last_modified = engine->last_modified();
+    data.SetKeyword(engine->keyword());
+    data.last_modified = engine->last_modified();
   } else {
-    data->SetKeyword(FreeKeyword(*service_, data->keyword(), engine));
+    data.SetKeyword(FreeKeyword(*service_, data.keyword(), engine));
   }
 
   if (!engine ||
-      !TemplateURL::MatchesData(engine, &*data,
-                                service_->search_terms_data()) ||
+      !TemplateURL::MatchesData(engine, &data, service_->search_terms_data()) ||
       // The browser gives an engine its site's icon once the user has searched.
       (engine->favicon_url().SchemeIs(kExtensionScheme) &&
-       engine->favicon_url() != data->favicon_url)) {
+       engine->favicon_url() != data.favicon_url)) {
     bool was_picked = false;
     if (engine) {
-      data->is_active = engine->is_active();
-      was_picked = IsPicked(*engine);
+      data.is_active = engine->is_active();
+      was_picked = default_search_.IsPicked(*engine);
       Remove(engine);
     }
-    engine = service_->Add(std::make_unique<TemplateURL>(*data));
+    engine = service_->Add(std::make_unique<TemplateURL>(data));
     // Not CanMakeDefault(): while a policy or an extension sets the default,
     // the pick waits behind it.
     if (was_picked &&
         engine->SupportsReplacement(service_->search_terms_data())) {
-      service_->SetUserSelectedDefaultSearchProvider(engine);
+      default_search_.Pick(engine);
     }
   }
 
-  if (data->favicon_url.SchemeIs(kExtensionScheme)) {
-    LoadIcon(extension.id(), data->favicon_url);
+  if (data.favicon_url.SchemeIs(kExtensionScheme)) {
+    LoadIcon(extension.id(), data.favicon_url);
   }
-}
-
-bool FirefoxSearchEngines::IsPicked(const TemplateURL& engine) const {
-  if (&engine == service_->GetDefaultSearchProvider()) {
-    return true;
-  }
-  const base::Value* picked = profile_->GetPrefs()->GetUserPrefValue(
-      DefaultSearchManager::kDefaultSearchProviderDataPrefName);
-  std::unique_ptr<TemplateURLData> data =
-      picked ? TemplateURLDataFromDictionary(picked->GetDict()) : nullptr;
-  return data && data->sync_guid == engine.sync_guid();
+  return engine;
 }
 
 void FirefoxSearchEngines::Remove(TemplateURL* engine) {
   // A pick left behind would bring the engine back.
-  if (IsPicked(*engine)) {
-    DefaultSearchManager& manager = *service_->GetDefaultSearchManager();
-    const bool dialog = manager.GetUnacknowledgedDefaultSearchEngineReset();
-    service_->SetUserSelectedDefaultSearchProvider(nullptr);
-    // Clearing the pick makes Chromium warn that something tampered with it.
-    manager.SetUnacknowledgedDefaultSearchEngineReset(dialog);
+  if (default_search_.IsPicked(*engine)) {
+    default_search_.Pick(nullptr);
   }
   service_->Remove(engine);
 }

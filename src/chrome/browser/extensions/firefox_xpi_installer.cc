@@ -49,6 +49,7 @@
 #include "extensions/common/constants.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_gecko_id.h"
+#include "extensions/common/firefox_settings_overrides.h"
 #include "extensions/common/manifest.h"
 #include "extensions/common/permissions/api_permission_set.h"
 #include "extensions/common/permissions/permission_message.h"
@@ -337,6 +338,7 @@ bool NeedsMorePermissions(Profile* profile,
     granted = PermissionSet::CreateUnion(
         *granted, *PermissionsOnceInstalled(profile, *accepted));
   }
+  granted = WithFirefoxHomePage(update, std::move(granted));
   return PermissionMessageProvider::Get()->IsPrivilegeIncrease(
       *granted, *PermissionsOnceInstalled(profile, update), update.GetType());
 }

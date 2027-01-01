@@ -4,6 +4,7 @@
 #include "extensions/common/firefox_settings_overrides.h"
 
 #include <string>
+#include <utility>
 
 #include "base/strings/string_util.h"
 #include "build/build_config.h"
@@ -11,6 +12,12 @@
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/manifest.h"
 #include "extensions/common/manifest_constants.h"
+#include "extensions/common/manifest_handlers/permissions_parser.h"
+#include "extensions/common/permissions/api_permission.h"
+#include "extensions/common/permissions/api_permission_set.h"
+#include "extensions/common/permissions/manifest_permission_set.h"
+#include "extensions/common/permissions/permission_set.h"
+#include "extensions/common/url_pattern_set.h"
 #include "url/origin.h"
 
 namespace extensions {
@@ -43,6 +50,27 @@ std::optional<GURL> FirefoxHomePage(const Extension& add_on,
   }
 #endif
   return std::nullopt;
+}
+
+std::unique_ptr<const PermissionSet> WithFirefoxHomePage(
+    const Extension& add_on,
+    std::unique_ptr<const PermissionSet> granted) {
+#if !BUILDFLAG(IS_ANDROID)
+  if (IsFirefoxAddOn(add_on)) {
+    for (const APIPermission* permission :
+         PermissionsParser::GetRequiredPermissions(&add_on).apis()) {
+      if (permission->id() == mojom::APIPermissionID::kHomepage) {
+        APIPermissionSet home_page;
+        home_page.insert(permission->Clone());
+        return PermissionSet::CreateUnion(
+            *granted,
+            PermissionSet(std::move(home_page), ManifestPermissionSet(),
+                          URLPatternSet(), URLPatternSet()));
+      }
+    }
+  }
+#endif
+  return granted;
 }
 
 }  // namespace extensions
