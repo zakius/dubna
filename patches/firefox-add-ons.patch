@@ -866,7 +866,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +207,120 @@
+@@ -175,11 +207,124 @@
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -964,6 +964,10 @@
 +    "api/tabs/firefox_tab_sharing.cc",
 +    "api/tabs/firefox_tab_sharing.h",
 +
++    # Firefox add-ons (dubna): Firefox's tab.favIconUrl.
++    "api/tabs/firefox_tab_icon.cc",
++    "api/tabs/firefox_tab_icon.h",
++
 +    # Firefox add-ons (dubna): Firefox's tabs.detectLanguage().
 +    "api/tabs/firefox_page_language.cc",
 +    "api/tabs/firefox_page_language.h",
@@ -987,7 +991,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -190,6 +331,9 @@
+@@ -190,6 +335,9 @@
      "api/tabs/windows_event_router.h",
      "api/tabs/windows_util.cc",
      "api/tabs/windows_util.h",
@@ -997,7 +1001,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +409,62 @@
+@@ -265,6 +413,62 @@
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -1060,7 +1064,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +529,43 @@
+@@ -329,6 +533,43 @@
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -1104,7 +1108,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -346,6 +583,10 @@
+@@ -346,6 +587,10 @@
      "extension_view_host.h",
      "extension_view_host_factory.cc",
      "extension_view_host_factory.h",
@@ -1115,7 +1119,7 @@
      "external_component_loader.cc",
      "external_component_loader.h",
      "external_install_error.h",
-@@ -389,6 +630,31 @@
+@@ -389,6 +634,31 @@
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -1147,7 +1151,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +902,9 @@
+@@ -636,6 +906,9 @@
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -1157,7 +1161,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +927,18 @@
+@@ -658,6 +931,18 @@
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -1176,7 +1180,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +1017,55 @@
+@@ -736,6 +1021,55 @@
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1232,7 +1236,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +1073,7 @@
+@@ -743,6 +1077,7 @@
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -1240,7 +1244,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1313,9 @@
+@@ -982,6 +1317,9 @@
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -1250,7 +1254,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1416,7 @@
+@@ -1082,6 +1420,7 @@
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -4003,7 +4007,7 @@
  #include "chrome/browser/extensions/api/tabs/tabs_api.h"
  #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
  #include "chrome/browser/extensions/extension_tab_util.h"
-@@ -23,18 +27,26 @@
+@@ -23,18 +27,27 @@
  #include "components/tab_groups/tab_group_id.h"
  #include "content/public/browser/favicon_status.h"
  #include "content/public/browser/navigation_controller.h"
@@ -4018,6 +4022,7 @@
 +#if !BUILDFLAG(IS_ANDROID)
 +#include "chrome/browser/extensions/api/tabs/firefox_reader_mode.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_tab_attention.h"
++#include "chrome/browser/extensions/api/tabs/firefox_tab_icon.h"
 +#endif
 +
  namespace extensions {
@@ -4030,7 +4035,7 @@
  constexpr char kFromIndexKey[] = "fromIndex";
  constexpr char kGroupIdKey[] = "groupId";
  constexpr char kMutedInfoKey[] = "mutedInfo";
-@@ -54,6 +66,7 @@ constexpr char kToIndexKey[] = "toIndex";
+@@ -54,6 +67,7 @@
  bool WillDispatchTabUpdatedEvent(
      content::WebContents* contents,
      const std::set<std::string>& changed_property_names,
@@ -4038,7 +4043,7 @@
      content::BrowserContext* browser_context,
      mojom::ContextType target_context,
      const Extension* extension,
-@@ -61,6 +74,11 @@ bool WillDispatchTabUpdatedEvent(
+@@ -61,6 +75,11 @@
      std::optional<base::ListValue>& event_args_out,
      mojom::EventFilteringInfoPtr& event_filtering_info_out,
      bool* dispatch_separate_event_out) {
@@ -4050,7 +4055,7 @@
    auto scrub_tab_behavior = ExtensionTabUtil::GetScrubTabBehavior(
        extension, target_context, contents);
    api::tabs::Tab tab_object = ExtensionTabUtil::CreateTabObject(
-@@ -72,6 +90,10 @@ bool WillDispatchTabUpdatedEvent(
+@@ -72,6 +91,10 @@
    for (const auto& property : changed_property_names) {
      if (const base::Value* value = tab_value.Find(property)) {
        changed_properties.Set(property, value->Clone());
@@ -4061,7 +4066,7 @@
      }
    }
  
-@@ -79,6 +101,10 @@ bool WillDispatchTabUpdatedEvent(
+@@ -79,6 +102,10 @@
    event_args_out->Append(ExtensionTabUtil::GetTabId(contents));
    event_args_out->Append(std::move(changed_properties));
    event_args_out->Append(std::move(tab_value));
@@ -4072,7 +4077,7 @@
    return true;
  }
  
-@@ -123,6 +149,9 @@ TabsEventRouter::TabEntry::TabEntry(TabsEventRouter& router,
+@@ -123,6 +150,9 @@
    pinned_state_subscription_ =
        tab->RegisterPinnedStateChanged(base::BindRepeating(
            &TabEntry::OnPinnedStateChanged, weak_factory_.GetWeakPtr()));
@@ -4082,7 +4087,7 @@
  
    group_changed_subscription_ = tab->RegisterGroupChanged(base::BindRepeating(
        &TabEntry::OnGroupChanged, weak_factory_.GetWeakPtr()));
-@@ -132,10 +161,43 @@ TabsEventRouter::TabEntry::TabEntry(TabsEventRouter& router,
+@@ -132,10 +162,43 @@
        audible_helper->RegisterRecentlyAudibleChangedCallback(
            base::BindRepeating(&TabEntry::OnRecentlyAudibleStateChanged,
                                weak_factory_.GetWeakPtr()));
@@ -4126,7 +4131,7 @@
  void TabsEventRouter::TabEntry::NavigationEntryCommitted(
      const content::LoadCommittedDetails& load_details) {
    // Send 'status' of tab change. Expecting 'loading' is fired.
-@@ -147,14 +209,17 @@ void TabsEventRouter::TabEntry::NavigationEntryCommitted(
+@@ -147,14 +210,17 @@
      changed_property_names.insert(tabs_constants::kUrlKey);
    }
  
@@ -4146,7 +4151,7 @@
      return;
    }
  
-@@ -171,7 +236,7 @@ void TabsEventRouter::TabEntry::DidStopLoading() {
+@@ -171,7 +237,7 @@
      changed_property_names.insert(tabs_constants::kUrlKey);
    }
  
@@ -4155,7 +4160,7 @@
  }
  
  void TabsEventRouter::TabEntry::TitleWasSet(content::NavigationEntry* entry) {
-@@ -184,6 +249,13 @@ void TabsEventRouter::TabEntry::DidUpdateAudioMutingState(bool muted) {
+@@ -184,6 +250,13 @@
    router_->TabUpdated(this, {kMutedInfoKey});
  }
  
@@ -4169,7 +4174,7 @@
  void TabsEventRouter::TabEntry::WebContentsDestroyed() {
    int tab_id = ExtensionTabUtil::GetTabId(web_contents());
    if (!SessionID::IsValidValue(tab_id)) {
-@@ -204,15 +276,24 @@ void TabsEventRouter::TabEntry::OnRecentlyAudibleStateChanged(
+@@ -204,15 +277,24 @@
    router_->TabUpdated(this, {kAudibleKey});
  }
  
@@ -4196,7 +4201,7 @@
  }
  
  ////////////////////////////////////////////////////////////////////////////////
-@@ -227,6 +308,15 @@ TabsEventRouter::TabsEventRouter(Profile* profile) : profile_(profile) {
+@@ -227,6 +309,15 @@
    // are fully instantiated before those methods are called.
    platform_delegate_.emplace(*this, *profile);
  
@@ -4212,7 +4217,7 @@
    initialized_ = true;
  }
  
-@@ -234,6 +324,36 @@ TabsEventRouter::~TabsEventRouter() {
+@@ -234,6 +325,36 @@
    performance_manager::PageLiveStateDecorator::RemoveAllPageObserver(this);
  }
  
@@ -4249,7 +4254,7 @@
  bool TabsEventRouter::ShouldTrackBrowser(BrowserWindowInterface& browser) {
    return profile_->IsSameOrParent(browser.GetProfile()) &&
           ExtensionTabUtil::BrowserSupportsTabs(&browser);
-@@ -247,6 +367,10 @@ void TabsEventRouter::TrackTabList(TabListInterface& tab_list) {
+@@ -247,6 +368,10 @@
    for (size_t i = 0u; i < tabs.size(); ++i) {
      OnTabAdded(tab_list, tabs[i], i);
    }
@@ -4260,7 +4265,7 @@
    // TODO(https://crbug.com/473593117): Do we also need to fire selection
    // changed events? It looks like the non-Android BrowserTabStripTracker does.
  }
-@@ -302,15 +426,17 @@ TabsEventRouter::TabEntry* TabsEventRouter::GetTabEntry(
+@@ -302,15 +427,17 @@
  }
  
  void TabsEventRouter::TabUpdated(TabEntry* entry,
@@ -4281,7 +4286,7 @@
    CHECK(!changed_property_names.empty(), base::NotFatalUntil::M161);
    CHECK(contents, base::NotFatalUntil::M161);
  
-@@ -324,7 +450,7 @@ void TabsEventRouter::DispatchTabUpdatedEvent(
+@@ -324,7 +451,7 @@
    event->user_gesture = EventRouter::UserGestureState::kNotEnabled;
    event->will_dispatch_callback =
        base::BindRepeating(&WillDispatchTabUpdatedEvent, contents,
@@ -4290,7 +4295,7 @@
    EventRouter::Get(profile)->BroadcastEvent(std::move(event));
  }
  
-@@ -383,9 +509,13 @@ void TabsEventRouter::DispatchTabDetachedEvent(
+@@ -383,9 +510,13 @@
  
    Profile* profile =
        Profile::FromBrowserContext(web_contents.GetBrowserContext());
@@ -4305,7 +4310,7 @@
  }
  
  void TabsEventRouter::DispatchEvent(
-@@ -393,7 +523,8 @@ void TabsEventRouter::DispatchEvent(
+@@ -393,7 +524,8 @@
      events::HistogramValue histogram_value,
      const std::string& event_name,
      scoped_refptr<const EventArgs> args,
@@ -4315,7 +4320,7 @@
    EventRouter* event_router = EventRouter::Get(profile);
    if (!profile_->IsSameOrParent(profile) || !event_router) {
      return;
-@@ -402,6 +533,10 @@ void TabsEventRouter::DispatchEvent(
+@@ -402,6 +534,10 @@
    auto event = std::make_unique<Event>(histogram_value, event_name,
                                         std::move(args), profile);
    event->user_gesture = user_gesture;
@@ -4326,7 +4331,7 @@
    event_router->BroadcastEvent(std::move(event));
  }
  
-@@ -450,16 +585,27 @@ void TabsEventRouter::OnTabAdded(TabListInterface& tab_list,
+@@ -450,16 +586,27 @@
  
      Profile* profile =
          Profile::FromBrowserContext(contents->GetBrowserContext());
@@ -4356,7 +4361,7 @@
      }
  
      return;
-@@ -507,10 +653,22 @@ void TabsEventRouter::OnActiveTabChanged(TabListInterface& tab_list,
+@@ -507,10 +654,22 @@
    // The onActivated event takes one argument: {windowId, tabId}.
    auto on_activated_args = base::MakeRefCounted<EventArgs>();
    object_args.Set(kTabIdKey, tab_id);
@@ -4382,7 +4387,7 @@
  }
  
  void TabsEventRouter::OnTabRemoved(TabListInterface& tab_list,
-@@ -582,7 +740,14 @@ void TabsEventRouter::OnHighlightedTabsChanged(
+@@ -582,7 +741,14 @@
      return;
    }
  
@@ -4397,7 +4402,7 @@
      content::WebContents* web_contents = tab->GetContents();
      CHECK(web_contents);
  
-@@ -669,9 +834,12 @@ void TabsEventRouter::OnZoomChanged(
+@@ -669,9 +835,12 @@
        Profile::FromBrowserContext(data.web_contents->GetBrowserContext());
    auto event_args = base::MakeRefCounted<EventArgs>(
        api::tabs::OnZoomChange::Create(zoom_change_info));
@@ -4411,6 +4416,26 @@
  }
  
  void TabsEventRouter::OnFaviconUpdated(
+@@ -685,6 +854,19 @@
+         static_cast<favicon::ContentFaviconDriver*>(favicon_driver);
+     FaviconUrlUpdated(content_favicon_driver->web_contents());
+   }
++  // Firefox add-ons (dubna): firefox_tab_icon.h.
++  if (notification_icon_type == NON_TOUCH_16_DIP && !icon_url_changed) {
++    content::WebContents* contents =
++        static_cast<favicon::ContentFaviconDriver*>(favicon_driver)
++            ->web_contents();
++    content::NavigationEntry* entry =
++        contents->GetController().GetVisibleEntry();
++    if (entry && entry->GetFavicon().valid &&
++        HasFirefoxTabIconChanged(*entry)) {
++      DispatchTabUpdatedEvent(contents, {tabs_constants::kFaviconUrlKey},
++                              FirefoxTabStatus::Audience::kFirefoxAddOns);
++    }
++  }
+ }
+ 
+ void TabsEventRouter::FaviconUrlUpdated(content::WebContents* contents) {
 --- a/chrome/browser/extensions/api/tabs/tabs_event_router.h
 +++ b/chrome/browser/extensions/api/tabs/tabs_event_router.h
 @@ -18,8 +18,14 @@
@@ -6322,13 +6347,14 @@
  
 --- a/chrome/browser/extensions/extension_tab_util.cc
 +++ b/chrome/browser/extensions/extension_tab_util.cc
-@@ -21,10 +21,15 @@
+@@ -21,10 +21,16 @@
  #include "base/strings/stringprintf.h"
  #include "base/strings/utf_string_conversions.h"
  #include "build/build_config.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_active_tab_url.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_discarded_tab.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_hidden_tab.h"
++#include "chrome/browser/extensions/api/tabs/firefox_tab_icon.h"
 +#include "chrome/browser/extensions/api/tabs/firefox_tab_sharing.h"
  #include "chrome/browser/extensions/browser_extension_window_controller.h"
  #include "chrome/browser/extensions/browser_window_util.h"
@@ -6338,7 +6364,7 @@
  #include "chrome/browser/extensions/window_controller_list.h"
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
-@@ -58,6 +63,7 @@
+@@ -58,6 +64,7 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension.h"
@@ -6346,7 +6372,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/options_page_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
-@@ -66,6 +72,7 @@
+@@ -66,6 +73,7 @@
  #include "third_party/blink/public/common/chrome_debug_urls.h"
  #include "ui/base/mojom/window_open_disposition.mojom.h"
  #include "ui/base/page_transition_types.h"
@@ -6354,7 +6380,7 @@
  #include "url/gurl.h"
  #include "url/url_constants.h"
  
-@@ -73,6 +80,9 @@
+@@ -73,6 +81,9 @@
  #include "chrome/browser/ui/android/tab_model/tab_model.h"
  #include "chrome/browser/ui/android/tab_model/tab_model_list.h"
  #else
@@ -6364,7 +6390,7 @@
  #include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
  // nogncheck
  #include "chrome/browser/ui/navigator/browser_navigator_params.h"  // nogncheck
-@@ -434,15 +444,39 @@
+@@ -434,15 +445,39 @@
                        tab_lifecycle_unit_external->GetTabState() ==
                            ::mojom::LifecycleUnitState::FROZEN;
  #endif  // BUILDFLAG(IS_ANDROID)
@@ -6404,7 +6430,19 @@
    NavigationEntry* pending_entry = contents->GetController().GetPendingEntry();
    if (pending_entry) {
      tab_object.pending_url = pending_entry->GetVirtualURL().spec();
-@@ -465,6 +499,21 @@
+@@ -453,6 +488,11 @@
+   NavigationEntry* visible_entry = contents->GetController().GetVisibleEntry();
+   if (visible_entry && visible_entry->GetFavicon().valid) {
+     tab_object.fav_icon_url = visible_entry->GetFavicon().url.spec();
++    // Firefox add-ons (dubna): Firefox gives the icon itself.
++    if (extension && IsFirefoxAddOn(*extension) &&
++        scrub_tab_behavior.committed_info == kDontScrubTab) {
++      tab_object.fav_icon_url = FirefoxTabIconUrl(*visible_entry);
++    }
+   }
+ 
+   if (tab_list && tab_interface) {
+@@ -465,6 +505,21 @@
      }
    }
  
@@ -6426,7 +6464,7 @@
    ScrubTabForExtension(extension, contents, &tab_object, scrub_tab_behavior);
    return tab_object;
  }
-@@ -488,6 +537,12 @@
+@@ -488,6 +543,12 @@
    ScrubTabBehavior behavior;
    behavior.committed_info = GetScrubTabBehaviorImpl(
        extension, context, contents->GetLastCommittedURL(), tab_id);
@@ -6439,7 +6477,7 @@
    NavigationEntry* entry = contents->GetController().GetPendingEntry();
    GURL pending_url;
    if (entry) {
-@@ -1127,6 +1182,14 @@
+@@ -1127,6 +1188,14 @@
      content::BrowserContext* browser_context) {
    GURL url =
        ExtensionTabUtil::ResolvePossiblyRelativeURL(url_string, extension);
@@ -6454,7 +6492,7 @@
    // TODO(crbug.com/385086924): url_formatter::FixupURL transforms a URL
    // with a 'mailto' scheme into a URL with an HTTP scheme. This is a
    // mitigation pending a fix for the bug.
-@@ -1140,6 +1203,10 @@
+@@ -1140,6 +1209,10 @@
    // https://crbug.com/40155847.
    url = url_formatter::FixupURL(url.spec());
  
