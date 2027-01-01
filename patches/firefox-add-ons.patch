@@ -27930,18 +27930,19 @@
  interface ProxyResolverRequestClient {
 --- a/extensions/renderer/api/web_request_natives.cc
 +++ b/extensions/renderer/api/web_request_natives.cc
-@@ -19,7 +19,10 @@
+@@ -19,7 +19,11 @@
  #include "extensions/common/api/web_request/web_request_resource_type.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
 +#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_web_request_filter.h"
  #include "extensions/common/manifest.h"
 +#include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 +#include "extensions/common/permissions/permissions_data.h"
  #include "extensions/renderer/api/web_request_event_handling_tracker.h"
  #include "extensions/renderer/native_extension_bindings_system.h"
  #include "extensions/renderer/script_context.h"
-@@ -84,6 +87,14 @@
+@@ -84,6 +88,14 @@
        "IsPerContextEventDispatchEnabled",
        base::BindRepeating(&WebRequestNatives::IsPerContextEventDispatchEnabled,
                            base::Unretained(this)));
@@ -27956,7 +27957,7 @@
    RouteHandlerFunction("TrackListener",
                         base::BindRepeating(&WebRequestNatives::TrackListener,
                                             base::Unretained(this)));
-@@ -109,6 +120,8 @@
+@@ -109,6 +121,8 @@
        extension && extension->manifest_version() >= 3 &&
        Manifest::IsPolicyLocation(extension->location());
    always_allowed_async_handlers |= IsBundledUBlock(extension);
@@ -27965,7 +27966,7 @@
  
    args.GetReturnValue().Set(always_allowed_async_handlers);
  }
-@@ -126,6 +139,36 @@
+@@ -126,6 +140,36 @@
        extensions_features::kWebRequestPerContextEventDispatch));
  }
  
@@ -28002,6 +28003,28 @@
  void WebRequestNatives::TrackListener(
      const v8::FunctionCallbackInfo<v8::Value>& args) {
    CHECK_EQ(6, args.Length());
+@@ -198,6 +242,10 @@
+     return;
+   }
+ 
++  const Extension* extension = context()->extension();
++  const bool is_firefox_add_on =
++      extension && extensions::IsFirefoxAddOn(*extension);
++
+   // Iterate over tracked listeners, considering only `event_name`'s.
+   v8::LocalVector<v8::Value> matches(isolate);
+   for (const auto& [listener_id, listener] : tracked_listeners_) {
+@@ -216,6 +264,10 @@
+       continue;
+     }
+     const WebRequestParsedFilter& filter = listener.filter;
++    // Firefox add-ons (dubna): firefox_web_request_filter.h.
++    if (is_firefox_add_on && !MayMatchFirefoxFilter(filter.urls, url)) {
++      continue;
++    }
+     // NOTE: keep the following filter matching logic in sync with the
+     // browser's `WebRequestEventRouter::ListenerMatchesRequest()`.
+     if (!filter.urls.is_empty() && !filter.urls.MatchesURL(url)) {
 --- a/extensions/browser/api/web_request/web_request_event_details.cc
 +++ b/extensions/browser/api/web_request/web_request_event_details.cc
 @@ -22,6 +22,10 @@
@@ -28804,16 +28827,17 @@
  #include "extensions/browser/api/web_request/permission_helper.h"
  #include "extensions/browser/api/web_request/web_request_api_constants.h"
  #include "extensions/browser/api/web_request/web_request_api_helpers.h"
-@@ -64,6 +69,8 @@
+@@ -64,6 +69,9 @@
  #include "extensions/common/event_args.h"
  #include "extensions/common/extension_features.h"
  #include "extensions/common/extension_id.h"
 +#include "extensions/common/extension_set.h"
 +#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_web_request_filter.h"
  #include "extensions/common/mojom/event_dispatcher.mojom.h"
  
  #if BUILDFLAG(ENABLE_GUEST_VIEW)
-@@ -526,11 +533,13 @@
+@@ -526,11 +534,13 @@
  }  // namespace
  
  WebRequestEventRouter::WebRequestEventRouter(content::BrowserContext* context)
@@ -28828,7 +28852,7 @@
    // TODO(crbug.com/40264286): This overlaps with OnOTRBrowserContextDestroyed.
    // We should decide whether this can be cleaned up.
    OnBrowserContextShutdown(browser_context_);
-@@ -710,7 +719,10 @@
+@@ -710,7 +720,10 @@
            response->cancel, response->new_url);
      case WebRequestEventRouter::EventTypes::kOnBeforeSendHeaders: {
        net::HttpRequestHeaders* old_headers = blocked_request->request_headers;
@@ -28840,7 +28864,7 @@
        return helpers::CalculateOnBeforeSendHeadersDelta(
            blocked_request->browser_context, response->extension_id,
            response->extension_install_time, response->cancel, old_headers,
-@@ -1004,6 +1016,11 @@
+@@ -1004,6 +1017,11 @@
    RawListeners listeners = GetMatchingListeners(
        browser_context, web_request::OnBeforeRequest::kEventName, request,
        &extra_info_spec);
@@ -28852,7 +28876,7 @@
    if (!listeners.empty() && !GetAndSetSignaled(browser_context, request->id,
                                                 EventTypes::kOnBeforeRequest)) {
      std::unique_ptr<WebRequestEventDetails> event_details(
-@@ -1073,6 +1090,14 @@
+@@ -1073,6 +1091,14 @@
            ClearPendingCallbacks(*request);
            DCHECK_EQ(1u, actions.size());
            DCHECK(action.redirect_url);
@@ -28867,7 +28891,7 @@
            OnDNRActionMatched(browser_context, *request, action);
            *new_url = GetNewUrl(action.extension_id, action.redirect_url.value(),
                                 browser_context);
-@@ -1202,6 +1227,73 @@
+@@ -1202,6 +1228,73 @@
    DispatchEvent(browser_context, request, listeners, std::move(event_details));
  }
  
@@ -28941,7 +28965,7 @@
  int WebRequestEventRouter::OnHeadersReceived(
      content::BrowserContext* browser_context,
      WebRequestInfo* request,
-@@ -1237,6 +1329,8 @@
+@@ -1237,6 +1330,8 @@
          CreateEventDetails(*request, extra_info_spec));
      event_details->SetResponseHeaders(*request, original_response_headers);
      event_details->SetSecurityInfo(*request);
@@ -28950,7 +28974,7 @@
  
      initialize_blocked_requests |= DispatchEvent(
          browser_context, request, listeners, std::move(event_details));
-@@ -1618,6 +1712,12 @@
+@@ -1618,6 +1713,12 @@
  
    int num_blocking_sources = 0;
  
@@ -28963,7 +28987,7 @@
    if (per_context_dispatch) {
      num_blocking_sources = DispatchEventToTargets(browser_context, request,
                                                    listeners, *event_details);
-@@ -2206,6 +2306,18 @@
+@@ -2206,6 +2307,18 @@
  
    helpers::EventResponseDelta delta =
        CalculateDelta(&blocked_request, &response, extra_info_spec);
@@ -28982,7 +29006,7 @@
  
    activity_monitor::OnWebRequestApiUsed(
        blocked_request.browser_context, extension_id,
-@@ -2367,6 +2479,12 @@
+@@ -2367,6 +2480,12 @@
    listener->histogram_value = GetEventHistogramValue(event_name);
    listener->filter = std::move(filter);
    listener->extra_info_spec = extra_info_spec;
@@ -28995,7 +29019,7 @@
  
    if (is_lazy) {
      // Replace any inactive listener that already exists for this sub-event
-@@ -2410,11 +2528,16 @@
+@@ -2410,11 +2529,16 @@
                                   browser_context_id, *listener) > 0u;
    }
  
@@ -29012,7 +29036,7 @@
  
    return true;
  }
-@@ -2773,6 +2896,12 @@
+@@ -2773,6 +2897,12 @@
      }
    }
  
@@ -29025,7 +29049,7 @@
    // Check declarative net request API rulesets.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
        ->ruleset_manager()
-@@ -2790,10 +2919,15 @@
+@@ -2790,10 +2920,15 @@
  
    int extra_info_spec = 0;
    for (const char* name : kWebRequestEvents) {
@@ -29042,7 +29066,7 @@
    }
  
    // SecurityInfo is not supported in declarative requests.
-@@ -2814,6 +2948,12 @@
+@@ -2814,6 +2949,12 @@
      return true;
    }
  
@@ -29055,7 +29079,7 @@
    // The RulesMonitorService instance is shared between the regular and
    // the OTR BrowserContext, so it doesn't matter which one we use.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
-@@ -2834,6 +2974,11 @@
+@@ -2834,6 +2975,11 @@
      return true;
    }
  
@@ -29067,7 +29091,7 @@
    // SecurityInfo is not supported in declarative requests.
    return false;
  }
-@@ -3028,6 +3173,28 @@
+@@ -3028,6 +3174,28 @@
    return blocked_request;
  }
  
@@ -29096,7 +29120,20 @@
  bool WebRequestEventRouter::IsPageLoad(const WebRequestInfo& request) const {
    return request.web_request_type == WebRequestResourceType::MAIN_FRAME;
  }
-@@ -3151,9 +3318,12 @@
+@@ -3133,6 +3301,12 @@
+     return false;
+   }
+ 
++  // Firefox add-ons (dubna): firefox_web_request_filter.h.
++  if (listener.firefox_add_on &&
++      !MayMatchFirefoxFilter(listener.filter.urls, request.url)) {
++    return false;
++  }
++
+   // NOTE: keep the following filter matching logic in sync with the renderer
+   // side in `WebRequestNatives::GetMatchingListeners()`.
+   if (!listener.filter.urls.is_empty() &&
+@@ -3151,9 +3325,12 @@
      return false;
    }
  
@@ -29111,7 +29148,7 @@
      return false;
    }
  
-@@ -3303,13 +3473,23 @@
+@@ -3303,13 +3480,23 @@
      helpers::MergeOnBeforeRequestResponses(
          *request, blocked_request.response_deltas, blocked_request.new_url,
          &extension_id, &ignored_actions);
@@ -29140,7 +29177,7 @@
    } else if (blocked_request.event == EventTypes::kOnHeadersReceived) {
      CHECK(!blocked_request.callback.is_null());
      helpers::MergeOnHeadersReceivedResponses(
-@@ -3545,6 +3725,55 @@
+@@ -3545,6 +3732,55 @@
                        0 /* extra_info_spec */);
  }
  
