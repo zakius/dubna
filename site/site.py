@@ -18,7 +18,8 @@ needs an update.
   site/site.py check      what changed in our repos since the site was last
                           reviewed (reviewed.json): patches added to or removed
                           from a series but not in items.json or still in it, and
-                          commits touching what users see; and each browser's
+                          commits touching what users see, missing or month-old
+                          gallery images, and each browser's
                           newest release when the published site doesn't list it
                           yet (a publish fixes that, no commit needed); prints
                           nothing when the site is current
@@ -128,10 +129,28 @@ def git(repo, *args):
                           capture_output=True, text=True).stdout.strip()
 
 
+def screenshots_due():
+    """Use each image's commit date, since a checkout resets file timestamps."""
+    cutoff = time.time() - 30 * 86400
+    gallery = (SITE / 'index.html').read_text()
+    for path in sorted(set(re.findall(r'src="(img/[^"]+\.webp)"', gallery))):
+        image = SITE / path
+        if not image.is_file():
+            yield f'{path} (missing)'
+            continue
+        stamp = git(DUBNA, 'log', '-1', '--format=%ct', '--', str(image))
+        if not stamp or int(stamp) <= cutoff:
+            yield path
+
+
 def check():
     items = json.loads((SITE / 'items.json').read_text())
     reviewed = json.loads((SITE / 'reviewed.json').read_text())
     report = []
+    due = list(screenshots_due())
+    if due:
+        report.append('Screenshots missing or due for refresh (see docs/nightly.md):\n'
+                      + ''.join(f'  {path}\n' for path in due))
     current, shown = ours(), listed(items)
     new = sorted(current - shown)
     gone = sorted(p for p in shown if '/' in p and p not in current and is_patch(p))
@@ -595,6 +614,10 @@ def build():
             text = text.replace('__CLIMB__', climb_steps(issues, text))
         if page == 'index.html':
             text = re.sub(r'id="count">\d+ →', f'id="count">{len(items)} →', text)
+            # Version thumbnails and their full-size links together.
+            for image in (SITE / 'img').glob('*.webp'):
+                version = hashlib.sha256(image.read_bytes()).hexdigest()[:8]
+                text = text.replace(f'img/{image.name}"', f'img/{image.name}?v={version}"')
         (www / page).write_text(text)
     (www / 'add-on-score.html').write_text(score_page(issues))
     build_releases(www)
