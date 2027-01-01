@@ -4,6 +4,7 @@
 #include "extensions/browser/firefox_event_page.h"
 
 #include <memory>
+#include <utility>
 
 #include "base/command_line.h"
 #include "base/functional/bind.h"
@@ -11,6 +12,8 @@
 #include "base/memory/scoped_refptr.h"
 #include "base/strings/string_number_conversions.h"
 #include "content/public/browser/browser_context.h"
+#include "content/public/browser/render_process_host.h"
+#include "extensions/browser/activity.h"
 #include "extensions/browser/event_router.h"
 #include "extensions/browser/extension_event_histogram_value.h"
 #include "extensions/browser/extension_host.h"
@@ -81,6 +84,40 @@ void StartFirefoxEventPageAtStartup(ProcessManager& manager,
 bool HasFirefoxEventPage(const Extension* extension) {
   return extension && IsFirefoxAddOn(*extension) &&
          BackgroundInfo::HasLazyBackgroundPage(extension);
+}
+
+std::optional<FirefoxEventPageProcess> GetFirefoxEventPageProcess(
+    content::BrowserContext* context,
+    const ExtensionId& extension_id) {
+  ExtensionHost* host =
+      ProcessManager::Get(context)->GetBackgroundHostForExtension(extension_id);
+  if (!host || !HasFirefoxEventPage(host->extension())) {
+    return std::nullopt;
+  }
+  return FirefoxEventPageProcess{.id = host->render_process_host()->GetID(),
+                                 .loading = !host->has_loaded_once()};
+}
+
+FirefoxEventPageKeepalive::FirefoxEventPageKeepalive(
+    content::BrowserContext* context,
+    const Extension& extension,
+    std::string what)
+    : context_(context), extension_id_(extension.id()), what_(std::move(what)) {
+  ProcessManager::Get(context)->IncrementLazyKeepaliveCount(
+      &extension, Activity::PROCESS_MANAGER, what_);
+}
+
+FirefoxEventPageKeepalive::~FirefoxEventPageKeepalive() {
+  if (!ExtensionsBrowserClient::Get()->IsValidContext(context_)) {
+    return;
+  }
+  // Nothing to release for an add-on that is gone or a page that has closed.
+  if (const Extension* extension =
+          ExtensionRegistry::Get(context_)->enabled_extensions().GetByID(
+              extension_id_)) {
+    ProcessManager::Get(context_)->DecrementLazyKeepaliveCount(
+        extension, Activity::PROCESS_MANAGER, what_);
+  }
 }
 
 bool OutlivesFirefoxEventPage(const Extension& extension,

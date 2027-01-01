@@ -19,8 +19,6 @@
 #include "extensions/common/manifest.h"
 #include "extensions/common/manifest_constants.h"
 #include "extensions/common/manifest_handlers/background_info.h"
-#include "extensions/common/manifest_handlers/permissions_parser.h"
-#include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 #include "extensions/strings/grit/extensions_strings.h"
 #include "ui/base/l10n/l10n_util.h"
 
@@ -36,23 +34,6 @@ void Warn(Extension* extension, std::string_view key, std::string_view text) {
   extension->AddInstallWarning(InstallWarning(
       base::StrCat({"Reading manifest: Warning processing ", key, ": ", text}),
       key));
-}
-
-// Chromium doesn't wake an event page for a blocking webRequest listener, so
-// a page that may get webRequest later stays persistent too.
-bool AsksForOptionalWebRequest(const Manifest& manifest) {
-  const base::Value* optional =
-      manifest.FindPath(manifest_keys::kOptionalPermissions);
-  if (!optional || !optional->is_list()) {
-    return false;
-  }
-  for (const base::Value& permission : optional->GetList()) {
-    if (permission.is_string() &&
-        permission.GetString().starts_with("webRequest")) {
-      return true;
-    }
-  }
-  return false;
 }
 
 bool IsMissing(const base::FilePath& path) {
@@ -113,9 +94,7 @@ bool PickFirefoxBackground(Extension* extension,
 
   // Firefox ignores "persistent" in Manifest V3.
   if (extension->manifest_version() >= 3) {
-    persistent = PermissionsParser::HasAPIPermission(
-                     extension, mojom::APIPermissionID::kWebRequest) ||
-                 AsksForOptionalWebRequest(manifest);
+    persistent = false;
   }
 
   if (!service_worker.has_value() || (!page.is_valid() && scripts.empty())) {

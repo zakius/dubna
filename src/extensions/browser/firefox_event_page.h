@@ -4,13 +4,19 @@
 #ifndef EXTENSIONS_BROWSER_FIREFOX_EVENT_PAGE_H_
 #define EXTENSIONS_BROWSER_FIREFOX_EVENT_PAGE_H_
 
+#include <optional>
+#include <string>
+
+#include "base/memory/raw_ptr.h"
 #include "base/time/time.h"
+#include "content/public/common/child_process_id.h"
 #include "extensions/common/extension_id.h"
 #include "extensions/common/mojom/view_type.mojom.h"
 
 namespace content {
+class BrowserContext;
 class RenderFrameHost;
-}
+}  // namespace content
 
 namespace extensions {
 
@@ -54,6 +60,35 @@ void StartFirefoxEventPageAtStartup(ProcessManager& manager,
 
 // Whether `extension` is a Firefox add-on with an event page. False for null.
 bool HasFirefoxEventPage(const Extension* extension);
+
+// The process that the event page of `extension_id` runs in, if that is a
+// Firefox add-on's and runs. `loading`: an event that comes now waits until the
+// page has loaded.
+struct FirefoxEventPageProcess {
+  content::ChildProcessId id;
+  bool loading = false;
+};
+std::optional<FirefoxEventPageProcess> GetFirefoxEventPageProcess(
+    content::BrowserContext* context,
+    const ExtensionId& extension_id);
+
+// Keeps the event page of a Firefox add-on alive while it exists.
+class FirefoxEventPageKeepalive {
+ public:
+  // `what` tells it from others in ProcessManager's list of activities.
+  FirefoxEventPageKeepalive(content::BrowserContext* context,
+                            const Extension& extension,
+                            std::string what);
+  FirefoxEventPageKeepalive(const FirefoxEventPageKeepalive&) = delete;
+  FirefoxEventPageKeepalive& operator=(const FirefoxEventPageKeepalive&) =
+      delete;
+  ~FirefoxEventPageKeepalive();
+
+ private:
+  raw_ptr<content::BrowserContext> context_;
+  const ExtensionId extension_id_;
+  const std::string what_;
+};
 
 // Whether a view of `view_type` may stay open while the event page of
 // `extension` suspends: a Firefox add-on's tab. Chromium keeps the page alive
