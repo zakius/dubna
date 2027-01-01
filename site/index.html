@@ -60,13 +60,12 @@ section.band{padding:40px 0}
 }
 /* compare */
 .compare-choice{display:block;margin-bottom:16px}
-#compare .quick{margin-inline:0}
 .quick table{table-layout:fixed;min-width:0}
 .quick th:first-child{width:38%;min-width:0}
 .quick :is(th,td){overflow-wrap:anywhere;padding:12px 6px}
 .quick .g{border-left:0}
 @media(max-width:600px){.quick :is(th,td){font-size:12px;padding:10px 3px}}
-@media (min-width:1120px){#compare .tbl{margin-inline:calc((1072px - min(100vw - 48px,1372px))/2)}}
+@media (min-width:1120px){#compare .tbl:not(.quick){margin-inline:calc((1072px - min(100vw - 48px,1372px))/2)}}
 .tbl{position:relative;overflow-x:auto;border:1px solid var(--line);border-radius:16px;background:var(--card)}
 table{border-collapse:collapse;width:100%;min-width:1220px}
 th,td{padding:13px 14px;text-align:center;border-top:1px solid var(--line);font-size:14.5px}
@@ -74,7 +73,7 @@ thead th{border-top:0;font-size:13px;color:var(--dim);font-weight:600;position:s
 th:first-child,td:first-child{text-align:left;width:24%;min-width:230px;position:sticky;left:0;background:var(--card)}
 thead th:first-child{z-index:2}
 tbody th{font-weight:400}
-@media (min-width:1280px){#compare .tbl{overflow:visible}#compare thead th{top:57px}#compare thead th:first-child{border-top-left-radius:15px}#compare thead th:last-child{border-top-right-radius:15px}#compare tbody tr:last-child th:first-child{border-bottom-left-radius:15px}#compare tbody tr:last-child td:last-child{border-bottom-right-radius:15px}}
+@media (min-width:1280px){#compare .tbl{overflow:visible}#compare thead th{top:57px}#compare thead th:first-child{border-top-left-radius:15px}#compare thead th:nth-last-child(1 of :not([hidden])){border-top-right-radius:15px}#compare tbody tr:last-child th:first-child{border-bottom-left-radius:15px}#compare tbody tr:last-child td:nth-last-child(1 of :not([hidden])){border-bottom-right-radius:15px}}
 @media (max-width:600px){.tabs .long{display:none}}
 tbody th small{display:block;color:var(--faint);font-size:12.5px;margin-top:2px}
 @media (max-width:700px){th:first-child,td:first-child{width:140px;min-width:140px;padding:11px 10px;font-size:13.5px}tbody th small{font-size:11.5px}}
