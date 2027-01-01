@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only
 """site.py's release notes without the network: notes become escaped paragraphs and
 lists, a feed is valid RSS that links each release to its card, a Chromium update's
-security line, the releases releases.html keeps, and add-on-score.html's numbers."""
+security line, the releases releases.html keeps, the open climb issues that
+firefox-add-ons.html lists, and add-on-score.html's numbers."""
+import contextlib
 import datetime
 import importlib.util
+import io
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -16,6 +19,7 @@ site_py = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(site_py)
 feed, notes_html, release_list = site_py.feed, site_py.notes_html, site_py.release_list
 title, security_line, shown = site_py.title, site_py.security_line, site_py.shown
+climb_steps = site_py.climb_steps
 
 NOTES = '''Changes since v1:
 
@@ -56,6 +60,23 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(item.find('pubDate').text, 'Sun, 15 Nov 2026 14:23:31 GMT')
         self.assertEqual(item.find('description').text, notes_html(NOTES, 'oganesson'))
         self.assertIn('id="oganesson-v2"', release_list([RELEASE]))
+
+    def test_climb_steps(self):
+        def issue(number, title):
+            return {'repository': {'name': 'dubna'}, 'number': number, 'title': title, 'body': '',
+                    'url': f'https://github.com/zakius/dubna/issues/{number}'}
+        issues = [issue(1, 'Firefox add-ons: in a cell'), issue(2, 'Firefox add-ons: missing'),
+                  issue(3, 'WebExtensions climb: tool work')]
+        page = ('<td><a href="https://github.com/zakius/dubna/issues/1">dubna#1</a> '
+                '<a href="https://github.com/zakius/dubna/issues/4">dubna#4</a></td>')
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            rows = climb_steps(issues, page)
+        self.assertEqual(rows.count('<tr>'), 1)
+        self.assertIn('<th scope="row">missing</th>', rows)
+        # A cell whose issue has closed is stale.
+        self.assertIn('dubna/issues/4', errors.getvalue())
+        self.assertNotIn('dubna/issues/1', errors.getvalue())
 
     def test_titles(self):
         self.assertEqual(title('ungoogled-chromium/fix-building-with-prunned-binaries'),

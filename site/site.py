@@ -337,13 +337,18 @@ def climb_issues():
         check=True, capture_output=True, text=True).stdout)
 
 
-def climb_steps(issues):
+def climb_steps(issues, page):
     """firefox-add-ons.html's "Not yet" rows: the open climb issues for Firefox add-on
-    APIs and behaviour, so the page lists every known gap."""
+    APIs and behaviour, so PAGE lists every known gap. An issue that a "partly" cell of
+    PAGE links to is left out: that cell already names the gap."""
+    linked = set(re.findall(r'href="(https://github\.com/zakius/[^"]+/issues/\d+)"', page))
+    for url in sorted(linked - {i['url'] for i in issues}):
+        print(f'site.py: firefox-add-ons.html links {url}, which is no open climb issue: '
+              'update its cell', file=sys.stderr)
     e = html.escape
     rows = ''
     for issue in sorted(issues, key=lambda i: i['title'].lower()):
-        if not issue['title'].startswith('Firefox add-ons: '):
+        if not issue['title'].startswith('Firefox add-ons: ') or issue['url'] in linked:
             continue
         what = issue['title'].removeprefix('Firefox add-ons: ')
         repo = issue['repository']['name']
@@ -586,7 +591,7 @@ def build():
     for page in PAGES:
         text = fill((SITE / page).read_text(), values)
         if page == 'firefox-add-ons.html':
-            text = text.replace('__CLIMB__', climb_steps(issues))
+            text = text.replace('__CLIMB__', climb_steps(issues, text))
         if page == 'index.html':
             text = re.sub(r'id="count">\d+ →', f'id="count">{len(items)} →', text)
         (www / page).write_text(text)
