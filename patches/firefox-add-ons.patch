@@ -31626,7 +31626,14 @@
          document->Fetcher()->GetCacheIdentifier(url,
 --- a/extensions/common/cors_util.cc
 +++ b/extensions/common/cors_util.cc
-@@ -12,6 +12,9 @@
+@@ -6,12 +6,16 @@
+ 
+ #include <utility>
+ 
++#include "base/strings/strcat.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "build/chromeos_buildflags.h"
+ #include "content/public/common/url_constants.h"
  #include "extensions/common/constants.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_urls.h"
@@ -31636,7 +31643,7 @@
  #include "extensions/common/permissions/permissions_data.h"
  #include "extensions/common/url_pattern_set.h"
  
-@@ -74,8 +77,16 @@
+@@ -74,8 +78,16 @@
    std::vector<network::mojom::CorsOriginPatternPtr> allow_list;
  
    // Permissions declared by the extension.
@@ -31654,19 +31661,22 @@
    AddURLPatternSetToList(
        origin_permissions, &allow_list,
        network::mojom::CorsOriginAccessMatchPriority::kDefaultPriority);
-@@ -154,6 +165,19 @@
+@@ -154,6 +166,22 @@
        network::mojom::CorsPortMatchMode::kAllowAnyPort,
        network::mojom::CorsOriginAccessMatchPriority::kHighPriority));
  
-+  // Firefox add-ons (dubna): Mozilla's own sites.
++  // Firefox add-ons (dubna): Mozilla's own sites, also with a dot at the end.
 +  if (IsFirefoxAddOn(extension)) {
 +    for (std::string_view host : FirefoxRestrictedHosts()) {
-+      for (const char* scheme : {url::kHttpScheme, url::kHttpsScheme}) {
-+        block_list.push_back(network::mojom::CorsOriginPattern::New(
-+            scheme, std::string(host), /*port=*/0,
-+            network::mojom::CorsDomainMatchMode::kDisallowSubdomains,
-+            network::mojom::CorsPortMatchMode::kAllowAnyPort,
-+            network::mojom::CorsOriginAccessMatchPriority::kHighPriority));
++      for (const std::string& name :
++           {std::string(host), base::StrCat({host, "."})}) {
++        for (const char* scheme : {url::kHttpScheme, url::kHttpsScheme}) {
++          block_list.push_back(network::mojom::CorsOriginPattern::New(
++              scheme, name, /*port=*/0,
++              network::mojom::CorsDomainMatchMode::kDisallowSubdomains,
++              network::mojom::CorsPortMatchMode::kAllowAnyPort,
++              network::mojom::CorsOriginAccessMatchPriority::kHighPriority));
++        }
 +      }
 +    }
 +  }
@@ -32268,13 +32278,15 @@
  #include "extensions/common/manifest_handlers/incognito_info.h"
  #include "extensions/common/permissions/permissions_data.h"
  #include "services/network/public/mojom/fetch_api.mojom-shared.h"
-@@ -108,6 +110,15 @@
+@@ -108,6 +110,17 @@
      }
    }
  
-+  // Firefox add-ons (dubna): the requests of and to Mozilla's own sites.
++  // Firefox add-ons (dubna): the requests of and to Mozilla's own sites. As in
++  // Firefox, a tab that leaves one of them is no longer its request.
 +  if ((extensions::IsFirefoxRestrictedSite(url) ||
-+       (initiator &&
++       (web_request_type != extensions::WebRequestResourceType::MAIN_FRAME &&
++        initiator &&
 +        extensions::IsFirefoxRestrictedSite(
 +            initiator->GetTupleOrPrecursorTupleIfOpaque().GetURL()))) &&
 +      extensions::IsFirefoxAddOn(*extension)) {
