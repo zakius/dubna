@@ -61,7 +61,8 @@ void ResetFirefoxCommand(content::BrowserContext* context,
 // Sets the description and the shortcut of each command in `commands`, the
 // result of commands.getAll(), as Firefox has them: null for a command
 // without a description, and the shortcut in the form that commands.update()
-// takes.
+// takes. Takes out the one that Chromium adds for the toolbar button of an
+// add-on whose manifest doesn't name it.
 void SetFirefoxCommandDetails(content::BrowserContext* context,
                               const Extension& extension,
                               base::ListValue& commands);

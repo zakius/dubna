@@ -3,6 +3,7 @@
 
 #include "third_party/blink/renderer/core/css/firefox_style.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -10,11 +11,13 @@
 #include "base/containers/fixed_flat_set.h"
 #include "base/containers/span.h"
 #include "third_party/blink/public/web/web_firefox_style.h"
+#include "third_party/blink/renderer/core/css/parser/css_parser.h"
 #include "third_party/blink/renderer/core/css/parser/css_parser_context.h"
 #include "third_party/blink/renderer/core/css/parser/css_parser_token.h"
 #include "third_party/blink/renderer/core/css/parser/css_tokenizer.h"
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/frame/firefox_gecko_members.h"
+#include "third_party/blink/renderer/platform/graphics/color.h"
 #include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
 
 namespace blink {
@@ -217,6 +220,13 @@ String FirefoxCSSPropertyFor(const ExecutionContext* context, StringView name) {
 
 WebString TranslateFirefoxStyle(const WebString& css) {
   return TranslateFirefoxCSS(css);
+}
+
+std::optional<SkColor> ParseFirefoxCssColor(const WebString& css) {
+  Color color;
+  return CSSParser::ParseColor(color, String(css).StripWhiteSpace())
+             ? std::make_optional(color.toSkColor4f().toSkColor())
+             : std::nullopt;
 }
 
 }  // namespace blink

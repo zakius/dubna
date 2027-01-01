@@ -11,6 +11,8 @@
 #include "base/values.h"
 #include "extensions/common/extension_id.h"
 
+class GURL;
+
 namespace extensions {
 
 // Firefox add-ons (dubna's webextensions/README.md): the extension ID of the
@@ -35,8 +37,12 @@ ExtensionId ExtensionIdFromManifest(const base::DictValue& manifest,
 
 // The Firefox add-on's `manifest` as runtime.getManifest() gives it in Firefox:
 // with browser_specific_settings, when that has gecko, also as the older
-// applications, which Manifest V3 has no key for.
-base::DictValue FirefoxRuntimeManifest(const base::DictValue& manifest);
+// applications, which Manifest V3 has no key for, and with the full
+// moz-extension: address of each file that it names but for
+// web_accessible_resources. Add-ons compare those with location.href, or inject
+// their content scripts by them. `url` is the add-on's own.
+base::DictValue FirefoxRuntimeManifest(const base::DictValue& manifest,
+                                       const GURL& url);
 
 // An add-on is installed from the folder `path` as `installed_id`. When that
 // is the folder's ID, as for an add-on installed unpacked before its ID came

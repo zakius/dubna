@@ -64,6 +64,12 @@ v8::Local<v8::Value> FirefoxPageObjectFor(v8::Local<v8::Context> owner,
                                           v8::Local<v8::Context> other,
                                           v8::Local<v8::Object> object);
 
+// Whether cloneInto() copies the properties of `object`: V8 doesn't know it as
+// an object of a kind of its own. A page or a script can give any object
+// another name with Symbol.toStringTag. True for a Map or a Set too, and for an
+// iterator.
+bool IsPlainFirefoxObject(v8::Local<v8::Object> object);
+
 }  // namespace extensions
 
 #endif  // EXTENSIONS_RENDERER_FIREFOX_PAGE_OBJECTS_H_

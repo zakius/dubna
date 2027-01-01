@@ -1978,7 +1978,7 @@
  #include "extensions/common/image_util.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/mojom/view_type.mojom.h"
-@@ -160,6 +167,10 @@ bool OpenPopupInBrowser(BrowserWindowInterface& browser,
+@@ -160,6 +167,10 @@
        !extensions_container->ShowToolbarActionPopupForAPICall(
            extension.id(), std::move(callback))) {
      *error = kFailedToOpenPopupGenericError;
@@ -1989,7 +1989,7 @@
      return false;
    }
  
-@@ -184,6 +195,11 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -184,6 +195,11 @@
    ExtensionActionManager* manager =
        ExtensionActionManager::Get(browser_context());
    extension_action_ = manager->GetExtensionAction(*extension());
@@ -2001,7 +2001,7 @@
    if (!extension_action_) {
      // TODO(kalman): Ideally the browserAction/pageAction APIs wouldn't even
      // exist for extensions that don't have one declared. This should come as
-@@ -194,6 +210,13 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -194,6 +210,13 @@
    // Populates the tab_id_ and details_ members.
    EXTENSION_FUNCTION_VALIDATE(ExtractDataFromArguments());
  
@@ -2015,7 +2015,7 @@
    // Find the WebContents that contains this tab id if one is required.
    if (tab_id_ != ExtensionAction::kDefaultTabId) {
      content::WebContents* contents_out_param = nullptr;
-@@ -210,7 +233,8 @@ ExtensionFunction::ResponseAction ExtensionActionFunction::Run() {
+@@ -210,7 +233,8 @@
      EXTENSION_FUNCTION_VALIDATE(extension_action_->action_type() !=
                                  ActionInfo::Type::kPage);
    }
@@ -2025,7 +2025,7 @@
  }
  
  bool ExtensionActionFunction::ExtractDataFromArguments() {
-@@ -267,6 +291,12 @@ void ExtensionActionFunction::NotifyChange() {
+@@ -267,6 +291,12 @@
  }
  
  void ExtensionActionFunction::SetVisible(bool visible) {
@@ -2038,7 +2038,7 @@
    if (extension_action_->GetIsVisible(tab_id_) == visible) {
      return;
    }
-@@ -362,8 +392,12 @@ ExtensionActionSetPopupFunction::RunExtensionAction() {
+@@ -362,8 +392,12 @@
    // back to an empty string (URL) will cause no popup to be shown (even if
    // one is specified in the manifest).
    if (!popup_string->empty()) {
@@ -2053,7 +2053,19 @@
        return RespondNow(Error(manifest_errors::kInvalidExtensionPopupPath));
      }
    }
-@@ -435,8 +469,8 @@
+@@ -419,7 +453,9 @@
+     return RespondNow(Error(extension_misc::kInvalidColorError));
+   }
+ 
+-  if (SkColorGetA(color) == SK_AlphaTRANSPARENT) {
++  // Firefox add-ons (dubna): Firefox takes a transparent one.
++  if (SkColorGetA(color) == SK_AlphaTRANSPARENT &&
++      !IsFirefoxAddOn(*extension())) {
+     return RespondNow(Error(extension_misc::kInvalidColorError));
+   }
+   extension_action_->SetBadgeTextColor(tab_id_, color);
+@@ -434,8 +470,8 @@
+ 
  ExtensionFunction::ResponseAction
  ExtensionActionGetPopupFunction::RunExtensionAction() {
 -  return RespondNow(
@@ -2063,8 +2075,7 @@
  }
  
  ExtensionFunction::ResponseAction
- ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
-@@ -464,7 +498,9 @@ ExtensionActionGetBadgeTextFunction::RunExtensionAction() {
+@@ -464,7 +500,9 @@
  ExtensionFunction::ResponseAction
  ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
    base::ListValue list;
@@ -2075,7 +2086,7 @@
    list.Append(static_cast<int>(SkColorGetR(color)));
    list.Append(static_cast<int>(SkColorGetG(color)));
    list.Append(static_cast<int>(SkColorGetB(color)));
-@@ -475,7 +511,10 @@ ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
+@@ -475,7 +513,10 @@
  ExtensionFunction::ResponseAction
  ActionGetBadgeTextColorFunction::RunExtensionAction() {
    base::ListValue list;
@@ -2087,7 +2098,7 @@
    list.Append(static_cast<int>(SkColorGetR(color)));
    list.Append(static_cast<int>(SkColorGetG(color)));
    list.Append(static_cast<int>(SkColorGetB(color)));
-@@ -496,7 +535,8 @@ ExtensionFunction::ResponseAction ActionGetUserSettingsFunction::Run() {
+@@ -496,7 +537,8 @@
    // This API is only available to extensions with the "action" key in the
    // manifest, so they should always have an action.
    CHECK(action, base::NotFatalUntil::M161);
@@ -2097,7 +2108,7 @@
             base::NotFatalUntil::M161);
  
    const bool is_pinned =
-@@ -523,6 +563,14 @@ ExtensionFunction::ResponseAction ActionOpenPopupFunction::Run() {
+@@ -523,6 +565,14 @@
    EXTENSION_FUNCTION_VALIDATE(extension());
    const base::Value& options = args()[0];
  
@@ -2112,7 +2123,7 @@
    // TODO(crbug.com/40057101): Support specifying the tab ID? This is
    // kind of racy (because really what the extension probably cares about is
    // the document ID; tab ID persists across pages, whereas document ID would
-@@ -606,6 +654,14 @@ BrowserActionOpenPopupFunction::BrowserActionOpenPopupFunction() = default;
+@@ -606,6 +656,14 @@
  BrowserActionOpenPopupFunction::~BrowserActionOpenPopupFunction() = default;
  
  ExtensionFunction::ResponseAction BrowserActionOpenPopupFunction::Run() {
@@ -22265,7 +22276,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +466,43 @@
+@@ -289,6 +466,47 @@
      ]
    }
  
@@ -22280,6 +22291,10 @@
 +    "bindings/firefox_action_tab_ids.h",
 +    "bindings/firefox_command_shortcuts.cc",
 +    "bindings/firefox_command_shortcuts.h",
++    "bindings/firefox_answer.cc",
++    "bindings/firefox_answer.h",
++    "bindings/firefox_badge_color.cc",
++    "bindings/firefox_badge_color.h",
 +    "bindings/firefox_download_times.cc",
 +    "bindings/firefox_download_times.h",
 +    "bindings/firefox_enums.cc",
@@ -22767,15 +22782,16 @@
    Handler handler = nullptr;
    for (const auto& handler_entry : kHandlers) {
      if (handler_entry.method == method_name) {
-@@ -493,6 +528,14 @@
+@@ -493,6 +528,15 @@
    CHECK(script_context->extension()->manifest()->value());
  
    RequestResult result(RequestResult::HANDLED);
-+  // Firefox add-ons (dubna): with Firefox's `applications`.
++  // Firefox add-ons (dubna): with Firefox's `applications` and addresses.
 +  if (IsFirefoxAddOn(*script_context->extension())) {
 +    result.return_value = content::V8ValueConverter::Create()->ToV8Value(
 +        FirefoxRuntimeManifest(
-+            *script_context->extension()->manifest()->value()),
++            *script_context->extension()->manifest()->value(),
++            script_context->extension()->url()),
 +        script_context->v8_context());
 +    return result;
 +  }
@@ -22848,11 +22864,12 @@
    // `id`, parsing its `webRequest.RequestFilter`. A listener whose filter
 --- a/extensions/renderer/bindings/api_binding.cc
 +++ b/extensions/renderer/bindings/api_binding.cc
-@@ -24,6 +24,16 @@
+@@ -24,6 +24,17 @@
  #include "extensions/renderer/bindings/api_type_reference_map.h"
  #include "extensions/renderer/bindings/binding_access_checker.h"
  #include "extensions/renderer/bindings/declarative_event.h"
 +#include "extensions/renderer/bindings/firefox_action_tab_ids.h"
++#include "extensions/renderer/bindings/firefox_badge_color.h"
 +#include "extensions/renderer/bindings/firefox_command_shortcuts.h"
 +#include "extensions/renderer/bindings/firefox_download_times.h"
 +#include "extensions/renderer/bindings/firefox_enums.h"
@@ -22865,7 +22882,7 @@
  #include "gin/arguments.h"
  #include "gin/per_context_data.h"
  #include "gin/public/gin_embedders.h"
-@@ -401,6 +411,9 @@ v8::Local<v8::Object> APIBinding::CreateInstance(
+@@ -401,6 +412,9 @@
      }
    }
  
@@ -22875,7 +22892,7 @@
    binding_hooks_->InitializeInstance(context, object);
  
    return object;
-@@ -607,6 +620,9 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -607,6 +621,9 @@
    // GetCurrentContext() should always be correct.
    v8::Local<v8::Context> context = isolate->GetCurrentContext();
  
@@ -22885,7 +22902,7 @@
    if (!access_checker_->HasAccessOrThrowError(context, name)) {
      // TODO(devlin): Do we need handle this for events as well? I'm not sure the
      // currrent system does (though perhaps it should). Investigate.
-@@ -615,6 +631,57 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -615,6 +632,57 @@
  
    v8::LocalVector<v8::Value> argument_list = arguments->GetAll();
  
@@ -22943,7 +22960,7 @@
    bool invalid_invocation = false;
    v8::Local<v8::Function> custom_callback;
    binding::ResultModifierFunction result_modifier;
-@@ -663,8 +730,16 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -663,8 +731,16 @@
    }
  
    if (invalid_invocation) {
@@ -22962,7 +22979,7 @@
      return;
    }
  
-@@ -697,8 +772,17 @@ void APIBinding::HandleCall(const std::string& name,
+@@ -697,8 +773,20 @@
      }
    }
    if (!parse_result.succeeded()) {
@@ -22973,6 +22990,9 @@
 +                         *parse_result.error, *arguments);
 +    return;
 +  }
++
++  // Firefox add-ons (dubna): firefox_badge_color.h.
++  WriteFirefoxBadgeColorInHex(context, name, *parse_result.arguments_list);
 +
 +  // Firefox add-ons (dubna): firefox_script_arguments.h.
 +  if (std::string firefox_error = FirefoxScriptRegistrationError(
@@ -29674,15 +29694,16 @@
  #include "extensions/renderer/api/messaging/message_target.h"
  #include "extensions/renderer/api/messaging/messaging_util.h"
  #include "extensions/renderer/bindings/api_binding_types.h"
-@@ -29,6 +30,7 @@
+@@ -29,6 +30,8 @@
  #include "extensions/renderer/bindings/api_bindings_system.h"
  #include "extensions/renderer/bindings/api_event_handler.h"
  #include "extensions/renderer/bindings/api_request_handler.h"
++#include "extensions/renderer/bindings/firefox_answer.h"
 +#include "extensions/renderer/bindings/firefox_schema_view.h"
  #include "extensions/renderer/bindings/get_per_context_data.h"
  #include "extensions/renderer/console.h"
  #include "extensions/renderer/gc_callback.h"
-@@ -622,6 +624,14 @@
+@@ -622,6 +625,14 @@
    // tracked anymore.
    data->receivers.erase(port_id);
  
@@ -29697,7 +29718,7 @@
    // A different receiver may reply so don't close the channel.
    CloseReceiverMessagePortOrChannel(script_context, port_id,
                                      /*close_channel=*/false,
-@@ -692,7 +702,11 @@
+@@ -692,7 +703,11 @@
      // check the results of the listeners to determine if a listener indicated
      // it intended to respond asynchronously.
      if (port.event_name == messaging_util::kOnMessageEvent ||
@@ -29710,7 +29731,7 @@
        auto listener_throws_error_callback =
            CreateListenerErrorCallback(target_port_id);
        CallbackID listener_throws_error_callback_id = CallbackID::Create();
-@@ -762,6 +776,8 @@
+@@ -762,6 +777,8 @@
    v8::Local<v8::Value> v8_message = messaging_util::MessageToV8(
        v8_context, std::move(message),
        port.channel_type == mojom::ChannelType::kNative, &error);
@@ -29719,7 +29740,7 @@
  
    if (v8_message.IsEmpty()) {
      // If the parsing fails, send back a v8::Undefined() message.
-@@ -863,6 +879,8 @@
+@@ -863,6 +880,8 @@
    } else if (opener.async_type == binding::AsyncResponseType::kCallback) {
      error = "The message port closed before a response was received.";
    }
@@ -29728,7 +29749,7 @@
  
    bindings_system_->api_system()->request_handler()->CompleteRequest(
        opener.request_id, v8::LocalVector<v8::Value>(v8::Isolate::GetCurrent()),
-@@ -881,8 +899,10 @@
+@@ -881,8 +900,10 @@
  
    // If there was an error send it back to the message sender.
    if (close_channel && error) {
@@ -29741,7 +29762,30 @@
      return;
    }
  
-@@ -1092,7 +1112,11 @@
+@@ -947,6 +968,22 @@
+   std::string message_creation_error;
+   std::optional<Message> message = messaging_util::MessageFromV8(
+       context, value, port_id.serialization_format, &message_creation_error);
++  // Firefox add-ons (dubna): firefox_answer.h.
++  if (v8::Local<v8::Value> firefox_answer;
++      !message &&
++      !(firefox_answer = ClearFirefoxAnswer(context, value)).IsEmpty()) {
++    message_creation_error.clear();
++    message = messaging_util::MessageFromV8(context, firefox_answer,
++                                            port_id.serialization_format,
++                                            &message_creation_error);
++    if (!message) {
++      // Firefox tells only the sender.
++      CloseReceiverMessagePortOrChannel(script_context, port_id,
++                                        /*close_channel=*/true,
++                                        message_creation_error);
++      return;
++    }
++  }
+   if (!message) {
+     // Throw an error in the listener context.
+     arguments->ThrowTypeError(message_creation_error);
+@@ -1092,7 +1129,11 @@
      v8::Isolate* isolate,
      v8::Local<v8::Context> context,
      v8::Local<v8::Value> possible_error_value) {

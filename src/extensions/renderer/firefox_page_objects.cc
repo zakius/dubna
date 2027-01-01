@@ -732,21 +732,6 @@ v8::Local<v8::Function> NewExportedFunction(
   return exported;
 }
 
-// Whether cloneInto() copies the properties of `object`, and V8 doesn't know it
-// as an object of a kind of its own. A page or a script can give any object
-// another name with Symbol.toStringTag.
-bool IsPlain(v8::Local<v8::Object> object) {
-  return !(object->IsArrayBuffer() || object->IsSharedArrayBuffer() ||
-           object->IsBigIntObject() || object->IsBooleanObject() ||
-           object->IsDate() || object->IsGeneratorObject() ||
-           object->IsMapIterator() || object->IsNativeError() ||
-           object->IsNumberObject() || object->IsRegExp() ||
-           object->IsSetIterator() || object->IsStringObject() ||
-           object->IsSymbolObject() || object->IsWasmMemoryObject() ||
-           object->IsWasmModuleObject() || object->IsWeakMap() ||
-           object->IsWeakRef() || object->IsWeakSet());
-}
-
 // Clones a content script's value for the page, as Firefox's cloneInto() does.
 class Cloner {
  public:
@@ -838,7 +823,7 @@ class Cloner {
     if (source->IsSet()) {
       return CloneSet(object, source.As<v8::Set>()->AsArray(), levels);
     }
-    if (IsPlain(source)) {
+    if (IsPlainFirefoxObject(source)) {
       return CloneProperties(object, source, source_context, levels);
     }
     return CloneByV8(object, source, source_context);
@@ -1303,6 +1288,18 @@ v8::Local<v8::Value> FirefoxPageObjectFor(v8::Local<v8::Context> owner,
     return v8::Undefined(v8::Isolate::GetCurrent());
   }
   return ToContentScript(*WorldsOf(other), link.original);
+}
+
+bool IsPlainFirefoxObject(v8::Local<v8::Object> object) {
+  return !(object->IsArrayBuffer() || object->IsSharedArrayBuffer() ||
+           object->IsBigIntObject() || object->IsBooleanObject() ||
+           object->IsDate() || object->IsGeneratorObject() ||
+           object->IsMapIterator() || object->IsNativeError() ||
+           object->IsNumberObject() || object->IsRegExp() ||
+           object->IsSetIterator() || object->IsStringObject() ||
+           object->IsSymbolObject() || object->IsWasmMemoryObject() ||
+           object->IsWasmModuleObject() || object->IsWeakMap() ||
+           object->IsWeakRef() || object->IsWeakSet());
 }
 
 void AddFirefoxPageObjects(ScriptContext* script_context) {

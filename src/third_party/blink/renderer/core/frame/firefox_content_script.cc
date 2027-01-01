@@ -132,11 +132,20 @@ v8::Local<v8::Value> UnclonableOutcome(v8::Isolate* isolate) {
 v8::Local<v8::Value> ResultOutcome(v8::Isolate* isolate,
                                    v8::Local<v8::Value> result) {
   v8::TryCatch try_catch(isolate);
-  SerializedScriptValue::Serialize(isolate, result,
-                                   SerializedScriptValue::SerializeOptions(),
-                                   PassThroughException(isolate));
-  return try_catch.HasCaught() ? UnclonableOutcome(isolate)
-                               : OneProperty(isolate, "result", result);
+  scoped_refptr<SerializedScriptValue> clone = SerializedScriptValue::Serialize(
+      isolate, result, SerializedScriptValue::SerializeOptions(),
+      PassThroughException(isolate));
+  if (try_catch.HasCaught()) {
+    return UnclonableOutcome(isolate);
+  }
+  // A Blob or a file handle isn't in the bytes. Chromium's own conversion
+  // gives an empty object for it.
+  if (result->IsObject() && clone->BlobDataHandles().empty() &&
+      clone->FileSystemAccessTokens().empty()) {
+    result = OneProperty(isolate, "dubna-structured-clone",
+                         V8String(isolate, Base64Encode(clone->GetWireData())));
+  }
+  return OneProperty(isolate, "result", result);
 }
 
 // RunFirefoxInjection()'s {error: ...} for `error`.
