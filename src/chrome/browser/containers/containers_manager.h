@@ -114,7 +114,8 @@ class ContainersManager : public KeyedService,
   // for a removal of browsing data: a removal loads a partition, and creates
   // it if it isn't there. So a container the user deleted counts only while
   // its partition is loaded, as by a tab that stayed open: otherwise Cleanup()
-  // deletes its storage. None for a private profile.
+  // deletes its storage, at the next start if the last session had a tab in
+  // it. None for a private profile.
   static std::vector<content::StoragePartitionConfig> GetPartitionsToClear(
       Profile* profile);
 
