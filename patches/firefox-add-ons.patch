@@ -16687,7 +16687,19 @@
  #include "extensions/common/mojom/context_type.mojom.h"
  
  using base::trace_event::EstimateMemoryUsage;
-@@ -184,7 +188,9 @@
+@@ -95,6 +99,11 @@
+     // to signify that from this function. It will be caught in Run().
+     return false;
+   }
++  // Firefox add-ons (dubna): Firefox lists the limits on how often an add-on
++  // writes to storage.sync, but doesn't enforce them.
++  if (extension() && IsFirefoxAddOn(*extension())) {
++    return true;
++  }
+   const std::string& storage_area_string = args()[0].GetString();
+   return StorageAreaFromString(storage_area_string) !=
+          StorageAreaNamespace::kSync;
+@@ -184,7 +193,9 @@
  
    if (!status.success) {
      CHECK(status.error.has_value());
@@ -16698,7 +16710,7 @@
      return;
    }
  
-@@ -231,6 +237,16 @@
+@@ -231,6 +242,16 @@
        return RespondNow(BadMessage());
    }
  
@@ -16715,7 +16727,7 @@
    StorageFrontend* frontend = StorageFrontend::Get(browser_context());
    frontend->GetValues(
        extension(), storage_area(), std::move(keys),
-@@ -286,6 +302,17 @@
+@@ -286,6 +307,17 @@
  }
  
  ExtensionFunction::ResponseAction StorageStorageAreaGetKeysFunction::Run() {
@@ -16733,7 +16745,7 @@
    StorageFrontend* frontend = StorageFrontend::Get(browser_context());
    frontend->GetKeys(
        extension(), storage_area(),
-@@ -343,6 +370,17 @@
+@@ -343,6 +375,17 @@
    }
  
    StorageFrontend* frontend = StorageFrontend::Get(browser_context());
