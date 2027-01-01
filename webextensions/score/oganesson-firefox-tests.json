@@ -2,12 +2,12 @@
  "date": "2027-01-01",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
  "commits": {
-  "oganesson": "46c57711fad49300c77c842fe221a6bcb4ee8464",
-  "dubna": "4e4aa45b27af4cd6d590bc18e04ab9ccc47f738c"
+  "oganesson": "de8845648a0e0eb4d8e1654f52fc6e6e8da0c7f3",
+  "dubna": "3acf3dfcd4099b3928475300223799c35bcb704d"
  },
- "passing": 730,
- "ported": 748,
- "total": 767,
+ "passing": 736,
+ "ported": 761,
+ "total": 764,
  "tests": {
   "browser/components/extensions/test/browser/browser_browserSetting_vertical_tabs.js": {
    "port": "firefox/browser_browserSetting_vertical_tabs.py",
@@ -438,6 +438,12 @@
     "test_cross_doc_group_adoption"
    ]
   },
+  "browser/components/extensions/test/browser/browser_ext_contentscript_dataTransfer_files.js": {
+   "port": "firefox/browser_ext_contentscript_dataTransfer_files.py",
+   "passed": false,
+   "error": "FAIL: test_content_and_user_scripts_data_transfer_files (firefox.browser_ext_contentscript_dataTransfer_files.DataTransferFilesTest.test_content_and_user_scripts_data_transfer_files): AssertionError: TypeError: this.exportFunction is not a function; the add-ons logged: []",
+   "passing": []
+  },
   "browser/components/extensions/test/browser/browser_ext_contentscript_in_parent.js": {
    "port": "firefox/browser_ext_contentscript_in_parent.py",
    "passed": true,
@@ -771,6 +777,12 @@
    "passing": [
     "test_01_lastError"
    ]
+  },
+  "browser/components/extensions/test/browser/browser_ext_management.js": {
+   "port": "firefox/browser_ext_management.py",
+   "passed": false,
+   "error": "FAIL: test_management_install (firefox.browser_ext_management.ManagementInstallTest.test_management_install): AssertionError: browser.test: Static web extension theme installed (browser.management.install is not a function) - Expected: installed, Actual: failed | Standard web extension rejected - Ex",
+   "passing": []
   },
   "browser/components/extensions/test/browser/browser_ext_menus.js": {
    "port": "firefox/browser_ext_menus.py",
@@ -2050,9 +2062,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_newtab_private.js": {
    "port": "firefox/browser_ext_tabs_newtab_private.py",
-   "passed": false,
-   "error": "FAIL: test_new_tab_private (firefox.browser_ext_tabs_newtab_private.TabsNewTabPrivateTest.test_new_tab_private): AssertionError: 'chrome://newtab/' != 'moz-extension://kimplofhjedjlobhaphjcckkjkdlphob/webext-newtab-1.html'",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_new_tab_private"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_onCreated.js": {
    "port": "firefox/browser_ext_tabs_onCreated.py",
@@ -2685,9 +2699,11 @@
   },
   "browser/components/extensions/test/xpcshell/test_ext_menu_caller.js": {
    "port": "firefox/test_ext_menu_caller.py",
-   "passed": false,
-   "error": "FAIL: test_create_menu_ext_error (firefox.test_ext_menu_caller.MenuCallerTest.test_create_menu_ext_error): AssertionError: browser.test: Message source - Expected: chrome-extension://fbpifaijegpdbaopclknkjehbhbaloka/99e056e5-16cc-4914-b4c3-87697ff25192.js, Actual: chrome-extension://fbpifaijegpdbaop",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_create_menu_ext_error"
+   ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_menu_startup.js": {
    "port": "firefox/test_ext_menu_startup.py",
@@ -2739,9 +2755,10 @@
   },
   "browser/components/extensions/test/xpcshell/test_ext_settings_validate.js": {
    "port": "firefox/test_ext_settings_validate.py",
-   "passed": false,
-   "error": "FAIL: test_settings_validated (firefox.test_ext_settings_validate.MissingAddonTest.test_settings_validated): AssertionError: Lists differ: ['https://example.com/', 'chrome://newtab/'] != ['about:newtab', 'chrome://newtab/']",
+   "passed": true,
+   "error": null,
    "passing": [
+    "test_settings_validated",
     "test_settings_validated_safemode"
    ]
   },
@@ -3221,9 +3238,10 @@
   "toolkit/components/extensions/test/mochitest/test_ext_async_clipboard.html": {
    "port": "firefox/test_ext_async_clipboard.py",
    "passed": false,
-   "error": "FAIL: test_content_no_permission (firefox.test_ext_async_clipboard.AsyncClipboardTest.test_content_no_permission): AssertionError: timed out after 10s waiting for the message 'ready'; the add-ons logged: []",
+   "error": "FAIL: test_empty (firefox.test_ext_async_clipboard.AsyncClipboardTest.test_empty): AssertionError: browser.test: Read read the wrong thing from clipboard, ClipboardItem has this many entries: 0",
    "passing": [
     "test_background_no_permissions",
+    "test_content_no_permission",
     "test_empty_text",
     "test_read",
     "test_read_text",
@@ -3446,9 +3464,12 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_contentscript_canvas.html": {
    "port": "firefox/test_ext_contentscript_canvas.py",
-   "passed": false,
-   "error": "FAIL: test_draw_window (firefox.test_ext_contentscript_canvas.ContentScriptCanvasTest.test_draw_window): AssertionError: 'error' != 'success'",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_draw_window",
+    "test_tainted_canvas"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_contentscript_data_url.html": {
    "port": "firefox/test_ext_contentscript_data_url.py",
@@ -3758,6 +3779,12 @@
     "test_02_pageAction_onClicked_persistent_event"
    ]
   },
+  "toolkit/components/extensions/test/mochitest/test_ext_protocolHandlers.html": {
+   "port": "firefox/test_ext_protocolHandlers.py",
+   "passed": false,
+   "error": "FAIL: test_ftp_protocol_handler (firefox.test_ext_protocolHandlers.ProtocolHandlersTest.test_ftp_protocol_handler): AssertionError: 'chrome-extension://cfffflkfnplhmpjgblplkhoclgcjmpki/ftp.html?val=%s' not found in [] : FTP handler registered",
+   "passing": []
+  },
   "toolkit/components/extensions/test/mochitest/test_ext_redirect_jar.html": {
    "port": "firefox/test_ext_redirect_jar.py",
    "passed": true,
@@ -3768,9 +3795,11 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_request_urlClassification.html": {
    "port": "firefox/test_ext_request_urlClassification.py",
-   "passed": false,
-   "error": "FAIL: test_url_classification (firefox.test_ext_request_urlClassification.RequestUrlClassificationTest.test_url_classification): AssertionError: browser.test: tracking firstParty | tracking firstParty | tracking firstParty | tracking thirdParty | tracking thirdParty | tracking thirdParty | tracking ",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_url_classification"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_runtime_connect.html": {
    "port": "firefox/test_ext_runtime_connect.py",
@@ -4851,6 +4880,12 @@
     "test_async_loading"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_canvas_tainting.js": {
+   "port": "firefox/test_ext_contentscript_canvas_tainting.py",
+   "passed": false,
+   "error": "FAIL: test_all_urls_permission_mv2 (firefox.test_ext_contentscript_canvas_tainting.CanvasTaintingTest.test_all_urls_permission_mv2): AssertionError: timed out after 10s waiting for the message 'done:bg'; the add-ons logged: []",
+   "passing": []
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_context.js": {
    "port": "firefox/test_ext_contentscript_context.py",
    "passed": true,
@@ -4859,6 +4894,12 @@
     "test_contentscript_context",
     "test_contentscript_context_incognito_not_allowed"
    ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_context_isolation.js": {
+   "port": "firefox/test_ext_contentscript_context_isolation.py",
+   "passed": false,
+   "error": "FAIL: test_contentscript_context_isolation (firefox.test_ext_contentscript_context_isolation.ContextIsolationTest.test_contentscript_context_isolation): AssertionError: ReferenceError: exportFunction is not defined; the add-ons logged: []",
+   "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_create_iframe.js": {
    "port": "firefox/test_ext_contentscript_create_iframe.py",
@@ -4873,6 +4914,9 @@
    "passed": true,
    "error": null,
    "passing": [
+    "test_content_fetch_uses_page_csp",
+    "test_content_http_request_upgraded",
+    "test_content_web_socket_upgraded",
     "test_eval_allowed_by_v2_csp",
     "test_eval_disallowed_by_v3_csp",
     "test_fetch_uses_extension_csp",
@@ -4918,6 +4962,12 @@
     "test_content_script_errors"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_exporthelpers.js": {
+   "port": "firefox/test_ext_contentscript_exporthelpers.py",
+   "passed": false,
+   "error": "FAIL: test_contentscript_export_helpers (firefox.test_ext_contentscript_exporthelpers.ContentScriptExportHelpersTest.test_contentscript_export_helpers): AssertionError: ReferenceError: exportFunction is not defined; the add-ons logged: []",
+   "passing": []
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_importmap.js": {
    "port": "firefox/test_ext_contentscript_importmap.py",
    "passed": true,
@@ -4958,7 +5008,7 @@
    "passing": [
     "test_import_in_sandboxed_document",
     "test_import_non_web_accessible_mv3",
-    "test_import_non_web_accessible_strict",
+    "test_import_non_web_accessible_non_strict",
     "test_import_web_accessible",
     "test_import_web_accessible_after_page"
    ]
@@ -4971,6 +5021,12 @@
     "test_css_order",
     "test_js_order"
    ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_perf_observers.js": {
+   "port": "firefox/test_ext_contentscript_perf_observers.py",
+   "passed": false,
+   "error": "FAIL: test_perf_observers_cors (firefox.test_ext_contentscript_perf_observers.PerformanceObserverTest.test_perf_observers_cors): AssertionError: TypeError: Cannot set properties of undefined (setting 'href'); the add-ons logged: []",
+   "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_permissions_change.js": {
    "port": "firefox/test_ext_contentscript_permissions_change.py",
@@ -5005,6 +5061,30 @@
     "test_slow_frame_inserted_via_javascript"
    ]
   },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_structured_clone.js": {
+   "port": "firefox/test_ext_contentscript_structured_clone.py",
+   "passed": false,
+   "error": "FAIL: test_structured_clone_legacy (firefox.test_ext_contentscript_structured_clone.StructuredCloneTest.test_structured_clone_legacy): AssertionError: ReferenceError: cloneInto is not defined; the add-ons logged: []",
+   "passing": []
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_sync_xhr.js": {
+   "port": "firefox/test_ext_contentscript_sync_xhr.py",
+   "passed": false,
+   "error": "FAIL: test_sync_xhr_in_frame_content_script (firefox.test_ext_contentscript_sync_xhr.SyncXHRTest.test_sync_xhr_in_frame_content_script): AssertionError: TypeError: Cannot set properties of undefined (setting 'contentScriptRan')",
+   "passing": []
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_triggeringPrincipal.js": {
+   "port": "firefox/test_ext_contentscript_triggeringPrincipal.py",
+   "passed": false,
+   "error": "FAIL: test_01_contentscript_triggering_principals (firefox.test_ext_contentscript_triggeringPrincipal.TriggeringPrincipalTest.test_01_contentscript_triggering_principals): AssertionError: browser.test: Error: TypeError: Cannot set properties of undefined (setting 'listStyleImage') :: TypeError: Cann",
+   "passing": []
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_trustedtypes.js": {
+   "port": "firefox/test_ext_contentscript_trustedtypes.py",
+   "passed": false,
+   "error": "FAIL: test_contentscript_trusted_types_v2 (firefox.test_ext_contentscript_trustedtypes.ContentScriptTrustedTypesTest.test_contentscript_trusted_types_v2): AssertionError: ReferenceError: exportFunction is not defined; the add-ons logged: []",
+   "passing": []
+  },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_world.js": {
    "port": "firefox/test_ext_contentscript_world.py",
    "passed": true,
@@ -5031,6 +5111,12 @@
    "passing": [
     "test_process_switch_cross_origin_frame"
    ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_xrays.js": {
+   "port": "firefox/test_ext_contentscript_xrays.py",
+   "passed": false,
+   "error": "FAIL: test_contentscript_xrays (firefox.test_ext_contentscript_xrays.ContentScriptXraysTest.test_contentscript_xrays): AssertionError: TypeError: Cannot read properties of undefined (reading 'test'); the add-ons logged: []",
+   "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contextual_identities.js": {
    "port": "firefox/test_ext_contextual_identities.py",
@@ -5701,8 +5787,9 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_file_access.js": {
    "port": "firefox/test_ext_file_access.py",
    "passed": false,
-   "error": "FAIL: test_content_script_xhr_to_other_file_not_allowed (firefox.test_ext_file_access.FileAccessTest.test_content_script_xhr_to_other_file_not_allowed): AssertionError: timed out after 10s waiting for the message 'done'; the add-ons logged: ['\"Uncaught (in promise) ReferenceError: content is not def",
+   "error": "FAIL: test_content_script_xhr_to_self (firefox.test_ext_file_access.FileAccessTest.test_content_script_xhr_to_self): AssertionError: timed out after 10s waiting for the message 'done'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Failed to fetch\", source: moz-extension://ecldmmdibjngnkmbc",
    "passing": [
+    "test_content_script_xhr_to_other_file_not_allowed",
     "test_no_content_scripts_without_permission"
    ]
   },
@@ -5778,9 +5865,12 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_import_attributes.js": {
    "port": "firefox/test_ext_import_attributes.py",
-   "passed": false,
-   "error": "FAIL: test_synthetic_modules (firefox.test_ext_import_attributes.ImportAttributesTest.test_synthetic_modules): AssertionError: browser.test: JSON module import failed: Failed to fetch dynamically imported module: chrome-extension://depeoibminfmikabkploijabfchkocij/data.json | Promise rejected, expec",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_synthetic_modules",
+    "test_synthetic_modules_war"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_incognito.js": {
    "port": "firefox/test_ext_incognito.py",
@@ -5816,6 +5906,15 @@
     "test_01_management_permission",
     "test_02_management_getAll",
     "test_03_management_event_page"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_ext_management_policy.js": {
+   "port": "firefox/test_ext_management_policy.py",
+   "passed": false,
+   "error": "FAIL: test_enterprise_management_force_installed_addon (firefox.test_ext_management_policy.ManagementPolicyTest.test_enterprise_management_force_installed_addon): AssertionError: browser.test: Promise resolved, expected rejection '\"Cannot disable add-on test_management_addon@tests.mozilla.com: disal",
+   "passing": [
+    "test_enterprise_management_works",
+    "test_no_enterprise_management_fails"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_management_setEnabled.js": {
@@ -6566,8 +6665,12 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_storage_managed.js": {
    "port": "firefox/test_ext_storage_managed.py",
    "passed": false,
-   "error": "FAIL: test_manifest_not_found (firefox.test_ext_storage_managed.StorageManagedTest.test_manifest_not_found): AssertionError: browser.test: Promise resolved, expected rejection '/Managed storage manifest not found/': browser.storage.managed.get() rejects when without manifest",
-   "passing": []
+   "error": "FAIL: test_storage_managed (firefox.test_ext_storage_managed.StorageManagedTest.test_storage_managed): AssertionError: browser.test: Managed keys - Expected: ['null', 'str', 'obj'], Actual: ['null', 'obj', 'str']",
+   "passing": [
+    "test_manifest_not_found",
+    "test_manifest_not_found_with_listeners",
+    "test_storage_managed_from_content_script"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_storage_managed_policy.js": {
    "port": "firefox/test_ext_storage_managed_policy.py",
