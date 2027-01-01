@@ -96,11 +96,17 @@ std::optional<PaintRecord> PaintFirefoxWindow(LocalFrame& frame,
   view = frame.View();
 
   PaintRecordBuilder builder;
+  // Painting updates the page once more, and a script that runs then can draw
+  // another window.
+  const LayoutView* outer_view = g_firefox_drawn_view;
   g_firefox_drawn_view = view->GetLayoutView();
   view->PaintOutsideOfLifecycle(builder.Context(),
                                 PaintFlag::kOmitCompositingInfo,
                                 CullRect(rect));
-  g_firefox_drawn_view = nullptr;
+  g_firefox_drawn_view = outer_view;
+  if (!view->GetLayoutView()) {
+    return std::nullopt;
+  }
   // In the page's own coordinates, so neither its scroll position nor the
   // window's edges change the picture.
   return builder.EndRecording(view->GetLayoutView()
