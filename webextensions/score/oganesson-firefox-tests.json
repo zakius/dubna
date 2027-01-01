@@ -2,10 +2,10 @@
  "date": "2027-01-01",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
  "commits": {
-  "oganesson": "de8845648a0e0eb4d8e1654f52fc6e6e8da0c7f3",
-  "dubna": "3acf3dfcd4099b3928475300223799c35bcb704d"
+  "oganesson": "603a0af79db2d6bd7fd0bd0676ac254219dceced",
+  "dubna": "4ace7446498494ad2b555e6251fe7471bb0d9e7d"
  },
- "passing": 736,
+ "passing": 742,
  "ported": 761,
  "total": 764,
  "tests": {
@@ -440,9 +440,11 @@
   },
   "browser/components/extensions/test/browser/browser_ext_contentscript_dataTransfer_files.js": {
    "port": "firefox/browser_ext_contentscript_dataTransfer_files.py",
-   "passed": false,
-   "error": "FAIL: test_content_and_user_scripts_data_transfer_files (firefox.browser_ext_contentscript_dataTransfer_files.DataTransferFilesTest.test_content_and_user_scripts_data_transfer_files): AssertionError: TypeError: this.exportFunction is not a function; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_content_and_user_scripts_data_transfer_files"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_contentscript_in_parent.js": {
    "port": "firefox/browser_ext_contentscript_in_parent.py",
@@ -1710,7 +1712,9 @@
    "port": "firefox/browser_ext_tabs_capture_blur.py",
    "passed": false,
    "error": "FAIL: test_capture_internal_page_blurred (firefox.browser_ext_tabs_capture_blur.TabsCaptureBlurTest.test_capture_internal_page_blurred): AssertionError: timed out after 10s waiting for the message 'done'; the add-ons logged: ['\"Uncaught (in promise) Error: The \\'activeTab\\' permission is not in effe",
-   "passing": []
+   "passing": [
+    "test_capture_visible_tab_null_principal_full_quality"
+   ]
   },
   "browser/components/extensions/test/browser/browser_ext_tabs_cookieStoreId.js": {
    "port": "firefox/browser_ext_tabs_cookieStoreId.py",
@@ -3237,11 +3241,12 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_async_clipboard.html": {
    "port": "firefox/test_ext_async_clipboard.py",
-   "passed": false,
-   "error": "FAIL: test_empty (firefox.test_ext_async_clipboard.AsyncClipboardTest.test_empty): AssertionError: browser.test: Read read the wrong thing from clipboard, ClipboardItem has this many entries: 0",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_background_no_permissions",
     "test_content_no_permission",
+    "test_empty",
     "test_empty_text",
     "test_read",
     "test_read_text",
@@ -3781,9 +3786,19 @@
   },
   "toolkit/components/extensions/test/mochitest/test_ext_protocolHandlers.html": {
    "port": "firefox/test_ext_protocolHandlers.py",
-   "passed": false,
-   "error": "FAIL: test_ftp_protocol_handler (firefox.test_ext_protocolHandlers.ProtocolHandlersTest.test_ftp_protocol_handler): AssertionError: 'chrome-extension://cfffflkfnplhmpjgblplkhoclgcjmpki/ftp.html?val=%s' not found in [] : FTP handler registered",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_ftp_protocol_handler",
+    "test_protocol_handler",
+    "test_protocol_handler_duplicate",
+    "test_protocol_handler_http_target",
+    "test_protocol_handler_https_target",
+    "test_protocol_handler_on_updated_missing_handler",
+    "test_protocol_handler_restricted_protocol",
+    "test_protocol_handler_restricted_uri_template",
+    "test_protocol_handler_two"
+   ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_redirect_jar.html": {
    "port": "firefox/test_ext_redirect_jar.py",
@@ -4883,8 +4898,11 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_canvas_tainting.js": {
    "port": "firefox/test_ext_contentscript_canvas_tainting.py",
    "passed": false,
-   "error": "FAIL: test_all_urls_permission_mv2 (firefox.test_ext_contentscript_canvas_tainting.CanvasTaintingTest.test_all_urls_permission_mv2): AssertionError: timed out after 10s waiting for the message 'done:bg'; the add-ons logged: []",
-   "passing": []
+   "error": "FAIL: test_contentscript_canvas_tainting (firefox.test_ext_contentscript_canvas_tainting.CanvasTaintingTest.test_contentscript_canvas_tainting): AssertionError: browser.test: Function did not throw, expected error '/canvas has been tainted by cross-origin data/': Content can't read extension's image",
+   "passing": [
+    "test_all_urls_permission_mv2",
+    "test_all_urls_permission_mv3"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_context.js": {
    "port": "firefox/test_ext_contentscript_context.py",
@@ -4897,9 +4915,11 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_context_isolation.js": {
    "port": "firefox/test_ext_contentscript_context_isolation.py",
-   "passed": false,
-   "error": "FAIL: test_contentscript_context_isolation (firefox.test_ext_contentscript_context_isolation.ContextIsolationTest.test_contentscript_context_isolation): AssertionError: ReferenceError: exportFunction is not defined; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_context_isolation"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_create_iframe.js": {
    "port": "firefox/test_ext_contentscript_create_iframe.py",
@@ -4964,9 +4984,11 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_exporthelpers.js": {
    "port": "firefox/test_ext_contentscript_exporthelpers.py",
-   "passed": false,
-   "error": "FAIL: test_contentscript_export_helpers (firefox.test_ext_contentscript_exporthelpers.ContentScriptExportHelpersTest.test_contentscript_export_helpers): AssertionError: ReferenceError: exportFunction is not defined; the add-ons logged: []",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_contentscript_export_helpers"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_importmap.js": {
    "port": "firefox/test_ext_contentscript_importmap.py",
@@ -5025,7 +5047,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_perf_observers.js": {
    "port": "firefox/test_ext_contentscript_perf_observers.py",
    "passed": false,
-   "error": "FAIL: test_perf_observers_cors (firefox.test_ext_contentscript_perf_observers.PerformanceObserverTest.test_perf_observers_cors): AssertionError: TypeError: Cannot set properties of undefined (setting 'href'); the add-ons logged: []",
+   "error": "FAIL: test_perf_observers_cors (firefox.test_ext_contentscript_perf_observers.PerformanceObserverTest.test_perf_observers_cors): AssertionError: timed out after 30s waiting for the message 'observed'; the add-ons logged: []",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_permissions_change.js": {
@@ -5064,25 +5086,27 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_structured_clone.js": {
    "port": "firefox/test_ext_contentscript_structured_clone.py",
    "passed": false,
-   "error": "FAIL: test_structured_clone_legacy (firefox.test_ext_contentscript_structured_clone.StructuredCloneTest.test_structured_clone_legacy): AssertionError: ReferenceError: cloneInto is not defined; the add-ons logged: []",
+   "error": "FAIL: test_structured_clone_legacy (firefox.test_ext_contentscript_structured_clone.StructuredCloneTest.test_structured_clone_legacy): AssertionError: browser.test: winObj: is a window.Object | sbObj: is not a window.Object | winBlob: is not a sandbox.Object | sbBlob: is a sandbox.Object | structure",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_sync_xhr.js": {
    "port": "firefox/test_ext_contentscript_sync_xhr.py",
-   "passed": false,
-   "error": "FAIL: test_sync_xhr_in_frame_content_script (firefox.test_ext_contentscript_sync_xhr.SyncXHRTest.test_sync_xhr_in_frame_content_script): AssertionError: TypeError: Cannot set properties of undefined (setting 'contentScriptRan')",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_sync_xhr_in_frame_content_script"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_triggeringPrincipal.js": {
    "port": "firefox/test_ext_contentscript_triggeringPrincipal.py",
    "passed": false,
-   "error": "FAIL: test_01_contentscript_triggering_principals (firefox.test_ext_contentscript_triggeringPrincipal.TriggeringPrincipalTest.test_01_contentscript_triggering_principals): AssertionError: browser.test: Error: TypeError: Cannot set properties of undefined (setting 'listStyleImage') :: TypeError: Cann",
+   "error": "FAIL: test_01_contentscript_triggering_principals (firefox.test_ext_contentscript_triggeringPrincipal.TriggeringPrincipalTest.test_01_contentscript_triggering_principals): AssertionError: browser.test: Function did not throw, expected error '/Not allowed to access cross-origin stylesheet/': Page con",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_trustedtypes.js": {
    "port": "firefox/test_ext_contentscript_trustedtypes.py",
    "passed": false,
-   "error": "FAIL: test_contentscript_trusted_types_v2 (firefox.test_ext_contentscript_trustedtypes.ContentScriptTrustedTypesTest.test_contentscript_trusted_types_v2): AssertionError: ReferenceError: exportFunction is not defined; the add-ons logged: []",
+   "error": "FAIL: test_contentscript_trusted_types_v2 (firefox.test_ext_contentscript_trustedtypes.ContentScriptTrustedTypesTest.test_contentscript_trusted_types_v2): AssertionError: browser.test: globalThis.eval() is not the same as window.eval() in web extension content script | Function did not throw, expect",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_world.js": {
@@ -5115,7 +5139,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_xrays.js": {
    "port": "firefox/test_ext_contentscript_xrays.py",
    "passed": false,
-   "error": "FAIL: test_contentscript_xrays (firefox.test_ext_contentscript_xrays.ContentScriptXraysTest.test_contentscript_xrays): AssertionError: TypeError: Cannot read properties of undefined (reading 'test'); the add-ons logged: []",
+   "error": "FAIL: test_contentscript_xrays (firefox.test_ext_contentscript_xrays.ContentScriptXraysTest.test_contentscript_xrays): AssertionError: browser.test: Should not have named X-ray property access - Expected: undefined, Actual: object | Should not have named X-ray property access - Expected: undefined, ",
    "passing": []
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contextual_identities.js": {
@@ -5787,7 +5811,7 @@
   "toolkit/components/extensions/test/xpcshell/test_ext_file_access.js": {
    "port": "firefox/test_ext_file_access.py",
    "passed": false,
-   "error": "FAIL: test_content_script_xhr_to_self (firefox.test_ext_file_access.FileAccessTest.test_content_script_xhr_to_self): AssertionError: timed out after 10s waiting for the message 'done'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Failed to fetch\", source: moz-extension://ecldmmdibjngnkmbc",
+   "error": "FAIL: test_content_script_xhr_to_self (firefox.test_ext_file_access.FileAccessTest.test_content_script_xhr_to_self): AssertionError: timed out after 10s waiting for the message 'done'; the add-ons logged: ['\"Uncaught (in promise) TypeError: Failed to fetch\", source: moz-extension://ajpboleaeecbjebed",
    "passing": [
     "test_content_script_xhr_to_other_file_not_allowed",
     "test_no_content_scripts_without_permission"
@@ -6082,7 +6106,8 @@
    "passed": true,
    "error": null,
    "passing": [
-    "test_01_simple"
+    "test_01_simple",
+    "test_page_xhr"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_permissions.js": {
