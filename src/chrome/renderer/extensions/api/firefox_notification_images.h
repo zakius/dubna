@@ -10,11 +10,12 @@ namespace extensions {
 
 class ScriptContext;
 
-// Firefox add-ons (dubna's webextensions/README.md): a notification's iconUrl
-// and imageUrl may name another site's image, which a page may show but not
-// read. For those, image_util.js leaves the loaded <img> where the pixels
-// belong: `data` in iconBitmap and imageBitmap of the notification's options,
-// `args[0]`.
+// Firefox add-ons (dubna's webextensions/README.md): a notification's iconUrl,
+// appIconMaskUrl and imageUrl may name another site's image, which a page may
+// show but not read. For those, image_util.js leaves the loaded <img> where the
+// pixels belong: `data` in iconBitmap, appIconMaskBitmap and imageBitmap of the
+// notification's options, `args[0]`. The bindings leave out a button's: the
+// browser takes only pixels, and ends a renderer that sends anything else.
 //
 // Returns a copy of the options with those images drawn, at most as large as
 // the browser takes them. The add-on's code may hold the original, since its

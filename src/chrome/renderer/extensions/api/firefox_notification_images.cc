@@ -96,6 +96,9 @@ void DrawFirefoxNotificationImages(
     if (key == "iconBitmap") {
       return gfx::ScaleToFlooredSize(sizes.icon_size, scale_factor);
     }
+    if (key == "appIconMaskBitmap") {
+      return gfx::ScaleToFlooredSize(sizes.app_icon_mask_size, scale_factor);
+    }
     if (key == "imageBitmap") {
       return gfx::ScaleToFlooredSize(sizes.image_size, scale_factor);
     }

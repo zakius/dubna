@@ -3,7 +3,9 @@
 
 #include "extensions/browser/firefox_private_page.h"
 
+#include <algorithm>
 #include <memory>
+#include <string_view>
 
 #include "base/supports_user_data.h"
 #include "content/public/browser/browser_context.h"
@@ -71,11 +73,17 @@ content::BrowserContext* GetFirefoxFunctionContext(
       !util::CanCrossIncognito(extension, context)) {
     return context;
   }
+  static constexpr std::string_view kNamespaces[] = {
+      "action.",        "browserAction.", "downloads.", "pageAction.",
+      "scripting.",     "sessions.",      "tabGroups.", "tabs.",
+      "webNavigation.", "windows.",
+  };
   const bool runs_in_normal_profile =
-      name.starts_with("tabs.") || name.starts_with("tabGroups.") ||
-      (name.starts_with("windows.") && name != "windows.create") ||
-      (name.starts_with("downloads.") && name != "downloads.download") ||
-      name.starts_with("sessions.") || name == "cookies.getAllCookieStores";
+      name == "cookies.getAllCookieStores" ||
+      (name != "downloads.download" && name != "windows.create" &&
+       std::ranges::any_of(kNamespaces, [name](std::string_view prefix) {
+         return name.starts_with(prefix);
+       }));
   return runs_in_normal_profile
              ? ExtensionsBrowserClient::Get()->GetOriginalContext(context)
              : context;
