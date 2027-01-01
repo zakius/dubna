@@ -6,13 +6,21 @@
 
 namespace blink {
 
-// True while drawWindow() paints a page for a Firefox add-on
-// (firefox_canvas.h). Visited links are then painted as unvisited, since the
-// add-on reads the picture and could tell from it where the user has been. And
-// the painted part of the page may be outside its window, where Blink
-// otherwise paints nothing. The page's own scrollbars and overlay scrollbars
-// are left out, as in Firefox's pictures. Main thread only, as painting is.
-inline bool g_firefox_draws_window = false;
+class LayoutView;
+
+// What drawWindow() changes for a moment when it draws a page for a Firefox
+// add-on (firefox_canvas.cc). Main thread only, as style and painting are.
+
+// Styles take visited links as unvisited, since the add-on reads the picture
+// and could tell from it where the user has been. It is the style and not the
+// painting, as Blink resolves some colours before it paints, an underline's for
+// one.
+inline bool g_firefox_hides_visited_links = false;
+
+// The page that is being painted. The painted part may be outside its window,
+// where Blink otherwise paints nothing. Its own scrollbars and all overlay
+// scrollbars are left out, as in Firefox's pictures.
+inline const LayoutView* g_firefox_drawn_view = nullptr;
 
 }  // namespace blink
 

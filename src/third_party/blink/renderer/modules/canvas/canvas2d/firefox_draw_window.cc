@@ -67,6 +67,9 @@ void BaseRenderingContext2D::DrawFirefoxWindow(const PaintRecord& record,
       CanvasRenderingContext2DState::kImagePaintType,
       CanvasRenderingContext2DState::kNonOpaqueImage,
       CanvasPerformanceMonitor::DrawType::kElement, /*resolve_filter=*/true);
+  // Draw() resolves the canvas's filter first, which can run script that resets
+  // the canvas and with it the taint. No script runs between that and here.
+  SetOriginTaintedByContent();
 }
 
 void FirefoxDrawWindow(const v8::FunctionCallbackInfo<v8::Value>& info) {

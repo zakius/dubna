@@ -32928,49 +32928,6 @@
      exception_state.ThrowSecurityError(
          "A tainted OffscreenCanvas may not be exported.");
      return EmptyPromise();
---- a/third_party/blink/renderer/core/style/computed_style.cc
-+++ b/third_party/blink/renderer/core/style/computed_style.cc
-@@ -22,6 +22,7 @@
-  */
- 
- #include "third_party/blink/renderer/core/style/computed_style.h"
-+#include "third_party/blink/renderer/core/style/firefox_draws_window.h"
- 
- #include <algorithm>
- #include <memory>
-@@ -2537,7 +2538,9 @@
-                                            bool* is_current_color) const {
-   DCHECK(!color_property.IsVisited());
- 
--  if (InsideLink() != EInsideLink::kInsideVisitedLink) {
-+  // Firefox add-ons (dubna): firefox_draws_window.h.
-+  if (InsideLink() != EInsideLink::kInsideVisitedLink ||
-+      g_firefox_draws_window) {
-     return unvisited_color;
-   }
- 
-@@ -2624,7 +2627,9 @@
-           ? GetInternalForcedCurrentColor(nullptr)
-           : context_paint.GetColor().Resolve(GetCurrentColor(),
-                                              UsedColorScheme(), nullptr);
--  if (InsideLink() != EInsideLink::kInsideVisitedLink) {
-+  // Firefox add-ons (dubna): firefox_draws_window.h.
-+  if (InsideLink() != EInsideLink::kInsideVisitedLink ||
-+      g_firefox_draws_window) {
-     return unvisited_color;
-   }
- 
-@@ -2649,7 +2654,9 @@
- 
- blink::Color ComputedStyle::ResolvedColor(const StyleColor& color,
-                                           bool* is_current_color) const {
--  bool visited_link = (InsideLink() == EInsideLink::kInsideVisitedLink);
-+  // Firefox add-ons (dubna): firefox_draws_window.h.
-+  bool visited_link = InsideLink() == EInsideLink::kInsideVisitedLink &&
-+                      !g_firefox_draws_window;
-   blink::Color current_color =
-       visited_link ? GetInternalVisitedCurrentColor() : GetCurrentColor();
-   return color.Resolve(current_color, UsedColorScheme(), is_current_color);
 --- a/third_party/blink/renderer/modules/canvas/BUILD.gn
 +++ b/third_party/blink/renderer/modules/canvas/BUILD.gn
 @@ -55,6 +55,9 @@
@@ -33019,6 +32976,41 @@
    void Trace(Visitor*) const override;
  
    // Implementing methods from CanvasRenderingContext
+--- a/third_party/blink/renderer/core/css/resolver/style_resolver_state.cc
++++ b/third_party/blink/renderer/core/css/resolver/style_resolver_state.cc
+@@ -40,6 +40,7 @@
+ #include "third_party/blink/renderer/core/dom/pseudo_element.h"
+ #include "third_party/blink/renderer/core/html/html_area_element.h"
+ #include "third_party/blink/renderer/core/style/computed_style.h"
++#include "third_party/blink/renderer/core/style/firefox_draws_window.h"
+ 
+ namespace blink {
+ 
+@@ -187,8 +188,9 @@
+     // [1] https://drafts.csswg.org/css-pseudo-4/#highlight-cascade
+     inside_link_ = ElementLinkState();
+   }
++  // Firefox add-ons (dubna): firefox_draws_window.h.
+   if (*inside_link_ == EInsideLink::kInsideVisitedLink &&
+-      GetElement().IsInCanvasSubtree()) {
++      (g_firefox_hides_visited_links || GetElement().IsInCanvasSubtree())) {
+     inside_link_ = EInsideLink::kInsideUnvisitedLink;
+   }
+   return *inside_link_;
+--- a/third_party/blink/renderer/core/style/computed_style.cc
++++ b/third_party/blink/renderer/core/style/computed_style.cc
+@@ -859,7 +859,10 @@
+   // filter or backdrop-filter needs to be updated. This reads
+   // `diff.TextDecorationOrColorChanged()` and so needs to be after the setters,
+   // above.
+-  if (diff.text_decoration_or_color_changed) {
++  // Firefox add-ons (dubna): a link whose visited state alone changes, as for
++  // drawWindow() (firefox_draws_window.h), paints another color too.
++  if (diff.text_decoration_or_color_changed ||
++      InsideLink() != other.InsideLink()) {
+     if (HasFilter() && Filter().UsesCurrentColor()) {
+       diff.filter_changed = true;
+     }
 --- a/third_party/blink/renderer/core/paint/cull_rect_updater.cc
 +++ b/third_party/blink/renderer/core/paint/cull_rect_updater.cc
 @@ -21,6 +21,7 @@
@@ -33034,7 +33026,7 @@
        should_use_infinite
            ? CullRect::Infinite()
 +          // Firefox add-ons (dubna): firefox_draws_window.h.
-+          : g_firefox_draws_window
++          : g_firefox_drawn_view
 +          ? input_cull_rect
            : ComputeFragmentContentsCullRect(context, starting_layer_, fragment,
                                              input_cull_rect));
@@ -33054,9 +33046,9 @@
    }
  
 +  // Firefox add-ons (dubna): firefox_draws_window.h.
-+  if (g_firefox_draws_window &&
++  if (g_firefox_drawn_view &&
 +      (scrollbar.IsOverlayScrollbar() ||
-+       scrollable_area_.GetLayoutBox()->IsGlobalRootScroller())) {
++       scrollable_area_.GetLayoutBox() == g_firefox_drawn_view)) {
 +    return;
 +  }
 +
