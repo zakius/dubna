@@ -21958,7 +21958,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +327,96 @@
+@@ -244,6 +327,100 @@
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -22015,6 +22015,10 @@
 +    "firefox_top_level_about_blank.cc",
 +    "firefox_top_level_about_blank.h",
 +
++    # Firefox add-ons (dubna): what only Gecko has in the DOM.
++    "firefox_gecko_members.cc",
++    "firefox_gecko_members.h",
++
 +    # Firefox add-ons (dubna): an input event's user gesture ends with its
 +    # listeners.
 +    "firefox_event_gesture.cc",
@@ -22055,7 +22059,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +462,43 @@
+@@ -289,6 +466,43 @@
      ]
    }
  
@@ -23730,7 +23734,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/content_capabilities_handler.h"
  #include "extensions/common/manifest_handlers/devtools_page_handler.h"
-@@ -45,10 +47,23 @@
+@@ -45,10 +47,24 @@
  #include "extensions/renderer/bindings/api_binding_hooks.h"
  #include "extensions/renderer/bindings/api_binding_js_util.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -23743,6 +23747,7 @@
 +#include "extensions/renderer/firefox_draw_window.h"
 +#include "extensions/renderer/firefox_dump.h"
 +#include "extensions/renderer/firefox_early_responses.h"
++#include "extensions/renderer/firefox_gecko_members.h"
 +#include "extensions/renderer/firefox_last_error.h"
 +#include "extensions/renderer/firefox_members.h"
 +#include "extensions/renderer/firefox_add_on_bindings.h"
@@ -23754,7 +23759,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
-@@ -248,6 +263,10 @@
+@@ -248,6 +264,10 @@
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
@@ -23765,7 +23770,7 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +279,11 @@
+@@ -260,6 +280,11 @@
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
@@ -23777,7 +23782,7 @@
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +574,12 @@
+@@ -550,7 +575,12 @@
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -23791,7 +23796,7 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +627,27 @@
+@@ -598,6 +628,29 @@
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
@@ -23811,6 +23816,8 @@
 +  // Firefox add-ons (dubna): Element.openOrClosedShadowRoot
 +  // (firefox_shadow_root.h).
 +  AddFirefoxShadowRoot(context);
++  // Firefox add-ons (dubna): firefox_gecko_members.h.
++  AddFirefoxGeckoMembers(context);
 +  // Firefox add-ons (dubna): firefox_draw_window.h.
 +  AddFirefoxDrawWindow(context);
 +  // Firefox add-ons (dubna): window.wrappedJSObject, cloneInto() and
@@ -23819,7 +23826,7 @@
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -612,6 +662,10 @@
+@@ -612,6 +665,10 @@
  
  void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      ScriptContext* context) {
@@ -23830,7 +23837,7 @@
    v8::Isolate* isolate = context->isolate();
    v8::HandleScope handle_scope(isolate);
    v8::Local<v8::Context> v8_context = context->v8_context();
-@@ -645,7 +699,9 @@
+@@ -645,7 +702,9 @@
    const Extension* extension = context->extension();
    // Create `browser` accessor if this is an extension script context.
    if (extension && extension->is_extension()) {
@@ -23841,7 +23848,7 @@
    } else if (is_webpage &&
               (CanWebpageContextConnectExternally(context) ||
                base::FeatureList::IsEnabled(
-@@ -656,6 +712,12 @@
+@@ -656,6 +715,12 @@
      set_accessor_on_browser = true;
    }
  
@@ -23854,7 +23861,7 @@
    DCHECK(GetBindingsDataFromContext(v8_context));
  
    auto set_accessor =
-@@ -663,8 +725,11 @@
+@@ -663,8 +728,11 @@
         set_accessor_on_browser](std::string_view accessor_name) {
          v8::Local<v8::String> api_name =
              gin::StringToSymbol(isolate, accessor_name);
@@ -23867,7 +23874,7 @@
          if (!chrome_success.IsJust() || !chrome_success.FromJust()) {
            return false;
          }
-@@ -678,7 +743,7 @@
+@@ -678,7 +746,7 @@
              return false;
            }
            v8::Maybe<bool> browser_success = (*browser)->SetLazyDataProperty(
@@ -23876,7 +23883,7 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +865,40 @@
+@@ -800,6 +868,40 @@
      }
    }
  
@@ -23917,7 +23924,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1081,19 @@
+@@ -982,6 +1084,19 @@
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -23937,7 +23944,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1143,23 @@
+@@ -1031,11 +1146,23 @@
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -23964,7 +23971,7 @@
  
    v8::Maybe<bool> success =
        apis->CreateDataProperty(context, api_name, root_binding);
-@@ -1144,6 +1268,7 @@
+@@ -1144,6 +1271,7 @@
  
    auto params = mojom::RequestParams::New();
    params->name = request->method_name;
@@ -26576,7 +26583,7 @@
           GetDocument().GetStyleEngine().InspectorStyleSheets()) {
 --- a/third_party/blink/renderer/core/frame/build.gni
 +++ b/third_party/blink/renderer/core/frame/build.gni
-@@ -247,6 +247,18 @@
+@@ -247,6 +247,20 @@
    "window_properties.h",
    "window_or_worker_global_scope.cc",
    "window_or_worker_global_scope.h",
@@ -26586,6 +26593,8 @@
 +  "firefox_content_object.h",
 +  "firefox_content_script.cc",
 +  "firefox_content_script.h",
++  "firefox_gecko_members.cc",
++  "firefox_gecko_members.h",
 +  "firefox_page_objects.cc",
 +  "firefox_page_objects.h",
 +  "firefox_popup_width.cc",
@@ -30712,16 +30721,17 @@
  }
 --- a/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.cc
 +++ b/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.cc
-@@ -21,6 +21,8 @@
+@@ -21,6 +21,9 @@
   *  Boston, MA 02110-1301 USA
   */
  
 +#include "third_party/blink/renderer/core/frame/firefox_content_object.h"
++#include "third_party/blink/renderer/core/frame/firefox_gecko_members.h"
 +#include "third_party/blink/renderer/core/frame/firefox_url.h"
  #include "third_party/blink/renderer/core/xmlhttprequest/xml_http_request.h"
  
  #include <memory>
-@@ -267,8 +269,10 @@
+@@ -267,8 +270,19 @@
  };
  
  XMLHttpRequest* XMLHttpRequest::Create(ScriptState* script_state) {
@@ -30730,10 +30740,19 @@
 -      ExecutionContext::From(script_state), &script_state->World());
 +      ExecutionContext::From(script_state),
 +      IsFirefoxPageRequest() ? nullptr : &script_state->World());
++}
++
++XMLHttpRequest* XMLHttpRequest::Create(ScriptState* script_state,
++                                       const ScriptValue& options) {
++  // The options are the script's: reading them runs its getters.
++  const bool anonymous = IsFirefoxAnonymousRequest(script_state, options);
++  XMLHttpRequest* request = Create(script_state);
++  request->anonymous_ = anonymous;
++  return request;
  }
  
  XMLHttpRequest* XMLHttpRequest::Create(ExecutionContext* context) {
-@@ -287,6 +291,13 @@
+@@ -287,6 +301,13 @@
                                                  context->GetAgentClusterID())
                                            : nullptr) {}
  
@@ -30747,7 +30766,7 @@
  XMLHttpRequest::~XMLHttpRequest() {
    binary_response_builder_ = nullptr;
    length_downloaded_to_blob_ = 0;
-@@ -543,7 +554,7 @@
+@@ -543,7 +564,7 @@
    KURL response_url(response_.ResponseUrl());
    if (!response_url.IsNull())
      response_url.RemoveFragmentIdentifier();
@@ -30756,6 +30775,18 @@
  }
  
  XMLHttpRequestUpload* XMLHttpRequest::upload() {
+@@ -1055,8 +1076,9 @@
+                       : network::mojom::RequestMode::kCors);
+   request.SetTargetAddressSpace(network::mojom::IPAddressSpace::kUnknown);
+   request.SetCredentialsMode(
+-      with_credentials_ ? network::mojom::CredentialsMode::kInclude
+-                        : network::mojom::CredentialsMode::kSameOrigin);
++      anonymous_          ? network::mojom::CredentialsMode::kOmit
++      : with_credentials_ ? network::mojom::CredentialsMode::kInclude
++                          : network::mojom::CredentialsMode::kSameOrigin);
+   request.SetSkipServiceWorker(world_ && world_->IsIsolatedWorld());
+   if (trust_token_params_)
+     request.SetTrustTokenParams(*trust_token_params_);
 --- a/third_party/blink/renderer/core/css/parser/css_parser_context.cc
 +++ b/third_party/blink/renderer/core/css/parser/css_parser_context.cc
 @@ -2,6 +2,7 @@
@@ -31899,15 +31930,30 @@
  
 --- a/third_party/blink/renderer/core/loader/image_loader.cc
 +++ b/third_party/blink/renderer/core/loader/image_loader.cc
-@@ -43,6 +43,7 @@
+@@ -43,6 +43,8 @@
  #include "third_party/blink/renderer/core/dom/events/event.h"
  #include "third_party/blink/renderer/core/dom/increment_load_event_delay_count.h"
  #include "third_party/blink/renderer/core/execution_context/agent.h"
++#include "third_party/blink/renderer/core/frame/firefox_gecko_members.h"
 +#include "third_party/blink/renderer/core/frame/firefox_url.h"
  #include "third_party/blink/renderer/core/frame/deprecation/deprecation.h"
  #include "third_party/blink/renderer/core/frame/frame_owner.h"
  #include "third_party/blink/renderer/core/frame/local_frame.h"
-@@ -603,6 +604,9 @@
+@@ -202,7 +204,12 @@
+               return false;
+             }
+             Image* image = GetContent()->GetImage();
+-            if (!ImageTypeNeedsDecode(*image)) {
++            // Firefox add-ons (dubna): Chromium decodes with the page's next
++            // frame, and an add-on's background page never gets one, though it
++            // counts as visible.
++            if (!ImageTypeNeedsDecode(*image) ||
++                IsFirefoxAddOnPage(
++                    GetElement()->GetDocument().GetExecutionContext())) {
+               // If the image is of a type that doesn't need decode,
+               // resolve the promise.
+               request->Resolve();
+@@ -603,6 +610,9 @@
        pending_error_event_.Cancel();
  
      UpdateImageState(new_image_content);
@@ -31917,7 +31963,7 @@
  
      UpdateLayoutObject();
      // If newImage exists and is cached, addObserver() will result in the load
-@@ -723,7 +727,10 @@
+@@ -723,7 +733,10 @@
            RuntimeEnabledFeatures::SvgUseNestedResourceDocumentsEnabled()
                ? element_->OriginatingTreeScope().GetDocument()
                : document;
@@ -32937,15 +32983,77 @@
  
 --- a/third_party/blink/renderer/modules/clipboard/clipboard_promise.cc
 +++ b/third_party/blink/renderer/modules/clipboard/clipboard_promise.cc
-@@ -26,6 +26,7 @@
+@@ -26,6 +26,8 @@
  #include "third_party/blink/renderer/core/dom/document.h"
  #include "third_party/blink/renderer/core/editing/commands/clipboard_commands.h"
  #include "third_party/blink/renderer/core/execution_context/execution_context.h"
 +#include "third_party/blink/renderer/core/frame/firefox_content_script.h"
++#include "third_party/blink/renderer/core/frame/firefox_gecko_members.h"
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/frame/local_frame.h"
  #include "third_party/blink/renderer/core/frame/settings.h"
-@@ -795,6 +796,20 @@
+@@ -43,6 +45,8 @@
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/thread.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/worker_pool.h"
++#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
++#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ #include "third_party/blink/renderer/platform/wtf/cross_thread_functional.h"
+ #include "third_party/blink/renderer/platform/wtf/functional.h"
+ #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
+@@ -61,6 +65,28 @@
+ 
+ using mojom::blink::PermissionService;
+ 
++namespace {
++
++// Firefox add-ons (dubna): see `is_permitted_firefox_page_`. The settings
++// client answers for the script that is running, so this is for the call itself.
++bool IsFirefoxPageWithClipboard(const LocalDOMWindow& window,
++                                const ScriptState& script_state,
++                                mojom::blink::PermissionName permission) {
++  const SecurityOrigin* origin = window.GetSecurityOrigin();
++  if (!script_state.World().IsMainWorld() ||
++      origin->Protocol() != "chrome-extension" ||
++      !IsFirefoxAddOn(origin->Host()) || !window.GetFrame()) {
++    return false;
++  }
++  WebContentSettingsClient* client =
++      window.GetFrame()->GetContentSettingsClient();
++  return client && (permission == mojom::blink::PermissionName::CLIPBOARD_READ
++                        ? client->AllowReadFromClipboard()
++                        : client->AllowWriteToClipboard());
++}
++
++}  // namespace
++
+ // static
+ ScriptPromise<IDLSequence<ClipboardItem>> ClipboardPromise::CreateForRead(
+     ExecutionContext* context,
+@@ -360,6 +386,11 @@
+     }
+     clipboard_items = {MakeGarbageCollected<ClipboardItem>(items)};
+   }
++  // Firefox add-ons (dubna): an empty clipboard has no item in Firefox.
++  if (clipboard_items[0]->types().empty() &&
++      IsFirefoxAddOnScript(*script_state)) {
++    clipboard_items.clear();
++  }
+   script_promise_resolver_->DowncastTo<IDLSequence<ClipboardItem>>()->Resolve(
+       clipboard_items);
+ }
+@@ -682,7 +713,9 @@
+   DCHECK(context->IsSecureContext());  // [SecureContext] in IDL
+ 
+   // A worker has no document, so the focus requirement cannot apply to one.
+-  if (IsA<LocalDOMWindow>(context)) {
++  if (auto* window = DynamicTo<LocalDOMWindow>(context)) {
++    is_permitted_firefox_page_ =
++        IsFirefoxPageWithClipboard(*window, *GetScriptState(), permission);
+     if (RejectIfDocumentNotFocused()) {
+       return;
+     }
+@@ -795,6 +828,20 @@
      has_transient_user_activation = true;
    }
  
@@ -32966,6 +33074,16 @@
    auto permission_descriptor = CreateClipboardPermissionDescriptor(
        permission, /*has_user_gesture=*/has_transient_user_activation,
        /*will_be_sanitized=*/will_be_sanitized);
+@@ -832,7 +879,8 @@
+   const bool clipboard_focus_exempt =
+       frame && frame->GetSettings()->GetClipboardFocusExempt();
+   if (!window->document()->IsPrerendering() &&
+-      (clipboard_focus_exempt || window->document()->hasFocus())) {
++      (clipboard_focus_exempt || is_permitted_firefox_page_ ||
++       window->document()->hasFocus())) {
+     return false;
+   }
+   script_promise_resolver_->RejectWithDOMException(
 --- a/third_party/blink/renderer/modules/websockets/websocket_common.cc
 +++ b/third_party/blink/renderer/modules/websockets/websocket_common.cc
 @@ -14,6 +14,7 @@
@@ -33617,7 +33735,15 @@
    mutable HeapHashMap<Member<const DOMWrapperWorld>,
 --- a/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.h
 +++ b/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.h
-@@ -109,6 +109,9 @@
+@@ -89,6 +89,7 @@
+ 
+  public:
+   static XMLHttpRequest* Create(ScriptState*);
++  static XMLHttpRequest* Create(ScriptState*, const ScriptValue& options);
+   static XMLHttpRequest* Create(ExecutionContext*);
+ 
+   XMLHttpRequest(ExecutionContext*, const DOMWrapperWorld* world);
+@@ -109,6 +110,9 @@
  
    // ScriptWrappable
    bool HasPendingActivity() const final;
@@ -33627,6 +33753,41 @@
  
    // XMLHttpRequestEventTarget
    const AtomicString& InterfaceName() const override;
+@@ -365,6 +369,8 @@
+   bool async_ = true;
+ 
+   bool with_credentials_ = false;
++  // Firefox add-ons (dubna): without cookies, also for its own origin.
++  bool anonymous_ = false;
+ 
+   // Used to skip m_responseDocument creation if it's done previously. We need
+   // this separate flag since m_responseDocument can be 0 for some cases.
+--- a/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.idl
++++ b/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.idl
+@@ -44,7 +44,8 @@
+     ActiveScriptWrappable,
+     Exposed=(Window,DedicatedWorker,SharedWorker)
+ ] interface XMLHttpRequest : XMLHttpRequestEventTarget {
+-    [CallWith=ScriptState] constructor();
++    // Firefox add-ons (dubna): {mozAnon: true} (firefox_gecko_members.h).
++    [CallWith=ScriptState] constructor(optional any options);
+     // event handler
+     attribute EventHandler onreadystatechange;
+ 
+--- a/third_party/blink/renderer/modules/clipboard/clipboard_promise.h
++++ b/third_party/blink/renderer/modules/clipboard/clipboard_promise.h
+@@ -202,6 +202,11 @@
+   // ExecutionContextLifecycleObserver
+   void ContextDestroyed() override;
+ 
++  // Firefox add-ons (dubna): whether the caller is an add-on's own page with
++  // the add-on's permission for what it asks, which needs no focus in Firefox:
++  // a background page never has it.
++  bool is_permitted_firefox_page_ = false;
++
+   Member<ScriptPromiseResolverBase> script_promise_resolver_;
+   Member<ClipboardWriter> clipboard_writer_;
+   HeapMojoRemote<mojom::blink::PermissionService> permission_service_;
 --- a/third_party/blink/renderer/core/scheduler/dom_timer.cc
 +++ b/third_party/blink/renderer/core/scheduler/dom_timer.cc
 @@ -425,6 +425,12 @@
