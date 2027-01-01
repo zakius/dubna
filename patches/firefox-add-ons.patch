@@ -2053,7 +2053,18 @@
        return RespondNow(Error(manifest_errors::kInvalidExtensionPopupPath));
      }
    }
-@@ -419,7 +453,9 @@
+@@ -404,7 +438,9 @@
+   if (!ParseColor(*color_value, color)) {
+     return RespondNow(Error(extension_misc::kInvalidColorError));
+   }
+-  extension_action_->SetBadgeBackgroundColor(tab_id_, color);
++  // Firefox add-ons (dubna): a transparent one isn't none.
++  extension_action_->SetBadgeBackgroundColor(
++      tab_id_, FirefoxActionValues::StoredBadgeColor(*extension(), color));
+   NotifyChange();
+   return RespondNow(NoArguments());
+ }
+@@ -419,10 +455,13 @@
      return RespondNow(Error(extension_misc::kInvalidColorError));
    }
  
@@ -2063,8 +2074,13 @@
 +      !IsFirefoxAddOn(*extension())) {
      return RespondNow(Error(extension_misc::kInvalidColorError));
    }
-   extension_action_->SetBadgeTextColor(tab_id_, color);
-@@ -434,8 +470,8 @@
+-  extension_action_->SetBadgeTextColor(tab_id_, color);
++  extension_action_->SetBadgeTextColor(
++      tab_id_, FirefoxActionValues::StoredBadgeColor(*extension(), color));
+   NotifyChange();
+   return RespondNow(NoArguments());
+ }
+@@ -434,8 +473,8 @@
  
  ExtensionFunction::ResponseAction
  ExtensionActionGetPopupFunction::RunExtensionAction() {
@@ -2075,7 +2091,7 @@
  }
  
  ExtensionFunction::ResponseAction
-@@ -464,7 +500,9 @@
+@@ -464,7 +503,9 @@
  ExtensionFunction::ResponseAction
  ExtensionActionGetBadgeBackgroundColorFunction::RunExtensionAction() {
    base::ListValue list;
@@ -2086,7 +2102,7 @@
    list.Append(static_cast<int>(SkColorGetR(color)));
    list.Append(static_cast<int>(SkColorGetG(color)));
    list.Append(static_cast<int>(SkColorGetB(color)));
-@@ -475,7 +513,10 @@
+@@ -475,7 +516,10 @@
  ExtensionFunction::ResponseAction
  ActionGetBadgeTextColorFunction::RunExtensionAction() {
    base::ListValue list;
@@ -2098,7 +2114,7 @@
    list.Append(static_cast<int>(SkColorGetR(color)));
    list.Append(static_cast<int>(SkColorGetG(color)));
    list.Append(static_cast<int>(SkColorGetB(color)));
-@@ -496,7 +537,8 @@
+@@ -496,7 +540,8 @@
    // This API is only available to extensions with the "action" key in the
    // manifest, so they should always have an action.
    CHECK(action, base::NotFatalUntil::M161);
@@ -2108,7 +2124,7 @@
             base::NotFatalUntil::M161);
  
    const bool is_pinned =
-@@ -523,6 +565,14 @@
+@@ -523,6 +568,14 @@
    EXTENSION_FUNCTION_VALIDATE(extension());
    const base::Value& options = args()[0];
  
@@ -2123,7 +2139,7 @@
    // TODO(crbug.com/40057101): Support specifying the tab ID? This is
    // kind of racy (because really what the extension probably cares about is
    // the document ID; tab ID persists across pages, whereas document ID would
-@@ -606,6 +656,14 @@
+@@ -606,6 +659,14 @@
  BrowserActionOpenPopupFunction::~BrowserActionOpenPopupFunction() = default;
  
  ExtensionFunction::ResponseAction BrowserActionOpenPopupFunction::Run() {
@@ -27103,16 +27119,16 @@
      }
    }
  
-+  // Firefox add-ons (dubna): firefox_resource_timing.h. Not after a redirect,
-+  // whose hosts the add-on may have no access to.
++  // Firefox add-ons (dubna): firefox_resource_timing.h. Not after a redirect or
++  // from a service worker, whose hosts the add-on may have no access to.
 +  if (KeepsFirefoxResourceTiming() &&
 +      !resource->GetResourceRequest().GetRedirectInfo().has_value() &&
++      !resource->GetResponse().WasFetchedViaServiceWorker() &&
 +      (!info->allow_timing_details ||
 +       !resource->GetResponse().IsCorsSameOrigin())) {
-+    info->firefox_info =
-+        CreateResourceTimingInfo(info->start_time, initial_url,
-+                                 &resource->GetResponse(),
-+                                 /*for_firefox_add_on=*/true);
++    info->firefox_info = CreateResourceTimingInfo(info->start_time, initial_url,
++                                                  &resource->GetResponse(),
++                                                  /*for_firefox_add_on=*/true);
 +    info->firefox_info->render_blocking_status = info->render_blocking_status;
 +    info->firefox_info->response_end = info->response_end;
 +    info->firefox_info->initiator_url = info->initiator_url;

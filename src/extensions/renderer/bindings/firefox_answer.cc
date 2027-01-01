@@ -69,8 +69,11 @@ v8::Local<v8::Value> Copy(v8::Local<v8::Context> context,
   }
   v8::Local<v8::Object> copy = v8::Object::New(isolate);
   if (object->IsArray()) {
-    copy = v8::Array::New(isolate,
-                          static_cast<int>(object.As<v8::Array>()->Length()));
+    // Not by New(), which allocates every element of a sparse one.
+    copy = v8::Array::New(isolate);
+    std::ignore = copy->Set(context, gin::StringToV8(isolate, "length"),
+                            v8::Integer::NewFromUnsigned(
+                                isolate, object.As<v8::Array>()->Length()));
   }
   std::ignore = copies->Set(context, object, copy);
   for (uint32_t i = 0; i < names->Length(); ++i) {

@@ -9,12 +9,11 @@
 #include "content/public/browser/render_frame_host.h"
 #include "crypto/hash.h"
 #include "extensions/browser/extension_registry.h"
+#include "extensions/browser/firefox_native_manifests.h"
 #include "extensions/common/constants.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_set.h"
 #include "extensions/common/firefox_add_on.h"
-#include "extensions/common/firefox_gecko_id.h"
-#include "extensions/common/manifest.h"
 #include "url/firefox_url.h"
 #include "url/origin.h"
 #include "url/url_constants.h"
@@ -58,14 +57,17 @@ std::optional<std::string> FirefoxWebAuthnOrigin(
     const url::Origin& caller_origin) {
   const extensions::Extension* add_on =
       FindFirefoxAddOn(context, caller_origin);
-  if (!add_on) {
+  // One from an unsigned .xpi may have another add-on's ID, and doesn't get
+  // that add-on's origin.
+  const std::string gecko_id =
+      add_on ? extensions::OwnGeckoId(*add_on) : std::string();
+  if (gecko_id.empty()) {
     return std::nullopt;
   }
   std::string origin =
       base::StrCat({url::kFirefoxAddOnScheme, url::kStandardSchemeSeparator});
   // Hexadecimal, with the digits a to p.
-  for (uint8_t byte : crypto::hash::Sha256(
-           extensions::GeckoId(*add_on->manifest()->value()))) {
+  for (uint8_t byte : crypto::hash::Sha256(gecko_id)) {
     origin.push_back('a' + (byte >> 4));
     origin.push_back('a' + (byte & 0xf));
   }

@@ -96,12 +96,13 @@ bool IsUnsignedXpi(content::BrowserContext* context,
 
 // A .xpi that CheckXpi() takes: its add-on's Gecko ID, whether it is
 // unsigned, whether its manifest has Firefox for Android's key,
-// browser_specific_settings.gecko_android, and whether InstallXpiTheme() takes
-// it.
+// browser_specific_settings.gecko_android, whether it is a theme, and whether
+// InstallXpiTheme() takes it.
 struct CheckedXpi {
   std::string gecko_id;
   bool is_unsigned = false;
   bool has_gecko_android = false;
+  bool is_theme = false;
   bool is_static_theme = false;
 };
 
@@ -132,12 +133,11 @@ base::expected<CheckedXpi, std::u16string> CheckXpi(
   std::string gecko_id(GeckoId(manifest->GetDict()));
   const bool has_gecko_android = manifest->GetDict().FindDictByDottedPath(
       "browser_specific_settings.gecko_android");
+  const bool is_theme = Manifest::GetTypeFromManifestValue(
+                            manifest->GetDict()) == Manifest::Type::kTheme;
   const bool is_static_theme = IsFirefoxStaticTheme(manifest->GetDict());
   std::string signer_id;
-  switch (CheckXpiSignature(unzip_dir,
-                            Manifest::GetTypeFromManifestValue(
-                                manifest->GetDict()) == Manifest::Type::kTheme,
-                            &signer_id)) {
+  switch (CheckXpiSignature(unzip_dir, is_theme, &signer_id)) {
     case XpiSignature::kValid:
       break;
     case XpiSignature::kMissing:
@@ -149,6 +149,7 @@ base::expected<CheckedXpi, std::u16string> CheckXpi(
       return CheckedXpi{.gecko_id = gecko_id,
                         .is_unsigned = true,
                         .has_gecko_android = has_gecko_android,
+                        .is_theme = is_theme,
                         .is_static_theme = is_static_theme};
     case XpiSignature::kInvalid:
       return base::unexpected(kCorruptError);
@@ -164,6 +165,7 @@ base::expected<CheckedXpi, std::u16string> CheckXpi(
     }
     return CheckedXpi{.gecko_id = gecko_id,
                       .has_gecko_android = has_gecko_android,
+                      .is_theme = is_theme,
                       .is_static_theme = is_static_theme};
   }
   if (ExtensionIdFromGeckoId(signer_id).empty()) {
@@ -183,6 +185,7 @@ base::expected<CheckedXpi, std::u16string> CheckXpi(
   }
   return CheckedXpi{.gecko_id = signer_id,
                     .has_gecko_android = has_gecko_android,
+                    .is_theme = is_theme,
                     .is_static_theme = is_static_theme};
 }
 
@@ -223,20 +226,30 @@ void OnInstalled(base::WeakPtr<Profile> profile,
           is_unsigned ? std::optional(base::Value(true)) : std::nullopt);
 }
 
-// Without a signature, any site could serve a .xpi of an installed add-on's
-// ID, which would take its storage: only one from an unsigned .xpi may be
-// replaced by an unsigned one. The error when `extension_id` is installed
-// and isn't.
-std::optional<std::u16string> UnsignedOverVerified(
-    base::WeakPtr<Profile> profile,
-    const ExtensionId& extension_id) {
-  if (!profile ||
-      !ExtensionRegistry::Get(profile.get())
-           ->GetInstalledExtension(extension_id) ||
-      IsUnsignedXpi(profile.get(), extension_id)) {
+// The error when the add-on of `extension_id` is installed and the new one may
+// not replace it.
+std::optional<std::u16string> ReplaceError(base::WeakPtr<Profile> profile,
+                                           const ExtensionId& extension_id,
+                                           bool is_unsigned,
+                                           bool is_theme) {
+  const Extension* installed = profile
+                                   ? ExtensionRegistry::Get(profile.get())
+                                         ->GetInstalledExtension(extension_id)
+                                   : nullptr;
+  if (!installed) {
     return std::nullopt;
   }
-  return l10n_util::GetStringUTF16(IDS_FIREFOX_XPI_UNSIGNED_OVER_VERIFIED);
+  // Firefox's ERROR_UNEXPECTED_ADDON_TYPE, for which it has no text.
+  if (installed->is_theme() != is_theme) {
+    return kCorruptError;
+  }
+  // Without a signature, any site could serve a .xpi of an installed add-on's
+  // ID, which would take its storage: only one from an unsigned .xpi may be
+  // replaced by an unsigned one.
+  if (is_unsigned && !IsUnsignedXpi(profile.get(), extension_id)) {
+    return l10n_util::GetStringUTF16(IDS_FIREFOX_XPI_UNSIGNED_OVER_VERIFIED);
+  }
+  return std::nullopt;
 }
 
 // Counts as an install in progress until the returned runner goes away.
@@ -277,9 +290,10 @@ std::string PublicKey(const std::string& gecko_id) {
 base::expected<CheckedXpi, std::u16string> CheckReplaced(
     base::WeakPtr<Profile> profile,
     base::expected<CheckedXpi, std::u16string> checked) {
-  if (checked.has_value() && checked->is_unsigned) {
-    if (std::optional<std::u16string> error = UnsignedOverVerified(
-            profile, ExtensionIdFromGeckoId(checked->gecko_id))) {
+  if (checked.has_value()) {
+    if (std::optional<std::u16string> error =
+            ReplaceError(profile, ExtensionIdFromGeckoId(checked->gecko_id),
+                         checked->is_unsigned, checked->is_theme)) {
       return base::unexpected(*error);
     }
   }
@@ -293,12 +307,13 @@ void StartInstall(CrxInstaller& installer,
                   const base::FilePath& unzip_dir,
                   const CheckedXpi& checked) {
   const ExtensionId extension_id = ExtensionIdFromGeckoId(checked.gecko_id);
+  // Again when the install happens, after the prompt: another add-on of its ID
+  // may have installed while the prompt was open.
+  installer.set_firefox_install_check(
+      base::BindOnce(&ReplaceError, profile, extension_id, checked.is_unsigned,
+                     checked.is_theme));
   if (checked.is_unsigned) {
     UnsignedInstalls().insert(extension_id);
-    // Again when the install happens, after the prompt: a signed add-on of its
-    // ID may have installed while the prompt was open.
-    installer.set_firefox_install_check(
-        base::BindOnce(&UnsignedOverVerified, profile, extension_id));
   } else {
     installer.set_creation_flags(installer.creation_flags() |
                                  Extension::SIGNED_FIREFOX_XPI);
@@ -358,17 +373,12 @@ void InstallThemeUnzipped(base::WeakPtr<Profile> profile,
     return;
   }
   checked = CheckReplaced(profile, std::move(checked));
-  const Extension* installed =
-      checked.has_value() ? ExtensionRegistry::Get(profile.get())
-                                ->GetInstalledExtension(
-                                    ExtensionIdFromGeckoId(checked->gecko_id))
-                          : nullptr;
   BrowserWindowInterface* window =
       browser_window_util::GetLastActiveNormalBrowserWithProfile(
           *profile, /*include_incognito_or_parent=*/true);
-  // As in Firefox, a theme doesn't take the place of another kind of add-on.
-  if (!checked.has_value() || !checked->is_static_theme ||
-      (installed && !installed->is_theme()) || !window) {
+  tabs::TabInterface* tab =
+      window ? TabListInterface::From(window)->GetActiveTab() : nullptr;
+  if (!checked.has_value() || !checked->is_static_theme || !tab) {
     DeleteUnzipped(unzip_dir);
     std::move(done).Run(std::string());
     return;
@@ -376,9 +386,8 @@ void InstallThemeUnzipped(base::WeakPtr<Profile> profile,
   scoped_refptr<CrxInstaller> installer = CrxInstaller::Create(
       profile.get(),
       std::make_unique<ExtensionInstallPrompt>(
-          TabListInterface::From(window)->GetActiveTab()->GetContents(),
-          std::make_unique<InstallPromptData>(
-              InstallPromptData::UNSET_PROMPT_TYPE)));
+          tab->GetContents(), std::make_unique<InstallPromptData>(
+                                  InstallPromptData::UNSET_PROMPT_TYPE)));
   installer->AddInstallerCallback(base::BindOnce(
       &OnThemeInstalled, profile, checked->gecko_id, std::move(done)));
   StartInstall(*installer, profile, unzip_dir, *checked);
@@ -496,6 +505,7 @@ void UpdateUnzipped(base::WeakPtr<Profile> profile,
                                    ->GetInstalledExtension(extension_id);
   if (!checked.has_value() || checked->is_unsigned ||
       checked->gecko_id != gecko_id || !installed ||
+      checked->is_theme != installed->is_theme() ||
       Manifest::IsUnpackedLocation(installed->location())) {
     LOG(WARNING) << "The update of the Firefox add-on " << gecko_id
                  << " was refused.";

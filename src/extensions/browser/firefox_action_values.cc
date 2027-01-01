@@ -32,6 +32,15 @@ double Linear(U8CPU channel) {
   return std::pow((value + 0.055) / 1.055, 2.4);
 }
 
+constexpr SkAlpha kStoredTransparent = 1;
+
+// The colour that StoredBadgeColor() made `color` of.
+SkColor GivenBadgeColor(const Extension& extension, SkColor color) {
+  return IsFirefoxAddOn(extension) && SkColorGetA(color) == kStoredTransparent
+             ? SkColorSetA(color, SK_AlphaTRANSPARENT)
+             : color;
+}
+
 template <class T>
 void ClearValue(std::map<int, T>& values,
                 const std::map<int, T>& defaults,
@@ -72,10 +81,16 @@ void FirefoxActionValues::Clear(ExtensionAction& action,
   }
 }
 
-SkColor FirefoxActionValues::BadgeBackgroundColor(
-    const ExtensionAction& action,
-    const Extension& extension,
-    int tab_id) {
+SkColor FirefoxActionValues::StoredBadgeColor(const Extension& extension,
+                                              SkColor color) {
+  return IsFirefoxAddOn(extension) && SkColorGetA(color) == SK_AlphaTRANSPARENT
+             ? SkColorSetA(color, kStoredTransparent)
+             : color;
+}
+
+SkColor FirefoxActionValues::BadgeBackgroundColor(const ExtensionAction& action,
+                                                  const Extension& extension,
+                                                  int tab_id) {
   const std::map<int, SkColor>& values = action.badge_background_color_;
   // ExtensionActionStorageManager saves an unset global colour as transparent
   // black, and restores it after a restart, so that counts as none.
@@ -84,7 +99,7 @@ SkColor FirefoxActionValues::BadgeBackgroundColor(
   if (!IsFirefoxAddOn(extension) || values.contains(tab_id) ||
       values.contains(FirefoxWindowOfTab(tab_id)) ||
       (global && SkColorGetA(*global) != SK_AlphaTRANSPARENT)) {
-    return action.GetBadgeBackgroundColor(tab_id);
+    return GivenBadgeColor(extension, action.GetBadgeBackgroundColor(tab_id));
   }
   return SkColorSetARGB(255, 217, 0, 0);
 }
@@ -93,11 +108,8 @@ SkColor FirefoxActionValues::BadgeTextColor(const ExtensionAction& action,
                                             const Extension& extension,
                                             int tab_id) {
   SkColor color = action.GetBadgeTextColor(tab_id);
-  // setBadgeTextColor() refuses a transparent colour, so a transparent one is
-  // none.
-  if (!IsFirefoxAddOn(extension) ||
-      SkColorGetA(color) != SK_AlphaTRANSPARENT) {
-    return color;
+  if (!IsFirefoxAddOn(extension) || SkColorGetA(color) != SK_AlphaTRANSPARENT) {
+    return GivenBadgeColor(extension, color);
   }
   // Firefox's choice, from WCAG's contrast ratio: black has (L + 0.05) / 0.05,
   // white 1.05 / (L + 0.05).

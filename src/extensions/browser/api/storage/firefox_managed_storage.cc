@@ -62,6 +62,10 @@ std::vector<std::string> DataKeysInOrder(std::string_view json) {
       case ':':
         if (depth == 1) {
           in_data = last_string == "data";
+          // The parser keeps the last of two.
+          if (in_data) {
+            keys.clear();
+          }
         } else if (depth == 2 && in_data &&
                    !std::ranges::contains(keys, last_string)) {
           keys.push_back(last_string);

@@ -42,13 +42,16 @@ class FirefoxActionValues {
                     Value value,
                     int key);
 
+  // The badge colour to store for the one that `extension` sets. Chromium takes
+  // a transparent colour for none, so a Firefox add-on's gets the least alpha
+  // instead, which BadgeBackgroundColor() and BadgeTextColor() take back.
+  static SkColor StoredBadgeColor(const Extension& extension, SkColor color);
+
   // The badge background of the tab: for a Firefox add-on
   // (extensions/common/firefox_add_on.h) with none set for the tab, its window
   // or globally, Firefox's default, [217, 0, 0, 255]. Chromium has none, and
   // paints a grey badge. The default isn't a global value, so that
-  // ExtensionActionStorageManager still restores the add-on's own; a
-  // transparent global colour counts as none, as an add-on's transparent one
-  // does too.
+  // ExtensionActionStorageManager still restores the add-on's own.
   static SkColor BadgeBackgroundColor(const ExtensionAction& action,
                                       const Extension& extension,
                                       int tab_id);

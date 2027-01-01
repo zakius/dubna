@@ -24,11 +24,13 @@ std::atomic<bool (*)(v8::Local<v8::Context>, const WebURL&)> g_may_read{
 bool MayRead(const String& url) {
   v8::Isolate* isolate =
       IsMainThread() ? v8::Isolate::TryGetCurrent() : nullptr;
-  if (!isolate || !isolate->InContext()) {
+  // No reader when another process sent the details unasked.
+  auto* const may_read = g_may_read.load();
+  if (!isolate || !isolate->InContext() || !may_read) {
     return false;
   }
   v8::HandleScope scope(isolate);
-  return g_may_read.load()(isolate->GetCurrentContext(), KURL(url));
+  return may_read(isolate->GetCurrentContext(), KURL(url));
 }
 
 }  // namespace
