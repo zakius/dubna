@@ -30648,16 +30648,17 @@
  KURL Element::GetURLAttributeAsKURL(const QualifiedName& name) const {
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
-@@ -24,6 +24,8 @@
+@@ -24,6 +24,9 @@
   * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   */
  
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
 +#include "third_party/blink/renderer/core/frame/firefox_page_objects.h"
 +#include "third_party/blink/renderer/core/frame/firefox_url.h"
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  
  #include <memory>
-@@ -324,7 +326,10 @@
+@@ -324,7 +327,10 @@
    // calling one (mirroring the check made before event listeners are
    // invoked, see JSBasedEventListener::Invoke()), return undefined.
    if (!current_event_ ||
@@ -30669,7 +30670,7 @@
      return ScriptValue(script_state->GetIsolate(),
                         v8::Undefined(script_state->GetIsolate()));
    }
-@@ -337,8 +342,14 @@
+@@ -337,8 +343,14 @@
    return current_event_.Get();
  }
  
@@ -30685,7 +30686,7 @@
  }
  
  TrustedTypePolicyFactory* LocalDOMWindow::GetTrustedTypesForWorld(
-@@ -437,7 +448,7 @@
+@@ -437,7 +449,7 @@
  }
  
  KURL LocalDOMWindow::CompleteURL(const String& url) const {
@@ -30694,7 +30695,7 @@
  }
  
  void LocalDOMWindow::DisableEval(const String& error_message) {
-@@ -1926,7 +1937,7 @@
+@@ -1926,7 +1938,7 @@
  }
  
  String LocalDOMWindow::origin() const {
@@ -30703,7 +30704,19 @@
  }
  
  Document* LocalDOMWindow::document() const {
-@@ -2645,6 +2656,7 @@
+@@ -2196,7 +2208,10 @@
+ 
+ CustomElementRegistry* LocalDOMWindow::customElements(
+     ScriptState* script_state) const {
+-  if (!script_state->World().IsMainWorld()) {
++  // Firefox add-ons (dubna): their content scripts share the page's registry,
++  // which keeps each side's classes to itself (custom_element_registry.h).
++  if (!script_state->World().IsMainWorld() &&
++      !IsFirefoxContentScript(*this, &script_state->World())) {
+     return nullptr;
+   }
+   return customElements();
+@@ -2645,6 +2660,7 @@
    visitor->Trace(visualViewport_);
    visitor->Trace(event_listener_observers_);
    visitor->Trace(current_event_);
@@ -35377,3 +35390,216 @@
    SkColor background_color =
        GetBadgeBackgroundColor(badge_.get(), get_color_provider_callback_.Run());
    cc::PaintFlags rect_flags;
+--- a/third_party/blink/renderer/core/html/custom/custom_element_registry.h
++++ b/third_party/blink/renderer/core/html/custom/custom_element_registry.h
+@@ -97,6 +97,16 @@
+                                           const ElementDefinitionOptions*,
+                                           ExceptionState&);
+ 
++  // Firefox add-ons (dubna): a Firefox add-on's content scripts and the page
++  // define elements in one registry, as in Firefox. A name is taken for all of
++  // them, but get() and whenDefined() give a class only to the world it is
++  // from: to another one it is a way into the script that wrote it. As in
++  // Firefox, that one gets a function that it can do nothing with.
++  bool IsFromCurrentWorld(const AtomicString& name) const;
++  // The key in `when_defined_promise_map_` of `world`'s promise for `name`.
++  AtomicString WhenDefinedKey(const DOMWrapperWorld& world,
++                              const AtomicString& name) const;
++
+   void CollectCandidates(const CustomElementDescriptor&,
+                          HeapVector<Member<Element>>*);
+ 
+@@ -112,6 +122,10 @@
+   using NameMap = HeapHashMap<AtomicString, Member<CustomElementDefinition>>;
+   NameMap name_map_;
+ 
++  // Firefox add-ons (dubna): the worlds of the names that their content scripts
++  // defined. Every other name is the page's.
++  HashMap<AtomicString, int32_t> firefox_worlds_;
++
+   Member<const LocalDOMWindow> owner_;
+ 
+   using UpgradeCandidateSet = GCedHeapHashSet<WeakMember<Element>>;
+--- a/third_party/blink/renderer/core/html/custom/custom_element_registry.cc
++++ b/third_party/blink/renderer/core/html/custom/custom_element_registry.cc
+@@ -11,11 +11,13 @@
+ #include "third_party/blink/renderer/bindings/core/v8/script_custom_element_definition_builder.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
++#include "third_party/blink/renderer/bindings/core/v8/v8_custom_element_constructor.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_element_definition_options.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/dom/element.h"
+ #include "third_party/blink/renderer/core/dom/element_traversal.h"
+ #include "third_party/blink/renderer/core/dom/shadow_root.h"
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/web_feature.h"
+ #include "third_party/blink/renderer/core/html/custom/ce_reactions_scope.h"
+@@ -30,6 +32,7 @@
+ #include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
+ #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+ #include "third_party/blink/renderer/platform/bindings/script_state.h"
++#include "third_party/blink/renderer/platform/bindings/v8_throw_exception.h"
+ #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
+ #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
+ #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
+@@ -82,6 +85,19 @@
+   return true;
+ }
+ 
++// What a script gets for a class of another world (IsFromCurrentWorld()).
++V8CustomElementConstructor* OtherWorldsConstructor(ScriptState* script_state) {
++  ScriptState::Scope scope(script_state);
++  return V8CustomElementConstructor::Create(
++      v8::Function::New(script_state->GetContext(),
++                        [](const v8::FunctionCallbackInfo<v8::Value>& info) {
++                          V8ThrowException::ThrowTypeError(
++                              info.GetIsolate(),
++                              "Permission denied to access object");
++                        })
++          .ToLocalChecked());
++}
++
+ }  // namespace
+ 
+ // static
+@@ -250,8 +266,29 @@
+   for (Element* candidate : candidates)
+     definition->EnqueueUpgradeReaction(*candidate);
+ 
++  // Firefox add-ons (dubna): see IsFromCurrentWorld().
++  const bool is_firefox_script =
++      IsFirefoxContentScript(*owner_, &script_state->World());
++  if (is_firefox_script) {
++    firefox_worlds_.insert(name, script_state->World().GetWorldId());
++  }
++  const AtomicString own_key = WhenDefinedKey(script_state->World(), name);
++  Vector<AtomicString> other_keys;
++  for (const AtomicString& key : when_defined_promise_map_.Keys()) {
++    if (key != own_key &&
++        (key == name || key.GetString().starts_with(StrCat({name, " "})))) {
++      other_keys.push_back(key);
++    }
++  }
++  for (const AtomicString& key : other_keys) {
++    auto* resolver = when_defined_promise_map_.Take(key).Get();
++    if (resolver->GetScriptState()->ContextIsValid()) {
++      resolver->Resolve(OtherWorldsConstructor(resolver->GetScriptState()));
++    }
++  }
++
+   // 16: when-defined promise processing
+-  const auto& entry = when_defined_promise_map_.find(name);
++  const auto& entry = when_defined_promise_map_.find(own_key);
+   if (entry != when_defined_promise_map_.end()) {
+     auto* resolver = entry->value.Get();
+     when_defined_promise_map_.erase(entry);
+@@ -271,6 +308,13 @@
+     // e.g. |undefined| for v8.
+     return ScriptValue();
+   }
++  // Firefox add-ons (dubna): IsFromCurrentWorld().
++  if (!IsFromCurrentWorld(name)) {
++    v8::Isolate* isolate = owner_->GetIsolate();
++    return ScriptValue(
++        isolate, OtherWorldsConstructor(ScriptState::ForCurrentRealm(isolate))
++                     ->CallbackObject());
++  }
+   return definition->GetConstructorForScript();
+ }
+ 
+@@ -305,6 +349,23 @@
+   return nullptr;
+ }
+ 
++bool CustomElementRegistry::IsFromCurrentWorld(const AtomicString& name) const {
++  const DOMWrapperWorld& world = DOMWrapperWorld::Current(owner_->GetIsolate());
++  const auto it = firefox_worlds_.find(name);
++  return it != firefox_worlds_.end() ? it->value == world.GetWorldId()
++                                     : !IsFirefoxContentScript(*owner_, &world);
++}
++
++AtomicString CustomElementRegistry::WhenDefinedKey(
++    const DOMWrapperWorld& world,
++    const AtomicString& name) const {
++  // A name has no space.
++  return IsFirefoxContentScript(*owner_, &world)
++             ? AtomicString(
++                   StrCat({name, " ", String::Number(world.GetWorldId())}))
++             : name;
++}
++
+ bool CustomElementRegistry::NameIsDefined(const AtomicString& name) const {
+   return name_map_.Contains(name);
+ }
+@@ -364,16 +425,23 @@
+   if (ThrowIfInvalidName(name, false, exception_state))
+     return EmptyPromise();
+   if (CustomElementDefinition* definition = DefinitionForName(name)) {
++    // Firefox add-ons (dubna): IsFromCurrentWorld().
++    if (!IsFromCurrentWorld(name)) {
++      return ToResolvedPromise<V8CustomElementConstructor>(
++          script_state, OtherWorldsConstructor(script_state));
++    }
+     return ToResolvedPromise<V8CustomElementConstructor>(
+         script_state, definition->GetV8CustomElementConstructor());
+   }
+-  const auto it = when_defined_promise_map_.find(name);
++  // Firefox add-ons (dubna): a promise for each world.
++  const AtomicString key = WhenDefinedKey(script_state->World(), name);
++  const auto it = when_defined_promise_map_.find(key);
+   if (it != when_defined_promise_map_.end())
+     return it->value->Promise();
+   auto* new_resolver =
+       MakeGarbageCollected<ScriptPromiseResolver<V8CustomElementConstructor>>(
+           script_state, exception_state.GetContext());
+-  when_defined_promise_map_.insert(name, new_resolver);
++  when_defined_promise_map_.insert(key, new_resolver);
+   return new_resolver->Promise();
+ }
+ 
+--- a/third_party/blink/renderer/bindings/core/v8/v8_html_constructor.cc
++++ b/third_party/blink/renderer/bindings/core/v8/v8_html_constructor.cc
+@@ -9,6 +9,7 @@
+ #include "third_party/blink/renderer/bindings/core/v8/v8_html_element.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/dom/element.h"
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/html/custom/custom_element_construction_stack.h"
+ #include "third_party/blink/renderer/core/html/custom/custom_element_registry.h"
+@@ -38,7 +39,10 @@
+     return;
+   }
+ 
+-  if (!script_state->World().IsMainWorld()) {
++  // Firefox add-ons (dubna): their content scripts define elements, too.
++  if (!script_state->World().IsMainWorld() &&
++      !IsFirefoxContentScript(*ExecutionContext::From(script_state),
++                              &script_state->World())) {
+     V8ThrowException::ThrowTypeError(isolate, "Illegal constructor");
+     return;
+   }
+--- a/third_party/blink/renderer/bindings/core/v8/script_custom_element_definition.cc
++++ b/third_party/blink/renderer/bindings/core/v8/script_custom_element_definition.cc
+@@ -22,6 +22,7 @@
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/events/error_event.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
+ #include "third_party/blink/renderer/core/html/custom/custom_element.h"
+ #include "third_party/blink/renderer/core/html/custom/custom_element_registry.h"
+ #include "third_party/blink/renderer/core/html/html_element.h"
+@@ -76,7 +77,10 @@
+   }
+   // HTMLElement's constructor rejects non-main worlds only after user code
+   // runs, so never enter a non-main-world constructor (e.g. from page parsing).
+-  if (!script_state_->World().IsMainWorld()) {
++  // Firefox add-ons (dubna): it takes their content scripts.
++  if (!script_state_->World().IsMainWorld() &&
++      !IsFirefoxContentScript(*ExecutionContext::From(script_state_),
++                              &script_state_->World())) {
+     return false;
+   }
+   return true;
