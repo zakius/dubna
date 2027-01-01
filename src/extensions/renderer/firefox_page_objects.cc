@@ -512,23 +512,29 @@ v8::Local<v8::Object> PageInterface(const Worlds& worlds,
   return result.As<v8::Object>();
 }
 
+// Whether both contexts are of the same script's world, each in its own frame.
+// Their security tokens may differ (SeparateFirefoxUserScripts()).
+bool IsSameWorld(v8::Local<v8::Context> one, v8::Local<v8::Context> other) {
+  ScriptContext* contexts[] = {GetScriptContextFromV8Context(one),
+                               GetScriptContextFromV8Context(other)};
+  for (ScriptContext* context : contexts) {
+    if (!context || !context->is_valid() || !context->web_frame()) {
+      return false;
+    }
+  }
+  return contexts[0]->web_frame()->GetScriptContextWorldId(one) ==
+         contexts[1]->web_frame()->GetScriptContextWorldId(other);
+}
+
 // The context of the same content script in the frame that `object` is from, if
 // that is another frame of the page's origin, else an empty handle.
 v8::Local<v8::Context> OtherFrameOf(const Worlds& worlds,
                                     v8::Local<v8::Object> object) {
   v8::Local<v8::Context> context;
-  if (!object->GetCreationContext(v8::Isolate::GetCurrent())
-           .ToLocal(&context) ||
-      context == worlds.viewer ||
-      context->GetSecurityToken() != worlds.viewer->GetSecurityToken()) {
-    return v8::Local<v8::Context>();
-  }
-  ScriptContext* frame = GetScriptContextFromV8Context(context);
-  ScriptContext* own = GetScriptContextFromV8Context(worlds.viewer);
-  return frame && frame->is_valid() && frame->web_frame() &&
-                 frame->context_type() == own->context_type() &&
-                 frame->GetExtensionID() == own->GetExtensionID() &&
-                 !IsFirefoxUserScriptContext(*frame)
+  return object->GetCreationContext(v8::Isolate::GetCurrent())
+                     .ToLocal(&context) &&
+                 context != worlds.viewer &&
+                 IsSameWorld(context, worlds.viewer)
              ? context
              : v8::Local<v8::Context>();
 }
@@ -585,9 +591,7 @@ void GetWrappedJSObject(const CallInfo& info) {
   // `frame.contentWindow.wrappedJSObject` runs the frame's getter, but the view
   // is the caller's.
   std::optional<Worlds> worlds =
-      WorldsOf(caller->GetSecurityToken() == current->GetSecurityToken()
-                   ? caller
-                   : current);
+      WorldsOf(IsSameWorld(caller, current) ? caller : current);
   if (!worlds) {
     return;
   }
@@ -1295,9 +1299,10 @@ v8::Local<v8::Value> FirefoxPageObjectFor(v8::Local<v8::Context> owner,
   if (!link.worlds.rules->is_page) {
     return v8::Local<v8::Value>();
   }
-  std::optional<Worlds> worlds = WorldsOf(other);
-  return worlds ? ToContentScript(*worlds, link.original)
-                : v8::Local<v8::Value>();
+  if (!IsAlive(other)) {
+    return v8::Undefined(v8::Isolate::GetCurrent());
+  }
+  return ToContentScript(*WorldsOf(other), link.original);
 }
 
 void AddFirefoxPageObjects(ScriptContext* script_context) {
