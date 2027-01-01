@@ -99,6 +99,10 @@ bool PrepareFirefoxNotification(
   if (!options.icon_url) {
     options.icon_url.emplace();
   }
+  // The mask didn't load. Chromium reads its pixels whenever it has a URL.
+  if (!options.app_icon_mask_bitmap) {
+    options.app_icon_mask_url.reset();
+  }
   // Chromium refuses a priority below the default.
   if (options.priority && *options.priority < 0) {
     options.priority.reset();
