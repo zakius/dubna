@@ -371,6 +371,9 @@
 # page's (firefox_content_object.h). A content script's navigator.clipboard
 # without the permission and the user's click fails at once. An add-on's new
 # tab page opens in private windows where the add-on is allowed.
+# CanvasRenderingContext2D.drawWindow() is there in the content scripts and pages
+# of a Firefox add-on that may read every site (firefox_draw_window.h). What it
+# draws taints the canvas, which only such an add-on reads (firefox_canvas.h).
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -21955,7 +21958,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +327,87 @@
+@@ -244,6 +327,91 @@
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -22031,6 +22034,10 @@
 +    "firefox_navigator.h",
 +    "firefox_urls.cc",
 +    "firefox_urls.h",
++    # Firefox add-ons (dubna): CanvasRenderingContext2D.drawWindow().
++    "firefox_draw_window.cc",
++    "firefox_draw_window.h",
++
 +    # Firefox add-ons (dubna): Element.openOrClosedShadowRoot.
 +    "firefox_shadow_root.cc",
 +    "firefox_shadow_root.h",
@@ -22043,7 +22050,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +453,43 @@
+@@ -289,6 +457,43 @@
      ]
    }
  
@@ -23704,7 +23711,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/content_capabilities_handler.h"
  #include "extensions/common/manifest_handlers/devtools_page_handler.h"
-@@ -45,10 +47,21 @@
+@@ -45,10 +47,22 @@
  #include "extensions/renderer/bindings/api_binding_hooks.h"
  #include "extensions/renderer/bindings/api_binding_js_util.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -23714,6 +23721,7 @@
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/extension_js_runner.h"
 +#include "extensions/renderer/firefox_browser_object.h"
++#include "extensions/renderer/firefox_draw_window.h"
 +#include "extensions/renderer/firefox_dump.h"
 +#include "extensions/renderer/firefox_early_responses.h"
 +#include "extensions/renderer/firefox_last_error.h"
@@ -23726,7 +23734,7 @@
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
-@@ -248,6 +261,10 @@
+@@ -248,6 +262,10 @@
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
@@ -23737,7 +23745,7 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +277,11 @@
+@@ -260,6 +278,11 @@
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
@@ -23749,7 +23757,7 @@
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +572,12 @@
+@@ -550,7 +573,12 @@
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -23763,7 +23771,7 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +625,22 @@
+@@ -598,6 +626,24 @@
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
@@ -23783,10 +23791,12 @@
 +  // Firefox add-ons (dubna): Element.openOrClosedShadowRoot
 +  // (firefox_shadow_root.h).
 +  AddFirefoxShadowRoot(context);
++  // Firefox add-ons (dubna): firefox_draw_window.h.
++  AddFirefoxDrawWindow(context);
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -612,6 +655,10 @@
+@@ -612,6 +658,10 @@
  
  void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      ScriptContext* context) {
@@ -23797,7 +23807,7 @@
    v8::Isolate* isolate = context->isolate();
    v8::HandleScope handle_scope(isolate);
    v8::Local<v8::Context> v8_context = context->v8_context();
-@@ -645,7 +692,9 @@
+@@ -645,7 +695,9 @@
    const Extension* extension = context->extension();
    // Create `browser` accessor if this is an extension script context.
    if (extension && extension->is_extension()) {
@@ -23808,7 +23818,7 @@
    } else if (is_webpage &&
               (CanWebpageContextConnectExternally(context) ||
                base::FeatureList::IsEnabled(
-@@ -656,6 +705,12 @@
+@@ -656,6 +708,12 @@
      set_accessor_on_browser = true;
    }
  
@@ -23821,7 +23831,7 @@
    DCHECK(GetBindingsDataFromContext(v8_context));
  
    auto set_accessor =
-@@ -663,8 +718,11 @@
+@@ -663,8 +721,11 @@
         set_accessor_on_browser](std::string_view accessor_name) {
          v8::Local<v8::String> api_name =
              gin::StringToSymbol(isolate, accessor_name);
@@ -23834,7 +23844,7 @@
          if (!chrome_success.IsJust() || !chrome_success.FromJust()) {
            return false;
          }
-@@ -678,7 +736,7 @@
+@@ -678,7 +739,7 @@
              return false;
            }
            v8::Maybe<bool> browser_success = (*browser)->SetLazyDataProperty(
@@ -23843,7 +23853,7 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +858,40 @@
+@@ -800,6 +861,40 @@
      }
    }
  
@@ -23884,7 +23894,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1074,19 @@
+@@ -982,6 +1077,19 @@
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -23904,7 +23914,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1136,23 @@
+@@ -1031,11 +1139,23 @@
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -23931,7 +23941,7 @@
  
    v8::Maybe<bool> success =
        apis->CreateDataProperty(context, api_name, root_binding);
-@@ -1144,6 +1261,7 @@
+@@ -1144,6 +1264,7 @@
  
    auto params = mojom::RequestParams::New();
    params->name = request->method_name;
@@ -26543,10 +26553,12 @@
           GetDocument().GetStyleEngine().InspectorStyleSheets()) {
 --- a/third_party/blink/renderer/core/frame/build.gni
 +++ b/third_party/blink/renderer/core/frame/build.gni
-@@ -247,6 +247,14 @@
+@@ -247,6 +247,16 @@
    "window_properties.h",
    "window_or_worker_global_scope.cc",
    "window_or_worker_global_scope.h",
++  "firefox_canvas.cc",
++  "firefox_canvas.h",
 +  "firefox_content_object.cc",
 +  "firefox_content_object.h",
 +  "firefox_content_script.cc",
@@ -32866,3 +32878,188 @@
      state_ = kClosed;
  
      return ConnectResult::kAsyncError;
+--- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
++++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
+@@ -26,6 +26,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/html/canvas/html_canvas_element.h"
++#include "third_party/blink/renderer/core/frame/firefox_canvas.h"
+ 
+ #include <math.h>
+ 
+@@ -1533,7 +1534,8 @@
+     return String();
+   }
+ 
+-  if (!OriginClean()) {
++  // Firefox add-ons (dubna): firefox_canvas.h.
++  if (!OriginClean() && !FirefoxAddOnMayReadCanvas()) {
+     exception_state.ThrowSecurityError("Tainted canvases may not be exported.");
+     return String();
+   }
+@@ -1551,7 +1553,8 @@
+                                const String& mime_type,
+                                const ScriptValue& quality_argument,
+                                ExceptionState& exception_state) {
+-  if (!OriginClean()) {
++  // Firefox add-ons (dubna): firefox_canvas.h.
++  if (!OriginClean() && !FirefoxAddOnMayReadCanvas()) {
+     exception_state.ThrowSecurityError("Tainted canvases may not be exported.");
+     return;
+   }
+--- a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
++++ b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.h"
++#include "third_party/blink/renderer/core/frame/firefox_canvas.h"
+ 
+ #include <memory>
+ #include <utility>
+@@ -576,7 +577,8 @@
+     return EmptyPromise();
+   }
+ 
+-  if (!OriginClean()) {
++  // Firefox add-ons (dubna): firefox_canvas.h.
++  if (!OriginClean() && !FirefoxAddOnMayReadCanvas()) {
+     exception_state.ThrowSecurityError(
+         "A tainted OffscreenCanvas may not be exported.");
+     return EmptyPromise();
+--- a/third_party/blink/renderer/core/style/computed_style.cc
++++ b/third_party/blink/renderer/core/style/computed_style.cc
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/style/computed_style.h"
++#include "third_party/blink/renderer/core/style/firefox_draws_window.h"
+ 
+ #include <algorithm>
+ #include <memory>
+@@ -2537,7 +2538,9 @@
+                                            bool* is_current_color) const {
+   DCHECK(!color_property.IsVisited());
+ 
+-  if (InsideLink() != EInsideLink::kInsideVisitedLink) {
++  // Firefox add-ons (dubna): firefox_draws_window.h.
++  if (InsideLink() != EInsideLink::kInsideVisitedLink ||
++      g_firefox_draws_window) {
+     return unvisited_color;
+   }
+ 
+@@ -2624,7 +2627,9 @@
+           ? GetInternalForcedCurrentColor(nullptr)
+           : context_paint.GetColor().Resolve(GetCurrentColor(),
+                                              UsedColorScheme(), nullptr);
+-  if (InsideLink() != EInsideLink::kInsideVisitedLink) {
++  // Firefox add-ons (dubna): firefox_draws_window.h.
++  if (InsideLink() != EInsideLink::kInsideVisitedLink ||
++      g_firefox_draws_window) {
+     return unvisited_color;
+   }
+ 
+@@ -2649,7 +2654,9 @@
+ 
+ blink::Color ComputedStyle::ResolvedColor(const StyleColor& color,
+                                           bool* is_current_color) const {
+-  bool visited_link = (InsideLink() == EInsideLink::kInsideVisitedLink);
++  // Firefox add-ons (dubna): firefox_draws_window.h.
++  bool visited_link = InsideLink() == EInsideLink::kInsideVisitedLink &&
++                      !g_firefox_draws_window;
+   blink::Color current_color =
+       visited_link ? GetInternalVisitedCurrentColor() : GetCurrentColor();
+   return color.Resolve(current_color, UsedColorScheme(), is_current_color);
+--- a/third_party/blink/renderer/modules/canvas/BUILD.gn
++++ b/third_party/blink/renderer/modules/canvas/BUILD.gn
+@@ -55,6 +55,9 @@
+     "offscreencanvas2d/offscreen_canvas_rendering_context_2d.cc",
+     "offscreencanvas2d/offscreen_canvas_rendering_context_2d.h",
+     "testing/canvas_test_utils.cc",
++
++    # Firefox add-ons (dubna): drawWindow().
++    "canvas2d/firefox_draw_window.cc",
+   ]
+ 
+   deps = [
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.h"
++#include "third_party/blink/renderer/core/frame/firefox_canvas.h"
+ 
+ #include <inttypes.h>
+ 
+@@ -1380,7 +1381,8 @@
+     return nullptr;
+   }
+ 
+-  if (!OriginClean()) {
++  // Firefox add-ons (dubna): firefox_canvas.h.
++  if (!OriginClean() && !FirefoxAddOnMayReadCanvas()) {
+     exception_state.ThrowSecurityError(
+         "The canvas has been tainted by cross-origin data.");
+   } else if (!sw || !sh) {
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.h
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.h
+@@ -303,6 +303,13 @@
+                            const DrawElementImageOptions* options,
+                            ExceptionState& exception_state);
+ 
++  // Firefox add-ons (dubna): drawWindow() (firefox_draw_window.cc). `source` is
++  // the part of `record` to draw, which has `zoom` units to a CSS pixel.
++  void DrawFirefoxWindow(const cc::PaintRecord& record,
++                         const gfx::RectF& source,
++                         float zoom,
++                         const Color& background);
++
+   void Trace(Visitor*) const override;
+ 
+   // Implementing methods from CanvasRenderingContext
+--- a/third_party/blink/renderer/core/paint/cull_rect_updater.cc
++++ b/third_party/blink/renderer/core/paint/cull_rect_updater.cc
+@@ -21,6 +21,7 @@
+ #include "third_party/blink/renderer/core/paint/paint_layer_painter.h"
+ #include "third_party/blink/renderer/core/paint/paint_layer_scrollable_area.h"
+ #include "third_party/blink/renderer/core/paint/paint_property_tree_builder.h"
++#include "third_party/blink/renderer/core/style/firefox_draws_window.h"
+ #include "third_party/blink/renderer/core/view_transition/view_transition_supplement.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
+ 
+@@ -268,6 +269,9 @@
+       starting_layer_, fragment,
+       should_use_infinite
+           ? CullRect::Infinite()
++          // Firefox add-ons (dubna): firefox_draws_window.h.
++          : g_firefox_draws_window
++          ? input_cull_rect
+           : ComputeFragmentContentsCullRect(context, starting_layer_, fragment,
+                                             input_cull_rect));
+ 
+--- a/third_party/blink/renderer/core/paint/scrollable_area_painter.cc
++++ b/third_party/blink/renderer/core/paint/scrollable_area_painter.cc
+@@ -20,6 +20,7 @@
+ #include "third_party/blink/renderer/core/paint/paint_layer_scrollable_area.h"
+ #include "third_party/blink/renderer/core/scroll/scrollbar_layer_delegate.h"
+ #include "third_party/blink/renderer/core/scroll/scrollbar_theme.h"
++#include "third_party/blink/renderer/core/style/firefox_draws_window.h"
+ #include "third_party/blink/renderer/platform/graphics/graphics_context.h"
+ #include "third_party/blink/renderer/platform/graphics/graphics_context_state_saver.h"
+ #include "third_party/blink/renderer/platform/graphics/paint/drawing_recorder.h"
+@@ -316,6 +317,13 @@
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): firefox_draws_window.h.
++  if (g_firefox_draws_window &&
++      (scrollbar.IsOverlayScrollbar() ||
++       scrollable_area_.GetLayoutBox()->IsGlobalRootScroller())) {
++    return;
++  }
++
+   // TODO(crbug.com/40105990): We should not round paint_offset but should
+   // consider subpixel accumulation when painting scrollbars.
+   gfx::Rect visual_rect = scrollbar.FrameRect();
