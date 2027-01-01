@@ -60,6 +60,15 @@ v8::Local<v8::Object> GetFirefoxBrowserApi(
 v8::Local<v8::Object> FindFirefoxBrowserApi(v8::Local<v8::Context> context,
                                             v8::Local<v8::Object> chrome_api);
 
+// Takes chrome and browser off the window of `script_context`, a content
+// script's, and leaves both names to its scripts, for an add-on that needs that
+// (kNeedsNoWindowChrome). In Firefox every content script has it so: the two
+// are on a global object of its own, whose prototype is the window. Here the
+// window is the global object, so only a script's own constants can be on the
+// one and not on the other. A script that declares such a name again would
+// fail to load with them, as many do (`var browser = browser || chrome`).
+void HideFirefoxWindowChrome(const ScriptContext& script_context);
+
 }  // namespace extensions
 
 #endif  // EXTENSIONS_RENDERER_FIREFOX_BROWSER_OBJECT_H_

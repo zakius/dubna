@@ -4,6 +4,9 @@
 #ifndef EXTENSIONS_RENDERER_FIREFOX_PAGE_OBJECTS_H_
 #define EXTENSIONS_RENDERER_FIREFOX_PAGE_OBJECTS_H_
 
+#include "v8/include/v8-forward.h"
+#include "v8/include/v8-local-handle.h"
+
 namespace extensions {
 
 class ScriptContext;
@@ -45,9 +48,21 @@ class ScriptContext;
 // its error. Code here that the page can call, or that calls the page, reads no
 // property that the page can change, except where it means to.
 
-// Gives these to `script_context` if it is a content script of a Firefox
-// add-on. In Firefox user scripts and the add-on's own pages don't have them.
+// A user script is the content script in all of the above. One of Manifest V2
+// has only `wrappedJSObject` and XPCNativeWrapper: the other three functions are
+// its api_script's to give.
+
+// Gives these to `script_context` if it is a content script or a user script of
+// a Firefox add-on. In Firefox the add-on's own pages don't have them.
 void AddFirefoxPageObjects(ScriptContext* script_context);
+
+// What the script of `other` gets for `object`, the view that the script of
+// `owner` in the same document has of a page's object: its own DOM object or
+// window, as in Firefox, else its own view. An empty handle if `object` is no
+// such view, or with an error thrown if the document is gone.
+v8::Local<v8::Value> FirefoxPageObjectFor(v8::Local<v8::Context> owner,
+                                          v8::Local<v8::Context> other,
+                                          v8::Local<v8::Object> object);
 
 }  // namespace extensions
 

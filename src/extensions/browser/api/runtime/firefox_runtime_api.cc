@@ -34,6 +34,9 @@ constexpr auto kNamedFirefox = std::to_array<std::string_view>({
     // Temporary Containers: it makes the default container's ID,
     // "firefox-default", from the name.
     "{c607c8df-14a7-4f28-894f-29e8722976af}",
+    // Yomitan: it asks the browser to keep its dictionaries only if the vendor
+    // is "Mozilla".
+    "{6b733b82-9261-47ee-a595-2dda294a4d08}",
 });
 
 // Whether `extension` is told it runs in Firefox.

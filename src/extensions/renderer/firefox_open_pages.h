@@ -10,6 +10,8 @@ class GURL;
 
 namespace extensions {
 
+class ScriptContext;
+
 namespace mojom {
 class HostID;
 }
@@ -25,6 +27,10 @@ bool IsFirefoxAddOnHost(const mojom::HostID& host_id);
 blink::WebStyleSheetKey FirefoxContentStyleSheetKey(
     const mojom::HostID& host_id,
     const GURL& url);
+
+// Ends everything that the content scripts of `context` do, if they are a
+// Firefox add-on's: for an add-on that stops.
+void EndFirefoxContentScripts(ScriptContext* context);
 
 }  // namespace extensions
 

@@ -3,15 +3,22 @@
 
 #include "third_party/blink/public/web/web_firefox_page_objects.h"
 
+#include <utility>
+
 #include "third_party/blink/renderer/bindings/core/v8/binding_security.h"
+#include "third_party/blink/renderer/bindings/core/v8/js_based_event_listener.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_event.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_location.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_throw_dom_exception.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_window.h"
+#include "third_party/blink/renderer/bindings/core/v8/window_proxy.h"
+#include "third_party/blink/renderer/bindings/core/v8/window_proxy_manager.h"
 #include "third_party/blink/renderer/core/dom/events/event.h"
 #include "third_party/blink/renderer/core/dom/events/event_target.h"
+#include "third_party/blink/renderer/core/dom/events/registered_event_listener.h"
 #include "third_party/blink/renderer/core/dom/node.h"
+#include "third_party/blink/renderer/core/dom/shadow_including_tree_order_traversal.h"
 #include "third_party/blink/renderer/core/events/message_event.h"
 #include "third_party/blink/renderer/core/frame/dom_window.h"
 #include "third_party/blink/renderer/core/frame/firefox_page_objects.h"
@@ -25,6 +32,8 @@
 #include "third_party/blink/renderer/platform/bindings/script_wrappable.h"
 #include "third_party/blink/renderer/platform/bindings/v8_dom_wrapper.h"
 #include "third_party/blink/renderer/platform/bindings/wrapper_type_info.h"
+#include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
+#include "third_party/blink/renderer/platform/wtf/text/atomic_string.h"
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
 #include "v8/include/v8-context.h"
 #include "v8/include/v8-exception.h"
@@ -153,6 +162,45 @@ v8::Local<v8::Value> FirefoxInvalidStateError(v8::Local<v8::Context> context,
   v8::Context::Scope scope(context);
   return V8ThrowDOMException::CreateOrEmpty(
       isolate, DOMExceptionCode::kInvalidStateError, String::FromUtf8(message));
+}
+
+namespace {
+
+void RemoveListenersOfWorld(EventTarget& target, const DOMWrapperWorld& world) {
+  for (const AtomicString& type : target.EventTypes()) {
+    HeapVector<std::pair<Member<JSBasedEventListener>, bool>> listeners;
+    for (const auto& registered : *target.GetEventListeners(type)) {
+      auto* listener = DynamicTo<JSBasedEventListener>(registered->Callback());
+      if (listener && &listener->GetWorldForInspector() == &world) {
+        listeners.emplace_back(listener, registered->Capture());
+      }
+    }
+    for (const auto& [listener, capture] : listeners) {
+      target.removeEventListener(type, listener.Get(), capture);
+    }
+  }
+}
+
+}  // namespace
+
+void EndFirefoxWorld(v8::Local<v8::Context> context) {
+  LocalFrame* frame = ToLocalFrameIfNotDetached(context);
+  if (!frame) {
+    return;
+  }
+  DOMWrapperWorld& world =
+      ScriptState::From(v8::Isolate::GetCurrent(), context)->World();
+  CHECK(world.IsIsolatedWorld());
+  // They would never run again, but a wheel listener that isn't passive would
+  // still hold up every scroll.
+  RemoveListenersOfWorld(*frame->DomWindow(), world);
+  for (Node& node : ShadowIncludingTreeOrderTraversal::InclusiveDescendantsOf(
+           *frame->GetDocument())) {
+    RemoveListenersOfWorld(node, world);
+  }
+  frame->GetWindowProxyManager()
+      ->GetWindowProxyMaybeUninitialized(world)
+      ->ClearForNavigation();
 }
 
 }  // namespace blink

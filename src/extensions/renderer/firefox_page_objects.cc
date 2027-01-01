@@ -11,6 +11,7 @@
 #include "base/check.h"
 #include "base/no_destructor.h"
 #include "base/strings/strcat.h"
+#include "base/strings/string_number_conversions.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/mojom/context_type.mojom.h"
@@ -87,7 +88,8 @@ constexpr const char* kUnwrappableInterfaces[] = {
     "Crypto",
 };
 
-// Two add-ons on one page keep their objects apart: each has its own keys.
+// Two worlds on one page, as those of two add-ons or of an add-on's content
+// scripts and a user script, keep their objects apart: each has its own keys.
 struct PageRules : public firefox_membrane::Rules {
   // On an object of the page that stands for the content script's: the
   // original.
@@ -403,19 +405,21 @@ v8::Local<v8::Value> ToContentScript(const Worlds& worlds,
   return ToUnwrapped(worlds, value);
 }
 
-const PageRules& PageRulesFor(const std::string& extension_id) {
+// A world has the same `world_id` in every frame of this process.
+const PageRules& PageRulesFor(int32_t world_id) {
   // Views keep pointers to these.
-  static base::NoDestructor<std::map<std::string, PageRules>> all;
-  auto [it, added] = all->try_emplace(extension_id);
+  static base::NoDestructor<std::map<int32_t, PageRules>> all;
+  auto [it, added] = all->try_emplace(world_id);
   PageRules& rules = it->second;
   if (added) {
     rules.to_viewer = &ToUnwrapped;
     rules.error_to_viewer = &ToContentScript;
     rules.to_viewed = &MaybeToPage;
     rules.is_page = true;
-    rules.view_key = base::StrCat({"dubnaPageView:", extension_id});
+    const std::string world = base::NumberToString(world_id);
+    rules.view_key = base::StrCat({"dubnaPageView:", world});
     rules.traps_key = "dubnaPageTraps";
-    rules.original_key = base::StrCat({"dubnaPageOriginal:", extension_id});
+    rules.original_key = base::StrCat({"dubnaPageOriginal:", world});
   }
   return rules;
 }
@@ -437,11 +441,11 @@ std::optional<Worlds> WorldsOf(v8::Local<v8::Context> context) {
   if (!link.IsEmpty()) {
     return ReadLink(link).worlds;
   }
-  v8::Local<v8::Context> page =
-      script_context->web_frame()->MainWorldScriptContext();
+  blink::WebLocalFrame* frame = script_context->web_frame();
+  v8::Local<v8::Context> page = frame->MainWorldScriptContext();
   CHECK(!page.IsEmpty());
   Worlds worlds = firefox_membrane::Connect(
-      context, page, PageRulesFor(script_context->GetExtensionID()));
+      context, page, PageRulesFor(frame->GetScriptContextWorldId(context)));
   SetPrivateObject(context, context->Global(), kPageKey,
                    LinkValue(worlds, worlds.anchor));
   return worlds;
@@ -1280,11 +1284,27 @@ void GetStyleSheets(const CallInfo& info) {
 
 }  // namespace
 
+v8::Local<v8::Value> FirefoxPageObjectFor(v8::Local<v8::Context> owner,
+                                          v8::Local<v8::Context> other,
+                                          v8::Local<v8::Object> object) {
+  v8::Local<v8::Object> link_value = GetPrivateObject(owner, object, kLinkKey);
+  if (link_value.IsEmpty()) {
+    return v8::Local<v8::Value>();
+  }
+  Link link = ReadLink(link_value);
+  if (!link.worlds.rules->is_page) {
+    return v8::Local<v8::Value>();
+  }
+  std::optional<Worlds> worlds = WorldsOf(other);
+  return worlds ? ToContentScript(*worlds, link.original)
+                : v8::Local<v8::Value>();
+}
+
 void AddFirefoxPageObjects(ScriptContext* script_context) {
   const Extension* extension = script_context->extension();
   if (!extension || !IsFirefoxAddOn(*extension) ||
-      script_context->context_type() != mojom::ContextType::kContentScript ||
-      IsFirefoxUserScriptContext(*script_context)) {
+      (script_context->context_type() != mojom::ContextType::kContentScript &&
+       script_context->context_type() != mojom::ContextType::kUserScript)) {
     return;
   }
   v8::Isolate* isolate = script_context->isolate();
@@ -1310,12 +1330,16 @@ void AddFirefoxPageObjects(ScriptContext* script_context) {
         static_cast<v8::PropertyAttribute>(attributes));
   };
   constexpr auto kThrow = v8::ConstructorBehavior::kThrow;
-  add(global, "cloneInto", new_function("cloneInto", &CloneInto, 3, kThrow),
-      v8::DontEnum);
-  add(global, "exportFunction",
-      new_function("exportFunction", &ExportFunction, 3, kThrow), v8::DontEnum);
-  add(global, "createObjectIn",
-      new_function("createObjectIn", &CreateObjectIn, 2, kThrow), v8::DontEnum);
+  if (!IsFirefoxUserScriptContext(*script_context)) {
+    add(global, "cloneInto", new_function("cloneInto", &CloneInto, 3, kThrow),
+        v8::DontEnum);
+    add(global, "exportFunction",
+        new_function("exportFunction", &ExportFunction, 3, kThrow),
+        v8::DontEnum);
+    add(global, "createObjectIn",
+        new_function("createObjectIn", &CreateObjectIn, 2, kThrow),
+        v8::DontEnum);
+  }
   v8::Local<v8::Function> wrapper = new_function(
       "XPCNativeWrapper", &WrapNative, 1, v8::ConstructorBehavior::kAllow);
   constexpr int kFixed = v8::DontEnum | v8::ReadOnly | v8::DontDelete;

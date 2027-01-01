@@ -110,6 +110,8 @@ ALLOWED_CHANGES = {
         'tabGroups': 'the tabGroups namespace in Manifest V2 is Firefox add-ons\' alone',
     },
     'extensions/common/api/_manifest_features.json': {
+        'protocol_handlers': 'ProtocolHandlersParser ignores the key in Manifest V2, but for Firefox '
+                             'add-ons',
         'background.scripts': 'BackgroundInfo::Parse() drops a Manifest V3 background page '
                               'unless IsFirefoxAddOn()',
         'background.page': 'BackgroundInfo::Parse() drops a Manifest V3 background page '
