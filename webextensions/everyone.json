@@ -385,6 +385,8 @@
   "extensions/common/file_util.cc#1ee3b0ba2533": "Firefox's locale files: a default_locale that Chromium refuses loads, which DefaultLocaleHandler::Validate still refuses for other extensions; and plumbing: the folder of a Firefox add-on's default_locale (GzippedMessagesPermission::kFirefoxAddOn, which only one gets)",
   "extensions/common/manifest_handlers/extension_action_handler.cc#3174a4de1945": "ParseFirefoxPageAction() reads only a Firefox add-on's second page action and show_matches (HasFirefoxPageAction(), ParseShowMatches())",
   "extensions/common/manifest_handlers/extension_action_handler.cc#d574a6333425": "HasChromiumPageAction() is Chromium's own check for every extension but a Firefox add-on with a second page action (HasFirefoxPageAction()); page_action in Manifest V3, which Chromium doesn't read, stays unread",
+  "extensions/common/manifest_handlers/protocol_handler_info.cc#82659012cf5d": "Plumbing: only a Firefox add-on's handlers set the error",
+  "extensions/common/manifest_handlers/protocol_handler_info.cc#b69914c3a5cd": "Plumbing: the index for a Firefox add-on's error",
   "extensions/common/manifest_handlers/web_accessible_resources_info.cc#3132718e0af2": "Plumbing: ParseEntryList() takes an extension it may give a warning, which it does only for a Firefox add-on",
   "extensions/common/message_bundle.cc#25ceb0b87e33": "Firefox's locale files: a message name, placeholder or default_locale that Chromium refuses loads",
   "extensions/common/message_bundle.cc#4a3c9eade2df": "Firefox's locale files: a message name, placeholder or default_locale that Chromium refuses loads",
@@ -677,5 +679,7 @@
   "chrome/browser/extensions/api/tabs/tabs_event_router.cc#d758ef90d855": "Sends the event to Firefox add-ons only (Audience::kFirefoxAddOns), and only once one of them has asked for the tab's icon.",
   "third_party/blink/renderer/core/scheduler/dom_timer.cc#eed9b1763e21": "Only a Firefox add-on's content script has a world that ends before its page (EndFirefoxWorld()). Any other timer's context is valid while its page lives.",
   "third_party/blink/renderer/platform/bindings/callback_function_base.cc#edc11f853f2a": "The two worlds differ only when a Firefox add-on's content script hands one of the page's functions to the page through a view (firefox_page_view.h). No other script ever holds another world's function.",
-  "third_party/blink/renderer/platform/bindings/callback_interface_base.cc#01230d759e13": "As in callback_function_base.cc."
+  "third_party/blink/renderer/platform/bindings/callback_interface_base.cc#01230d759e13": "As in callback_function_base.cc.",
+  "extensions/browser/extension_navigation_throttle.cc#f50fae7cddbe": "is_from_firefox_handler is true for a Firefox add-on's page only (IsFromFirefoxProtocolHandler()).",
+  "extensions/browser/extension_navigation_throttle.cc#25a45591466f": "is_from_firefox_handler is true for a Firefox add-on's page only (IsFromFirefoxProtocolHandler())."
 }

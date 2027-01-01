@@ -18156,15 +18156,16 @@
    // Interface for observing events on the prompt.
 --- a/extensions/browser/extension_navigation_throttle.cc
 +++ b/extensions/browser/extension_navigation_throttle.cc
-@@ -30,6 +30,7 @@
+@@ -30,6 +30,8 @@
  #include "extensions/common/extension_features.h"
  #include "extensions/common/extension_set.h"
  #include "extensions/common/extension_urls.h"
 +#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_protocol_handlers.h"
  #include "extensions/common/manifest_handlers/icons_handler.h"
  #include "extensions/common/manifest_handlers/mime_types_handler.h"
  #include "extensions/common/manifest_handlers/web_accessible_resources_info.h"
-@@ -164,7 +165,12 @@ ExtensionNavigationThrottle::WillStartOrRedirectRequest() {
+@@ -164,7 +166,12 @@
      DCHECK(!navigation_handle()->IsSameDocument());
  
      if (host && host->initial_url() != navigation_handle()->GetURL() &&
@@ -18178,6 +18179,41 @@
        return content::NavigationThrottle::CANCEL;
      }
    }
+@@ -307,6 +314,14 @@
+   // `redirect_chain` is the current page and each one before is an ancestor.
+   const auto& redirect_chain = navigation_handle()->GetRedirectChain();
+ 
++  // Firefox add-ons (dubna): firefox_protocol_handlers.h. Not in a frame, where
++  // another page could cover the add-on's.
++  const bool is_from_firefox_handler =
++      redirect_chain.size() > 1 &&
++      navigation_handle()->IsInPrimaryMainFrame() &&
++      IsFromFirefoxProtocolHandler(*target_extension,
++                                   redirect_chain[redirect_chain.size() - 2]);
++
+   // Record if the redirection is to an extension resource that isn't web
+   // accessible.
+   if (redirect_chain.size() > 1) {
+@@ -340,7 +355,7 @@
+                                     : "Extensions.WAR.XOriginWebAccessible.MV3",
+                                 is_accessible);
+ 
+-      if (!is_accessible &&
++      if (!is_accessible && !is_from_firefox_handler &&
+           !ExtensionNavigationRegistry::Get(browser_context)
+                ->CanRedirect(navigation_handle()->GetNavigationId(), url,
+                              *target_extension)) {
+@@ -397,6 +412,10 @@
+     return content::NavigationThrottle::CANCEL;
+   }
+ 
++  if (is_from_firefox_handler) {
++    return content::NavigationThrottle::PROCEED;
++  }
++
+   // Cross-origin-initiator navigations require that the `url` is in the
+   // manifest's "web_accessible_resources" section. The last GURL in
+   GURL upstream_url = redirect_chain.size() > 1
 --- a/extensions/browser/extension_navigation_ui_data.cc
 +++ b/extensions/browser/extension_navigation_ui_data.cc
 @@ -9,6 +9,7 @@
@@ -19317,7 +19353,7 @@
      "mojom/frame.mojom",
      "mojom/host_id.mojom",
      "mojom/injection_type.mojom",
-@@ -402,6 +408,64 @@
+@@ -402,6 +408,68 @@
      "features/simple_feature.h",
      "file_util.cc",
      "file_util.h",
@@ -19358,6 +19394,8 @@
 +    "firefox_optional_permission.h",
 +    "firefox_page_action.cc",
 +    "firefox_page_action.h",
++    "firefox_protocol_handlers.cc",
++    "firefox_protocol_handlers.h",
 +    "firefox_settings_overrides.cc",
 +    "firefox_settings_overrides.h",
 +    "firefox_sidebar_icons.cc",
@@ -19379,10 +19417,12 @@
 +    "firefox_version.h",
 +    "firefox_web_popup.cc",
 +    "firefox_web_popup.h",
++    "firefox_web_request_filter.cc",
++    "firefox_web_request_filter.h",
      "frame_context_data.h",
      "hashed_extension_id.cc",
      "hashed_extension_id.h",
-@@ -557,6 +621,10 @@
+@@ -557,6 +625,10 @@
      "url_pattern_set.h",
      "user_script.cc",
      "user_script.h",
@@ -19599,6 +19639,19 @@
 +    "channel": "stable"
    },
    "background.service_worker": {
+     "channel": "stable",
+@@ -323,10 +322,10 @@
+       "platforms": ["chromeos"]
+     }
+   ],
++  // Firefox add-ons (dubna): Firefox's Manifest V2 has them too.
+   "protocol_handlers": {
+     "channel": "stable",
+-    "extension_types": ["extension"],
+-    "min_manifest_version": 3
++    "extension_types": ["extension"]
+   },
+   "homepage_url": {
      "channel": "stable",
 @@ -558,10 +557,10 @@
      "channel": "stable",
@@ -20601,7 +20654,7 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/message_bundle.h"
-@@ -66,16 +68,27 @@ std::optional<base::DictValue> LoadMessageFile(
+@@ -66,16 +68,27 @@
      const LanguageTag& locale,
      std::string* error,
      extension_l10n_util::GzippedMessagesPermission gzip_permission) {
@@ -20632,7 +20685,7 @@
      }
    } else if (gzip_permission == extension_l10n_util::GzippedMessagesPermission::
                                      kAllowForTrustedSource ||
-@@ -195,12 +208,43 @@ std::string LocaleForLocalization() {
+@@ -195,12 +208,52 @@
    return extension_l10n_util::CurrentLocaleOrDefault();
  }
  
@@ -20660,6 +20713,15 @@
 +    std::string ignored;
 +    LocalizeManifestValue(key, messages, manifest, &ignored);
 +  }
++  if (base::ListValue* handlers = manifest->FindList(keys::kProtocolHandlers)) {
++    for (base::Value& handler : *handlers) {
++      if (handler.is_dict()) {
++        std::string ignored;
++        LocalizeManifestValue("uriTemplate", messages, &handler.GetDict(),
++                              &ignored);
++      }
++    }
++  }
 +  return true;
 +}
 +
@@ -20676,7 +20738,7 @@
    return extension
               ? GetGzippedMessagesPermissionForLocation(extension->location())
               : GzippedMessagesPermission::kDisallow;
-@@ -410,6 +454,14 @@ bool LocalizeExtension(const base::FilePath& extension_path,
+@@ -410,6 +463,14 @@
    if (message_bundle && !LocalizeManifest(*message_bundle, manifest, error))
      return false;
  
@@ -20691,7 +20753,7 @@
    return true;
  }
  
-@@ -527,11 +579,27 @@ extensions::MessageBundle* LoadMessageCatalogs(
+@@ -527,11 +588,27 @@
      // Skip all parent locales that are not supplied.
      base::FilePath this_locale_path =
          locale_path.AppendASCII(fallback_locale.ToLegacyICUFormat());
@@ -20719,7 +20781,7 @@
      if (!catalog.has_value()) {
        // If locale is valid, but messages.json is corrupted or missing, return
        // an error.
-@@ -602,7 +670,8 @@ extensions::MessageBundle* LoadComponentMessageCatalogs(
+@@ -602,7 +679,8 @@
  
  bool ValidateExtensionLocales(const base::FilePath& extension_path,
                                const base::DictValue& manifest,
@@ -20729,7 +20791,7 @@
    // TODO(crbug.com/41317803): Continue removing std::string errors and
    // replacing with std::u16string.
    std::string utf8_error;
-@@ -618,9 +687,18 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+@@ -618,9 +696,18 @@
  
    std::set<LanguageTag> valid_locales =
        GetValidLocales(locale_path, &utf8_error);
@@ -20748,7 +20810,7 @@
      *error = base::UTF8ToUTF16(utf8_error);
      return false;
    }
-@@ -630,9 +708,17 @@ bool ValidateExtensionLocales(const base::FilePath& extension_path,
+@@ -630,9 +717,17 @@
    // Performance thus isn't of utmost importance here, but gathering all errors
    // in all languages at once provides a comprehensive view to extension devs.
    for (const auto& locale : valid_locales) {
@@ -34055,6 +34117,78 @@
  }
  
  template <typename CharacterType>
+--- a/extensions/common/manifest_handlers/protocol_handler_info.cc
++++ b/extensions/common/manifest_handlers/protocol_handler_info.cc
+@@ -9,6 +9,8 @@
+ #include "extensions/common/api/protocol_handlers.h"
+ #include "extensions/common/error_utils.h"
+ #include "extensions/common/extension_features.h"
++#include "extensions/common/firefox_add_on.h"
++#include "extensions/common/firefox_protocol_handlers.h"
+ #include "extensions/common/manifest.h"
+ #include "extensions/common/manifest_constants.h"
+ #include "third_party/blink/public/common/custom_handlers/protocol_handler_utils.h"
+@@ -111,7 +113,8 @@
+ 
+ std::unique_ptr<ProtocolHandlers> ParseEntryList(
+     const Extension& extension,
+-    std::vector<InstallWarning>& install_warnings) {
++    std::vector<InstallWarning>& install_warnings,
++    std::u16string& firefox_error) {
+   std::u16string warning;
+   ProtocolHandlersManifestKeys manifest_keys;
+   if (!ProtocolHandlersManifestKeys::ParseFromDictionary(
+@@ -130,6 +133,7 @@
+       blink::ProtocolHandlerSecurityLevel::kExtensionFeatures;
+ 
+   std::unique_ptr<ProtocolHandlers> info = std::make_unique<ProtocolHandlers>();
++  size_t index = 0;
+   for (const auto& protocol_handler : *manifest_keys.protocol_handlers) {
+     apps::ProtocolHandlerInfo handler;
+     CHECK(!protocol_handler.protocol.empty());
+@@ -137,6 +141,15 @@
+     handler.protocol = protocol_handler.protocol;
+     handler.name = protocol_handler.name;
+     handler.url = GURL(protocol_handler.uri_template);
++    // Firefox add-ons (dubna): firefox_protocol_handlers.h.
++    if (IsFirefoxAddOn(extension)) {
++      handler.url = ReadFirefoxProtocolHandler(
++          extension, index++, handler.protocol, protocol_handler.uri_template,
++          firefox_error);
++      if (handler.url.is_empty()) {
++        return nullptr;
++      }
++    }
+ 
+     // Validation of Protocol Handlers according to the Custom Handlers section
+     // of the HTML spec.
+@@ -153,14 +166,24 @@
+ bool ProtocolHandlersParser::Parse(Extension* extension,
+                                    std::u16string* error) {
+   CHECK(extension);
+-  CHECK_GE(extension->manifest_version(), 3);
++  // Firefox add-ons (dubna): Firefox has them in Manifest V2 too.
++  if (extension->manifest_version() < 3 && !IsFirefoxAddOn(*extension)) {
++    extension->AddInstallWarning(
++        InstallWarning("'protocol_handlers' requires manifest version of at "
++                       "least 3.",
++                       keys::kProtocolHandlers));
++    return true;
++  }
+ 
+   if (!SupportsProtocolHandlers()) {
+     return true;
+   }
+ 
+   std::vector<InstallWarning> install_warnings;
+-  auto info = ParseEntryList(*extension, install_warnings);
++  auto info = ParseEntryList(*extension, install_warnings, *error);
++  if (!error->empty()) {
++    return false;
++  }
+   if (info) {
+     extension->SetManifestData(std::move(info));
+   }
 --- a/third_party/blink/renderer/core/scheduler/dom_timer.cc
 +++ b/third_party/blink/renderer/core/scheduler/dom_timer.cc
 @@ -425,6 +425,12 @@
