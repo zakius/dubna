@@ -360,6 +360,12 @@
 # setWindowValue(), in the extra data that Chromium's session file and list of
 # closed tabs already have (firefox_session_values.h), and takes a closed tab or
 # window off that list (firefox_sessions_api.h).
+# A Firefox add-on's background page gets no camera or microphone (extension_host.cc).
+# Its storage.managed reads Firefox's native manifest without a policy, and fails
+# without either (firefox_managed_storage.h). An unread runtime.lastError names
+# the line that called the API (firefox_caller.h). An extension that doesn't
+# load at the browser's start keeps no setting (installed_loader.cc), which
+# holds for every extension.
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -190,6 +190,7 @@
@@ -6583,7 +6589,16 @@
    return CreateViewHostForExtension(extension, url, profile, view_type,
 --- a/chrome/browser/extensions/installed_loader.cc
 +++ b/chrome/browser/extensions/installed_loader.cc
-@@ -57,6 +57,7 @@
+@@ -39,6 +39,8 @@
+ #include "extensions/browser/allowlist_state.h"
+ #include "extensions/browser/disable_reason.h"
+ #include "extensions/browser/extension_allowlist.h"
++#include "extensions/browser/extension_pref_value_map.h"
++#include "extensions/browser/extension_pref_value_map_factory.h"
+ #include "extensions/browser/extension_prefs.h"
+ #include "extensions/browser/extension_registrar.h"
+ #include "extensions/browser/extension_registry.h"
+@@ -57,6 +59,7 @@
  #include "extensions/common/extension_urls.h"
  #include "extensions/common/features/feature_developer_mode_only.h"
  #include "extensions/common/file_util.h"
@@ -6591,7 +6606,7 @@
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/background_info.h"
-@@ -368,6 +369,10 @@ void InstalledLoader::LoadAllExtensions(Profile* profile) {
+@@ -368,6 +371,10 @@
        continue;
      }
  
@@ -6602,6 +6617,27 @@
      if (ShouldReloadExtensionManifest(info)) {
        TRACE_EVENT("browser,startup", "Reload Extension Manifest");
  
+@@ -405,6 +412,20 @@
+     }
+   }
+ 
++  // Firefox add-ons (dubna): an extension that didn't load, such as one whose
++  // folder is gone, no longer sets the home page and other preferences, as in
++  // Firefox. Chromium applies them from the profile without a look at whether
++  // the extension is there. They come back if it loads again. The extensions of
++  // --load-extension load later.
++  ExtensionPrefValueMap* extension_settings =
++      ExtensionPrefValueMapFactory::GetForBrowserContext(profile);
++  for (const auto& info : extensions_info) {
++    if (info.extension_location != mojom::ManifestLocation::kCommandLine &&
++        !extension_registry_->GetInstalledExtension(info.extension_id)) {
++      extension_settings->SetExtensionState(info.extension_id, false);
++    }
++  }
++
+   const base::TimeDelta load_all_time =
+       base::TimeTicks::Now() - load_start_time;
+   if (is_user_profile) {
 --- a/chrome/browser/extensions/menu_manager.cc
 +++ b/chrome/browser/extensions/menu_manager.cc
 @@ -21,6 +21,11 @@
@@ -13336,7 +13372,7 @@
      "api/web_accessible_resources/web_accessible_resources_router.cc",
      "api/web_accessible_resources/web_accessible_resources_router.h",
      "api/web_contents_capture_client.cc",
-@@ -303,6 +318,57 @@
+@@ -303,6 +318,59 @@
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -13360,6 +13396,8 @@
 +    "firefox_event_page.h",
 +    "firefox_function_errors.cc",
 +    "firefox_function_errors.h",
++    "firefox_native_manifests.cc",
++    "firefox_native_manifests.h",
 +    "firefox_page_action.cc",
 +    "firefox_page_window.cc",
 +    "firefox_page_window.h",
@@ -13394,7 +13432,7 @@
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
-@@ -702,6 +768,7 @@
+@@ -702,6 +770,7 @@
      "//ui/color",
      "//ui/display",
      "//ui/menus",
@@ -16471,13 +16509,16 @@
    // `parse_error` and returns nullptr.
 --- a/extensions/browser/api/storage/BUILD.gn
 +++ b/extensions/browser/api/storage/BUILD.gn
-@@ -28,6 +28,14 @@ source_set("storage") {
+@@ -28,6 +28,17 @@
    sources = [
      "backend_task_runner.cc",
      "backend_task_runner.h",
 +
 +    # Firefox add-ons (dubna): Firefox's quota errors, its sizes in
-+    # storage.local and storage.session, and the Blobs in their values.
++    # storage.local and storage.session, and the Blobs in their values; and
++    # its native manifest for storage.managed.
++    "firefox_managed_storage.cc",
++    "firefox_managed_storage.h",
 +    "firefox_storage_blobs.cc",
 +    "firefox_storage_errors.cc",
 +    "firefox_storage_errors.h",
@@ -16486,7 +16527,7 @@
      "local_value_store_cache.cc",
      "local_value_store_cache.h",
      "session_storage_manager.cc",
-@@ -64,6 +72,14 @@ source_set("storage") {
+@@ -64,6 +75,14 @@
      "//extensions/common/api",
    ]
  
@@ -16582,16 +16623,17 @@
      size_t used_total_ = 0;
 --- a/extensions/browser/api/storage/storage_api.cc
 +++ b/extensions/browser/api/storage/storage_api.cc
-@@ -20,6 +20,8 @@
+@@ -20,6 +20,9 @@
  #include "content/public/browser/browser_context.h"
  #include "content/public/browser/browser_task_traits.h"
  #include "content/public/browser/browser_thread.h"
++#include "extensions/browser/api/storage/firefox_managed_storage.h"
 +#include "extensions/browser/api/storage/firefox_storage_errors.h"
 +#include "extensions/browser/api/storage/firefox_storage_size.h"
  #include "extensions/browser/api/storage/session_storage_manager.h"
  #include "extensions/browser/api/storage/storage_frontend.h"
  #include "extensions/browser/api/storage/storage_utils.h"
-@@ -27,6 +29,7 @@
+@@ -27,6 +30,7 @@
  #include "extensions/common/api/storage.h"
  #include "extensions/common/features/feature.h"
  #include "extensions/common/features/feature_channel.h"
@@ -16599,7 +16641,7 @@
  #include "extensions/common/mojom/context_type.mojom.h"
  
  using base::trace_event::EstimateMemoryUsage;
-@@ -184,7 +187,9 @@ void SettingsFunction::OnWriteOperationFinished(
+@@ -184,7 +188,9 @@
  
    if (!status.success) {
      CHECK(status.error.has_value());
@@ -16610,7 +16652,42 @@
      return;
    }
  
-@@ -343,6 +348,17 @@ StorageStorageAreaGetBytesInUseFunction::Run() {
+@@ -231,6 +237,16 @@
+       return RespondNow(BadMessage());
+   }
+ 
++  // Firefox add-ons (dubna): firefox_managed_storage.h.
++  if (storage_area() == StorageAreaNamespace::kManaged &&
++      IsFirefoxAddOn(*extension())) {
++    GetFirefoxManagedStorage(
++        browser_context(), extension(), std::move(keys),
++        base::BindOnce(&StorageStorageAreaGetFunction::OnGetOperationFinished,
++                       this, std::move(defaults)));
++    return RespondLater();
++  }
++
+   StorageFrontend* frontend = StorageFrontend::Get(browser_context());
+   frontend->GetValues(
+       extension(), storage_area(), std::move(keys),
+@@ -286,6 +302,17 @@
+ }
+ 
+ ExtensionFunction::ResponseAction StorageStorageAreaGetKeysFunction::Run() {
++  // Firefox add-ons (dubna): firefox_managed_storage.h.
++  if (storage_area() == StorageAreaNamespace::kManaged &&
++      IsFirefoxAddOn(*extension())) {
++    GetFirefoxManagedStorageKeys(
++        browser_context(), extension(),
++        base::BindOnce(
++            &StorageStorageAreaGetKeysFunction::OnGetKeysOperationFinished,
++            this));
++    return RespondLater();
++  }
++
+   StorageFrontend* frontend = StorageFrontend::Get(browser_context());
+   frontend->GetKeys(
+       extension(), storage_area(),
+@@ -343,6 +370,17 @@
    }
  
    StorageFrontend* frontend = StorageFrontend::Get(browser_context());
@@ -17898,7 +17975,7 @@
  #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
  #include "ui/base/l10n/l10n_util.h"
  #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
-@@ -373,6 +377,11 @@ void ExtensionHost::PrimaryMainFrameRenderProcessGone(
+@@ -373,6 +377,11 @@
      return;
    }
  
@@ -17910,7 +17987,7 @@
    // TODO(aa): This is suspicious. There can be multiple views in an extension,
    // and they aren't all going to use ExtensionHost. This should be in someplace
    // more central, like EPM maybe.
-@@ -529,6 +538,12 @@ void ExtensionHost::OnEventAck(int event_id,
+@@ -529,6 +538,12 @@
  
  content::JavaScriptDialogManager* ExtensionHost::GetJavaScriptDialogManager(
      WebContents* source) {
@@ -17923,7 +18000,7 @@
    return javascript_dialogs::AppModalDialogManager::GetInstance();
  }
  
-@@ -540,8 +555,18 @@ content::WebContents* ExtensionHost::AddNewContents(
+@@ -540,8 +555,18 @@
      const blink::mojom::WindowFeatures& window_features,
      bool user_gesture,
      bool* was_blocked) {
@@ -17944,12 +18021,17 @@
  
    return nullptr;
  }
-@@ -593,6 +618,14 @@ void ExtensionHost::RequestMediaAccessPermission(
+@@ -593,6 +618,19 @@
      content::WebContents* web_contents,
      const content::MediaStreamRequest& request,
      content::MediaResponseCallback callback) {
-+  // Firefox add-ons (dubna): firefox_web_page_host.h.
-+  if (ShowsFirefoxWebPage(*this)) {
++  // Firefox add-ons (dubna): firefox_web_page_host.h. Firefox also refuses the
++  // add-on's background page, whatever the user has granted, since nobody would
++  // see that it records (WebRTCParent.sys.mjs).
++  const bool is_firefox_background =
++      extension() && IsFirefoxAddOn(*extension()) &&
++      extension_host_type_ == mojom::ViewType::kExtensionBackgroundPage;
++  if (is_firefox_background || ShowsFirefoxWebPage(*this)) {
 +    std::move(callback).Run(
 +        blink::mojom::StreamDevicesSet(),
 +        blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED,
@@ -17959,7 +18041,7 @@
    delegate_->ProcessMediaAccessRequest(web_contents, request,
                                         std::move(callback), extension());
  }
-@@ -601,8 +634,10 @@ bool ExtensionHost::CheckMediaAccessPermission(
+@@ -601,8 +639,10 @@
      content::RenderFrameHost* render_frame_host,
      const url::Origin& security_origin,
      blink::mojom::MediaStreamType type) {
@@ -17972,7 +18054,7 @@
  }
  
  content::PictureInPictureResult ExtensionHost::EnterPictureInPicture(
-@@ -616,7 +651,9 @@ void ExtensionHost::ExitPictureInPicture() {
+@@ -616,7 +656,9 @@
  
  std::string ExtensionHost::GetTitleForMediaControls(
      content::WebContents* web_contents) {
@@ -21838,7 +21920,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +327,83 @@
+@@ -244,6 +327,87 @@
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -21878,6 +21960,10 @@
 +    # Firefox add-ons (dubna): a popup's width as Firefox makes it.
 +    "firefox_popup_width.cc",
 +    "firefox_popup_width.h",
++
++    # Firefox add-ons (dubna): where the add-on called an API that failed.
++    "bindings/firefox_caller.cc",
++    "bindings/firefox_caller.h",
 +
 +    # Firefox add-ons (dubna): documentIds in Firefox's form.
 +    "bindings/firefox_document_ids.cc",
@@ -21922,7 +22008,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +449,43 @@
+@@ -289,6 +453,43 @@
      ]
    }
  
@@ -22700,7 +22786,26 @@
  #include "gin/converter.h"
  #include "gin/data_object_builder.h"
  #include "gin/object_template_builder.h"
-@@ -267,6 +268,18 @@ void APILastError::SetErrorOnPrimaryParent(v8::Local<v8::Context> context,
+@@ -149,7 +150,8 @@
+ }
+ 
+ void APILastError::ClearError(v8::Local<v8::Context> context,
+-                              bool report_if_unchecked) {
++                              bool report_if_unchecked,
++                              const std::string& firefox_caller) {
+   v8::Isolate* isolate = v8::Isolate::GetCurrent();
+   v8::HandleScope handle_scope(isolate);
+ 
+@@ -178,7 +180,7 @@
+   }
+ 
+   if (report_if_unchecked && !last_error->accessed())
+-    ReportUncheckedError(context, last_error->error());
++    ReportUncheckedError(context, last_error->error() + firefox_caller);
+ 
+   // See comment in SetError().
+   v8::TryCatch try_catch(isolate);
+@@ -267,6 +269,18 @@
    // optionally throw it if one exists.
    if (!parent->Get(context, key).ToLocal(&v8_error))
      return;
@@ -22719,7 +22824,7 @@
  
    if (!v8_error->IsUndefined()) {
      // There may be an existing last error to overwrite.
-@@ -285,6 +298,8 @@ void APILastError::SetErrorOnPrimaryParent(v8::Local<v8::Context> context,
+@@ -285,6 +299,8 @@
          isolate->GetCppHeap()->GetAllocationHandle(), error);
      v8::Local<v8::Value> last_error =
          last_error_obj->GetWrapper(isolate).ToLocalChecked();
@@ -22730,16 +22835,55 @@
      if (!set_private.IsJust() || !set_private.FromJust()) {
 --- a/extensions/renderer/bindings/api_request_handler.cc
 +++ b/extensions/renderer/bindings/api_request_handler.cc
-@@ -13,6 +13,8 @@
+@@ -13,6 +13,9 @@
  #include "extensions/renderer/bindings/api_binding_util.h"
  #include "extensions/renderer/bindings/api_response_validator.h"
  #include "extensions/renderer/bindings/exception_handler.h"
++#include "extensions/renderer/bindings/firefox_caller.h"
 +#include "extensions/renderer/bindings/firefox_document_ids.h"
 +#include "extensions/renderer/bindings/firefox_schema_view.h"
  #include "extensions/renderer/bindings/js_runner.h"
  #include "gin/arguments.h"
  #include "gin/converter.h"
-@@ -456,6 +458,8 @@ v8::Local<v8::Promise> APIRequestHandler::StartRequest(
+@@ -167,6 +170,9 @@
+ 
+   // A OnceCallback that can be used to modify the return arguments.
+   binding::ResultModifierFunction result_modifier_;
++
++  // Firefox add-ons (dubna): firefox_caller.h, for callback-based requests.
++  std::string firefox_caller_;
+ };
+ 
+ APIRequestHandler::AsyncResultHandler::AsyncResultHandler(
+@@ -180,6 +186,8 @@
+       result_modifier_(std::move(result_modifier)) {
+   DCHECK(!extension_callback.IsEmpty() || !custom_callback.IsEmpty());
+   DCHECK(exception_handler_);
++  // Firefox add-ons (dubna): firefox_caller.h.
++  firefox_caller_ = FirefoxCaller(isolate);
+   if (!extension_callback.IsEmpty()) {
+     extension_callback_.Reset(isolate, extension_callback);
+   }
+@@ -264,7 +272,7 @@
+   // Since arbitrary JS was run the context might have been invalidated, so only
+   // clear last error if the context is still valid.
+   if (set_last_error && binding::IsContextValid(context)) {
+-    last_error->ClearError(context, true);
++    last_error->ClearError(context, true, firefox_caller_);
+   }
+ }
+ 
+@@ -425,6 +433,9 @@
+   // response.
+   if (this->async_handler) {
+     user_gesture_token = std::move(gesture_token);
++  } else {
++    // Firefox add-ons (dubna): firefox_caller.h.
++    firefox_caller = FirefoxCaller(isolate);
+   }
+ }
+ 
+@@ -456,6 +467,8 @@
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
  
    v8::Local<v8::Promise> promise;
@@ -22748,7 +22892,17 @@
    std::unique_ptr<AsyncResultHandler> async_handler =
        GetAsyncResultHandler(context, async_type, callback, custom_callback,
                              std::move(result_modifier), &promise);
-@@ -633,6 +637,9 @@ void APIRequestHandler::CompleteRequestImpl(int request_id,
+@@ -625,7 +638,8 @@
+     // error, report the error as if it were unchecked.
+     if (!error.empty()) {
+       // TODO(devlin): Use pending_requeset.method_name here?
+-      last_error_.ReportUncheckedError(context, error);
++      last_error_.ReportUncheckedError(context,
++                                       error + pending_request.firefox_caller);
+     }
+     // No async handler to trigger, so we're done!
+     return;
+@@ -633,6 +647,9 @@
  
    const v8::LocalVector<v8::Value>& response_args =
        arguments.GetArguments(context);
@@ -32429,3 +32583,29 @@
  #if BUILDFLAG(IS_WIN)
    ~LaunchContext() override;
  #else
+--- a/extensions/renderer/bindings/api_last_error.h
++++ b/extensions/renderer/bindings/api_last_error.h
+@@ -42,7 +42,10 @@
+ 
+   // Clears the last error in the given `context`. If `report_if_unchecked` is
+   // true and the developer didn't check the error, this throws an exception.
+-  void ClearError(v8::Local<v8::Context> context, bool report_if_unchecked);
++  // Firefox add-ons (dubna): `firefox_caller` is firefox_caller.h's.
++  void ClearError(v8::Local<v8::Context> context,
++                  bool report_if_unchecked,
++                  const std::string& firefox_caller = std::string());
+ 
+   // Returns true if the given context has an active error.
+   bool HasError(v8::Local<v8::Context> context);
+--- a/extensions/renderer/bindings/api_request_handler.h
++++ b/extensions/renderer/bindings/api_request_handler.h
+@@ -144,6 +144,9 @@
+ 
+     // Note: We can't use std::optional here for derived Token instances.
+     std::unique_ptr<InteractionProvider::Token> user_gesture_token;
++
++    // Firefox add-ons (dubna): firefox_caller.h, without an `async_handler`.
++    std::string firefox_caller;
+   };
+ 
+   // Returns the next request ID to be used.
