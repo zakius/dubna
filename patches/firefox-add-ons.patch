@@ -34407,6 +34407,172 @@
    // Deletes or reuses the old `suggestion_controller_`.
    suggestion_controller_ = AutofillSuggestionController::GetOrCreate(
        suggestion_controller_, delegate, web_contents(),
+--- a/chrome/browser/webauthn/BUILD.gn
++++ b/chrome/browser/webauthn/BUILD.gn
+@@ -280,6 +280,12 @@
+     public += [ "chrome_web_authentication_delegate.h" ]
+     sources += [ "chrome_web_authentication_delegate.cc" ]
+ 
++    # Firefox add-ons (dubna): an add-on's requests.
++    sources += [
++      "firefox_webauthn.cc",
++      "firefox_webauthn.h",
++    ]
++
+     deps += [
+       ":unexportable_key_utils",
+       "//chrome/browser/signin",
+--- a/chrome/browser/webauthn/chrome_web_authentication_delegate.h
++++ b/chrome/browser/webauthn/chrome_web_authentication_delegate.h
+@@ -41,6 +41,12 @@
+       content::BrowserContext* browser_context,
+       const url::Origin& caller_origin,
+       const std::string& relying_party_id) override;
++  bool IsRefused(content::RenderFrameHost& render_frame_host,
++                 const url::Origin& caller_origin,
++                 const std::string& relying_party_id) override;
++  std::optional<std::string> GetClientDataOrigin(
++      content::BrowserContext* browser_context,
++      const url::Origin& caller_origin) override;
+   std::optional<std::string> MaybeGetRelyingPartyIdOverride(
+       const std::string& claimed_relying_party_id,
+       const url::Origin& caller_origin) override;
+--- a/chrome/browser/webauthn/chrome_web_authentication_delegate.cc
++++ b/chrome/browser/webauthn/chrome_web_authentication_delegate.cc
+@@ -33,6 +33,7 @@
+ #include "chrome/browser/signin/identity_manager_factory.h"
+ #include "chrome/browser/sync/sync_service_factory.h"
+ #include "chrome/browser/ui/passwords/passwords_client_ui_delegate.h"
++#include "chrome/browser/webauthn/firefox_webauthn.h"
+ #include "chrome/browser/webauthn/passkey_model_factory.h"
+ #include "chrome/browser/webauthn/unexportable_key_utils.h"
+ #include "chrome/browser/webauthn/webauthn_pref_names.h"
+@@ -218,6 +219,20 @@
+   return ExtensionCanAssertRpId(*extension, relying_party_id);
+ }
+ 
++bool ChromeWebAuthenticationDelegate::IsRefused(
++    content::RenderFrameHost& render_frame_host,
++    const url::Origin& caller_origin,
++    const std::string& relying_party_id) {
++  return IsFirefoxWebAuthnRefused(render_frame_host, caller_origin,
++                                  relying_party_id);
++}
++
++std::optional<std::string> ChromeWebAuthenticationDelegate::GetClientDataOrigin(
++    content::BrowserContext* browser_context,
++    const url::Origin& caller_origin) {
++  return FirefoxWebAuthnOrigin(browser_context, caller_origin);
++}
++
+ std::optional<std::string>
+ ChromeWebAuthenticationDelegate::MaybeGetRelyingPartyIdOverride(
+     const std::string& claimed_relying_party_id,
+--- a/content/public/browser/web_authentication_delegate.h
++++ b/content/public/browser/web_authentication_delegate.h
+@@ -79,6 +79,16 @@
+       const url::Origin& caller_origin,
+       const std::string& relying_party_id);
+ 
++  // Firefox add-ons (dubna's firefox_webauthn.h): whether the request is
++  // refused before the checks above, and the origin that the client data of a
++  // request of `caller_origin` has in place of it.
++  virtual bool IsRefused(RenderFrameHost& render_frame_host,
++                         const url::Origin& caller_origin,
++                         const std::string& relying_party_id);
++  virtual std::optional<std::string> GetClientDataOrigin(
++      BrowserContext* browser_context,
++      const url::Origin& caller_origin);
++
+   // SupportsResidentKeys returns true if this implementation of
+   // |AuthenticatorRequestClientDelegate| supports resident keys for WebAuthn
+   // requests originating from |render_frame_host|. If false then requests to
+--- a/content/public/browser/web_authentication_delegate.cc
++++ b/content/public/browser/web_authentication_delegate.cc
+@@ -58,6 +58,19 @@
+   return false;
+ }
+ 
++bool WebAuthenticationDelegate::IsRefused(
++    RenderFrameHost& render_frame_host,
++    const url::Origin& caller_origin,
++    const std::string& relying_party_id) {
++  return false;
++}
++
++std::optional<std::string> WebAuthenticationDelegate::GetClientDataOrigin(
++    BrowserContext* browser_context,
++    const url::Origin& caller_origin) {
++  return std::nullopt;
++}
++
+ bool WebAuthenticationDelegate::SupportsResidentKeys(
+     RenderFrameHost* render_frame_host) {
+ #if !BUILDFLAG(IS_ANDROID)
+--- a/content/browser/webauth/webauth_request_security_checker_impl.cc
++++ b/content/browser/webauth/webauth_request_security_checker_impl.cc
+@@ -185,6 +185,14 @@
+   }
+ 
+ #if !BUILDFLAG(IS_ANDROID)
++  // Firefox add-ons (dubna): what Firefox refuses an add-on.
++  if (GetContentClient()->browser()->GetWebAuthenticationDelegate()->IsRefused(
++          *render_frame_host_, caller_origin, relying_party_id)) {
++    std::move(callback).Run(
++        blink::mojom::AuthenticatorStatus::BAD_RELYING_PARTY_ID);
++    return nullptr;
++  }
++
+   // Extensions are not supported on Android.
+   if (GetContentClient()
+           ->browser()
+--- a/content/browser/webauth/authenticator_common_impl.cc
++++ b/content/browser/webauth/authenticator_common_impl.cc
+@@ -1462,6 +1462,10 @@
+         req_state_->caller_origin,
+         GetRenderFrameHost()->GetOutermostMainFrame()->GetLastCommittedOrigin(),
+         options->challenge, is_cross_origin_iframe);
++    // Firefox add-ons (dubna): an add-on's origin is Firefox's.
++    client_data_json_params.firefox_origin =
++        GetWebAuthenticationDelegate()->GetClientDataOrigin(
++            GetBrowserContext(), req_state_->caller_origin);
+     if (options->remote_desktop_client_override) {
+       client_data_json_params.origin =
+           options->remote_desktop_client_override->origin;
+@@ -2076,6 +2080,10 @@
+         webauthn::ClientDataRequestType::kWebAuthnGet, caller_origin,
+         GetRenderFrameHost()->GetOutermostMainFrame()->GetLastCommittedOrigin(),
+         public_key_options->challenge, is_cross_origin_iframe);
++    // Firefox add-ons (dubna): an add-on's origin is Firefox's.
++    client_data_json_params.firefox_origin =
++        GetWebAuthenticationDelegate()->GetClientDataOrigin(GetBrowserContext(),
++                                                            caller_origin);
+     if (payment_options) {
+       client_data_json_params.type =
+           webauthn::ClientDataRequestType::kPaymentGet;
+--- a/components/webauthn/core/browser/client_data_json.h
++++ b/components/webauthn/core/browser/client_data_json.h
+@@ -43,6 +43,8 @@
+   url::Origin top_origin;
+   std::optional<std::vector<uint8_t>> challenge;
+   bool is_cross_origin_iframe = false;
++  // Firefox add-ons (dubna's firefox_webauthn.h): written in place of `origin`.
++  std::optional<std::string> firefox_origin;
+ };
+ 
+ // Builds the CollectedClientData[1] dictionary with the given values,
+--- a/components/webauthn/core/browser/client_data_json.cc
++++ b/components/webauthn/core/browser/client_data_json.cc
+@@ -97,7 +97,8 @@
+       ToJSONString(webauthn::Base64UrlEncodeOmitPadding(*params.challenge)));
+ 
+   ret.append(R"(,"origin":)");
+-  ret.append(ToJSONString(params.origin.Serialize()));
++  ret.append(ToJSONString(
++      params.firefox_origin.value_or(params.origin.Serialize())));
+ 
+   if (params.is_cross_origin_iframe) {
+     ret.append(R"(,"crossOrigin":true)");
 --- a/chrome/browser/guest_view/chrome_guest_view_manager_delegate.cc
 +++ b/chrome/browser/guest_view/chrome_guest_view_manager_delegate.cc
 @@ -6,11 +6,18 @@
