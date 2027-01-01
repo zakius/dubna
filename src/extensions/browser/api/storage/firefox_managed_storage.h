@@ -38,7 +38,7 @@ void GetFirefoxManagedStorage(
     std::optional<std::vector<std::string>> keys,
     base::OnceCallback<void(StorageFrontend::GetResult)> callback);
 
-// The same for getKeys().
+// The same for getKeys(), with a native manifest's keys in the file's order.
 void GetFirefoxManagedStorageKeys(
     content::BrowserContext* context,
     scoped_refptr<const Extension> add_on,
