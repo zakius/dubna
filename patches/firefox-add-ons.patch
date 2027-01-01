@@ -34354,3 +34354,116 @@
    is_callback_object_callable_ = callback_object->IsCallable();
  
    // Set |callback_relevant_script_state_| iff the creation context and the
+--- a/chrome/browser/ui/autofill/chrome_autofill_client.cc
++++ b/chrome/browser/ui/autofill/chrome_autofill_client.cc
+@@ -58,6 +58,7 @@
+ #include "chrome/browser/consent_auditor/consent_auditor_factory.h"
+ #include "chrome/browser/critical_actions/critical_action_factory.h"
+ #include "chrome/browser/device_reauth/chrome_device_authenticator_factory.h"
++#include "chrome/browser/extensions/api/web_navigation/firefox_web_navigation.h"
+ #include "chrome/browser/glic/public/glic_enabling.h"
+ #include "chrome/browser/glic/public/glic_feature.h"
+ #include "chrome/browser/glic/public/glic_invoke_options.h"
+@@ -116,6 +117,7 @@
+ #include "components/autofill/content/browser/content_identity_credential_delegate.h"
+ #include "components/autofill/content/browser/integrators/custom_form_controls/custom_form_control_script_runner.h"
+ #include "components/autofill/content/browser/integrators/email_verifier/email_verifier_delegate.h"
++#include "components/autofill/content/browser/renderer_forms_from_browser_form.h"
+ #include "components/autofill/core/browser/actor/actor_autofill_manager.h"
+ #include "components/autofill/core/browser/at_memory/at_memory_enablement_util.h"
+ #include "components/autofill/core/browser/at_memory/at_memory_manager.h"
+@@ -1569,10 +1571,33 @@
+   }
+ 
+   // Convert element_bounds to be in screen space.
+-  const gfx::Rect client_area = web_contents()->GetContainerBounds();
++  // Firefox add-ons (dubna): the bounds count from the tab, also for a guest
++  // in it, such as an add-on's options page in the extensions page.
++  const gfx::Rect client_area =
++      web_contents()->GetOutermostWebContents()->GetContainerBounds();
+   const gfx::RectF element_bounds_in_screen_space =
+       open_args.element_bounds + client_area.OffsetFromOrigin();
+ 
++#if !BUILDFLAG(IS_ANDROID)
++  // Firefox add-ons (dubna): in an add-on's page, a click on a field whose
++  // datalist is open closes it, as in Firefox.
++  if (suggestion_controller_ && !open_args.suggestions.empty() &&
++      open_args.suggestions[0].type == SuggestionType::kDatalistEntry &&
++      open_args.trigger_source ==
++          AutofillSuggestionTriggerSource::kFormControlElementClicked &&
++      suggestion_controller_->element_bounds() ==
++          element_bounds_in_screen_space) {
++    content::RenderFrameHost* frame = FindRenderFrameHostByToken(
++        *web_contents(), open_args.field_id.frame_token);
++    if (frame &&
++        extensions::IsFirefoxAddOnPage(frame->GetLastCommittedURL(),
++                                       web_contents()->GetBrowserContext())) {
++      suggestion_controller_->Hide(SuggestionHidingReason::kUserAborted);
++      return;
++    }
++  }
++#endif
++
+   // Deletes or reuses the old `suggestion_controller_`.
+   suggestion_controller_ = AutofillSuggestionController::GetOrCreate(
+       suggestion_controller_, delegate, web_contents(),
+--- a/chrome/browser/guest_view/chrome_guest_view_manager_delegate.cc
++++ b/chrome/browser/guest_view/chrome_guest_view_manager_delegate.cc
+@@ -6,11 +6,18 @@
+ 
+ #include "build/build_config.h"
+ #include "build/buildflag.h"
++#include "chrome/browser/extensions/api/web_navigation/firefox_web_navigation.h"
+ #include "chrome/browser/glic/host/guest_util.h"
+ #include "chrome/browser/performance_manager/public/guest_view_policy.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/task_manager/web_contents_tags.h"
++#include "chrome/browser/ui/autofill/autofill_client_provider.h"
++#include "chrome/browser/ui/autofill/autofill_client_provider_factory.h"
+ #include "chrome/common/buildflags.h"
+ #include "components/captive_portal/core/buildflags.h"
++#include "content/public/browser/security_principal.h"
++#include "content/public/browser/site_instance.h"
++#include "content/public/browser/web_contents.h"
+ #include "extensions/buildflags/buildflags.h"
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -21,7 +28,6 @@
+ 
+ #if BUILDFLAG(ENABLE_CAPTIVE_PORTAL_DETECTION)
+ #include "chrome/browser/captive_portal/captive_portal_service_factory.h"
+-#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ssl/chrome_security_blocking_page_factory.h"
+ #include "components/captive_portal/content/captive_portal_tab_helper.h"
+ #endif
+@@ -51,6 +57,17 @@
+ 
+   performance_manager::GuestViewAssociatedToWebContents(guest_web_contents);
+ 
++  // Firefox add-ons (dubna): a datalist opens in an add-on's options page in
++  // the extensions page too, as in its popup (ExtensionViewHost).
++  const content::SecurityPrincipal& owner =
++      guest_web_contents->GetSiteInstance()->GetSecurityPrincipal();
++  if (IsFirefoxAddOnPage(owner.GetDeprecatedSiteURL(),
++                         guest_web_contents->GetBrowserContext())) {
++    autofill::AutofillClientProviderFactory::GetForProfile(
++        Profile::FromBrowserContext(guest_web_contents->GetBrowserContext()))
++        .CreateClientForWebContents(guest_web_contents);
++  }
++
+ #if BUILDFLAG(ENABLE_CAPTIVE_PORTAL_DETECTION)
+   // Attach Captive Portal helper to the WebView.
+   // TODO(crbug.com/40202416): update CaptivePortalTabHelper to handle MPArch
+--- a/chrome/browser/ui/views/autofill/popup/popup_base_view.cc
++++ b/chrome/browser/ui/views/autofill/popup/popup_base_view.cc
+@@ -522,7 +522,9 @@
+ gfx::Rect PopupBaseView::GetContentAreaBounds() const {
+   content::WebContents* web_contents = GetWebContents();
+   if (web_contents) {
+-    return web_contents->GetContainerBounds();
++    // Firefox add-ons (dubna): an add-on's options page in the extensions page
++    // is as small as its content, so the tab is what the popup has to fit in.
++    return web_contents->GetOutermostWebContents()->GetContainerBounds();
+   }
+ 
+   // If the |web_contents| is null, simply return an empty rect. The most common
