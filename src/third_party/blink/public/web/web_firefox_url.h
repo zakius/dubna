@@ -17,7 +17,10 @@ BLINK_EXPORT void SetFirefoxURLContext(v8::Local<v8::Context> context,
 
 // Called when a Firefox add-on loads in this renderer, so that its documents'
 // markup can resolve its own addresses before they have a script context.
-BLINK_EXPORT void AddFirefoxAddOn(const WebString& id);
+// `content_scripts_load_own_files`: see ContentScriptsLoadOwnFiles()
+// (//extensions/common/firefox_host_permissions.h).
+BLINK_EXPORT void AddFirefoxAddOn(const WebString& id,
+                                  bool content_scripts_load_own_files);
 }  // namespace blink
 
 #endif  // THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_FIREFOX_URL_H_

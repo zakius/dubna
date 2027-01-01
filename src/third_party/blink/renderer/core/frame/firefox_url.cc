@@ -120,8 +120,8 @@ bool StartsWith(const String& url, const char* scheme) {
 
 std::atomic_bool g_firefox_urls = false;
 
-void AddFirefoxAddOn(const WebString& id) {
-  RememberFirefoxAddOn(id);
+void AddFirefoxAddOn(const WebString& id, bool content_scripts_load_own_files) {
+  RememberFirefoxAddOn(id, content_scripts_load_own_files);
 }
 
 void SetFirefoxURLContext(v8::Local<v8::Context> context, const WebString& id) {

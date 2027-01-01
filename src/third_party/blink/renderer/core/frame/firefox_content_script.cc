@@ -16,10 +16,14 @@
 #include "third_party/blink/renderer/bindings/core/v8/v8_initializer.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_script_runner.h"
 #include "third_party/blink/renderer/core/dom/dom_exception.h"
+#include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/core/script/classic_script.h"
+#include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
 #include "third_party/blink/renderer/platform/bindings/exception_state.h"
 #include "third_party/blink/renderer/platform/bindings/script_state.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
+#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
 #include "third_party/blink/renderer/platform/wtf/text/base64.h"
 #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
 #include "v8/include/v8-value-serializer.h"
@@ -197,6 +201,19 @@ class OutcomeOnSettled final
 };
 
 }  // namespace
+
+bool IsFirefoxContentScript(const ScriptState& script_state) {
+  const DOMWrapperWorld& world = script_state.World();
+  const ExecutionContext* context = ExecutionContext::From(&script_state);
+  if (!world.IsIsolatedWorld() || !context) {
+    return false;
+  }
+  // DevTools' own worlds have none.
+  scoped_refptr<const SecurityOrigin> origin =
+      world.IsolatedWorldSecurityOrigin(context->GetAgentClusterID());
+  return origin && origin->Protocol() == "chrome-extension" &&
+         IsFirefoxAddOn(origin->Host());
+}
 
 v8::Local<v8::Value> RunFirefoxContentScript(ScriptState* script_state,
                                              const WebScriptSource& source,

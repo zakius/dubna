@@ -123,6 +123,10 @@ bool HasCrossOriginContentScripts(const Extension& extension) {
           HasWebHosts(PermissionsParser::GetOptionalPermissions(&extension)));
 }
 
+bool ContentScriptsLoadOwnFiles(const Extension& extension) {
+  return IsFirefoxAddOn(extension) && extension.manifest_version() == 2;
+}
+
 bool IsFirefoxOptionalSite(const Extension& extension, const GURL& url) {
   return IsFirefoxAddOn(extension) && extension.manifest_version() >= 3 &&
          PermissionsParser::GetOptionalPermissions(&extension)

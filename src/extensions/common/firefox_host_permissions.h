@@ -63,6 +63,13 @@ bool MatchesAllWebUrls(const URLPatternSet& patterns);
 // (cors_util.h) lacks it, so CORS holds.
 bool HasCrossOriginContentScripts(const Extension& extension);
 
+// Whether the content scripts of `extension` import(), fetch() and
+// XMLHttpRequest the add-on's own files that it doesn't list in
+// web_accessible_resources: those of a Firefox add-on with Manifest V2, as in
+// Firefox (nsScriptSecurityManager::CheckLoadURIWithPrincipal()). The page that
+// such a script runs in still can't.
+bool ContentScriptsLoadOwnFiles(const Extension& extension);
+
 // Whether a click on the button of `extension` gives it activeTab at `url`
 // without that permission: a Firefox add-on with Manifest V3 that may ask for
 // the site (Firefox's addActiveTabPermission()). Its required sites are among
