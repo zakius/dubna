@@ -38,10 +38,12 @@
 #include "components/zoom/zoom_controller.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/visibility.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_observer.h"
 #include "extensions/browser/extensions_browser_client.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
@@ -54,6 +56,10 @@
 #include "third_party/skia/include/core/SkCanvas.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "third_party/skia/include/core/SkImage.h"
+#include "third_party/skia/include/core/SkPaint.h"
+#include "third_party/skia/include/core/SkRect.h"
+#include "third_party/skia/include/core/SkSamplingOptions.h"
+#include "third_party/skia/include/effects/SkImageFilters.h"
 #include "ui/gfx/codec/jpeg_codec.h"
 #include "ui/gfx/codec/png_codec.h"
 #include "ui/gfx/geometry/point.h"
@@ -132,11 +138,45 @@ class CompositorProcess : public base::RefCounted<CompositorProcess> {
 // static
 CompositorProcess* CompositorProcess::current_ = nullptr;
 
-// `drawn` at `position` on a white image of `size`, as a data: URL. Firefox
-// also draws on white, which shows where the captured area leaves the page.
+// `image` as Firefox gives a page that the add-on may not read: at most 300
+// pixels wide and high, blurred, and with what a poor JPEG loses, which makes
+// the blur harder to undo. Unlike in Firefox, a smaller one isn't enlarged
+// first: text in a tiny window would stay readable. Null if that fails.
+SkBitmap BlurImage(const SkBitmap& image) {
+  constexpr float kMaxBlurredSide = 300;
+  constexpr float kBlurRadius = 5;
+  constexpr int kBlurredJpegQuality = 20;
+
+  const float scale = std::min(
+      1.f, kMaxBlurredSide / std::max(image.width(), image.height()));
+  gfx::Size size = gfx::ScaleToRoundedSize(
+      gfx::Size(image.width(), image.height()), scale);
+  size.SetToMax(gfx::Size(1, 1));
+  SkBitmap blurred;
+  if (!blurred.tryAllocN32Pixels(size.width(), size.height(),
+                                 /*isOpaque=*/true)) {
+    return SkBitmap();
+  }
+  blurred.eraseColor(SK_ColorWHITE);
+  SkPaint paint;
+  paint.setImageFilter(
+      SkImageFilters::Blur(kBlurRadius, kBlurRadius, /*input=*/nullptr));
+  SkCanvas(blurred).drawImageRect(
+      image.asImage(), SkRect::MakeWH(size.width(), size.height()),
+      SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kLinear), &paint);
+
+  const std::optional<std::vector<uint8_t>> jpeg =
+      gfx::JPEGCodec::Encode(blurred, kBlurredJpegQuality);
+  return jpeg ? gfx::JPEGCodec::Decode(*jpeg) : SkBitmap();
+}
+
+// `drawn` at `position` on a white image of `size`, blurred if `blur`, as a
+// data: URL. Firefox also draws on white, which shows where the captured area
+// leaves the page.
 FirefoxTabCapture EncodeImage(const SkBitmap& drawn,
                               const gfx::Point& position,
                               const gfx::Size& size,
+                              bool blur,
                               ImageFormat format,
                               int quality) {
   SkBitmap image;
@@ -147,6 +187,12 @@ FirefoxTabCapture EncodeImage(const SkBitmap& drawn,
   image.eraseColor(SK_ColorWHITE);
   if (!drawn.drawsNothing()) {
     SkCanvas(image).drawImage(drawn.asImage(), position.x(), position.y());
+  }
+  if (blur) {
+    image = BlurImage(image);
+    if (image.drawsNothing()) {
+      return base::unexpected(kCaptureFailedError);
+    }
   }
 
   const bool jpeg = format == ImageFormat::kJpeg;
@@ -170,8 +216,10 @@ class TabCapture : public base::RefCountedThreadSafe<
                        content::BrowserThread::DeleteOnUIThread> {
  public:
   TabCapture(const std::optional<ImageDetails>& details,
+             bool blur,
              base::OnceCallback<void(FirefoxTabCapture)> callback)
       : callback_(std::move(callback)),
+        blur_(blur),
         compositor_(nullptr, base::OnTaskRunnerDeleter(nullptr)) {
     if (!details) {
       return;
@@ -200,9 +248,17 @@ class TabCapture : public base::RefCountedThreadSafe<
       Answer(base::unexpected(kFirefoxInvisibleTabError));
       return;
     }
+    // Small areas, put together, would show more than an image of the page.
+    if (blur_ && rect_) {
+      blur_ = false;
+      size_ = gfx::Size(1, 1);
+      Encode(gfx::Point(), SkBitmap());
+      return;
+    }
 
     const float screen_scale = view->GetDeviceScaleFactor();
-    const float scale = scale_.value_or(screen_scale);
+    // A blurred image has at most one pixel per CSS pixel (BlurImage()).
+    const float scale = blur_ ? 1 : scale_.value_or(screen_scale);
     // The recording is in the screen's pixels.
     drawing_scale_ = scale / screen_scale;
     if (rect_) {
@@ -233,8 +289,14 @@ class TabCapture : public base::RefCountedThreadSafe<
                               contents.GetWeakPtr(),
                               // Unscaled, the image is the surface as it is.
                               scale == screen_scale ? gfx::Size() : size_);
-      const base::RepeatingClosure drawn =
-          base::BarrierClosure(frames.size(), copy);
+      // A frame is in the page's picture only once the page has been drawn with
+      // it, so the page is waited for once more.
+      const base::RepeatingClosure drawn = base::BarrierClosure(
+          frames.size(),
+          frames.size() == 1
+              ? copy
+              : base::BindRepeating(&TabCapture::WaitForPage, this,
+                                    contents.GetWeakPtr(), copy));
       for (content::RenderFrameHost* each : frames) {
         each->InsertVisualStateCallback(base::IgnoreArgs<bool>(drawn));
       }
@@ -277,6 +339,14 @@ class TabCapture : public base::RefCountedThreadSafe<
       }
     });
     return frames;
+  }
+
+  void WaitForPage(base::WeakPtr<content::WebContents> contents,
+                   const base::RepeatingClosure& drawn) {
+    if (ShowsSamePage(contents.get())) {
+      contents->GetPrimaryMainFrame()->InsertVisualStateCallback(
+          base::IgnoreArgs<bool>(drawn));
+    }
   }
 
   void CopySurface(base::WeakPtr<content::WebContents> contents,
@@ -399,7 +469,8 @@ class TabCapture : public base::RefCountedThreadSafe<
   void Encode(const gfx::Point& position, const SkBitmap& drawn) {
     base::ThreadPool::PostTaskAndReplyWithResult(
         FROM_HERE, {base::TaskPriority::USER_VISIBLE},
-        base::BindOnce(&EncodeImage, drawn, position, size_, format_, quality_),
+        base::BindOnce(&EncodeImage, drawn, position, size_, blur_, format_,
+                       quality_),
         base::BindOnce(&TabCapture::Answer, this));
   }
 
@@ -412,6 +483,8 @@ class TabCapture : public base::RefCountedThreadSafe<
   }
 
   base::OnceCallback<void(FirefoxTabCapture)> callback_;
+  // Whether the add-on may not read the page.
+  bool blur_;
   ImageFormat format_ = ImageFormat::kPng;
   int quality_ = kDefaultJpegQuality;
   std::optional<double> scale_;
@@ -436,44 +509,22 @@ class TabCapture : public base::RefCountedThreadSafe<
       compositor_;
 };
 
-}  // namespace
+bool HasAccessToAllSites(const Extension& extension) {
+  return std::ranges::any_of(
+      extension.permissions_data()->active_permissions().explicit_hosts(),
+      &URLPattern::match_all_urls);
+}
 
-bool CanFirefoxAddOnCapture(const Extension& extension,
-                            content::WebContents& contents,
-                            bool active_tab_suffices,
-                            std::string* error) {
-  if (!ExtensionsBrowserClient::Get()
-           ->IsScreenshotRestricted(&contents)
-           .has_value()) {
-    *error = tabs_constants::kScreenshotsDisabled;
-    return false;
-  }
-
-  const PermissionsData& permissions = *extension.permissions_data();
-  const bool all_sites =
-      std::ranges::any_of(permissions.active_permissions().explicit_hosts(),
-                          &URLPattern::match_all_urls);
-  const int tab_id = sessions::SessionTabHelper::IdForTab(&contents).id();
-  // Only activeTab's own access counts: HasAPIPermissionForTab() is also true
-  // for the "tabs" permission.
-  const PermissionsData::TabPermissionsMap& tabs =
-      permissions.tab_specific_permissions();
-  const auto tab = tabs.find(tab_id);
-  const bool active_tab =
-      tab != tabs.end() &&
-      tab->second->HasAPIPermission(mojom::APIPermissionID::kTab);
-  if (!all_sites && !(active_tab_suffices && active_tab)) {
-    *error = "Missing activeTab permission";
-    return false;
-  }
-
+// Whether `extension`, which may capture the tab of `contents`, may also read
+// the page in it.
+bool CanReadPage(const Extension& extension, content::WebContents& contents) {
   // A data: page or about:blank that belongs to no site: Chromium asks for
   // activeTab, Firefox doesn't. One that a page opened shows what that page put
   // there, so the add-on needs access to that page.
   GURL url = contents.GetLastCommittedURL();
   const url::Origin& origin =
       contents.GetPrimaryMainFrame()->GetLastCommittedOrigin();
-  if (all_sites && origin.opaque() &&
+  if (HasAccessToAllSites(extension) &&
       (url.SchemeIs(url::kDataScheme) || url.IsAboutBlank())) {
     const url::SchemeHostPort& opener =
         origin.GetTupleOrPrecursorTupleIfOpaque();
@@ -482,15 +533,102 @@ bool CanFirefoxAddOnCapture(const Extension& extension,
     }
     url = opener.GetURL();
   }
-  return permissions.CanCaptureVisiblePage(
-      url, tab_id, error, CaptureRequirement::kActiveTabOrAllUrls);
+  return extension.permissions_data()->CanCaptureVisiblePage(
+      url, sessions::SessionTabHelper::IdForTab(&contents).id(),
+      /*error=*/nullptr, CaptureRequirement::kActiveTabOrAllUrls);
 }
 
-void CaptureFirefoxTab(content::WebContents& contents,
-                       const std::optional<ImageDetails>& details,
+// Waits for the first page of a new tab: tabs.create() answers before it is
+// there.
+class FirstPageWaiter : public content::WebContentsObserver {
+ public:
+  // Runs `callback` with `contents` at once if it has a page already, and with
+  // null if it goes away first.
+  static void Wait(content::WebContents& contents,
+                   base::OnceCallback<void(content::WebContents*)> callback) {
+    if (contents.GetPrimaryMainFrame()->GetEmbeddingToken() ||
+        !contents.IsLoading()) {
+      std::move(callback).Run(&contents);
+      return;
+    }
+    new FirstPageWaiter(contents, std::move(callback));
+  }
+
+ private:
+  FirstPageWaiter(content::WebContents& contents,
+                  base::OnceCallback<void(content::WebContents*)> callback)
+      : content::WebContentsObserver(&contents),
+        callback_(std::move(callback)) {}
+
+  // content::WebContentsObserver:
+  void DidFinishNavigation(content::NavigationHandle* navigation) override {
+    if (navigation->IsInPrimaryMainFrame() && navigation->HasCommitted()) {
+      Finish(web_contents());
+    }
+  }
+  void DidStopLoading() override { Finish(web_contents()); }
+  void WebContentsDestroyed() override { Finish(nullptr); }
+
+  void Finish(content::WebContents* contents) {
+    auto callback = std::move(callback_);
+    delete this;
+    std::move(callback).Run(contents);
+  }
+
+  base::OnceCallback<void(content::WebContents*)> callback_;
+};
+
+void CapturePage(scoped_refptr<const Extension> extension,
+                 std::optional<ImageDetails> details,
+                 base::OnceCallback<void(FirefoxTabCapture)> callback,
+                 content::WebContents* contents) {
+  if (!contents) {
+    std::move(callback).Run(base::unexpected(kFirefoxInvisibleTabError));
+    return;
+  }
+  if (!ExtensionsBrowserClient::Get()
+           ->IsScreenshotRestricted(contents)
+           .has_value()) {
+    std::move(callback).Run(
+        base::unexpected(tabs_constants::kScreenshotsDisabled));
+    return;
+  }
+  base::MakeRefCounted<TabCapture>(
+      details, /*blur=*/!CanReadPage(*extension, *contents),
+      std::move(callback))
+      ->Start(*contents);
+}
+
+}  // namespace
+
+bool CanFirefoxAddOnCapture(const Extension& extension,
+                            content::WebContents& contents,
+                            bool active_tab_suffices,
+                            std::string* error) {
+  if (HasAccessToAllSites(extension)) {
+    return true;
+  }
+  // Only activeTab's own access counts: HasAPIPermissionForTab() is also true
+  // for the "tabs" permission.
+  const PermissionsData::TabPermissionsMap& tabs =
+      extension.permissions_data()->tab_specific_permissions();
+  const auto tab =
+      tabs.find(sessions::SessionTabHelper::IdForTab(&contents).id());
+  if (active_tab_suffices && tab != tabs.end() &&
+      tab->second->HasAPIPermission(mojom::APIPermissionID::kTab)) {
+    return true;
+  }
+  *error = "Missing activeTab permission";
+  return false;
+}
+
+void CaptureFirefoxTab(const Extension& extension,
+                       content::WebContents& contents,
+                       std::optional<ImageDetails> details,
                        base::OnceCallback<void(FirefoxTabCapture)> callback) {
-  base::MakeRefCounted<TabCapture>(details, std::move(callback))
-      ->Start(contents);
+  FirstPageWaiter::Wait(
+      contents, base::BindOnce(&CapturePage, base::WrapRefCounted(&extension),
+                               std::move(details), std::move(callback)));
 }
 
 }  // namespace extensions

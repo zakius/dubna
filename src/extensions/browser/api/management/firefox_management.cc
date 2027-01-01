@@ -83,6 +83,11 @@ bool IsSetEnabledRefused(const Extension* caller, const Extension& target) {
          !Manifest::IsPolicyLocation(caller->location());
 }
 
+bool IsDisablingRefused(const Extension* caller, const Extension& target) {
+  return caller && IsFirefoxAddOn(*caller) &&
+         Manifest::IsPolicyLocation(target.location());
+}
+
 void SetFirefoxExtensionInfo(const Extension* caller,
                              const Extension& target,
                              api::management::ExtensionInfo& info) {

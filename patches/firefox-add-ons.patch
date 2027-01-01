@@ -3760,7 +3760,7 @@
 +  // (firefox_tab_capture.h).
 +  if (IsFirefoxAddOn(*extension())) {
 +    CaptureFirefoxTab(
-+        *contents, image_details,
++        *extension(), *contents, std::move(image_details),
 +        base::BindOnce(
 +            [](scoped_refptr<TabsCaptureVisibleTabFunction> function,
 +               FirefoxTabCapture capture) {
@@ -13418,7 +13418,7 @@
      "api/web_accessible_resources/web_accessible_resources_router.cc",
      "api/web_accessible_resources/web_accessible_resources_router.h",
      "api/web_contents_capture_client.cc",
-@@ -303,6 +318,59 @@
+@@ -303,6 +318,61 @@
      "extension_action_icon_factory.h",
      "extension_action_manager.cc",
      "extension_action_manager.h",
@@ -13442,6 +13442,8 @@
 +    "firefox_event_page.h",
 +    "firefox_function_errors.cc",
 +    "firefox_function_errors.h",
++    "firefox_media_access.cc",
++    "firefox_media_access.h",
 +    "firefox_native_manifests.cc",
 +    "firefox_native_manifests.h",
 +    "firefox_page_action.cc",
@@ -13478,7 +13480,7 @@
      "extension_allowlist.cc",
      "extension_allowlist.h",
      "extension_api_frame_id_map.cc",
-@@ -702,6 +770,7 @@
+@@ -702,6 +772,7 @@
      "//ui/color",
      "//ui/display",
      "//ui/menus",
@@ -15720,7 +15722,7 @@
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/api/management.h"
  #include "extensions/common/error_utils.h"
-@@ -284,6 +286,8 @@ management::ExtensionInfo CreateExtensionInfo(
+@@ -284,6 +286,8 @@
      info.available_launch_types = GetAvailableLaunchTypes(extension);
    }
  
@@ -15729,7 +15731,7 @@
    return info;
  }
  
-@@ -326,8 +330,10 @@ ExtensionFunction::ResponseAction ManagementGetFunction::Run() {
+@@ -326,8 +330,10 @@
    EXTENSION_FUNCTION_VALIDATE(params);
    ExtensionRegistry* registry = ExtensionRegistry::Get(browser_context());
  
@@ -15742,7 +15744,7 @@
    if (!target_extension) {
      return RespondNow(Error(keys::kNoExtensionError, params->id));
    }
-@@ -430,7 +436,9 @@ ExtensionFunction::ResponseAction ManagementSetEnabledFunction::Run() {
+@@ -430,7 +436,9 @@
    std::optional<management::SetEnabled::Params> params =
        management::SetEnabled::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
@@ -15753,7 +15755,7 @@
    base::UmaHistogramBoolean(kSetEnabledHasUserGestureHistogramName,
                              user_gesture());
  
-@@ -444,6 +452,11 @@ ExtensionFunction::ResponseAction ManagementSetEnabledFunction::Run() {
+@@ -444,6 +452,15 @@
      return RespondNow(Error(keys::kNoExtensionError, extension_id_));
    }
  
@@ -15761,11 +15763,15 @@
 +  if (IsSetEnabledRefused(extension(), *target_extension)) {
 +    return RespondNow(Error(kFirefoxSetEnabledError));
 +  }
++  // And none that a policy keeps installed.
++  if (!params->enabled && IsDisablingRefused(extension(), *target_extension)) {
++    return RespondNow(Error(keys::kUserCantModifyError, extension_id_));
++  }
 +
    const ManagementPolicy* policy =
        ExtensionSystem::Get(browser_context())->management_policy();
    if (!policy->ExtensionMayModifySettings(extension(), target_extension,
-@@ -1146,11 +1159,20 @@ ManagementEventRouter::ManagementEventRouter(content::BrowserContext* context)
+@@ -1146,11 +1163,20 @@
  
  ManagementEventRouter::~ManagementEventRouter() = default;
  
@@ -15787,7 +15793,7 @@
  }
  
  void ManagementEventRouter::OnExtensionUnloaded(
-@@ -1158,13 +1180,15 @@ void ManagementEventRouter::OnExtensionUnloaded(
+@@ -1158,13 +1184,15 @@
      const Extension* extension,
      UnloadedExtensionReason reason) {
    BroadcastEvent(extension, events::MANAGEMENT_ON_DISABLED,
@@ -15804,7 +15810,7 @@
    BroadcastEvent(extension, events::MANAGEMENT_ON_INSTALLED,
                   management::OnInstalled::kEventName);
  }
-@@ -1180,7 +1204,8 @@ void ManagementEventRouter::OnExtensionUninstalled(
+@@ -1180,7 +1208,8 @@
  void ManagementEventRouter::BroadcastEvent(
      const Extension* extension,
      events::HistogramValue histogram_value,
@@ -15814,7 +15820,7 @@
    if (!ShouldExposeViaManagementAPI(*extension)) {
      return;
    }
-@@ -1192,9 +1217,16 @@ void ManagementEventRouter::BroadcastEvent(
+@@ -1192,9 +1221,16 @@
          CreateExtensionInfo(nullptr, *extension, browser_context_).ToValue());
    }
  
@@ -18015,11 +18021,12 @@
    // to respond. Callers can expect this is called at most once for the lifetime
 --- a/extensions/browser/extension_host.cc
 +++ b/extensions/browser/extension_host.cc
-@@ -33,13 +33,17 @@
+@@ -33,13 +33,18 @@
  #include "extensions/browser/extension_registry.h"
  #include "extensions/browser/extension_web_contents_observer.h"
  #include "extensions/browser/extensions_browser_client.h"
 +#include "extensions/browser/firefox_background_crash.h"
++#include "extensions/browser/firefox_media_access.h"
 +#include "extensions/browser/firefox_web_page_host.h"
  #include "extensions/browser/process_manager.h"
  #include "extensions/browser/safe_browsing_delegate.h"
@@ -18033,7 +18040,7 @@
  #include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
  #include "ui/base/l10n/l10n_util.h"
  #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
-@@ -373,6 +377,11 @@
+@@ -373,6 +378,11 @@
      return;
    }
  
@@ -18045,7 +18052,7 @@
    // TODO(aa): This is suspicious. There can be multiple views in an extension,
    // and they aren't all going to use ExtensionHost. This should be in someplace
    // more central, like EPM maybe.
-@@ -529,6 +538,12 @@
+@@ -529,6 +539,12 @@
  
  content::JavaScriptDialogManager* ExtensionHost::GetJavaScriptDialogManager(
      WebContents* source) {
@@ -18058,7 +18065,7 @@
    return javascript_dialogs::AppModalDialogManager::GetInstance();
  }
  
-@@ -540,8 +555,18 @@
+@@ -540,8 +556,18 @@
      const blink::mojom::WindowFeatures& window_features,
      bool user_gesture,
      bool* was_blocked) {
@@ -18079,17 +18086,12 @@
  
    return nullptr;
  }
-@@ -593,6 +618,19 @@
+@@ -593,6 +619,14 @@
      content::WebContents* web_contents,
      const content::MediaStreamRequest& request,
      content::MediaResponseCallback callback) {
-+  // Firefox add-ons (dubna): firefox_web_page_host.h. Firefox also refuses the
-+  // add-on's background page, whatever the user has granted, since nobody would
-+  // see that it records (WebRTCParent.sys.mjs).
-+  const bool is_firefox_background =
-+      extension() && IsFirefoxAddOn(*extension()) &&
-+      extension_host_type_ == mojom::ViewType::kExtensionBackgroundPage;
-+  if (is_firefox_background || ShowsFirefoxWebPage(*this)) {
++  // Firefox add-ons (dubna): firefox_media_access.h.
++  if (RefusesFirefoxMediaRequest(*this, request)) {
 +    std::move(callback).Run(
 +        blink::mojom::StreamDevicesSet(),
 +        blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED,
@@ -18099,7 +18101,7 @@
    delegate_->ProcessMediaAccessRequest(web_contents, request,
                                         std::move(callback), extension());
  }
-@@ -601,8 +639,10 @@
+@@ -601,8 +635,10 @@
      content::RenderFrameHost* render_frame_host,
      const url::Origin& security_origin,
      blink::mojom::MediaStreamType type) {
@@ -18112,7 +18114,7 @@
  }
  
  content::PictureInPictureResult ExtensionHost::EnterPictureInPicture(
-@@ -616,7 +656,9 @@
+@@ -616,7 +652,9 @@
  
  std::string ExtensionHost::GetTitleForMediaControls(
      content::WebContents* web_contents) {

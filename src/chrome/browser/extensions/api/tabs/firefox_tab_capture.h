@@ -23,6 +23,11 @@ class Extension;
 // and tabs.captureVisibleTab. Firefox draws the page anew for a capture, so it
 // can also capture a background tab, a part of the page that is scrolled out of
 // view, and at a scale larger than the screen's.
+//
+// A page that the add-on may not read, such as the browser's own pages, another
+// extension's or a site that a policy keeps from it, gives a small blurred
+// image, as in Firefox: enough for a thumbnail, too little to read. A `rect` of
+// such a page gives a single blank pixel.
 
 // What a tab must be for a capture, in Firefox's words.
 inline constexpr char kFirefoxInvisibleTabError[] =
@@ -31,7 +36,7 @@ inline constexpr char kFirefoxInvisibleTabError[] =
 // A data: URL of the image, or an error.
 using FirefoxTabCapture = base::expected<std::string, std::string>;
 
-// Whether `extension`, a Firefox add-on, may capture the page of `contents`. It
+// Whether `extension`, a Firefox add-on, may capture the tab of `contents`. It
 // needs access to all sites or, if `active_tab_suffices`, activeTab's access to
 // this tab. If it may not, sets `error`.
 bool CanFirefoxAddOnCapture(const Extension& extension,
@@ -39,11 +44,13 @@ bool CanFirefoxAddOnCapture(const Extension& extension,
                             bool active_tab_suffices,
                             std::string* error);
 
-// Captures the page of `contents` as `details` says, with Firefox's defaults.
-// `callback` may run before this returns.
+// Captures the page of `contents` for `extension` as `details` says, with
+// Firefox's defaults, once a new tab has its first page. Call
+// CanFirefoxAddOnCapture() first. `callback` may run before this returns.
 void CaptureFirefoxTab(
+    const Extension& extension,
     content::WebContents& contents,
-    const std::optional<api::extension_types::ImageDetails>& details,
+    std::optional<api::extension_types::ImageDetails> details,
     base::OnceCallback<void(FirefoxTabCapture)> callback);
 
 }  // namespace extensions
