@@ -341,7 +341,8 @@ void RemoveFirefoxData(const ExtensionFunction& function,
     removal_mask &= ~kStoreTypes;
   }
   // A removal that isn't the remover's tells `observer` too, as the remover
-  // does: it counts the removals that the function waits for.
+  // does: it counts the removals that the function waits for. `observer` is
+  // the function, which keeps a reference to itself until the last of them.
   base::RepeatingClosure removed = base::BindRepeating(
       [](content::BrowsingDataRemover::Observer* observer) {
         observer->OnBrowsingDataRemoverDone(/*failed_data_types=*/0);

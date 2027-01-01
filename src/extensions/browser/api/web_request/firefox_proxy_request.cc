@@ -147,6 +147,8 @@ bool FirefoxProxyRequestEntry::FindProxies(content::BrowserContext* context,
     return false;
   }
   cookie_store_id_ = FirefoxCookieStoreOf(*info_, context);
+  // `context` is safe unretained: FirefoxProxyRequests, a service of it,
+  // answers what is still open when the context shuts down.
   source->second->FindProxies(
       info_->url, key_, cookie_store_id_,
       base::BindOnce(&FirefoxProxyRequestEntry::OnProxies,
