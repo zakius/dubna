@@ -42,6 +42,11 @@ inline constexpr char kFirefoxSetEnabledError[] =
     "setEnabled can only be used for themes or by addons installed by "
     "enterprise policy";
 
+// Whether setEnabled(id, false) refuses `caller` because a policy installed
+// `target` for good. Chromium lets an extension that a policy installed turn
+// such a one off.
+bool IsDisablingRefused(const Extension* caller, const Extension& target);
+
 // Makes `info`, what `caller` gets about `target`, Firefox's: a shortName only
 // from the manifest, and a homepageUrl only when there is one. Every caller's
 // goes without the internal permission of firefox_data_collection.h.
