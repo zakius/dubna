@@ -2,12 +2,12 @@
  "date": "2027-01-01",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
  "commits": {
-  "oganesson": "47fc3b1e72b5cf7cad93957bf01896797243dec1",
-  "dubna": "1510645835949c3fc3cf793c6cdeda26535b1e01"
+  "oganesson": "46c57711fad49300c77c842fe221a6bcb4ee8464",
+  "dubna": "4e4aa45b27af4cd6d590bc18e04ab9ccc47f738c"
  },
- "passing": 726,
- "ported": 746,
- "total": 765,
+ "passing": 730,
+ "ported": 748,
+ "total": 767,
  "tests": {
   "browser/components/extensions/test/browser/browser_browserSetting_vertical_tabs.js": {
    "port": "firefox/browser_browserSetting_vertical_tabs.py",
@@ -1478,10 +1478,19 @@
   },
   "browser/components/extensions/test/browser/browser_ext_settings_overrides_default_search.js": {
    "port": "firefox/browser_ext_settings_overrides_default_search.py",
-   "passed": false,
-   "error": "FAIL: test_extension_setting_default_engine (firefox.browser_ext_settings_overrides_default_search.DefaultSearchTest.test_extension_setting_default_engine): AssertionError: browser.test: Default engine is Qwant - Expected: Qwant, Actual: DuckDuckGo",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_hidden_engine"
+    "test_extension_setting_default_engine",
+    "test_external_engine",
+    "test_first_disabled",
+    "test_first_disabled_before_second",
+    "test_hidden_engine",
+    "test_multiple_engines",
+    "test_multiple_engines_reversed",
+    "test_second_disabled",
+    "test_user_change",
+    "test_user_change_with_disabling"
    ]
   },
   "browser/components/extensions/test/browser/browser_ext_sidebarAction.js": {
@@ -2607,10 +2616,13 @@
   },
   "browser/components/extensions/test/xpcshell/test_ext_chrome_settings_overrides_update.js": {
    "port": "firefox/test_ext_chrome_settings_overrides_update.py",
-   "passed": false,
-   "error": "FAIL: test_overrides_update_adding (firefox.test_ext_chrome_settings_overrides_update.AddOverridesTest.test_overrides_update_adding): AssertionError: timed out after 30s waiting for The updated addon to have the expected version",
+   "passed": true,
+   "error": null,
    "passing": [
-    "test_overrides_update_homepage_change"
+    "test_default_search_prompts",
+    "test_overrides_update_adding",
+    "test_overrides_update_homepage_change",
+    "test_overrides_update_removal"
    ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_history.js": {
@@ -2674,7 +2686,7 @@
   "browser/components/extensions/test/xpcshell/test_ext_menu_caller.js": {
    "port": "firefox/test_ext_menu_caller.py",
    "passed": false,
-   "error": "FAIL: test_create_menu_ext_error (firefox.test_ext_menu_caller.MenuCallerTest.test_create_menu_ext_error): AssertionError: browser.test: Message source - Expected: chrome-extension://nmmlpckpjlffagomgdjmjkpjbgfnghga/103d11e4-573c-492f-af27-f0070e80e94e.js, Actual: chrome-extension://nmmlpckpjlffagom",
+   "error": "FAIL: test_create_menu_ext_error (firefox.test_ext_menu_caller.MenuCallerTest.test_create_menu_ext_error): AssertionError: browser.test: Message source - Expected: chrome-extension://fbpifaijegpdbaopclknkjehbhbaloka/99e056e5-16cc-4914-b4c3-87697ff25192.js, Actual: chrome-extension://fbpifaijegpdbaop",
    "passing": []
   },
   "browser/components/extensions/test/xpcshell/test_ext_menu_startup.js": {
@@ -2698,9 +2710,12 @@
   },
   "browser/components/extensions/test/xpcshell/test_ext_settings_overrides_defaults.js": {
    "port": "firefox/test_ext_settings_overrides_defaults.py",
-   "passed": false,
-   "error": "FAIL: test_changing_to_app_provided_default (firefox.test_ext_settings_overrides_defaults.SettingsOverridesDefaultsTest.test_changing_to_app_provided_default): AssertionError: browser.test: Expected default engine - Expected: Google, Actual: DuckDuckGo",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_changing_to_app_provided_default",
+    "test_overriding_app_provided_default"
+   ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_settings_overrides_search.js": {
    "port": "firefox/test_ext_settings_overrides_search.py",
@@ -3171,6 +3186,14 @@
    "passing": [
     "test_01_webRequest_mozextension_fetch",
     "test_02_webRequest_mozextension_tab_query"
+   ]
+  },
+  "toolkit/components/extensions/test/mochitest/test_chrome_native_messaging_paths.html": {
+   "port": "firefox/test_chrome_native_messaging_paths.py",
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_default_paths"
    ]
   },
   "toolkit/components/extensions/test/mochitest/test_ext_action.html": {
@@ -7148,6 +7171,28 @@
    "passing": [
     "test_01_XHR_MV2",
     "test_02_XHR_MV3"
+   ]
+  },
+  "toolkit/components/extensions/test/xpcshell/test_native_manifests.js": {
+   "port": "firefox/test_native_manifests.py",
+   "passed": false,
+   "error": "FAIL: test_16_native_app_shutdown (firefox.test_native_manifests.NativeManifestsTest.test_16_native_app_shutdown): AssertionError: timed out after 15s waiting for the native application to exit",
+   "passing": [
+    "test_01_unauthorized_manifest",
+    "test_02_nonexistent_manifest",
+    "test_03_good_manifest",
+    "test_04_manifest_with_utf8_byte_order_mark",
+    "test_05_manifest_with_invalid_utf_8",
+    "test_06_invalid_json",
+    "test_07_invalid_name",
+    "test_08_name_mismatch",
+    "test_09_missing_props",
+    "test_10_invalid_type",
+    "test_11_no_allowed_extensions",
+    "test_12_good_manifest_system_dir",
+    "test_13_user_dir_precedence",
+    "test_14_xdg_dir_precedence",
+    "test_15_xdg_config_home_default"
    ]
   },
   "toolkit/components/extensions/test/xpcshell/test_proxy_failover.js": {
