@@ -70,13 +70,14 @@ std::string FirefoxRemovalError(const ExtensionFunction& function,
 // - Form data is what was typed in forms, not addresses and payment cards.
 // - The saved passwords go, which Chromium's API refuses.
 // - Downloads leave the list of private windows too.
-// - Cookies, indexedDB, local storage, the cache and service workers go in
-//   each container's storage partition as well as the default one's, and the
-//   private store's cookies too, or only in the store of
-//   RemovalOptions.cookieStoreId, which in the private store clears its
-//   cookies alone. A container's cookies and the private store's go as the
-//   default store's do: those of `hostnames`, or else of Chromium's `origins`
-//   in `mode`, since `since`.
+// - With RemovalOptions.cookieStoreId, cookies, indexedDB and local storage go
+//   only in that store: the default one, or a container's storage partition.
+//   In the private store only cookies go.
+// - Without it, Chromium's removal clears the containers as well as the
+//   default store (Helium's clear-data.patch), and this the private store's
+//   cookies. Cookies of `hostnames` go here in each container too.
+// A store's cookies go as the default store's do: those of `hostnames`, or
+// else of Chromium's `origins` in `mode`, since `since`.
 // Takes out of `removal_mask` what Chromium's removal must leave alone after
 // this. Adds each removal it starts to `pending_tasks`, and `observer` hears
 // of each when it is done, as `remover`'s observer.

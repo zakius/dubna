@@ -31,6 +31,10 @@
 
 class Profile;
 
+namespace content {
+class StoragePartitionConfig;
+}
+
 namespace user_prefs {
 class PrefRegistrySyncable;
 }
@@ -105,6 +109,13 @@ class ContainersManager : public KeyedService,
   // default partition. Call it next to that, once the session is restored or
   // can no longer be: tabs restored before then have recreated theirs.
   static void DeleteStaleSessionData(Profile* profile);
+
+  // The storage partitions of the containers whose storage may be on disk,
+  // for a removal of browsing data: a removal loads a partition, and creates
+  // it if it isn't there. Not those of a container the user deleted, whose
+  // storage Cleanup() deletes, unloaded. None for a private profile.
+  static std::vector<content::StoragePartitionConfig> GetPartitionsToClear(
+      Profile* profile);
 
   // KeyedService:
   void Shutdown() override;
