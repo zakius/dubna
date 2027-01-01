@@ -699,24 +699,34 @@ def anchor(release):
     return f"{BROWSER[release['b']]}-{release['tag']}"
 
 
+def html_list(items):
+    return '<ul>' + ''.join(f'<li>{i}</li>' for i in items) + '</ul>'
+
+
 def notes_html(text, repo):
     """A release's notes as HTML, with links to GitHub. release_notes.py writes them as
-    paragraphs and "- subject (hash)" lists, the hash a commit of REPO; issues appear as
-    zakius/<repo>#N."""
+    paragraphs and lists of "- subject (hash)", a commit of REPO, or "- title (#N)", a pull
+    request, with its steps as "  - subject" below it; issues appear as zakius/<repo>#N."""
     def links(line):
         line = re.sub(r'\bzakius/(\w+)#(\d+)\b',
                       r'<a href="https://github.com/zakius/\1/issues/\2">\g<0></a>', line)
+        line = re.sub(r' \(#(\d+)\)$',
+                      rf' <a href="https://github.com/zakius/{repo}/pull/\1">#\1</a>', line)
         return re.sub(r' \(([0-9a-f]{7,40})\)$',
                       rf' <a href="https://github.com/zakius/{repo}/commit/\1"><code>\1</code></a>',
                       line)
     out, items = [], []
     for line in text.splitlines() + ['']:
+        if line.startswith('  - ') and items:
+            items[-1][1].append(links(html.escape(line[4:])))
+            continue
         line = line.strip()
         if line.startswith('- '):
-            items.append(links(html.escape(line[2:])))
+            items.append((links(html.escape(line[2:])), []))
             continue
         if items:
-            out.append('<ul>' + ''.join(f'<li>{i}</li>' for i in items) + '</ul>')
+            out.append(html_list(item + (html_list(steps) if steps else '')
+                                 for item, steps in items))
             items = []
         if line:
             out.append(f'<p>{links(html.escape(line))}</p>')
