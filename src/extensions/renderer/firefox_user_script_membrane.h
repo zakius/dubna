@@ -17,10 +17,9 @@ namespace extensions {
 //
 // The api_script runs in the content scripts' world, with their extension APIs,
 // and the user script in a world of its own, with none. An object of one world
-// must never reach the other as it is: a script could take the other world's
-// Function from its constructor and run code there. Firefox's compartments see
-// to that with Xray wrappers. Here every value that crosses goes through this
-// file, which gives the other world its own object instead.
+// must never reach the other as it is (firefox_membrane.h). Every value that
+// crosses goes through this file, which gives the other world its own object
+// instead.
 //
 // To the api_script:
 // - a function, a class's DOM object, a Proxy and the user script's global
@@ -40,6 +39,18 @@ namespace extensions {
 v8::Local<v8::Object> CreateFirefoxUserScriptObject(v8::Local<v8::Context> api,
                                                     v8::Local<v8::Context> user,
                                                     std::string_view metadata);
+
+// An api_script's cloneInto() and exportFunction() (firefox_page_objects.h)
+// with a user script's object as the target: sets `result` to
+// what that script's export() returns for `value`, or to an empty handle with
+// an error thrown. With a `name`, the target gets the result as that property.
+// Returns false if the target isn't a user script's.
+bool ExportToFirefoxUserScript(
+    v8::Local<v8::Context> api,
+    v8::Local<v8::Value> value,
+    v8::Local<v8::Value> target,
+    v8::Local<v8::Value>* result,
+    v8::Local<v8::Value> name = v8::Local<v8::Value>());
 
 }  // namespace extensions
 
