@@ -18,6 +18,8 @@ namespace {
 struct AddOns {
   base::Lock lock;
   HashSet<String> ids GUARDED_BY(lock);
+  // Those whose content scripts load any file of the add-on.
+  HashSet<String> load_own_files GUARDED_BY(lock);
 };
 
 AddOns& GetAddOns() {
@@ -27,16 +29,35 @@ AddOns& GetAddOns() {
 
 }  // namespace
 
-void RememberFirefoxAddOn(const String& id) {
+void RememberFirefoxAddOn(const String& id,
+                          bool content_scripts_load_own_files) {
   AddOns& add_ons = GetAddOns();
   base::AutoLock lock(add_ons.lock);
   add_ons.ids.insert(id);
+  // An update can change it.
+  if (content_scripts_load_own_files) {
+    add_ons.load_own_files.insert(id);
+  } else {
+    add_ons.load_own_files.erase(id);
+  }
 }
 
 bool IsFirefoxAddOn(const String& id) {
   AddOns& add_ons = GetAddOns();
   base::AutoLock lock(add_ons.lock);
   return add_ons.ids.Contains(id);
+}
+
+bool IsFirefoxContentScriptFile(const KURL& url, const SecurityOrigin* world) {
+  if (!world || world->Protocol() != "chrome-extension" ||
+      !IsFirefoxAddOn(world->Host()) ||
+      !world->IsSameOriginWith(
+          SecurityOrigin::Create(ResolveFirefoxURL(url)).get())) {
+    return false;
+  }
+  AddOns& add_ons = GetAddOns();
+  base::AutoLock lock(add_ons.lock);
+  return add_ons.load_own_files.Contains(world->Host());
 }
 
 KURL ResolveFirefoxURL(const KURL& url) {

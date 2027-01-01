@@ -9,12 +9,14 @@
 #include "base/memory/scoped_refptr.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/firefox_host_permissions.h"
 #include "extensions/common/firefox_user_agent.h"
 #include "extensions/common/mojom/context_type.mojom.h"
 #include "extensions/renderer/firefox_worker.h"
 #include "extensions/renderer/script_context.h"
 #include "gin/converter.h"
 #include "third_party/blink/public/platform/web_string.h"
+#include "third_party/blink/public/web/web_firefox_content_object.h"
 #include "third_party/blink/public/web/web_firefox_url.h"
 #include "v8/include/v8-context.h"
 #include "v8/include/v8-function-callback.h"
@@ -90,6 +92,12 @@ void SetFirefoxNavigator(const ScriptContext& script_context) {
     blink::SetFirefoxURLContext(script_context.v8_context(),
                                 blink::WebString::FromUtf8(owner->id()));
   }
+  // Firefox gives `content` to Manifest V2 alone. In Manifest V3 a content
+  // script's own fetch() makes the page's requests.
+  if (owner && IsFirefoxAddOn(*owner) && owner->manifest_version() == 2 &&
+      script_context.context_type() == mojom::ContextType::kContentScript) {
+    blink::AddFirefoxContentObject(script_context.v8_context());
+  }
   // A content script or user script shares its page's navigator, as in Firefox.
   if (script_context.context_type() == mojom::ContextType::kContentScript ||
       script_context.context_type() == mojom::ContextType::kUserScript) {
@@ -105,7 +113,8 @@ void SetFirefoxNavigator(const ScriptContext& script_context) {
 
 void RegisterFirefoxAddOn(const Extension& extension) {
   if (IsFirefoxAddOn(extension)) {
-    blink::AddFirefoxAddOn(blink::WebString::FromUtf8(extension.id()));
+    blink::AddFirefoxAddOn(blink::WebString::FromUtf8(extension.id()),
+                           ContentScriptsLoadOwnFiles(extension));
   }
 }
 

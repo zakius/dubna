@@ -23,8 +23,9 @@ class ScriptContext;
 // Lets Blink resolve the add-on's own moz-extension: addresses in its documents.
 void RegisterFirefoxAddOn(const Extension& extension);
 
-// Does so in `script_context`, if it is a Firefox add-on's page or background
-// service worker.
+// Gives `script_context` Firefox's navigator, if it is a Firefox add-on's page
+// or background service worker, and `content`, if it is a Manifest V2 content
+// script's (web_firefox_content_object.h).
 void SetFirefoxNavigator(const ScriptContext& script_context);
 
 // Does so in `context`, a new worker's on the worker's own thread, if the

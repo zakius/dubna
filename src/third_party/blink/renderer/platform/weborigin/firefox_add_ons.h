@@ -13,8 +13,18 @@ class KURL;
 class SecurityOrigin;
 
 // The Firefox add-ons loaded in this process. Any thread may ask.
-PLATFORM_EXPORT void RememberFirefoxAddOn(const String& id);
+// `content_scripts_load_own_files`: see ContentScriptsLoadOwnFiles()
+// (//extensions/common/firefox_host_permissions.h).
+PLATFORM_EXPORT void RememberFirefoxAddOn(const String& id,
+                                          bool content_scripts_load_own_files);
 PLATFORM_EXPORT bool IsFirefoxAddOn(const String& id);
+
+// Whether `url` is a file that a content script may load because it is its own
+// add-on's, listed in web_accessible_resources or not. `world` is the origin of
+// the script's isolated world, null for a page's script. The browser checks it
+// again (extension_protocols.cc).
+PLATFORM_EXPORT bool IsFirefoxContentScriptFile(const KURL& url,
+                                                const SecurityOrigin* world);
 
 // The address a load of `url` is really for: see url::ResolveFirefoxURL().
 PLATFORM_EXPORT KURL ResolveFirefoxURL(const KURL& url);

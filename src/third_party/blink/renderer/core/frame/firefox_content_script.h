@@ -4,6 +4,7 @@
 #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_FRAME_FIREFOX_CONTENT_SCRIPT_H_
 #define THIRD_PARTY_BLINK_RENDERER_CORE_FRAME_FIREFOX_CONTENT_SCRIPT_H_
 
+#include "third_party/blink/renderer/core/core_export.h"
 #include "third_party/blink/renderer/platform/bindings/v8_binding.h"
 
 namespace blink {
@@ -11,6 +12,10 @@ namespace blink {
 class ScriptState;
 enum class ExecuteScriptPolicy;
 struct WebScriptSource;
+
+// Whether `script_state` is a Firefox add-on's content script's, in its isolated
+// world.
+CORE_EXPORT bool IsFirefoxContentScript(const ScriptState& script_state);
 
 // Runs one file of a Firefox add-on's content script in its isolated world, and
 // returns its result, or an empty handle when it threw.
