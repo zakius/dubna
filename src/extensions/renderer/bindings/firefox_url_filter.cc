@@ -21,6 +21,42 @@ namespace extensions {
 
 namespace {
 
+v8::MaybeLocal<v8::Object> Copy(v8::Local<v8::Context> context,
+                                v8::Local<v8::Object> filter) {
+  v8::Local<v8::Object> copy = v8::Object::New(v8::Isolate::GetCurrent());
+  v8::Local<v8::Array> keys;
+  if (!filter->GetOwnPropertyNames(context).ToLocal(&keys)) {
+    return {};
+  }
+  for (uint32_t i = 0; i < keys->Length(); ++i) {
+    v8::Local<v8::Value> key;
+    v8::Local<v8::Value> value;
+    if (!keys->Get(context, i).ToLocal(&key) ||
+        !filter->Get(context, key).ToLocal(&value) ||
+        copy->Set(context, key, value).IsNothing()) {
+      return {};
+    }
+  }
+  return copy;
+}
+
+// `filter` with the address that webNavigation has for the new tab page, or
+// nothing if it doesn't name that page.
+std::optional<v8::Local<v8::Object>> FilterForNewTabPage(
+    v8::Local<v8::Context> context,
+    v8::Local<v8::Object> filter) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  std::string url;
+  v8::Local<v8::Object> copy;
+  if (!gin::Dictionary(isolate, filter).Get("urlEquals", &url) ||
+      url != "about:newtab" || !Copy(context, filter).ToLocal(&copy) ||
+      !gin::Dictionary(isolate, copy)
+           .Set("urlEquals", std::string("chrome://new-tab-page/"))) {
+    return std::nullopt;
+  }
+  return copy;
+}
+
 // The URL filter that finds the hosts that `filter` misses for want of the dot
 // before them, or nothing if there are none.
 std::optional<v8::Local<v8::Object>> FilterForHostStart(
@@ -41,21 +77,9 @@ std::optional<v8::Local<v8::Object>> FilterForHostStart(
     return std::nullopt;
   }
 
-  v8::Local<v8::Object> copy = v8::Object::New(isolate);
-  v8::Local<v8::Array> keys;
-  if (!filter->GetOwnPropertyNames(context).ToLocal(&keys)) {
-    return std::nullopt;
-  }
-  for (uint32_t i = 0; i < keys->Length(); ++i) {
-    v8::Local<v8::Value> key;
-    v8::Local<v8::Value> value;
-    if (!keys->Get(context, i).ToLocal(&key) ||
-        !filter->Get(context, key).ToLocal(&value) ||
-        copy->Set(context, key, value).IsNothing()) {
-      return std::nullopt;
-    }
-  }
-  if (copy->Delete(context, gin::StringToSymbol(isolate, "hostContains"))
+  v8::Local<v8::Object> copy;
+  if (!Copy(context, filter).ToLocal(&copy) ||
+      copy->Delete(context, gin::StringToSymbol(isolate, "hostContains"))
           .IsNothing() ||
       !gin::Dictionary(isolate, copy).Set("hostPrefix", start)) {
     return std::nullopt;
@@ -103,6 +127,10 @@ v8::Local<v8::Object> AdaptFirefoxUrlFilter(v8::Local<v8::Context> context,
     if (url_filter->IsObject()) {
       if (auto more =
               FilterForHostStart(context, url_filter.As<v8::Object>())) {
+        url_filters.push_back(*more);
+      }
+      if (auto more =
+              FilterForNewTabPage(context, url_filter.As<v8::Object>())) {
         url_filters.push_back(*more);
       }
     }

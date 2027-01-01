@@ -174,10 +174,13 @@ std::optional<base::Value> CurrentValue(Profile& profile,
     return base::Value(home.spec());
   }
   if (name == "newTabPageOverride") {
-    // An add-on's chrome_url_overrides page, or the browser's own.
+    // An add-on's chrome_url_overrides page, or the browser's own, by
+    // Firefox's name for it.
     GURL new_tab(chrome::kChromeUINewTabURL);
-    ExtensionUrlOverrides::HandleChromeURLOverride(&new_tab, &profile);
-    return base::Value(new_tab.spec());
+    return base::Value(
+        ExtensionUrlOverrides::HandleChromeURLOverride(&new_tab, &profile)
+            ? new_tab.spec()
+            : "about:newtab");
   }
   if (name == "newTabPosition") {
     return base::Value(NewTabPosition(prefs));

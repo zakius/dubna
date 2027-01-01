@@ -66,6 +66,17 @@ constexpr const char* kFields[] = {
     "previous",    "theme",          "images",     "theme_frame",
     "additional_backgrounds"};
 
+struct FirefoxPage {
+  const char* real;
+  const char* shown;
+};
+// The new tab page's addresses: what a tab gives, what webNavigation gives, and
+// Android's, where Firefox has only the home page.
+constexpr FirefoxPage kNewTabPages[] = {
+    {"chrome://newtab/", "about:newtab"},
+    {"chrome://new-tab-page/", "about:newtab"},
+    {"chrome-native://newtab/", "about:home"}};
+
 class Shower {
   STACK_ALLOCATED();
 
@@ -116,6 +127,11 @@ class Shower {
     const std::string real = gin::V8ToString(isolate_, item);
     std::string shown = real;
     Translate(shown, real_, shown_);
+    for (const FirefoxPage& page : kNewTabPages) {
+      if (real == page.real) {
+        shown = page.shown;
+      }
+    }
     if (shown != real) {
       std::ignore = object->Set(context_, key, gin::StringToV8(isolate_, shown));
     }
