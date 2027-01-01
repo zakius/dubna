@@ -21958,7 +21958,7 @@
      "bindings/exception_handler.cc",
      "bindings/exception_handler.h",
      "bindings/interaction_provider.h",
-@@ -244,6 +327,91 @@
+@@ -244,6 +327,96 @@
      "worker_thread_dispatcher.h",
      "worker_thread_util.cc",
      "worker_thread_util.h",
@@ -22020,7 +22020,12 @@
 +    "firefox_event_gesture.cc",
 +    "firefox_event_gesture.h",
 +
-+    # Firefox add-ons (dubna): Firefox's Manifest V2 userScripts.
++    # Firefox add-ons (dubna): Firefox's Manifest V2 userScripts, and what their
++    # api_script and the content scripts see of another world.
++    "firefox_membrane.cc",
++    "firefox_membrane.h",
++    "firefox_page_objects.cc",
++    "firefox_page_objects.h",
 +    "firefox_user_script_membrane.cc",
 +    "firefox_user_script_membrane.h",
 +    "firefox_user_scripts.cc",
@@ -22050,7 +22055,7 @@
    ]
  
    configs += [ "//build/config:precompiled_headers" ]
-@@ -289,6 +457,43 @@
+@@ -289,6 +462,43 @@
      ]
    }
  
@@ -23711,7 +23716,7 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/content_capabilities_handler.h"
  #include "extensions/common/manifest_handlers/devtools_page_handler.h"
-@@ -45,10 +47,22 @@
+@@ -45,10 +47,23 @@
  #include "extensions/renderer/bindings/api_binding_hooks.h"
  #include "extensions/renderer/bindings/api_binding_js_util.h"
  #include "extensions/renderer/bindings/api_binding_util.h"
@@ -23729,12 +23734,13 @@
 +#include "extensions/renderer/firefox_add_on_bindings.h"
 +#include "extensions/renderer/firefox_menu_target_element.h"
 +#include "extensions/renderer/firefox_navigator.h"
++#include "extensions/renderer/firefox_page_objects.h"
 +#include "extensions/renderer/firefox_shadow_root.h"
 +#include "extensions/renderer/firefox_user_scripts.h"
  #include "extensions/renderer/get_script_context.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/module_system.h"
-@@ -248,6 +262,10 @@
+@@ -248,6 +263,10 @@
  bool IsAPIFeatureAvailable(v8::Local<v8::Context> context,
                             const std::string& name) {
    ScriptContext* script_context = GetScriptContextFromV8ContextChecked(context);
@@ -23745,7 +23751,7 @@
    return script_context->GetAvailability(name).is_available();
  }
  
-@@ -260,6 +278,11 @@
+@@ -260,6 +279,11 @@
    APIBindingHooks* hooks = nullptr;
    v8::Local<v8::Object> binding_object =
        bindings_system->CreateAPIInstance(name, context, &hooks);
@@ -23757,7 +23763,7 @@
  
    v8::Isolate* isolate = v8::Isolate::GetCurrent();
    auto* bridge = cppgc::MakeGarbageCollected<APIBindingBridge>(
-@@ -550,7 +573,12 @@
+@@ -550,7 +574,12 @@
            base::BindRepeating(&AddConsoleError),
            APILastError(base::BindRepeating(&GetLastErrorParents),
                         base::BindRepeating(&AddConsoleError))),
@@ -23771,7 +23777,7 @@
  
  NativeExtensionBindingsSystem::~NativeExtensionBindingsSystem() = default;
  
-@@ -598,6 +626,24 @@
+@@ -598,6 +627,27 @@
    if (context->context_type() == mojom::ContextType::kContentScript) {
      SetScriptingParams(context);
    }
@@ -23793,10 +23799,13 @@
 +  AddFirefoxShadowRoot(context);
 +  // Firefox add-ons (dubna): firefox_draw_window.h.
 +  AddFirefoxDrawWindow(context);
++  // Firefox add-ons (dubna): window.wrappedJSObject, cloneInto() and
++  // exportFunction() in content scripts (firefox_page_objects.h).
++  AddFirefoxPageObjects(context);
  }
  
  void NativeExtensionBindingsSystem::WillReleaseScriptContext(
-@@ -612,6 +658,10 @@
+@@ -612,6 +662,10 @@
  
  void NativeExtensionBindingsSystem::UpdateBindingsForContext(
      ScriptContext* context) {
@@ -23807,7 +23816,7 @@
    v8::Isolate* isolate = context->isolate();
    v8::HandleScope handle_scope(isolate);
    v8::Local<v8::Context> v8_context = context->v8_context();
-@@ -645,7 +695,9 @@
+@@ -645,7 +699,9 @@
    const Extension* extension = context->extension();
    // Create `browser` accessor if this is an extension script context.
    if (extension && extension->is_extension()) {
@@ -23818,7 +23827,7 @@
    } else if (is_webpage &&
               (CanWebpageContextConnectExternally(context) ||
                base::FeatureList::IsEnabled(
-@@ -656,6 +708,12 @@
+@@ -656,6 +712,12 @@
      set_accessor_on_browser = true;
    }
  
@@ -23831,7 +23840,7 @@
    DCHECK(GetBindingsDataFromContext(v8_context));
  
    auto set_accessor =
-@@ -663,8 +721,11 @@
+@@ -663,8 +725,11 @@
         set_accessor_on_browser](std::string_view accessor_name) {
          v8::Local<v8::String> api_name =
              gin::StringToSymbol(isolate, accessor_name);
@@ -23844,7 +23853,7 @@
          if (!chrome_success.IsJust() || !chrome_success.FromJust()) {
            return false;
          }
-@@ -678,7 +739,7 @@
+@@ -678,7 +743,7 @@
              return false;
            }
            v8::Maybe<bool> browser_success = (*browser)->SetLazyDataProperty(
@@ -23853,7 +23862,7 @@
            if (!browser_success.IsJust() || !browser_success.FromJust()) {
              return false;
            }
-@@ -800,6 +861,40 @@
+@@ -800,6 +865,40 @@
      }
    }
  
@@ -23894,7 +23903,7 @@
    FeatureCache::FeatureNameVector dev_mode_features =
        feature_cache_.GetDeveloperModeRestrictedFeatures(
            context->context_type(), extension, context->url(),
-@@ -982,6 +1077,19 @@
+@@ -982,6 +1081,19 @@
    // strings, etc).
    v8::Local<v8::String> api_name = info.DataV2().As<v8::String>();
    v8::Local<v8::Object> binding = GetAPIHelper(context, api_name);
@@ -23914,7 +23923,7 @@
    if (!binding.IsEmpty())
      info.GetReturnValue().Set(binding);
  }
-@@ -1031,11 +1139,23 @@
+@@ -1031,11 +1143,23 @@
    CHECK(
        gin::Converter<std::string>::FromV8(isolate, api_name, &api_name_string));
  
@@ -23941,7 +23950,7 @@
  
    v8::Maybe<bool> success =
        apis->CreateDataProperty(context, api_name, root_binding);
-@@ -1144,6 +1264,7 @@
+@@ -1144,6 +1268,7 @@
  
    auto params = mojom::RequestParams::New();
    params->name = request->method_name;
@@ -26553,7 +26562,7 @@
           GetDocument().GetStyleEngine().InspectorStyleSheets()) {
 --- a/third_party/blink/renderer/core/frame/build.gni
 +++ b/third_party/blink/renderer/core/frame/build.gni
-@@ -247,6 +247,16 @@
+@@ -247,6 +247,18 @@
    "window_properties.h",
    "window_or_worker_global_scope.cc",
    "window_or_worker_global_scope.h",
@@ -26563,6 +26572,8 @@
 +  "firefox_content_object.h",
 +  "firefox_content_script.cc",
 +  "firefox_content_script.h",
++  "firefox_page_objects.cc",
++  "firefox_page_objects.h",
 +  "firefox_popup_width.cc",
 +  "firefox_popup_width.h",
 +  "firefox_url.cc",
@@ -30055,15 +30066,44 @@
  KURL Element::GetURLAttributeAsKURL(const QualifiedName& name) const {
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
-@@ -24,6 +24,7 @@
+@@ -24,6 +24,8 @@
   * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   */
  
++#include "third_party/blink/renderer/core/frame/firefox_page_objects.h"
 +#include "third_party/blink/renderer/core/frame/firefox_url.h"
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  
  #include <memory>
-@@ -437,7 +438,7 @@
+@@ -324,7 +326,10 @@
+   // calling one (mirroring the check made before event listeners are
+   // invoked, see JSBasedEventListener::Invoke()), return undefined.
+   if (!current_event_ ||
+-      !current_event_->CanBeDispatchedInWorld(script_state->World())) {
++      !current_event_->CanBeDispatchedInWorld(script_state->World()) ||
++      (current_event_world_ && current_event_world_->IsIsolatedWorld() &&
++       current_event_world_ != &script_state->World() &&
++       !LeadsToFirefoxPageObjectsOnly(*current_event_))) {
+     return ScriptValue(script_state->GetIsolate(),
+                        v8::Undefined(script_state->GetIsolate()));
+   }
+@@ -337,8 +342,14 @@
+   return current_event_.Get();
+ }
+ 
+-void LocalDOMWindow::SetCurrentEvent(Event* new_event) {
++void LocalDOMWindow::SetCurrentEvent(Event* new_event,
++                                     const DOMWrapperWorld* listener_world) {
+   current_event_ = new_event;
++  current_event_world_ = listener_world;
++}
++
++const DOMWrapperWorld* LocalDOMWindow::CurrentEventWorld() const {
++  return current_event_world_.Get();
+ }
+ 
+ TrustedTypePolicyFactory* LocalDOMWindow::GetTrustedTypesForWorld(
+@@ -437,7 +448,7 @@
  }
  
  KURL LocalDOMWindow::CompleteURL(const String& url) const {
@@ -30072,7 +30112,7 @@
  }
  
  void LocalDOMWindow::DisableEval(const String& error_message) {
-@@ -1926,7 +1927,7 @@
+@@ -1926,7 +1937,7 @@
  }
  
  String LocalDOMWindow::origin() const {
@@ -30081,6 +30121,14 @@
  }
  
  Document* LocalDOMWindow::document() const {
+@@ -2645,6 +2656,7 @@
+   visitor->Trace(visualViewport_);
+   visitor->Trace(event_listener_observers_);
+   visitor->Trace(current_event_);
++  visitor->Trace(current_event_world_);
+   visitor->Trace(trusted_types_map_);
+   visitor->Trace(input_method_controller_);
+   visitor->Trace(spell_checker_);
 --- a/third_party/blink/renderer/core/workers/worker_global_scope.cc
 +++ b/third_party/blink/renderer/core/workers/worker_global_scope.cc
 @@ -25,6 +25,7 @@
@@ -30158,7 +30206,15 @@
  #include "third_party/blink/renderer/core/fetch/request.h"
  
  #include <optional>
-@@ -156,7 +158,8 @@
+@@ -51,6 +53,7 @@
+ #include "third_party/blink/renderer/core/typed_arrays/dom_array_buffer_view.h"
+ #include "third_party/blink/renderer/core/url/url_search_params.h"
+ #include "third_party/blink/renderer/platform/bindings/exception_state.h"
++#include "third_party/blink/renderer/platform/bindings/firefox_page_view.h"
+ #include "third_party/blink/renderer/platform/blob/blob_data.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+ #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
+@@ -156,7 +159,8 @@
    request->SetNavigationRedirectChain(original->NavigationRedirectChain());
    // FIXME: Set client.
    DOMWrapperWorld& world = script_state->World();
@@ -30168,7 +30224,16 @@
      request->SetIsolatedWorldOrigin(
          world.IsolatedWorldSecurityOrigin(context->GetAgentClusterID()));
    }
-@@ -388,7 +391,7 @@
+@@ -224,6 +228,8 @@
+   ExecutionContext* execution_context = ExecutionContext::From(script_state);
+   v8::Isolate* isolate = script_state->GetIsolate();
+ 
++  // Firefox add-ons (dubna): firefox_page_view.h.
++  body = FirefoxViewedBody(isolate, body);
+   if (Blob* blob = V8Blob::ToWrappable(isolate, body)) {
+     body_byte_length = blob->size();
+     return_buffer = BodyStreamBuffer::Create(
+@@ -388,7 +394,7 @@
    // "If |input| is a string, run these substeps:"
    if (!input_request) {
      // "Let |parsedURL| be the result of parsing |input| with |baseURL|."
@@ -30187,7 +30252,25 @@
  #include "third_party/blink/renderer/core/fetch/response.h"
  
  #include <memory>
-@@ -489,10 +490,10 @@
+@@ -32,6 +33,7 @@
+ #include "third_party/blink/renderer/core/url/url_search_params.h"
+ #include "third_party/blink/renderer/platform/bindings/exception_messages.h"
+ #include "third_party/blink/renderer/platform/bindings/exception_state.h"
++#include "third_party/blink/renderer/platform/bindings/firefox_page_view.h"
+ #include "third_party/blink/renderer/platform/bindings/script_state.h"
+ #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
+ #include "third_party/blink/renderer/platform/loader/cors/cors.h"
+@@ -143,6 +145,9 @@
+   v8::Isolate* isolate = script_state->GetIsolate();
+   ExecutionContext* execution_context = ExecutionContext::From(script_state);
+ 
++  // Firefox add-ons (dubna): firefox_page_view.h.
++  body = FirefoxViewedBody(isolate, body);
++
+   BodyStreamBuffer* body_buffer = nullptr;
+   String content_type;
+   if (body_value.IsUndefined() || body_value.IsNull()) {
+@@ -489,10 +494,10 @@
    if (!response_url)
      return g_empty_string;
    if (!response_url->HasFragmentIdentifier())
@@ -30636,7 +30719,21 @@
  }
  
  XMLHttpRequest* XMLHttpRequest::Create(ExecutionContext* context) {
-@@ -543,7 +547,7 @@
+@@ -287,6 +291,13 @@
+                                                 context->GetAgentClusterID())
+                                           : nullptr) {}
+ 
++v8::Local<v8::Value> XMLHttpRequest::Wrap(ScriptState* script_state) {
++  if (world_ && world_->IsIsolatedWorld() && world_ != &script_state->World()) {
++    return v8::Null(script_state->GetIsolate());
++  }
++  return XMLHttpRequestEventTarget::Wrap(script_state);
++}
++
+ XMLHttpRequest::~XMLHttpRequest() {
+   binary_response_builder_ = nullptr;
+   length_downloaded_to_blob_ = 0;
+@@ -543,7 +554,7 @@
    KURL response_url(response_.ResponseUrl());
    if (!response_url.IsNull())
      response_url.RemoveFragmentIdentifier();
@@ -31320,10 +31417,12 @@
      "gurl_debug.cc",
 --- a/third_party/blink/renderer/platform/BUILD.gn
 +++ b/third_party/blink/renderer/platform/BUILD.gn
-@@ -1640,6 +1640,8 @@
+@@ -1640,6 +1640,10 @@
      "video_capture/video_capturer_source.h",
      "web_test_support.cc",
      "web_test_support.h",
++    "bindings/firefox_page_view.cc",
++    "bindings/firefox_page_view.h",
 +    "weborigin/firefox_add_ons.cc",
 +    "weborigin/firefox_add_ons.h",
      "weborigin/known_ports.cc",
@@ -33055,3 +33154,504 @@
    // TODO(crbug.com/40105990): We should not round paint_offset but should
    // consider subpixel accumulation when painting scrollbars.
    gfx::Rect visual_rect = scrollbar.FrameRect();
+--- a/third_party/blink/renderer/bindings/core/v8/native_value_traits_impl.h
++++ b/third_party/blink/renderer/bindings/core/v8/native_value_traits_impl.h
+@@ -27,6 +27,7 @@
+ #include "third_party/blink/renderer/core/typed_arrays/dom_data_view.h"
+ #include "third_party/blink/renderer/core/typed_arrays/dom_typed_array.h"
+ #include "third_party/blink/renderer/platform/bindings/exception_messages.h"
++#include "third_party/blink/renderer/platform/bindings/firefox_page_view.h"
+ #include "third_party/blink/renderer/platform/heap/heap_traits.h"
+ #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
+ #include "v8/include/v8-fast-api-calls.h"
+@@ -965,7 +966,11 @@
+       if constexpr (
+           NativeValueTraits<
+               T>::supports_scriptwrappable_specific_fast_array_iteration) {
+-        witness.Update(v8_element);
++        // Firefox add-ons (dubna): all Proxies match each other, and
++        // NativeValue() takes one for a DOM object (firefox_page_view.h).
++        if (!v8_element->IsProxy()) {
++          witness.Update(v8_element);
++        }
+       }
+       callback_data->result.push_back(std::move(element));
+       return v8::Array::CallbackResult::kContinue;
+@@ -1441,6 +1446,13 @@
+       return ToScriptWrappable<T>(isolate, value.As<v8::Object>());
+     }
+ 
++    // Firefox add-ons (dubna): firefox_page_view.h.
++    if (v8::Local<v8::Object> viewed =
++            FirefoxViewedWrapper(isolate, wrapper_type_info, value);
++        !viewed.IsEmpty()) {
++      return ToScriptWrappable<T>(isolate, viewed);
++    }
++
+     bindings::NativeValueTraitsInterfaceNotOfType(wrapper_type_info,
+                                                   exception_state);
+     return nullptr;
+@@ -1456,6 +1468,13 @@
+       return ToScriptWrappable<T>(isolate, value.As<v8::Object>());
+     }
+ 
++    // Firefox add-ons (dubna): firefox_page_view.h.
++    if (v8::Local<v8::Object> viewed =
++            FirefoxViewedWrapper(isolate, wrapper_type_info, value);
++        !viewed.IsEmpty()) {
++      return ToScriptWrappable<T>(isolate, viewed);
++    }
++
+     bindings::NativeValueTraitsInterfaceNotOfType(
+         wrapper_type_info, argument_index, exception_state);
+     return nullptr;
+@@ -1478,6 +1497,13 @@
+     if (value->IsNullOrUndefined())
+       return nullptr;
+ 
++    // Firefox add-ons (dubna): firefox_page_view.h.
++    if (v8::Local<v8::Object> viewed =
++            FirefoxViewedWrapper(isolate, wrapper_type_info, value);
++        !viewed.IsEmpty()) {
++      return ToScriptWrappable<T>(isolate, viewed);
++    }
++
+     bindings::NativeValueTraitsInterfaceNotOfType(wrapper_type_info,
+                                                   exception_state);
+     return nullptr;
+@@ -1496,6 +1522,13 @@
+     if (value->IsNullOrUndefined())
+       return nullptr;
+ 
++    // Firefox add-ons (dubna): firefox_page_view.h.
++    if (v8::Local<v8::Object> viewed =
++            FirefoxViewedWrapper(isolate, wrapper_type_info, value);
++        !viewed.IsEmpty()) {
++      return ToScriptWrappable<T>(isolate, viewed);
++    }
++
+     bindings::NativeValueTraitsInterfaceNotOfType(
+         wrapper_type_info, argument_index, exception_state);
+     return nullptr;
+@@ -1699,6 +1732,8 @@
+     using bindings::internal::MaybeVerifySize;
+     bindings::internal::ByteSpanWithInlineStorage<T::perform_detach_check>
+         result;
++    // Firefox add-ons (dubna): firefox_page_view.h.
++    value = FirefoxViewedBuffer(isolate, value);
+     if (T::allow_shared ? value->IsArrayBufferBase() : value->IsArrayBuffer()) {
+       v8::Local<v8::ArrayBufferBase> array_buffer =
+           value.As<v8::ArrayBufferBase>();
+@@ -1752,6 +1787,8 @@
+                                               ExceptionState& exception_state) {
+     typename T::ReturnType result;
+     using Traits = bindings::internal::TypedArrayElementTraits<ElementType>;
++    // Firefox add-ons (dubna): firefox_page_view.h.
++    value = FirefoxViewedBuffer(isolate, value);
+     if (Traits::IsViewOfType(value)) [[likely]] {
+       v8::Local<v8::ArrayBufferView> view = value.As<v8::ArrayBufferView>();
+       if (view->HasBuffer()) {
+--- a/third_party/blink/renderer/bindings/core/v8/serialization/v8_script_value_serializer.cc
++++ b/third_party/blink/renderer/bindings/core/v8/serialization/v8_script_value_serializer.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "third_party/blink/renderer/bindings/core/v8/serialization/v8_script_value_serializer.h"
+ 
++#include <optional>
++
+ #include "base/feature_list.h"
+ #include "base/numerics/byte_conversions.h"
+ #include "third_party/blink/public/mojom/use_counter/metrics/web_feature.mojom-blink.h"
+@@ -56,6 +58,7 @@
+ #include "third_party/blink/renderer/core/streams/transform_stream.h"
+ #include "third_party/blink/renderer/core/streams/writable_stream.h"
+ #include "third_party/blink/renderer/core/typed_arrays/dom_array_buffer_base.h"
++#include "third_party/blink/renderer/platform/bindings/firefox_page_view.h"
+ #include "third_party/blink/renderer/platform/bindings/script_state.h"
+ #include "third_party/blink/renderer/platform/bindings/v8_dom_wrapper.h"
+ #include "third_party/blink/renderer/platform/file_metadata.h"
+@@ -275,9 +278,31 @@
+   v8::MicrotasksScope microtasks_scope(
+       isolate, context->GetMicrotaskQueue(),
+       v8::MicrotasksScope::kDoNotRunMicrotasks);
++  // Firefox add-ons (dubna): firefox_page_view.h. V8 clones no Proxy. The
++  // page's getters run as the page's.
++  v8::Local<v8::Context> page;
++  v8::Local<v8::Object> viewed = FirefoxViewedObject(isolate, value, &page);
++  std::optional<v8::Context::Scope> page_scope;
++  std::optional<v8::Context::BackupIncumbentScope> page_incumbent_scope;
++  if (!viewed.IsEmpty()) {
++    value = viewed;
++    context = page;
++    page_scope.emplace(page);
++    page_incumbent_scope.emplace(page);
++  }
+   bool wrote_value;
+-  if (!serializer_.WriteValue(context, value).To(&wrote_value)) {
++  const bool wrote = serializer_.WriteValue(context, value).To(&wrote_value);
++  page_incumbent_scope.reset();
++  page_scope.reset();
++  if (!wrote) {
+     DCHECK(rethrow_scope.HasCaught());
++    if (!viewed.IsEmpty()) {
++      // What the page's getter threw is the page's object. The content script
++      // mustn't get that as it is.
++      rethrow_scope.TakeException();
++      exception_state.ThrowDOMException(DOMExceptionCode::kDataCloneError,
++                                        "The object could not be cloned.");
++    }
+     return nullptr;
+   }
+   DCHECK(wrote_value);
+--- a/third_party/blink/renderer/bindings/core/v8/world_safe_v8_reference.cc
++++ b/third_party/blink/renderer/bindings/core/v8/world_safe_v8_reference.cc
+@@ -8,9 +8,12 @@
+ 
+ #include "base/check.h"
+ #include "base/check_op.h"
++#include "third_party/blink/renderer/bindings/core/v8/binding_security.h"
+ #include "third_party/blink/renderer/bindings/core/v8/serialization/serialized_script_value.h"
+ #include "third_party/blink/renderer/bindings/core/v8/serialization/unpacked_serialized_script_value.h"
++#include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
++#include "third_party/blink/renderer/platform/bindings/firefox_page_view.h"
+ #include "third_party/blink/renderer/platform/bindings/script_state.h"
+ #include "third_party/blink/renderer/platform/wtf/stack_util.h"
+ 
+@@ -48,6 +51,20 @@
+     return value;
+   }
+ 
++  // Firefox add-ons (dubna): what a content script made for its page with
++  // cloneInto() is the page's own object (firefox_page_view.h). Another page
++  // gets it only if it may use that one's objects.
++  if (target_script_state->World().IsMainWorld()) {
++    v8::Local<v8::Context> page;
++    v8::Local<v8::Object> viewed = FirefoxViewedObject(isolate, value, &page);
++    if (!viewed.IsEmpty() && HasValidExecutionContext(target_script_state) &&
++        ToLocalDOMWindow(target_script_state) &&
++        BindingSecurity::ShouldAllowAccessToV8Context(
++            target_script_state->GetContext(), page)) {
++      return viewed;
++    }
++  }
++
+   CHECK(source_script_state);
+   v8::Local<v8::Context> source_context = source_script_state->GetContext();
+   if (source_context.IsEmpty()) {
+--- a/third_party/blink/renderer/bindings/scripts/bind_gen/interface.py
++++ b/third_party/blink/renderer/bindings/scripts/bind_gen/interface.py
+@@ -1505,9 +1505,23 @@
+         v8_bridge_name = v8_bridge_class_name(
+             idl_type.unwrap().type_definition_object
+         )
++        # Firefox add-ons (dubna): firefox_page_view.h.
+         dispatch_if(
+-            _format("{}::HasInstance(${isolate}, {value})", v8_bridge_name)
++            _format(
++                "{0}::HasInstance(${isolate}, {value}) || "
++                "({value}->IsProxy() && "
++                "!FirefoxViewedWrapper(${isolate}, {0}::GetWrapperTypeInfo(), "
++                "{value}).IsEmpty())",
++                v8_bridge_name,
++            )
++        )
++
++    # Firefox add-ons (dubna): firefox_page_view.h.
++    def buffer_test(expr):
++        viewed = expr.replace(
++            "{value}", "FirefoxViewedBuffer(${isolate}, {value})"
+         )
++        return expr + " || ({value}->IsProxy() && (" + viewed + "))"
+ 
+     # V8 specific optimization: BufferSource = ArrayBufferView or ArrayBuffer
+     is_typedef_name = lambda t, name: t.is_typedef and t.identifier == name  # noqa: E731
+@@ -1516,9 +1530,11 @@
+     )
+     if func_like:
+         dispatch_if(
+-            "{value}->IsArrayBufferView() || "
+-            "{value}->IsArrayBuffer() || "
+-            "{value}->IsSharedArrayBuffer()"
++            buffer_test(
++                "{value}->IsArrayBufferView() || "
++                "{value}->IsArrayBuffer() || "
++                "{value}->IsSharedArrayBuffer()"
++            )
+         )
+     else:
+         # 12.5. if Type(V) is Object, V has an [[ArrayBufferData]] internal
+@@ -1526,18 +1542,20 @@
+         func_like = find(lambda t, u: u.is_array_buffer)
+         if func_like:
+             dispatch_if(
+-                "{value}->IsArrayBuffer() || {value}->IsSharedArrayBuffer()"
++                buffer_test(
++                    "{value}->IsArrayBuffer() || {value}->IsSharedArrayBuffer()"
++                )
+             )
+ 
+         # V8 specific optimization: ArrayBufferView
+         func_like = find(lambda t, u: u.is_array_buffer_view)
+         if func_like:
+-            dispatch_if("{value}->IsArrayBufferView()")
++            dispatch_if(buffer_test("{value}->IsArrayBufferView()"))
+ 
+     # 12.6. if Type(V) is Object, V has a [[DataView]] internal slot, ...
+     func_like = find(lambda t, u: u.is_data_view)
+     if func_like:
+-        dispatch_if("{value}->IsDataView()")
++        dispatch_if(buffer_test("{value}->IsDataView()"))
+ 
+     # 12.7. if Type(V) is Object, V has a [[TypedArrayName]] internal slot, ...
+     typed_array_types = (
+@@ -1557,7 +1575,9 @@
+     for typed_array_type in typed_array_types:
+         func_like = find(lambda t, u: u.keyword_typename == typed_array_type)
+         if func_like:
+-            dispatch_if(_format("{value}->Is{}()", typed_array_type))
++            dispatch_if(
++                buffer_test(_format("{value}->Is{}()", typed_array_type))
++            )
+ 
+     # 12.8. if IsCallable(V) is true, ...
+     func_like = find(lambda t, u: u.is_callback_function)
+--- a/third_party/blink/renderer/bindings/scripts/bind_gen/union.py
++++ b/third_party/blink/renderer/bindings/scripts/bind_gen/union.py
+@@ -335,6 +335,12 @@
+                 )
+             )
+ 
++    # Firefox add-ons (dubna): firefox_page_view.h.
++    if find_by_type(lambda t: t.is_buffer_source_type):
++        body.append(
++            T("${v8_value} = FirefoxViewedBuffer(${isolate}, ${v8_value});")
++        )
++
+     # 1. If the union type includes undefined and V is undefined, then return
+     # the unique undefined value.
+     member = find_by_type(lambda t: t.is_undefined)
+@@ -411,6 +417,23 @@
+                 ),
+             ),
+         )
++        # Firefox add-ons (dubna): firefox_page_view.h. The other members take
++        # the Proxy itself, whose traps guard the page's object.
++        viewed = _format(
++            "FirefoxViewedWrapper(${isolate}, {}::GetWrapperTypeInfo(), ${v8_value})",
++            v8_bridge_name,
++        )
++        dispatch_if(
++            "${v8_value}->IsProxy() && !" + viewed + ".IsEmpty()",
++            S(
++                "blink_value",
++                _format(
++                    "auto&& ${blink_value} = {}::ToWrappableUnsafe(${isolate}, {});",
++                    v8_bridge_name,
++                    viewed,
++                ),
++            ),
++        )
+ 
+     # 6. If Type(V) is Object and V has an [[ArrayBufferData]] internal slot,
+     #   then:
+@@ -1301,6 +1324,7 @@
+             "third_party/blink/renderer/bindings/core/v8/native_value_traits_impl.h",
+             "third_party/blink/renderer/bindings/core/v8/to_v8_traits.h",
+             "third_party/blink/renderer/platform/bindings/exception_state.h",
++            "third_party/blink/renderer/platform/bindings/firefox_page_view.h",
+         ]
+     )
+     header_node.accumulator.add_class_decls(
+--- a/third_party/blink/renderer/core/dom/abort_signal.cc
++++ b/third_party/blink/renderer/core/dom/abort_signal.cc
+@@ -182,14 +182,22 @@
+     return ScriptValue(script_state->GetIsolate(),
+                        v8::Undefined(script_state->GetIsolate()));
+   }
+-  return abort_reason_;
++  // Firefox add-ons (dubna): a content script may pass the page's signal to its
++  // own fetch(), which rejects with this (firefox_page_view.h).
++  if (!script_state->ContextIsValid()) {
++    return abort_reason_;
++  }
++  v8::Context::Scope scope(script_state->GetContext());
++  return ScriptValue(script_state->GetIsolate(),
++                     abort_reason_.V8ValueFor(script_state));
+ }
+ 
+ void AbortSignal::throwIfAborted(v8::Isolate* isolate) const {
+   if (!aborted())
+     return;
+   OmitExceptionContextInformation omit(isolate);
+-  V8ThrowException::ThrowException(isolate, abort_reason_.V8Value());
++  V8ThrowException::ThrowException(
++      isolate, reason(ScriptState::ForCurrentRealm(isolate)).V8Value());
+ }
+ 
+ const AtomicString& AbortSignal::InterfaceName() const {
+--- a/third_party/blink/renderer/core/navigation_api/navigate_event.h
++++ b/third_party/blink/renderer/core/navigation_api/navigate_event.h
+@@ -75,7 +75,12 @@
+   AbortSignal* signal() { return signal_.Get(); }
+   FormData* formData() const { return form_data_.Get(); }
+   String downloadRequest() const { return download_request_; }
+-  ScriptValue info() const { return info_; }
++  // Dubna: a content script may have started the navigation, and its world's
++  // value, even undefined, crashed the page that read it.
++  ScriptValue info(ScriptState* script_state) const {
++    return ScriptValue(script_state->GetIsolate(),
++                       info_.V8ValueFor(script_state));
++  }
+   bool hasUAVisualTransition() const { return has_ua_visual_transition_; }
+   Element* sourceElement() const;
+   void intercept(NavigationInterceptOptions*, ExceptionState&);
+--- a/third_party/blink/renderer/core/navigation_api/navigate_event.idl
++++ b/third_party/blink/renderer/core/navigation_api/navigate_event.idl
+@@ -16,7 +16,7 @@
+   readonly attribute AbortSignal signal;
+   readonly attribute FormData? formData;
+   readonly attribute DOMString? downloadRequest;
+-  readonly attribute any info;
++  [CallWith=ScriptState] readonly attribute any info;
+   [RuntimeEnabled=HasUAVisualTransition] readonly attribute boolean hasUAVisualTransition;
+   readonly attribute Element? sourceElement;
+ 
+--- a/third_party/blink/renderer/bindings/core/v8/native_value_traits_buffer_sources.cc
++++ b/third_party/blink/renderer/bindings/core/v8/native_value_traits_buffer_sources.cc
+@@ -10,6 +10,7 @@
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/renderer/core/frame/web_feature.h"
+ #include "third_party/blink/renderer/core/typed_arrays/dom_array_buffer_view.h"
++#include "third_party/blink/renderer/platform/bindings/firefox_page_view.h"
+ 
+ namespace blink {
+ 
+@@ -64,6 +65,8 @@
+     buffer_source_type_name = ScriptWrappableOrBufferSourceTypeName::GetName();
+   }
+ 
++  // Firefox add-ons (dubna): firefox_page_view.h.
++  value = FirefoxViewedBuffer(isolate, value);
+   auto blink_value = ToBlinkValue(isolate, value);
+   if (RecipeTrait::IsNonNull(blink_value)) [[likely]] {
+     if constexpr (shared_buffer_allowance ==
+@@ -129,6 +132,8 @@
+     buffer_source_type_name = ScriptWrappableOrBufferSourceTypeName::GetName();
+   }
+ 
++  // Firefox add-ons (dubna): firefox_page_view.h.
++  value = FirefoxViewedBuffer(isolate, value);
+   auto blink_value = ToBlinkValue(isolate, value);
+   if (RecipeTrait::IsNonNull(blink_value)) [[likely]] {
+     if constexpr (shared_buffer_allowance ==
+--- a/third_party/blink/renderer/bindings/core/v8/js_based_event_listener.cc
++++ b/third_party/blink/renderer/bindings/core/v8/js_based_event_listener.cc
+@@ -167,11 +167,13 @@
+ 
+   // Step 7: Let |current_event| be undefined.
+   Event* current_event = nullptr;
++  const DOMWrapperWorld* current_event_world = nullptr;
+ 
+   // Step 8: If |global| is a Window object, then:
+   if (window) {
+     // Step 8-1: Set |current_event| to |global|’s current event.
+     current_event = window->CurrentEvent();
++    current_event_world = window->CurrentEventWorld();
+ 
+     // Step 8-2: If |struct|’s invocation-target-in-shadow-tree is false (i.e.,
+     // event's target is in a shadow tree), then set |global|’s current
+@@ -183,7 +185,7 @@
+                event->RawTarget()->ToNode()->IsInShadowTree());
+ 
+     if (!in_shadow_tree) {
+-      window->SetCurrentEvent(event);
++      window->SetCurrentEvent(event, &GetWorld());
+     }
+   }
+ 
+@@ -216,7 +218,7 @@
+   // Step 12: If |global| is a Window object, then set |global|’s current event
+   // to |current_event|.
+   if (window)
+-    window->SetCurrentEvent(current_event);
++    window->SetCurrentEvent(current_event, current_event_world);
+ }
+ 
+ SourceLocation* JSBasedEventListener::GetSourceLocation(EventTarget& target) {
+--- a/third_party/blink/renderer/core/frame/local_dom_window.h
++++ b/third_party/blink/renderer/core/frame/local_dom_window.h
+@@ -486,7 +486,10 @@
+   // https://dom.spec.whatwg.org/#dom-window-event
+   ScriptValue event(ScriptState*);
+   Event* CurrentEvent() const;
+-  void SetCurrentEvent(Event*);
++  // Firefox add-ons (dubna): only the scripts of `listener_world`, an isolated
++  // world, see an event that leads to that world's own objects.
++  void SetCurrentEvent(Event*, const DOMWrapperWorld* listener_world = nullptr);
++  const DOMWrapperWorld* CurrentEventWorld() const;
+ 
+   TrustedTypePolicyFactory* GetTrustedTypesForWorld(
+       const DOMWrapperWorld&) const;
+@@ -704,6 +707,7 @@
+   // https://dom.spec.whatwg.org/#window-current-event
+   // We represent the "undefined" value as nullptr.
+   Member<Event> current_event_;
++  Member<const DOMWrapperWorld> current_event_world_;
+ 
+   // Store TrustedTypesPolicyFactory, per DOMWrapperWorld.
+   mutable HeapHashMap<Member<const DOMWrapperWorld>,
+--- a/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.h
++++ b/third_party/blink/renderer/core/xmlhttprequest/xml_http_request.h
+@@ -109,6 +109,9 @@
+ 
+   // ScriptWrappable
+   bool HasPendingActivity() const final;
++  // Null for any world but the isolated one that made it: the request has that
++  // world's rights, whoever sends it.
++  v8::Local<v8::Value> Wrap(ScriptState*) final;
+ 
+   // XMLHttpRequestEventTarget
+   const AtomicString& InterfaceName() const override;
+--- a/third_party/blink/renderer/platform/bindings/callback_function_base.cc
++++ b/third_party/blink/renderer/platform/bindings/callback_function_base.cc
+@@ -22,6 +22,18 @@
+ 
+   incumbent_script_state_ =
+       ScriptState::From(isolate, isolate->GetIncumbentContext());
++  // Firefox add-ons (dubna): firefox_page_view.h. A content script gave one of
++  // the page's functions or listener objects to the page's own
++  // addEventListener() or the like. It stays one of the page's world.
++  v8::Local<v8::Context> context_of_callback;
++  if (callback_function->GetCreationContext().ToLocal(&context_of_callback)) {
++    ScriptState* script_state =
++        ScriptState::MaybeFrom(isolate, context_of_callback);
++    if (script_state &&
++        &script_state->World() != &incumbent_script_state_->World()) {
++      incumbent_script_state_ = script_state;
++    }
++  }
+ 
+   // Set |callback_relevant_script_state_| iff the creation context and the
+   // incumbent context are the same origin-domain. Otherwise, leave it as
+--- a/third_party/blink/renderer/platform/bindings/callback_interface_base.cc
++++ b/third_party/blink/renderer/platform/bindings/callback_interface_base.cc
+@@ -20,6 +20,18 @@
+ 
+   incumbent_script_state_ =
+       ScriptState::From(isolate, isolate->GetIncumbentContext());
++  // Firefox add-ons (dubna): firefox_page_view.h. A content script gave one of
++  // the page's functions or listener objects to the page's own
++  // addEventListener() or the like. It stays one of the page's world.
++  v8::Local<v8::Context> context_of_callback;
++  if (callback_object->GetCreationContext().ToLocal(&context_of_callback)) {
++    ScriptState* script_state =
++        ScriptState::MaybeFrom(isolate, context_of_callback);
++    if (script_state &&
++        &script_state->World() != &incumbent_script_state_->World()) {
++      incumbent_script_state_ = script_state;
++    }
++  }
+   is_callback_object_callable_ = callback_object->IsCallable();
+ 
+   // Set |callback_relevant_script_state_| iff the creation context and the
