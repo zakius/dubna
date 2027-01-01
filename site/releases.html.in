@@ -91,7 +91,9 @@ function listReleases() {
 }
 listReleases();
 jump.onchange = () => {
-  if (jump.value) location.hash = jump.value;
+  if (!jump.value) return;
+  if (location.hash === "#" + jump.value) document.getElementById(jump.value).scrollIntoView();
+  else location.hash = jump.value;
   jump.value = '';
 };
 buttons.forEach(b=>b.onclick=()=>{
