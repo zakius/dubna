@@ -17,11 +17,14 @@
 <link rel="stylesheet" href="style.css">
 <style>
 html{scroll-padding-top:80px}
+@media(max-width:800px){html{scroll-padding-top:130px}}
 .wrap{max-width:900px}
 nav .wrap,footer .wrap{max-width:1120px}
 .feeds{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px;align-items:center;color:var(--faint);font-size:13.5px}
 .feeds a{font:12.5px var(--mono);padding:4px 10px;border-radius:999px;border:1px solid var(--line);text-decoration:none;color:var(--dim)}
 .feeds a:hover{color:var(--text);border-color:#3b4260}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#release{max-width:100%;min-width:0}
 .bar{position:sticky;top:0;z-index:4;background:rgba(10,11,16,.88);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:12px 0}
 .seg{display:inline-flex;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:3px}
 .seg button{all:unset;cursor:pointer;padding:6px 12px;border-radius:7px;font-size:13px;font-weight:600;color:var(--dim)}
@@ -49,21 +52,22 @@ main{padding:28px 24px 80px}
 <body class="doc">
 <a class="skip" href="#main">Skip to content</a>
 <nav class="static"><div class="wrap">
-  <a href="index.html"><b>oganesson · tennessine</b></a>
+  <a href="index.html"><b><span>oganesson</span> · <span>tennessine</span></b></a>
   <span class="links">
-    <a href="index.html#compare">Compare</a><a href="firefox-add-ons.html">Firefox add-ons</a><a href="releases.html" aria-current="page">Releases</a><a href="everything.html">Everything</a>
+    <a href="index.html#compare">Compare</a><a href="firefox-add-ons.html">Firefox add-ons</a><a href="releases.html" aria-current="page">Releases</a><a href="everything.html">Features &amp; patches</a>
   </span>
   <span class="sp"></span>
   <a class="btn" href="install.html">Install</a>
 </div></nav>
 <header><div class="wrap">
   <h1>Release <em>notes</em></h1>
-  <p class="lede">What changed in each release of both browsers, newest first: the latest __SHOWN__ of each, and every update to Chromium __MILESTONES__. A Chromium update's notes start with its security line: the version, how long after Chrome stable it shipped, and whether it fixes a bug exploited in the wild. Every other line is one change, linked to its pull request or commit, and a pull request with several steps lists them below it; each release's packages are on GitHub. Each browser updates through its repository or updater; <a href="install.html">Install</a> says how.</p>
+  <p class="lede">The latest __SHOWN__ releases of each browser and every update to Chromium __MILESTONES__. For Chromium updates, see how long after Chrome stable each build shipped and whether it fixes a bug exploited in the wild. <a href="install.html">How to update</a>.</p>
   <div class="feeds">RSS: <a href="releases-oganesson.xml">oganesson</a><a href="releases-tennessine.xml">tennessine</a><a href="releases.xml">both</a></div>
 </div></header>
 
 <div class="bar" hidden><div class="wrap">
   <div class="seg" id="br" role="group" aria-label="Browser"><button data-v="all" aria-pressed="true">Both</button><button data-v="og" aria-pressed="false">oganesson</button><button data-v="ts" aria-pressed="false">tennessine</button></div>
+  <select id="release" aria-label="Jump to a release"></select>
 </div></div>
 
 <main id="main" class="wrap">__RELEASES__</main>
@@ -78,9 +82,22 @@ main{padding:28px 24px 80px}
 // filters by browser.
 document.querySelector('.bar').hidden=false;
 const buttons=document.querySelectorAll('#br button');
+const jump = document.getElementById('release');
+function listReleases() {
+  jump.replaceChildren(new Option('Jump to a release', ''));
+  for (const release of document.querySelectorAll('.rel:not([hidden])')) {
+    jump.add(new Option(release.querySelector('h2').textContent, release.id));
+  }
+}
+listReleases();
+jump.onchange = () => {
+  if (jump.value) location.hash = jump.value;
+  jump.value = '';
+};
 buttons.forEach(b=>b.onclick=()=>{
   buttons.forEach(x=>x.setAttribute('aria-pressed',x===b));
   for(const r of document.querySelectorAll('.rel'))r.hidden=b.dataset.v!=='all'&&r.dataset.b!==b.dataset.v;
+  listReleases();
 });
 </script>
 </body>
