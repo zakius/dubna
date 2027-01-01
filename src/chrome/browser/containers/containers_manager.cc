@@ -485,8 +485,10 @@ ContainersManager::GetPartitionsToClear(Profile* profile) {
     return partitions;
   }
   for (auto [id, value] : profile->GetPrefs()->GetDict(kContainersUsed)) {
-    if (service->Keeps(id) || id.starts_with(kTemporaryIdPrefix)) {
-      partitions.push_back(PartitionOf(profile, id));
+    content::StoragePartitionConfig config = PartitionOf(profile, id);
+    if (service->Keeps(id) || id.starts_with(kTemporaryIdPrefix) ||
+        profile->GetStoragePartition(config, /*can_create=*/false)) {
+      partitions.push_back(std::move(config));
     }
   }
   return partitions;
