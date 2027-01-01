@@ -10,6 +10,7 @@
 #include "base/strings/strcat.h"
 #include "extensions/renderer/bindings/firefox_storage_clone.h"
 #include "extensions/renderer/firefox_membrane.h"
+#include "extensions/renderer/firefox_page_objects.h"
 #include "gin/converter.h"
 #include "third_party/blink/public/web/web_blob.h"
 #include "third_party/blink/public/web/web_node.h"
@@ -61,6 +62,11 @@ v8::MaybeLocal<v8::Value> ToUser(const Worlds& worlds,
   }
   if (value == worlds.viewer->Global()) {
     return worlds.viewed->Global();
+  }
+  if (v8::Local<v8::Value> page_object = FirefoxPageObjectFor(
+          worlds.viewer, worlds.viewed, value.As<v8::Object>());
+      !page_object.IsEmpty()) {
+    return page_object;
   }
   v8::Local<v8::Object> link_value =
       GetPrivateObject(worlds.viewer, value.As<v8::Object>(), kLinkKey);
@@ -141,6 +147,11 @@ class Copier {
     v8::Isolate* isolate = v8::Isolate::GetCurrent();
     if (value == worlds_.viewed->Global()) {
       return worlds_.viewer->Global();
+    }
+    if (v8::Local<v8::Value> page_object = FirefoxPageObjectFor(
+            worlds_.viewed, worlds_.viewer, value.As<v8::Object>());
+        !page_object.IsEmpty()) {
+      return page_object;
     }
     if (blink::WebNode node = blink::WebNode::FromV8Value(isolate, value);
         !node.IsNull()) {

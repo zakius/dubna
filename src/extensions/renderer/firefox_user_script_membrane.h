@@ -25,12 +25,14 @@ namespace extensions {
 // - a function, a class's DOM object, a Proxy and the user script's global
 //   become a view: a Proxy whose traps act on the original in its own world;
 // - an array, a plain object, a Date, a Map and the like become a copy;
-// - a DOM node, the window and a promise become the api_script's world's own.
+// - a DOM node, the window and a promise become the api_script's world's own;
+// - a view of the page's object (firefox_page_objects.h) becomes the
+//   api_script's.
 //
-// To the user script, as in Firefox: only primitives, DOM nodes, the window and
-// what came from the user script, whose view or copy turns back into the
-// original. defineGlobals() and export() make the user script's own functions,
-// objects and arrays that stand for the api_script's.
+// To the user script, as in Firefox: only primitives, DOM nodes, the window, the
+// page's objects and what came from the user script, whose view or copy turns
+// back into the original. defineGlobals() and export() make the user script's
+// own functions, objects and arrays that stand for the api_script's.
 
 // The object that the onBeforeScript listeners in `api`, the content scripts'
 // context, get for the user script of the context `user`: {metadata,
