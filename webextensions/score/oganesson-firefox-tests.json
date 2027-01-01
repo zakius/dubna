@@ -1,11 +1,11 @@
 {
- "date": "2026-12-31",
+ "date": "2027-01-01",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
  "commits": {
-  "oganesson": "8fdec8f9783fb6a7d5f8847cd72a8b78807d1a50",
-  "dubna": "ef423ff0b488e2007dea3f20257501264116b0db"
+  "oganesson": "2fb93881414fb7aae71d6ad6cf548721b908165f",
+  "dubna": "f61f46493ba459f0df6168e187fefcfe35081762"
  },
- "passing": 723,
+ "passing": 726,
  "ported": 746,
  "total": 765,
  "tests": {
@@ -1479,7 +1479,7 @@
   "browser/components/extensions/test/browser/browser_ext_settings_overrides_default_search.js": {
    "port": "firefox/browser_ext_settings_overrides_default_search.py",
    "passed": false,
-   "error": "FAIL: test_extension_setting_default_engine (firefox.browser_ext_settings_overrides_default_search.DefaultSearchTest.test_extension_setting_default_engine): AssertionError: browser.test: Default engine is Google - Expected: Google, Actual: DuckDuckGo",
+   "error": "FAIL: test_extension_setting_default_engine (firefox.browser_ext_settings_overrides_default_search.DefaultSearchTest.test_extension_setting_default_engine): AssertionError: browser.test: Default engine is Qwant - Expected: Qwant, Actual: DuckDuckGo",
    "passing": [
     "test_hidden_engine"
    ]
@@ -2582,9 +2582,11 @@
   },
   "browser/components/extensions/test/xpcshell/test_ext_browsingData_passwords.js": {
    "port": "firefox/test_ext_browsingData_passwords.py",
-   "passed": false,
-   "error": "FAIL: test_passwords (firefox.test_ext_browsingData_passwords.BrowsingDataPasswordsTest.test_passwords): AssertionError: browser.test: Logins kept after removePasswords, age None - Expected: ['chrome://FirefoxAccounts'], Actual: ['chrome://FirefoxAccounts', 'http://mozilla.com', 'http://mozilla.org'",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_passwords"
+   ]
   },
   "browser/components/extensions/test/xpcshell/test_ext_browsingData_settings.js": {
    "port": "firefox/test_ext_browsingData_settings.py",
@@ -2672,7 +2674,7 @@
   "browser/components/extensions/test/xpcshell/test_ext_menu_caller.js": {
    "port": "firefox/test_ext_menu_caller.py",
    "passed": false,
-   "error": "FAIL: test_create_menu_ext_error (firefox.test_ext_menu_caller.MenuCallerTest.test_create_menu_ext_error): AssertionError: browser.test: Message source - Expected: chrome-extension://bbgingeahgooboembblpdllbgofgphob/ea7c917c-7717-4088-bea1-df864bbbf838.js, Actual: chrome-extension://bbgingeahgooboem",
+   "error": "FAIL: test_create_menu_ext_error (firefox.test_ext_menu_caller.MenuCallerTest.test_create_menu_ext_error): AssertionError: browser.test: Message source - Expected: chrome-extension://nmmlpckpjlffagomgdjmjkpjbgfnghga/103d11e4-573c-492f-af27-f0070e80e94e.js, Actual: chrome-extension://nmmlpckpjlffagom",
    "passing": []
   },
   "browser/components/extensions/test/xpcshell/test_ext_menu_startup.js": {
@@ -2697,7 +2699,7 @@
   "browser/components/extensions/test/xpcshell/test_ext_settings_overrides_defaults.js": {
    "port": "firefox/test_ext_settings_overrides_defaults.py",
    "passed": false,
-   "error": "FAIL: test_changing_to_app_provided_default (firefox.test_ext_settings_overrides_defaults.SettingsOverridesDefaultsTest.test_changing_to_app_provided_default): AssertionError: browser.test: Expected default engine - Expected: Qwant, Actual: DuckDuckGo",
+   "error": "FAIL: test_changing_to_app_provided_default (firefox.test_ext_settings_overrides_defaults.SettingsOverridesDefaultsTest.test_changing_to_app_provided_default): AssertionError: browser.test: Expected default engine - Expected: Google, Actual: DuckDuckGo",
    "passing": []
   },
   "browser/components/extensions/test/xpcshell/test_ext_settings_overrides_search.js": {
@@ -2789,12 +2791,13 @@
   },
   "toolkit/components/extensions/test/browser/browser_ext_notifications_useSystemBackend_false.js": {
    "port": "firefox/browser_ext_notifications_useSystemBackend_false.py",
-   "passed": false,
-   "error": "FAIL: test_http_icon (firefox.browser_ext_notifications_useSystemBackend_false.NotificationIconTest.test_http_icon): AssertionError: browser.test: Decoded notification icon - Expected: 1, Actual: 0 | The decoded image matches the 5x5 transparent PNG - Expected: [5, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0",
+   "passed": true,
+   "error": null,
    "passing": [
     "test_blob_icon",
     "test_data_icon",
     "test_forbidden_chrome_icon",
+    "test_http_icon",
     "test_moz_extension_icon"
    ]
   },
@@ -5360,9 +5363,12 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_static_rules_limits.js": {
    "port": "firefox/test_ext_dnr_static_rules_limits.py",
-   "passed": false,
-   "error": "ERROR: test_static_rulesets_limits (firefox.test_ext_dnr_static_rules_limits.DnrStaticRulesLimitsTest.test_static_rulesets_limits): RuntimeError: Extensions.loadUnpacked: {'code': -32600, 'message': \"Invalid value for key 'declarative_net_request.rule_resources': The number of rulesets must be less ",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_available_static_rules_count_and_limits",
+    "test_static_rulesets_limits"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_dnr_testMatchOutcome.js": {
    "port": "firefox/test_ext_dnr_testMatchOutcome.py",
