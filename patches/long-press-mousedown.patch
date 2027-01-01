@@ -1,0 +1,58 @@
+# Before a long press, or another touch gesture, opens a page's context menu, extensions' content
+# scripts get a trusted mousedown of the right button at that place, as a right click gives them
+# (tennessine#153): uBlock Origin's "Block element…" finds the element by it. The page doesn't see
+# it: src/third_party/blink/renderer/core/input/extension_mouse_down.h. Long animation frames'
+# firstUIEventTimestamp, which a page can read, leaves extensions' listeners out, as Chromium 161
+# does by itself: drop that hunk there.
+--- a/third_party/blink/renderer/core/frame/animation_frame_timing_monitor.cc
++++ b/third_party/blink/renderer/core/frame/animation_frame_timing_monitor.cc
+@@ -1154,7 +1154,11 @@
+ 
+ void AnimationFrameTimingMonitor::Did(
+     const probe::InvokeEventHandler& probe_data) {
+-  if (probe_data.event->IsUIEvent() && first_ui_event_timestamp_.is_null()) {
++  // dubna: only the page's own listeners, as in Chromium 161. The page reads the
++  // time as firstUIEventTimestamp, and would learn of an event that only
++  // extensions got (core/input/extension_mouse_down.h).
++  if (probe_data.event->IsUIEvent() && first_ui_event_timestamp_.is_null() &&
++      probe_data.script_state.World().IsMainWorld()) {
+     first_ui_event_timestamp_ = probe_data.event->PlatformTimeStamp();
+   }
+   did_see_ui_events_ = true;
+--- a/third_party/blink/renderer/core/input/build.gni
++++ b/third_party/blink/renderer/core/input/build.gni
+@@ -37,6 +37,8 @@
+   "touch_list.h",
+   "widget_event_handler.cc",
+   "widget_event_handler.h",
++  "extension_mouse_down.cc",
++  "extension_mouse_down.h",
+ ]
+ 
+ blink_core_tests_input = [
+--- a/third_party/blink/renderer/core/input/gesture_manager.cc
++++ b/third_party/blink/renderer/core/input/gesture_manager.cc
+@@ -23,6 +23,7 @@
+ #include "third_party/blink/renderer/core/input/context_menu_allowed_scope.h"
+ #include "third_party/blink/renderer/core/input/event_handler.h"
+ #include "third_party/blink/renderer/core/input/event_handling_util.h"
++#include "third_party/blink/renderer/core/input/extension_mouse_down.h"
+ #include "third_party/blink/renderer/core/input/input_device_capabilities.h"
+ #include "third_party/blink/renderer/core/page/chrome_client.h"
+ #include "third_party/blink/renderer/core/page/focus_controller.h"
+@@ -635,6 +636,7 @@
+   }
+ 
+   ContextMenuAllowedScope scope;
++  SendExtensionMouseDown(*frame_, mouse_event);
+   frame_->GetEventHandler().SendContextMenuEvent(mouse_event);
+   ResetLongTapContextMenuStates();
+ }
+@@ -691,6 +693,7 @@
+   }
+   mouse_event.id = GetPointerIdFromWebGestureEvent(gesture_event);
+   mouse_event.pointer_type = gesture_event.primary_pointer_type;
++  SendExtensionMouseDown(*frame_, mouse_event);
+   return frame_->GetEventHandler().SendContextMenuEvent(mouse_event);
+ }
+ 
