@@ -560,7 +560,7 @@ def score_page(issues):
         corpus = score_history(f'webextensions/score/{name}.json')
         tests = score_history(f'webextensions/score/{name}-firefox-tests.json')
         found = (corpus_section(corpus) if corpus else '') + (tests_section(tests) if tests else '')
-        scores += f'<section><h2>{name}</h2>{found or "<p>Not measured yet.</p>"}</section>\n'
+        scores += f'<section id="{name}"><h2>{name}</h2>{found or "<p>Not measured yet.</p>"}</section>\n'
     rows, others = missing_apis((DUBNA / 'webextensions/ranking.md').read_text(),
                                 dubna_api_files(), issues)
     missing = ''.join(

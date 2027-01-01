@@ -15,6 +15,7 @@
 <style>
 .wrap{max-width:960px}
 nav .wrap,footer .wrap{max-width:1120px}
+.lede + .btn{margin-top:16px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:24px}
 .stats.three{grid-template-columns:repeat(3,1fr)}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
@@ -24,7 +25,7 @@ nav .wrap,footer .wrap{max-width:1120px}
 main{padding:12px 24px 80px}
 .tbl{border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:visible}
 table{border-collapse:collapse;width:100%}
-th,td{padding:12px 14px;text-align:left;border-top:1px solid var(--line);font-size:14.5px;vertical-align:top}
+th,td{overflow-wrap:anywhere;padding:12px 14px;text-align:left;border-top:1px solid var(--line);font-size:14.5px;vertical-align:top}
 thead th{border-top:0;font-size:13px;color:var(--dim);font-weight:600;position:sticky;top:56px;z-index:1;background:var(--card)}
 thead th:first-child{border-top-left-radius:15px}
 thead th:last-child{border-top-right-radius:15px}
@@ -35,7 +36,7 @@ th[scope=row]{font-weight:600;width:40%}
 th[scope=row] small{display:block;font-weight:400;color:var(--faint);font-size:12.5px;margin-top:2px}
 td{width:30%}
 td.og{background:rgba(255,255,255,.025)}
-tbody th.grp{background:var(--bg2);font:600 12px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em;width:auto}
+tbody th.grp{scroll-margin-top:44px;background:var(--bg2);font:600 12px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.08em;width:auto}
 code{font:12.5px var(--mono);color:#cfd3e4}
 .d{vertical-align:-2px;margin-right:6px}
 .c{font-size:12.5px;line-height:1.35}
@@ -61,25 +62,29 @@ code{font:12.5px var(--mono);color:#cfd3e4}
 <body class="doc">
 <a class="skip" href="#main">Skip to content</a>
 <nav><div class="wrap">
-  <a href="index.html"><b>oganesson · tennessine</b></a>
+  <a href="index.html"><b><span>oganesson</span> · <span>tennessine</span></b></a>
   <span class="links">
-    <a href="index.html#compare">Compare</a><a href="firefox-add-ons.html" aria-current="page">Firefox add-ons</a><a href="releases.html">Releases</a><a href="everything.html">Everything</a>
+    <a href="index.html#compare">Compare</a><a href="firefox-add-ons.html" aria-current="page">Firefox add-ons</a><a href="releases.html">Releases</a><a href="everything.html">Features &amp; patches</a>
   </span>
   <span class="sp"></span>
   <a class="btn" href="install.html">Install</a>
 </div></nav>
 <header><div class="wrap">
   <h1>Firefox <em>add-ons</em></h1>
-  <p class="lede">Both browsers run Chrome's extensions. They are also learning Firefox's WebExtensions APIs, one at a time, so that Firefox add-ons run as they do in Firefox. In both browsers, Firefox's additions are for Firefox add-ons alone, apart from a few such as Firefox's shortcut keys, so Chrome's extensions see Chromium's APIs. This page lists the Firefox APIs and behaviors they have beyond Chrome's, and what isn't there yet.</p>
+  <p class="lede">Both browsers run Chrome extensions and support some Firefox add-ons. An add-on can install successfully and still have missing features.</p>
+  <a class="btn primary" href="add-on-score.html">See add-on test results</a>
+  <div class="jump"><a href="#loading">Installation</a><a href="#apis">Supported APIs</a><a href="#planned">Open issues</a></div>
+  <h2>How far do add-ons get?</h2>
   <div class="stats">
-    <div class="stat"><b>{{addons}}</b><span>add-ons tested: the most used on addons.mozilla.org that need no account, and Pouch</span></div>
+    <div class="stat"><b>{{addons}}</b><span>add-ons tested</span></div>
     <div class="stat"><b>{{addons_l1}}</b><span>install</span></div>
-    <div class="stat"><b>{{addons_l2}}</b><span>start with no missing API</span></div>
+    <div class="stat"><b>{{addons_l2}}</b><span>start without missing APIs</span></div>
     <div class="stat"><b>{{addons_l3}}</b><span>open their popup and run their content scripts</span></div>
   </div>
-  <p class="small">Measured on {{addons_browser}}, {{addons_date}}. The list is the 1000 add-ons with the most users, minus those that need an account, plus Pouch, an add-on of ours; the checks are automatic, so an add-on that starts may still miss a feature. Add-ons that also pass a test written for them, which uses them as a person does: {{addons_l4}}. <a href="add-on-score.html">The score page</a> has every level, the history and the APIs still missing.</p>
+  <p class="small">Tested on {{addons_browser}}, {{addons_date}}. {{addons_l4}} add-ons also passed a test written specifically for them. <a href="add-on-score.html">See how we choose and test add-ons</a>.</p>
+  <h2>How closely do the APIs match Firefox?</h2>
   <div class="stats three">
-    <div class="stat"><b>{{tests_total}}</b><span>of Firefox's own WebExtensions test files test what add-ons see</span></div>
+    <div class="stat"><b>{{tests_total}}</b><span>Firefox test files cover behavior visible to add-ons</span></div>
     <div class="stat"><b>{{tests_ported}}</b><span>run here</span></div>
     <div class="stat"><b>{{tests_passing}}</b><span>pass</span></div>
   </div>
@@ -87,11 +92,13 @@ code{font:12.5px var(--mono);color:#cfd3e4}
 </div></header>
 
 <main id="main" class="wrap">
+<h2>Firefox support by browser</h2>
+<p>Chrome extensions generally see Chromium’s APIs. Firefox-specific features such as shortcut keys are exceptions.</p>
 <div class="tbl">
 <table>
   <thead><tr><th scope="col">Firefox API or behavior</th><th scope="col" class="og">oganesson</th><th scope="col" class="ts">tennessine</th></tr></thead>
   <tbody>
-  <tr><th class="grp" colspan="3" scope="colgroup">Installing and loading</th></tr>
+  <tr><th class="grp" colspan="3" scope="colgroup" id="loading">Installing and loading</th></tr>
   <tr><th scope="row">Install a downloaded .xpi<small>a click on a .xpi link opens the install prompt, and so does a .xpi dropped on a tab or on the add-ons page, or opened as a file, on the desktop</small></th><td class="og"><i class="d p"><span class="sr">partly</span></i><span class="c">one without AMO's signature installs after a warning, as in Firefox Developer Edition, and one whose signature fails, its COSE signature too, is refused; a .xpi a page opens without a click stays a file</span></td><td class="ts"><i class="d p"><span class="sr">partly</span></i><span class="c">one without AMO's signature installs after a warning, as in Firefox Developer Edition, and one whose signature fails, its COSE signature too, is refused; a .xpi a page opens without a click stays a file; one that fails to install says why; an add-on that addons.mozilla.org lists only for desktop Firefox is refused</span></td></tr>
   <tr><th scope="row">SVG icons<small>a .xpi with SVG icons installs, like uBlock Origin and Pouch; the toolbar button, the add-ons page, the install prompt and menus show them, and <code>setIcon()</code> accepts an SVG path; a toolbar button with <code>theme_icons</code> shows the light or the dark one that fits the toolbar</small></th><td class="og"><i class="d p"><span class="sr">partly</span></i><span class="c">one SVG with a light and a dark version follows the system's colours, not the toolbar's</span></td><td class="ts"><i class="d p"><span class="sr">partly</span></i><span class="c">one SVG with a light and a dark version follows the system's colours, not the toolbar's</span></td></tr>
   <tr><th scope="row">AMO's "Add to Firefox" button<small>addons.mozilla.org gets Firefox's user agent, so it offers the button</small></th><td class="og"><i class="d p"><span class="sr">partly</span></i><span class="c">the button also shows for an add-on that is installed, where Firefox offers "Remove"</span></td><td class="ts"><i class="d p"><span class="sr">partly</span></i><span class="c">the button also shows for an add-on that is installed, where Firefox offers "Remove"; Desktop site keeps working off AMO</span></td></tr>
@@ -109,7 +116,7 @@ code{font:12.5px var(--mono);color:#cfd3e4}
   <tr><th scope="row">Event pages with webRequest<small>Manifest V2, "persistent": false</small></th><td class="og"><i class="d y"><span class="sr">yes</span></i><span class="c">run as persistent pages</span></td><td class="ts"><i class="d y"><span class="sr">yes</span></i><span class="c">run as persistent pages</span></td></tr>
 
   <tr><th scope="row"><code>sidebar_action</code> and <code>sidebarAction</code> as a side panel<small>it opens when the add-on installs, and in a new window when the last one shows it, as in Firefox; the add-on's shortcut and its toolbar menu's "Open side panel" open and close it; the add-on opens and closes the panel, and sets its page, title and icon for a tab, a window or everywhere; the page can go to a website, which can ask for a login; an open panel is back after a browser restart</small></th><td class="og"><i class="d y"><span class="sr">yes</span></i></td><td class="ts"><span class="c" aria-hidden="true">–</span><span class="sr">not applicable</span><span class="c">no side panel, as in Firefox for Android</span></td></tr>
-  <tr><th class="grp" colspan="3" scope="colgroup">APIs</th></tr>
+  <tr><th class="grp" colspan="3" scope="colgroup" id="apis">APIs</th></tr>
   <tr><th scope="row"><code>runtime.getBrowserInfo</code></th><td class="og"><i class="d y"><span class="sr">yes</span></i><span class="c">the browser's own name; add-ons that need Firefox's can be listed</span></td><td class="ts"><i class="d y"><span class="sr">yes</span></i><span class="c">the browser's own name; add-ons that need Firefox's can be listed</span></td></tr>
   <tr><th scope="row">Yomitan's browser check<small>Yomitan gets the name Firefox when it asks which browser it's running in</small></th><td class="og"><i class="d y"><span class="sr">yes</span></i></td><td class="ts"><i class="d y"><span class="sr">yes</span></i></td></tr>
   <tr><th scope="row"><code>menus</code><small>Firefox's defaults (every context, a child in its parent's, also when it moves), onShown, onHidden and refresh(), each item's own icon, the password context, the bookmark context with the bookmark's ID, the tools_menu context in the app menu's More tools, the command property, the click's modifiers, button and linkText in every menu, one onclick per item, targetUrlPatterns of any scheme, titles in full, the selection context next to the selection, documentUrlPatterns and the add-ons' install order in the tab and toolbar button menus, the tab context also on the tabs listed in Tab Search, the add-on's items first in its toolbar button's menu and past six in a submenu, Firefox's access keys, viewTypes, an event page's or a Manifest V3 background page's items kept across restarts, getTargetElement() and targetElementId, overrideContext() for a page's own menu, or a tab's or bookmark's, Firefox's error messages</small></th><td class="og"><i class="d p"><span class="sr">partly</span></i><span class="c">the bookmark context shows its items in the bookmark bar's menus, and without icons in the bookmarks side panel and the bookmark manager; getTargetElement() needs menus in the manifest's permissions</span></td><td class="ts"><span class="c" aria-hidden="true">–</span><span class="sr">not applicable</span><span class="c">not in Firefox for Android</span></td></tr>
@@ -246,7 +253,7 @@ code{font:12.5px var(--mono);color:#cfd3e4}
   <tr><th scope="row">Home and new tab pages of add-ons<small>chrome_settings_overrides.homepage and chrome_url_overrides.newtab; the browser asks whether to keep the page</small></th><td class="og"><i class="d p"><span class="sr">partly</span></i><span class="c">new windows open the new tab page, not the home page</span></td><td class="ts"><span class="c" aria-hidden="true">–</span><span class="sr">not applicable</span><span class="c">Firefox for Android has neither</span></td></tr>
   <tr><th scope="row"><code>theme</code></th><td class="og"><i class="d p"><span class="sr">partly</span></i><span class="c">themes can colour menus, the focused address bar, the find bar and side panel text. Pictures go behind the tabs only</span></td><td class="ts"><span class="c" aria-hidden="true">–</span><span class="sr">not applicable</span><span class="c">no theme to set, as in Firefox for Android</span></td></tr>
 
-  <tr><th class="grp" colspan="3" scope="colgroup">Not yet: the open climb steps</th></tr>
+  <tr><th class="grp" colspan="3" scope="colgroup" id="planned">Still missing · open issues</th></tr>
 __CLIMB__  </tbody>
 </table>
 </div>
