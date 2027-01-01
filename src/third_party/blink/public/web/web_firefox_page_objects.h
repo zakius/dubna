@@ -13,7 +13,7 @@
 namespace blink {
 
 // Firefox add-ons (dubna): what extensions/renderer/firefox_page_objects.cc
-// needs from the DOM.
+// needs from the DOM, and what firefox_open_pages.cc needs.
 
 // Lets DOM functions take `view`, a content script's Proxy, as the page's
 // `original` (renderer/platform/bindings/firefox_page_view.h). `page_object` is
@@ -59,6 +59,13 @@ BLINK_EXPORT v8::Local<v8::Object> FirefoxDOMObjectIn(
 BLINK_EXPORT v8::Local<v8::Value> FirefoxInvalidStateError(
     v8::Local<v8::Context> context,
     std::string_view message);
+
+// Ends the isolated world of `context` in its page, as if the page had gone:
+// its timers, listeners and observers never run again, its promises settle no
+// more once those that are due have run, and a function that it exported to the
+// page is a dead object. What it added to the page stays. Nobody may ask for the
+// world again: Blink would make it anew.
+BLINK_EXPORT void EndFirefoxWorld(v8::Local<v8::Context> context);
 
 }  // namespace blink
 

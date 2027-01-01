@@ -23345,7 +23345,7 @@
  }  // namespace extensions
 --- a/extensions/renderer/dispatcher.cc
 +++ b/extensions/renderer/dispatcher.cc
-@@ -79,6 +79,11 @@
+@@ -79,6 +79,12 @@
  #include "extensions/renderer/extension_interaction_provider.h"
  #include "extensions/renderer/extensions_renderer_api_provider.h"
  #include "extensions/renderer/extensions_renderer_client.h"
@@ -23353,11 +23353,12 @@
 +#include "extensions/renderer/firefox_event_gesture.h"
 +#include "extensions/renderer/firefox_event_page_idle.h"
 +#include "extensions/renderer/firefox_navigator.h"
++#include "extensions/renderer/firefox_open_pages.h"
 +#include "extensions/renderer/firefox_popup_width.h"
  #include "extensions/renderer/ipc_message_sender.h"
  #include "extensions/renderer/isolated_world_manager.h"
  #include "extensions/renderer/module_system.h"
-@@ -115,6 +120,7 @@
+@@ -115,6 +121,7 @@
  #include "v8/include/v8-function.h"
  #include "v8/include/v8-object.h"
  #include "v8/include/v8-primitive.h"
@@ -23365,7 +23366,7 @@
  
  using blink::WebDocument;
  using blink::WebSecurityPolicy;
-@@ -321,6 +327,8 @@
+@@ -321,6 +328,8 @@
    // Extension resources are HTTP-like and safe to expose to the fetch API. The
    // rules for the fetch API are consistent with XHR.
    WebSecurityPolicy::RegisterURLSchemeAsSupportingFetchAPI(extension_scheme);
@@ -23374,7 +23375,7 @@
  
    // Register WebSecurityPolicy allowlists for the file:// scheme.
    WebString file_scheme(WebString::FromAscii(url::kFileScheme));
-@@ -864,6 +872,12 @@
+@@ -864,6 +873,12 @@
              IDR_EXTENSION_CSS);
      frame->GetDocument().InsertStyleSheet(WebString::FromUtf8(extension_css));
    }
@@ -23387,7 +23388,7 @@
  }
  
  void Dispatcher::RunScriptsAtDocumentStart(content::RenderFrame* render_frame) {
-@@ -1053,6 +1067,8 @@
+@@ -1053,6 +1068,8 @@
      unloaded_extensions_.erase(extension->id());
  
      ExtensionsRendererClient::Get()->OnExtensionLoaded(*extension);
@@ -23396,7 +23397,20 @@
  
      // Resume service worker if it is suspended.
      {
-@@ -1310,6 +1326,9 @@
+@@ -1109,6 +1126,12 @@
+   // changed origin allowlist.
+   IsolatedWorldManager::GetInstance().RemoveIsolatedWorlds(extension_id);
+ 
++  // Firefox add-ons (dubna): before the APIs go, so that no script of theirs
++  // runs without them.
++  script_context_set_->ForEach(GenerateHostIdFromExtensionId(extension_id),
++                               nullptr,
++                               base::BindRepeating(&EndFirefoxContentScripts));
++
+   // Inform the bindings system that the contexts will be removed to allow time
+   // to clear out context-specific data, and then remove the contexts
+   // themselves.
+@@ -1310,6 +1333,9 @@
    CHECK(event_args);
    DispatchEventHelper(*params->host_id, params->event_name, event_args->data,
                        std::move(params->filtering_info));
@@ -23406,7 +23420,7 @@
    std::move(callback).Run(event_has_listener_in_background_context);
  }
  
-@@ -1339,6 +1358,8 @@
+@@ -1339,6 +1365,8 @@
  }
  
  void Dispatcher::ShouldSuspend(ShouldSuspendCallback callback) {
@@ -33613,6 +33627,21 @@
  
    // XMLHttpRequestEventTarget
    const AtomicString& InterfaceName() const override;
+--- a/third_party/blink/renderer/core/scheduler/dom_timer.cc
++++ b/third_party/blink/renderer/core/scheduler/dom_timer.cc
+@@ -425,6 +425,12 @@
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+   ExecutionContext* context = GetExecutionContext();
+   DCHECK(context);
++  // Firefox add-ons (dubna): a content script's world can end before its page
++  // does (EndFirefoxWorld()), and its timers with it.
++  if (!action_->GetScriptState()->ContextIsValid()) {
++    RemoveByID(*context, timeout_id_);
++    return;
++  }
+   DOMTimerCoordinator::From(*context).SetTimerNestingLevel(nesting_level_);
+   DCHECK(!context->IsContextPaused());
+   // Only the first execution of a multi-shot timer should get an affirmative
 --- a/third_party/blink/renderer/platform/bindings/callback_function_base.cc
 +++ b/third_party/blink/renderer/platform/bindings/callback_function_base.cc
 @@ -22,6 +22,18 @@

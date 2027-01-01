@@ -17,10 +17,11 @@
 //
 // After an update or a reload they run again in the same documents, as in
 // Firefox. Their isolated world is a new one: Dispatcher::UnloadExtension()
-// forgets the old world and invalidates its extension APIs. The old style
-// sheets have to go, or a page would keep them beside the new ones, and
-// Firefox removes them when an add-on stops for any reason, those of its
-// insertCSS() calls too.
+// forgets the old world. As in Firefox, whenever an add-on stops, everything
+// that its old scripts do ends (timers, listeners, observers, promises), as if
+// the page had gone, and its style sheets go, those of its insertCSS() calls
+// too. Otherwise a page would have the old version at work beside the new one.
+// What the scripts added to the page stays.
 
 #include "extensions/renderer/firefox_open_pages.h"
 
@@ -32,6 +33,7 @@
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/mojom/code_injection.mojom.h"
+#include "extensions/common/mojom/context_type.mojom.h"
 #include "extensions/common/mojom/css_origin.mojom-shared.h"
 #include "extensions/common/mojom/frame.mojom.h"
 #include "extensions/common/mojom/host_id.mojom.h"
@@ -47,8 +49,10 @@
 #include "third_party/blink/public/common/tokens/tokens.h"
 #include "third_party/blink/public/platform/web_string.h"
 #include "third_party/blink/public/web/web_css_origin.h"
+#include "third_party/blink/public/web/web_firefox_page_objects.h"
 #include "third_party/blink/public/web/web_local_frame.h"
 #include "url/gurl.h"
+#include "v8/include/v8-local-handle.h"
 
 namespace extensions {
 
@@ -74,6 +78,16 @@ blink::WebStyleSheetKey FirefoxContentStyleSheetKey(
     const GURL& url) {
   return IsFirefoxAddOnHost(host_id) ? StyleSheetKey(url)
                                      : blink::WebStyleSheetKey();
+}
+
+void EndFirefoxContentScripts(ScriptContext* context) {
+  if (!context->extension() || !IsFirefoxAddOn(*context->extension()) ||
+      (context->context_type() != mojom::ContextType::kContentScript &&
+       context->context_type() != mojom::ContextType::kUserScript)) {
+    return;
+  }
+  v8::HandleScope scope(context->isolate());
+  blink::EndFirefoxWorld(context->v8_context());
 }
 
 void ScriptInjectionManager::RunFirefoxScriptsInOpenPages(
