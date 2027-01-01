@@ -337,13 +337,21 @@ def climb_issues():
         check=True, capture_output=True, text=True).stdout)
 
 
-def climb_steps(issues):
-    """firefox-add-ons.html's "Not yet" rows: the open climb issues for Firefox add-on
-    APIs and behaviour, so the page lists every known gap."""
+def climb_steps(issues, page):
+    """firefox-add-ons.html's "Still missing" rows: the open climb issues for Firefox add-on
+    APIs and behaviour, so PAGE lists every known gap. An issue that a "partly" cell of
+    PAGE links to is left out: that cell already names the gap."""
+    linked = set(re.findall(r'href="(https://github\.com/zakius/[^"]+/issues/\d+)"', page))
+    for url in sorted(linked - {i['url'] for i in issues}):
+        print(f'site.py: firefox-add-ons.html links {url}, which is no open climb issue: '
+              'update its cell', file=sys.stderr)
+    steps = [i for i in issues if i['title'].startswith('Firefox add-ons: ')]
+    if not steps:
+        sys.exit('site.py: no open climb issues for Firefox add-ons on GitHub')
     e = html.escape
     rows = ''
-    for issue in sorted(issues, key=lambda i: i['title'].lower()):
-        if not issue['title'].startswith('Firefox add-ons: '):
+    for issue in sorted(steps, key=lambda i: i['title'].lower()):
+        if issue['url'] in linked:
             continue
         what = issue['title'].removeprefix('Firefox add-ons: ')
         repo = issue['repository']['name']
@@ -358,8 +366,6 @@ def climb_steps(issues):
         og = dash if 'tennessine only' in says else no
         ts = dash if says.startswith(('nothing', 'never')) else no
         rows += f'  <tr><th scope="row">{e(what)}</th><td class="og">{og}</td><td class="ts">{ts}</td></tr>\n'
-    if not rows:
-        sys.exit('site.py: no open climb issues for Firefox add-ons on GitHub')
     return rows
 
 
@@ -586,7 +592,7 @@ def build():
     for page in PAGES:
         text = fill((SITE / page).read_text(), values)
         if page == 'firefox-add-ons.html':
-            text = text.replace('__CLIMB__', climb_steps(issues))
+            text = text.replace('__CLIMB__', climb_steps(issues, text))
         if page == 'index.html':
             text = re.sub(r'id="count">\d+ →', f'id="count">{len(items)} →', text)
         (www / page).write_text(text)
