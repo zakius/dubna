@@ -14,6 +14,10 @@ class ExecutionContext;
 class KURL;
 class SecurityOrigin;
 
+// Whether `world` is that of a Firefox add-on's content scripts in `context`.
+CORE_EXPORT bool IsFirefoxContentScript(const ExecutionContext& context,
+                                        const DOMWrapperWorld* world);
+
 // Whether `url` is the file that `context` shows, and a Firefox add-on's
 // content script asks for it, in `world` or through `content`
 // (firefox_content_object.h). Chromium lets a file: page fetch no file at all.

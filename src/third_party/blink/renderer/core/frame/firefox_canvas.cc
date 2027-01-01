@@ -7,16 +7,20 @@
 #include "third_party/blink/public/web/web_firefox_canvas.h"
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/dom/visited_link_state.h"
+#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
 #include "third_party/blink/renderer/core/frame/local_frame_view.h"
+#include "third_party/blink/renderer/core/html/canvas/canvas_rendering_context_host.h"
 #include "third_party/blink/renderer/core/layout/layout_view.h"
 #include "third_party/blink/renderer/core/paint/fragment_data.h"
 #include "third_party/blink/renderer/core/paint/paint_flags.h"
 #include "third_party/blink/renderer/core/page/frame_tree.h"
 #include "third_party/blink/renderer/core/style/firefox_draws_window.h"
+#include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
 #include "third_party/blink/renderer/platform/graphics/paint/cull_rect.h"
 #include "third_party/blink/renderer/platform/graphics/paint/paint_record_builder.h"
 #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+#include "third_party/blink/renderer/platform/weborigin/kurl.h"
 #include "third_party/blink/renderer/platform/wtf/casting.h"
 #include "third_party/blink/renderer/platform/wtf/wtf.h"
 #include "ui/gfx/geometry/rect.h"
@@ -62,9 +66,9 @@ void SetFirefoxCanvasReader(bool (*may_read)(v8::Local<v8::Context> context)) {
   g_may_read = may_read;
 }
 
-bool FirefoxAddOnMayReadCanvas() {
+bool FirefoxAddOnMayReadCanvas(const CanvasRenderingContextHost* canvas) {
   // The extension renderer knows the main thread's contexts alone.
-  if (!g_may_read || !IsMainThread()) {
+  if (!IsMainThread()) {
     return false;
   }
   v8::Isolate* isolate = v8::Isolate::TryGetCurrent();
@@ -72,7 +76,19 @@ bool FirefoxAddOnMayReadCanvas() {
     return false;
   }
   v8::HandleScope scope(isolate);
-  return g_may_read(isolate->GetCurrentContext());
+  if (int32_t reader = canvas ? canvas->FirefoxReader() : 0;
+      reader && DOMWrapperWorld::Current(isolate).GetWorldId() == reader) {
+    return true;
+  }
+  return g_may_read && g_may_read(isolate->GetCurrentContext());
+}
+
+int32_t FirefoxImageReader(const ExecutionContext& context,
+                           const DOMWrapperWorld* world,
+                           const KURL& url) {
+  return url.ProtocolIsData() && IsFirefoxContentScript(context, world)
+             ? world->GetWorldId()
+             : 0;
 }
 
 std::optional<PaintRecord> PaintFirefoxWindow(LocalFrame& frame,

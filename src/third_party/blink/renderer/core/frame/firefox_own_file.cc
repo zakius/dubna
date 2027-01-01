@@ -13,7 +13,6 @@
 #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
 
 namespace blink {
-namespace {
 
 bool IsFirefoxContentScript(const ExecutionContext& context,
                             const DOMWrapperWorld* world) {
@@ -25,8 +24,6 @@ bool IsFirefoxContentScript(const ExecutionContext& context,
   return add_on && add_on->Protocol() == "chrome-extension" &&
          IsFirefoxAddOn(add_on->Host());
 }
-
-}  // namespace
 
 bool IsFirefoxOwnFile(const ExecutionContext& context,
                       const DOMWrapperWorld* world,
