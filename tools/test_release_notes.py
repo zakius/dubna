@@ -27,13 +27,14 @@ class ReleaseNotesTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def git(self, *args, repo=None):
-        subprocess.run(['git', '-C', repo or self.repo, '-c', 'user.name=t', '-c', 'user.email=t@t',
-                        *args], check=True, capture_output=True)
+        return subprocess.run(['git', '-C', repo or self.repo, '-c', 'user.name=t', '-c',
+                               'user.email=t@t', *args], check=True, capture_output=True,
+                              text=True).stdout.strip()
 
-    def commit(self, path, subject, repo=None):
+    def commit(self, path, subject, repo=None, text=None):
         file = Path(repo or self.repo, path)
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(subject)
+        file.write_text(text or subject)
         self.git('add', '-A', repo=repo)
         self.git('commit', '-q', '-m', subject, repo=repo)
 
@@ -108,18 +109,26 @@ class ReleaseNotesTest(unittest.TestCase):
         self.commit('src/a.cc', 'Feature A', repo=dubna)
         self.commit('README.md', 'Move dubna')
         self.git('tag', 'v1')
+        before = self.git('rev-parse', 'HEAD', repo=dubna)
         self.commit('patches/b.patch', 'dubna: B (#7)', repo=dubna)
+        self.commit('patches/other.patch', "Only the other browser's", repo=dubna)
         self.commit('site/b.html', 'Site: B', repo=dubna)
-        self.merge(1, 'The batch', lambda: self.commit('patches/series', 'Move dubna for B'),
+        series = 'dubna/patches/b.patch\n'
+        self.merge(1, 'The batch',
+                   lambda: self.commit('patches/series', 'Move dubna for B', text=series),
                    lambda: self.commit('src/c.cc', 'C'))
-        self.assertEqual(self.changes(), ['- The batch (#1)', '  - dubna: B (zakius/dubna#7)',
-                                          '  - C'])
+        self.assertEqual(self.changes(), ['- The batch (#1)', '  - C',
+                                          '  - dubna: B (zakius/dubna#7)'])
         # Only what doesn't ship changed in dubna.
         self.git('tag', '-d', 'v1')  # both tags are of the same second
         self.git('tag', 'v2')
         self.commit('site/c.html', 'Site: C', repo=dubna)
         self.merge(2, 'Move dubna', lambda: self.commit('README.md', 'Move dubna for the site'))
         self.assertIn('A rebuild of v2', notes(self.repo, SKIP, limit=20))
+        # A move back takes a change out.
+        self.git('checkout', '-q', before, repo=dubna)
+        self.merge(3, 'Take B back', lambda: self.commit('README.md', 'Move dubna back'))
+        self.assertEqual(self.changes(), ['- Take B back (#3)'])
 
     def test_skip_pattern(self):
         self.commit('src/a.cc', 'Feature A')

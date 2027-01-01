@@ -8,8 +8,9 @@ paths (docs, CI, test and dev tooling) are left out, and so is a pull request
 with no others.
 
 A shared change is in dubna, and the browser's pull request only moves the
-submodule to it. So the steps are dubna's commits behind that move, those that
-touch what the browsers build (SHIPPED), and then the browser's own.
+submodule to it. So the steps are the browser's own, and then dubna's commits
+behind that move, those that touch what this browser builds: SHIPPED, and the
+patches that its patches/series names.
 
 Notes that touch WebExtensions end with the score of Firefox's own WebExtensions
 tests (webextensions/README.md, "Test score"): how many pass, of all the test
@@ -35,8 +36,8 @@ from pathlib import Path
 
 # The score of the dubna tree that holds this file: the browser's submodule.
 TEST_SCORE = Path(__file__).resolve().parent.parent / 'webextensions/score/oganesson-firefox-tests.json'
-# The parts of dubna that a browser is built from.
-SHIPPED = ('patches/', 'src/', 'l10n/', 'rust/')
+# The parts of dubna that both browsers are built from.
+SHIPPED = ('src/', 'l10n/', 'rust/')
 STEPS = 8
 MERGE = re.compile(r'Merge pull request #(\d+) ')
 WEBEXTENSIONS = re.compile(r'WebExtensions|Firefox add-on', re.IGNORECASE)
@@ -73,13 +74,17 @@ def dubna_webextensions_changed(repo, since):
 def dubna_steps(repo, before, after):
     """The subjects of the commits that a move of the dubna submodule between
     two of the repo's commits brings to the browser, oldest first. Their #N
-    names dubna, since the notes are in the browser's repo. None when dubna's
-    checkout lacks a commit, or `before` has no submodule."""
+    names dubna, since the notes are in the browser's repo. None when the move
+    isn't forward, dubna's checkout lacks a commit, or `before` has no submodule."""
     try:
         old = git(repo, 'rev-parse', f'{before}:dubna').strip()
         new = git(repo, 'rev-parse', f'{after}:dubna').strip()
-        log = git(str(Path(repo, 'dubna')), 'log', '--no-merges', '--reverse', '--format=%s',
-                  f'{old}..{new}', '--', *SHIPPED)
+        dubna = str(Path(repo, 'dubna'))
+        git(dubna, 'merge-base', '--is-ancestor', old, new)  # fails when it isn't
+        series = git(repo, 'show', f'{after}:patches/series')
+        patches = re.findall(r'^dubna/(patches/\S+)', series, re.MULTILINE)
+        log = git(dubna, 'log', '--no-merges', '--reverse', '--format=%s', f'{old}..{new}', '--',
+                  *SHIPPED, *patches)
     except subprocess.CalledProcessError:
         return None
     return re.sub(r'(?<![\w/])#(\d+)', r'zakius/dubna#\1', log).splitlines()
@@ -111,7 +116,7 @@ def change(repo, skip, sha):
         # dubna's subjects stand for a commit that only moves dubna and lists its new patch.
         own = [(step, files) for step, files in own
                if 'dubna' not in files or files - {'dubna', 'patches/series'}]
-    steps = (shared or []) + [step for step, files in own if files]
+    steps = [step for step, files in own if files] + (shared or [])
 
     if not steps:
         return []
