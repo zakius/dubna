@@ -77,6 +77,11 @@ class SiteTest(unittest.TestCase):
         # A cell whose issue has closed is stale.
         self.assertIn('dubna/issues/4', errors.getvalue())
         self.assertNotIn('dubna/issues/1', errors.getvalue())
+        # No row is left when the cells link every issue, but no issue at all is an error.
+        with contextlib.redirect_stderr(errors):
+            self.assertEqual(climb_steps(issues[:1], page), '')
+            with self.assertRaises(SystemExit):
+                climb_steps([], page)
 
     def test_titles(self):
         self.assertEqual(title('ungoogled-chromium/fix-building-with-prunned-binaries'),
