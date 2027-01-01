@@ -12,6 +12,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
 
 # Loaded by path: "import site" finds Python's own site module.
 spec = importlib.util.spec_from_file_location('site_py', Path(__file__).with_name('site.py'))
@@ -33,6 +34,19 @@ RELEASE = {'b': 'og', 'tag': 'v2', 'title': 'oganesson 2 (1.2)', 'date': '2026-1
 
 
 class SiteTest(unittest.TestCase):
+
+    def test_screenshots_due(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(site_py, 'SITE', Path(tmp)):
+            site = Path(tmp)
+            (site / 'img').mkdir()
+            (site / 'index.html').write_text(''.join(
+                f'<img src="img/{name}.webp">' for name in ['new', 'old', 'old', 'missing']))
+            for name in ['new', 'old']:
+                (site / 'img' / f'{name}.webp').touch()
+            with patch.object(site_py.time, 'time', return_value=31 * 86400), \
+                    patch.object(site_py, 'git', side_effect=['86401', '86400']):
+                self.assertEqual(list(site_py.screenshots_due()),
+                                 ['img/missing.webp (missing)', 'img/old.webp'])
 
     def test_notes(self):
         self.assertEqual(notes_html(NOTES, 'oganesson'),

@@ -147,6 +147,10 @@ The report lists each finding, its fix or why it was rejected.
 
 Two kinds of push need no review: score files alone, as a release run wrote them (`work/release-scores/`), since a tool wrote them from the released build; and a minor text change, wording in docs, prompts, comments or messages that changes no code, test, data or rule.
 
+## Site screenshots
+
+At the site stage run `python3 site/site.py check`. It flags missing gallery images and those last committed at least 30 days ago. Also check the screenshots when a change affects a pictured screen, even if the image is newer. Refresh affected scenes with the corresponding browser’s `tools/screenshots.py` from the current release, using a private Xvfb display for desktop and an isolated, silent emulator for Android. Never use an attached phone. Inspect fresh captures for loading errors, overlays and mismatched captions before committing them. If a capture fails, keep the good images and report which scenes still need a refresh.
+
 ## Releasing
 
 The dubna README's "Releases" section explains this. A merge or push to main only merges: it builds and publishes nothing. A release is a release-* tag pushed on main:
