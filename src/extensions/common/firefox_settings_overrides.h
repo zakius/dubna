@@ -4,6 +4,7 @@
 #ifndef EXTENSIONS_COMMON_FIREFOX_SETTINGS_OVERRIDES_H_
 #define EXTENSIONS_COMMON_FIREFOX_SETTINGS_OVERRIDES_H_
 
+#include <memory>
 #include <optional>
 #include <string_view>
 
@@ -14,6 +15,7 @@ namespace extensions {
 
 class Extension;
 class Manifest;
+class PermissionSet;
 
 // Firefox add-ons (dubna's webextensions/README.md): the home page of a Firefox
 // add-on, chrome_settings_overrides.homepage.
@@ -30,6 +32,14 @@ void KeepFirefoxSettingsOverrides(const Manifest& manifest,
 // pages with "|" and lets an add-on set only one, so a "|" is part of its URL.
 std::optional<GURL> FirefoxHomePage(const Extension& add_on,
                                     std::string_view homepage);
+
+// `granted`, what the user granted `add_on`, with the home page that this
+// version of it sets. An update of a Firefox add-on may change or bring a home
+// page without a question, as in Firefox, where Chromium would turn the add-on
+// off until the user agrees. tennessine's Home button keeps Chromium's rule.
+std::unique_ptr<const PermissionSet> WithFirefoxHomePage(
+    const Extension& add_on,
+    std::unique_ptr<const PermissionSet> granted);
 
 }  // namespace extensions
 

@@ -2918,16 +2918,18 @@
  static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
 --- a/chrome/browser/extensions/api/settings_overrides/BUILD.gn
 +++ b/chrome/browser/extensions/api/settings_overrides/BUILD.gn
-@@ -8,6 +8,8 @@ assert(enable_extensions)
+@@ -8,6 +8,10 @@
  
  source_set("settings_overrides") {
    sources = [
++    "firefox_default_search.cc",
++    "firefox_default_search.h",
 +    "firefox_search_engines.cc",
 +    "firefox_search_engines.h",
      "settings_overrides_api.cc",
      "settings_overrides_api.h",
    ]
-@@ -27,5 +29,15 @@ source_set("settings_overrides") {
+@@ -27,5 +31,18 @@
      "//chrome/common:constants",
      "//chrome/common/extensions",
      "//extensions/common/api",
@@ -2942,6 +2944,9 @@
 +    "//ui/gfx",
 +    "//url",
    ]
++  if (!is_android) {
++    deps += [ "//chrome/browser/ui/extensions" ]
++  }
  }
 --- a/chrome/browser/extensions/api/settings_overrides/settings_overrides_api.h
 +++ b/chrome/browser/extensions/api/settings_overrides/settings_overrides_api.h
@@ -5372,21 +5377,24 @@
  }
 --- a/chrome/browser/extensions/chrome_extension_registrar_delegate.cc
 +++ b/chrome/browser/extensions/chrome_extension_registrar_delegate.cc
-@@ -47,6 +47,7 @@
+@@ -47,6 +47,8 @@
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/crash_keys.h"
  #include "extensions/common/extension.h"
 +#include "extensions/common/firefox_data_collection.h"
++#include "extensions/common/firefox_settings_overrides.h"
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/manifest_handlers/incognito_info.h"
  #include "extensions/common/manifest_handlers/shared_module_info.h"
-@@ -551,6 +552,9 @@ void ChromeExtensionRegistrarDelegate::CheckPermissionsIncrease(
+@@ -551,6 +553,11 @@
      std::unique_ptr<const PermissionSet> total_permissions =
          PermissionSet::CreateUnion(*granted_permissions,
                                     *runtime_granted_permissions);
-+    // Firefox add-ons (dubna): firefox_data_collection.h.
-+    total_permissions =
-+        WithInstalledDataCollection(*extension, std::move(total_permissions));
++    // Firefox add-ons (dubna): firefox_data_collection.h and
++    // firefox_settings_overrides.h.
++    total_permissions = WithFirefoxHomePage(
++        *extension,
++        WithInstalledDataCollection(*extension, std::move(total_permissions)));
  
      // Check if an extension's privileges have increased in a manner that
      // requires the user's approval. This could occur because the browser
@@ -7964,7 +7972,21 @@
  
 --- a/chrome/browser/ui/extensions/BUILD.gn
 +++ b/chrome/browser/ui/extensions/BUILD.gn
-@@ -183,6 +183,10 @@ source_set("impl") {
+@@ -71,7 +71,12 @@
+   }
+ 
+   if (is_win || is_mac || is_linux || is_chromeos) {
+-    sources += [ "extension_install_ui_desktop.h" ]
++    sources += [
++      "extension_install_ui_desktop.h",
++
++      # Firefox add-ons (dubna).
++      "firefox_search_prompt.h",
++    ]
+   }
+   public_deps += [
+     ":extension_popup_types",
+@@ -183,6 +188,10 @@
      "settings_overridden_dialog_controller.cc",
      "settings_overridden_params_providers.cc",
      "upload_extension_to_account_dialog.cc",
@@ -7975,7 +7997,7 @@
    ]
    deps = [
      ":extension_post_install_dialog",
-@@ -255,11 +259,17 @@ source_set("impl") {
+@@ -255,11 +264,17 @@
      sources += [
        "extension_dialog_utils_android.cc",
        "extension_install_ui_android.cc",
@@ -7993,6 +8015,16 @@
        "//ui/android",
      ]
    }
+@@ -290,6 +305,9 @@
+       "hosted_app_browser_controller.cc",
+       "installation_error_infobar_delegate.cc",
+       "web_file_handlers/multiclient_util.cc",
++
++      # Firefox add-ons (dubna).
++      "firefox_search_prompt.cc",
+     ]
+ 
+     deps += [
 --- a/chrome/browser/ui/extensions/extension_action_view_model.cc
 +++ b/chrome/browser/ui/extensions/extension_action_view_model.cc
 @@ -34,6 +34,7 @@
