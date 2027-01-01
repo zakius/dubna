@@ -3,9 +3,12 @@
 
 #include "extensions/browser/firefox_private_page.h"
 
+#include <algorithm>
 #include <memory>
+#include <string_view>
 
 #include "base/supports_user_data.h"
+#include "content/public/browser/browser_context.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/extension_util.h"
@@ -60,6 +63,30 @@ content::BrowserContext* GetFirefoxPrivateProfile(
                  client->HasOffTheRecordContext(context)
              ? client->GetOffTheRecordContext(context)
              : nullptr;
+}
+
+content::BrowserContext* GetFirefoxFunctionContext(
+    const Extension* extension,
+    std::string_view name,
+    content::BrowserContext* context) {
+  if (!context->IsOffTheRecord() || !extension || !IsFirefoxAddOn(*extension) ||
+      !util::CanCrossIncognito(extension, context)) {
+    return context;
+  }
+  static constexpr std::string_view kNamespaces[] = {
+      "action.",        "browserAction.", "downloads.", "pageAction.",
+      "scripting.",     "sessions.",      "tabGroups.", "tabs.",
+      "webNavigation.", "windows.",
+  };
+  const bool runs_in_normal_profile =
+      name == "cookies.getAllCookieStores" ||
+      (name != "downloads.download" && name != "windows.create" &&
+       std::ranges::any_of(kNamespaces, [name](std::string_view prefix) {
+         return name.starts_with(prefix);
+       }));
+  return runs_in_normal_profile
+             ? ExtensionsBrowserClient::Get()->GetOriginalContext(context)
+             : context;
 }
 
 }  // namespace extensions

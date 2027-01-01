@@ -10,6 +10,7 @@
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_set.h"
 #include "extensions/common/firefox_add_on.h"
+#include "extensions/common/firefox_restricted_sites.h"
 #include "extensions/common/permissions/permissions_data.h"
 #include "url/gurl.h"
 
@@ -23,8 +24,9 @@ bool HasPermissionForHost(const Extension* extension, std::string_view host) {
   if (host.find_first_of("@/?#\\ \t") != std::string_view::npos) {
     return false;
   }
-  return extension && extension->permissions_data()->HasHostPermission(
-                          GURL(base::StrCat({"https://", host})));
+  const GURL url(base::StrCat({"https://", host}));
+  return extension && extension->permissions_data()->HasHostPermission(url) &&
+         !IsFirefoxRestrictedSite(url);
 }
 
 }  // namespace
