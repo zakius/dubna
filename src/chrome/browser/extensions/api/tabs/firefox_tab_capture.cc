@@ -289,8 +289,14 @@ class TabCapture : public base::RefCountedThreadSafe<
                               contents.GetWeakPtr(),
                               // Unscaled, the image is the surface as it is.
                               scale == screen_scale ? gfx::Size() : size_);
-      const base::RepeatingClosure drawn =
-          base::BarrierClosure(frames.size(), copy);
+      // A frame is in the page's picture only once the page has been drawn with
+      // it, so the page is waited for once more.
+      const base::RepeatingClosure drawn = base::BarrierClosure(
+          frames.size(),
+          frames.size() == 1
+              ? copy
+              : base::BindRepeating(&TabCapture::WaitForPage, this,
+                                    contents.GetWeakPtr(), copy));
       for (content::RenderFrameHost* each : frames) {
         each->InsertVisualStateCallback(base::IgnoreArgs<bool>(drawn));
       }
@@ -333,6 +339,14 @@ class TabCapture : public base::RefCountedThreadSafe<
       }
     });
     return frames;
+  }
+
+  void WaitForPage(base::WeakPtr<content::WebContents> contents,
+                   const base::RepeatingClosure& drawn) {
+    if (ShowsSamePage(contents.get())) {
+      contents->GetPrimaryMainFrame()->InsertVisualStateCallback(
+          base::IgnoreArgs<bool>(drawn));
+    }
   }
 
   void CopySurface(base::WeakPtr<content::WebContents> contents,
