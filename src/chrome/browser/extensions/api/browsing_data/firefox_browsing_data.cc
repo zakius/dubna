@@ -19,6 +19,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h"
 #include "chrome/browser/containers/container.h"
+#include "chrome/browser/containers/containers_manager.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/webdata_services/web_data_service_factory.h"
 #include "components/autofill/core/browser/webdata/autofill_webdata_service.h"
@@ -72,11 +73,6 @@ constexpr uint64_t kStoreTypes =
 constexpr uint64_t kCache = content::BrowsingDataRemover::DATA_TYPE_CACHE;
 constexpr uint64_t kFormData =
     chrome_browsing_data_remover::DATA_TYPE_FORM_DATA;
-// What a container keeps of its own. The cache and the service workers go in
-// all containers or in none: Firefox takes no cookieStoreId with them.
-constexpr uint64_t kContainerTypes =
-    kStoreTypes | kCache |
-    content::BrowsingDataRemover::DATA_TYPE_SERVICE_WORKERS;
 
 bool IsFirefoxAddOnFunction(const ExtensionFunction& function) {
   return function.extension() && IsFirefoxAddOn(*function.extension());
@@ -332,11 +328,8 @@ void RemoveFirefoxData(const ExtensionFunction& function,
   if (!IsFirefoxAddOnFunction(function)) {
     return;
   }
-  uint64_t types = removal_mask & kContainerTypes;
+  uint64_t types = removal_mask & kStoreTypes;
   const std::string* store_id = CookieStoreId(args);
-  if (store_id && *store_id == kFirefoxDefaultCookieStore) {
-    return;
-  }
   if (store_id) {
     removal_mask &= ~kStoreTypes;
   }
@@ -413,42 +406,49 @@ void RemoveFirefoxData(const ExtensionFunction& function,
     return;
   }
 
-  // The container to clear, or without a store all of them. Only the
-  // containers whose storage may be on disk: a removal loads the partition, and
-  // creates it if it isn't. Not a container the user deleted, whose storage
-  // ContainersManager deletes, unloaded.
-  std::vector<std::string> containers;
-  for (auto [id, value] :
-       profile->GetPrefs()->GetDict(containers::kContainersUsed)) {
-    std::string store = FirefoxContainerStoreId(id);
-    if ((!store_id || *store_id == store) &&
-        firefox_content_scripts::FindContainer(profile, store)) {
-      containers.push_back(id);
-    }
-  }
-  for (const std::string& id : containers) {
-    content::StoragePartitionConfig config =
-        content::StoragePartitionConfig::Create(
-            profile, content::kContainersPartitionDomain, id,
-            /*in_memory=*/false);
-    if (types & kCookies) {
-      pending_tasks += 1;
-      RemoveStoreCookies(profile, config, mode, origins, hostnames, since,
-                         removed);
-    }
-    auto remove = [&](base::Time begin, uint64_t site_data) {
-      if (!site_data) {
-        return;
+  // Chromium's removal clears every container with the default store
+  // (Helium's clear-data.patch), but not their cookies of `hostnames`, whose
+  // removal isn't the remover's.
+  if (!store_id) {
+    if (types & kCookies && !hostnames.empty()) {
+      for (const content::StoragePartitionConfig& config :
+           containers::ContainersManager::GetPartitionsToClear(profile)) {
+        pending_tasks += 1;
+        GetHostCookies(profile, config, hostnames, since, removed);
       }
-      auto filter_builder = OriginFilter(mode, origins);
-      filter_builder->SetStoragePartitionConfig(config);
-      pending_tasks += 1;
-      remover->RemoveWithFilterAndReply(begin, base::Time::Max(), site_data,
-                                        origin_type_mask,
-                                        std::move(filter_builder), observer);
-    };
-    remove(since, types & ~kCookies & ~kCache);
-    remove(base::Time(), types & kCache);
+    }
+    return;
+  }
+
+  // One store's data, and no other's: only a removal that names its partition
+  // leaves the others alone, the default store's too. A container with no
+  // storage has nothing to clear, and a removal would create its partition.
+  content::StoragePartitionConfig config =
+      content::StoragePartitionConfig::CreateDefault(profile);
+  if (*store_id != kFirefoxDefaultCookieStore) {
+    std::optional<std::string> id =
+        firefox_content_scripts::FindContainer(profile, *store_id);
+    if (!id ||
+        !profile->GetPrefs()->GetDict(containers::kContainersUsed).contains(
+            *id)) {
+      return;
+    }
+    config = content::StoragePartitionConfig::Create(
+        profile, content::kContainersPartitionDomain, *id,
+        /*in_memory=*/false);
+  }
+  if (types & kCookies) {
+    pending_tasks += 1;
+    RemoveStoreCookies(profile, config, mode, origins, hostnames, since,
+                       removed);
+  }
+  if (types & ~kCookies) {
+    auto filter_builder = OriginFilter(mode, origins);
+    filter_builder->SetStoragePartitionConfig(config);
+    pending_tasks += 1;
+    remover->RemoveWithFilterAndReply(since, base::Time::Max(),
+                                      types & ~kCookies, origin_type_mask,
+                                      std::move(filter_builder), observer);
   }
 }
 

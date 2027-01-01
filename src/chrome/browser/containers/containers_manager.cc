@@ -37,6 +37,7 @@
 #include "components/sessions/core/tab_restore_types.h"
 #include "content/public/browser/containers_partition.h"
 #include "content/public/browser/storage_partition.h"
+#include "content/public/browser/storage_partition_config.h"
 #include "crypto/hash.h"
 #include "services/network/public/mojom/cookie_manager.mojom.h"
 #include "ui/base/l10n/l10n_util.h"
@@ -473,6 +474,24 @@ void ContainersManager::DeleteStaleSessionData(Profile* profile) {
           std::move(partitions)),
       base::BindOnce(&ContainersManager::OnSessionStorageFound,
                      service->weak_factory_.GetWeakPtr()));
+}
+
+// static
+std::vector<content::StoragePartitionConfig>
+ContainersManager::GetPartitionsToClear(Profile* profile) {
+  std::vector<content::StoragePartitionConfig> partitions;
+  ContainersManager* service = ContainersManagerFactory::GetForProfile(profile);
+  if (!service) {
+    return partitions;
+  }
+  for (auto [id, value] : profile->GetPrefs()->GetDict(kContainersUsed)) {
+    content::StoragePartitionConfig config = PartitionOf(profile, id);
+    if (service->Keeps(id) || id.starts_with(kTemporaryIdPrefix) ||
+        profile->GetStoragePartition(config, /*can_create=*/false)) {
+      partitions.push_back(std::move(config));
+    }
+  }
+  return partitions;
 }
 
 void ContainersManager::OnSessionStorageFound(std::vector<std::string> ids) {
