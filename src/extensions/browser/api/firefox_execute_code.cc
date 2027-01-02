@@ -3,6 +3,7 @@
 
 #include "extensions/browser/api/firefox_execute_code.h"
 
+#include <string_view>
 #include <utility>
 
 #include "base/strings/escape.h"
@@ -10,6 +11,7 @@
 #include "base/values.h"
 #include "extensions/browser/extension_function.h"
 #include "extensions/common/extension.h"
+#include "extensions/common/firefox_storage_clone.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
@@ -53,7 +55,13 @@ std::optional<std::string> TakeFirefoxCodeResults(
       return message && !message->empty() ? *message
                                           : "An unexpected error occurred";
     }
-    result.value = outcome->Extract("result").value_or(base::Value());
+    std::optional<base::Value> script_result = outcome->Extract("result");
+    // No result is undefined, which base::Value doesn't have: the add-on's
+    // process reads a clone without bytes as that (firefox_scripting_results.h).
+    result.value = script_result
+                       ? std::move(*script_result)
+                       : base::Value(base::DictValue().Set(
+                             kFirefoxStorageCloneKey, std::string_view()));
   }
   return std::nullopt;
 }

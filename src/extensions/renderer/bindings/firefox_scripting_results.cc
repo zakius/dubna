@@ -109,6 +109,10 @@ v8::Local<v8::Value> ReadResult(v8::Local<v8::Context> context,
   if (!clone->IsString()) {
     return result;
   }
+  // TakeFirefoxCodeResults() (firefox_execute_code.h) says undefined this way.
+  if (clone.As<v8::String>()->Length() == 0) {
+    return v8::Undefined(isolate);
+  }
   // Also written in the page's process.
   v8::Local<v8::Value> value =
       ReadFirefoxClone(context, gin::V8ToString(isolate, clone));

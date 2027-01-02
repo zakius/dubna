@@ -29,7 +29,7 @@ std::optional<std::string> ResolveFirefoxCodeFile(
 
 // The values of `results` are what blink's RunFirefoxInjection()
 // (core/frame/firefox_content_script.h) made: this puts each script's result in
-// its place. Returns the error for the whole call if a script threw, if its
+// its place, undefined as a clone without bytes. Returns the error for the whole call if a script threw, if its
 // promise rejected, or if its result can't be cloned, in which case the text
 // names `script_url`, the script's file, if it's one.
 std::optional<std::string> TakeFirefoxCodeResults(
