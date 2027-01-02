@@ -697,13 +697,9 @@ void AddUnsignedXpiWarning(const Extension* extension,
       !UnsignedInstalls().contains(extension->id())) {
     return;
   }
-  // Firefox says it in the prompt's header (webext-perms-header-unsigned);
-  // Chromium's prompt has a list.
-  PermissionMessages warning;
-  warning.emplace_back(
-      l10n_util::GetStringUTF16(IDS_FIREFOX_XPI_UNSIGNED_PROMPT_WARNING),
-      PermissionIDSet());
-  prompt.AddPermissionMessages(warning);
+  // As in Firefox, above the permissions (webext-perms-header-unsigned).
+  prompt.firefox_notes().push_back(
+      l10n_util::GetStringUTF16(IDS_FIREFOX_XPI_UNSIGNED_PROMPT_WARNING));
 }
 
 void AddUnverifiedXpiWarning(content::BrowserContext* context,

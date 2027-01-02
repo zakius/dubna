@@ -6388,7 +6388,7 @@
  #include "extensions/common/icons/extension_icon_set.h"
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_handlers/icons_handler.h"
-@@ -145,7 +148,11 @@ void ExtensionInstallPrompt::OnInstallSuccess(
+@@ -145,7 +148,11 @@
      scoped_refptr<const Extension> extension,
      SkBitmap* icon) {
    extension_ = extension;
@@ -6401,7 +6401,7 @@
  
    install_ui_->OnInstallSuccess(extension, &icon_);
  }
-@@ -245,6 +252,13 @@ void ExtensionInstallPrompt::LoadImageIfNeeded() {
+@@ -245,6 +252,13 @@
    extensions::ExtensionResource image = extensions::IconsInfo::GetIconResource(
        extension_.get(), extension_misc::EXTENSION_ICON_LARGE,
        ExtensionIconSet::Match::kBigger);
@@ -6415,21 +6415,18 @@
  
    // Load the image asynchronously. The response will be sent to OnImageLoaded.
    extensions::ImageLoader* loader = extensions::ImageLoader::Get(profile_);
-@@ -270,9 +284,14 @@ void ExtensionInstallPrompt::ShowConfirmation() {
+@@ -270,6 +284,11 @@
    }
  
    prompt_->set_extension(extension_.get());
-+  // Firefox add-ons (dubna): an unsigned .xpi's warning, first in the list
-+  // (firefox_xpi_installer.h).
++  // Firefox add-ons (dubna): what stands above the permissions, an unsigned
++  // .xpi's warning (firefox_xpi_installer.h) and then
++  // firefox_data_collection_ui.h's.
 +  extensions::AddUnsignedXpiWarning(extension_.get(), *prompt_);
++  extensions::AddNoDataCollectionLine(extension_.get(), *prompt_);
    if (permissions_to_display) {
      prompt_->AddPermissionSet(*permissions_to_display);
    }
-+  // Firefox add-ons (dubna): firefox_data_collection_ui.h.
-+  extensions::AddNoDataCollectionLine(extension_.get(), *prompt_);
- 
-   prompt_->set_icon(gfx::Image::CreateFrom1xBitmap(icon_));
- 
 --- a/chrome/browser/extensions/extension_keybinding_registry.cc
 +++ b/chrome/browser/extensions/extension_keybinding_registry.cc
 @@ -11,6 +11,7 @@
@@ -8939,7 +8936,7 @@
  #include "ui/views/controls/button/radio_button.h"
  #include "ui/views/controls/image_view.h"
  #include "ui/views/controls/label.h"
-@@ -413,12 +416,17 @@ void ExtensionInstallDialogView::OnDialogAccepted() {
+@@ -413,12 +416,17 @@
            ? ExtensionInstallPrompt::Result::ACCEPTED_WITH_WITHHELD_PERMISSIONS
            : ExtensionInstallPrompt::Result::ACCEPTED;
  
@@ -8963,7 +8960,16 @@
  }
  
  bool ExtensionInstallDialogView::IsDialogButtonEnabled(
-@@ -506,7 +514,9 @@ void ExtensionInstallDialogView::CreateContents() {
+@@ -500,13 +508,17 @@
+ void ExtensionInstallDialogView::CreateContents() {
+   SetLayoutManager(std::make_unique<views::FillLayout>());
+ 
+-  bool has_permissions = prompt_->GetPermissionCount() > 0;
++  // Firefox add-ons (dubna): or what stands in their heading's place.
++  bool has_permissions =
++      prompt_->GetPermissionCount() > 0 || !prompt_->firefox_notes().empty();
+   bool requires_justification =
+       prompt_->type() == InstallPromptData::EXTENSION_REQUEST_PROMPT;
    bool has_site_access_options =
        prompt_->ShouldWithheldPermissionsOnDialogAccept();
  
@@ -8974,7 +8980,7 @@
      // Use a smaller margin between the title area and buttons, since there
      // isn't any content.
      set_margins(
-@@ -533,7 +543,8 @@ ExtensionInstallDialogView::CreateExtensionInfoContainer(
+@@ -533,7 +545,8 @@
      bool has_permissions,
      bool requires_justification,
      bool has_site_access_options) {
@@ -8984,7 +8990,7 @@
    const ChromeLayoutProvider* provider = ChromeLayoutProvider::Get();
    const gfx::Insets content_insets = provider->GetDialogInsetsForContentType(
        views::DialogContentType::kControl, views::DialogContentType::kControl);
-@@ -604,6 +615,17 @@ ExtensionInstallDialogView::CreateExtensionInfoContainer(
+@@ -604,6 +617,17 @@
                      .SetGroup(kRadioGroupId)));
    }
  
@@ -38068,3 +38074,52 @@
      append_to->AppendChild(clone, append_exception_state);
    }
    return clone;
+
+--- a/extensions/browser/install_prompt_data.h
++++ b/extensions/browser/install_prompt_data.h
+@@ -6,6 +6,7 @@
+ #define EXTENSIONS_BROWSER_INSTALL_PROMPT_DATA_H_
+ 
+ #include <string>
++#include <vector>
+ 
+ #include "base/memory/scoped_refptr.h"
+ #include "base/observer_list.h"
+@@ -108,6 +109,11 @@
+   const Extension* extension() const { return extension_.get(); }
+   void set_extension(const Extension* extension) { extension_ = extension; }
+ 
++  // Firefox add-ons (dubna): what the prompt says besides the permissions
++  // (firefox_data_collection_ui.h), above their heading. Without permissions it
++  // takes the heading's place.
++  std::vector<std::u16string>& firefox_notes() { return firefox_notes_; }
++
+   const gfx::Image& icon() const { return icon_; }
+   void set_icon(const gfx::Image& icon) { icon_ = icon; }
+ 
+@@ -150,6 +156,8 @@
+   // The extension being installed.
+   scoped_refptr<const extensions::Extension> extension_;
+ 
++  std::vector<std::u16string> firefox_notes_;
++
+   // The icon to be displayed.
+   gfx::Image icon_;
+ 
+--- a/extensions/browser/install_prompt_data.cc
++++ b/extensions/browser/install_prompt_data.cc
+@@ -250,6 +250,14 @@
+     case NUM_PROMPT_TYPES:
+       NOTREACHED();
+   }
++  // Firefox add-ons (dubna): firefox_notes().
++  if (!firefox_notes_.empty()) {
++    std::vector<std::u16string> parts = firefox_notes_;
++    if (GetPermissionCount() > 0) {
++      parts.push_back(l10n_util::GetStringUTF16(id));
++    }
++    return base::JoinString(parts, u"\n\n");
++  }
+   return l10n_util::GetStringUTF16(id);
+ }
+ 

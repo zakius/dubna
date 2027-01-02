@@ -34,7 +34,7 @@ bool AsksForTechnicalData(const InstallPromptData& prompt);
 // "Share location information with extension developer" for "locationInfo".
 std::u16string FirefoxDataCollectionLabel(std::string_view name);
 
-// Adds to the install prompt `prompt` of `extension`, after its permissions,
+// Adds to the install prompt `prompt` of `extension`, above its permissions,
 // that the developer says it collects nothing, if the manifest says so.
 void AddNoDataCollectionLine(const Extension* extension,
                              InstallPromptData& prompt);
