@@ -21,6 +21,8 @@
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 #include "extensions/common/permissions/permissions_data.h"
+#include "net/http/http_response_headers.h"
+#include "url/gurl.h"
 
 namespace extensions {
 
@@ -32,7 +34,22 @@ const char kSeenStateKey = 0;
 // TakeFirefoxDownloadChanges() saw last.
 struct SeenState : public base::SupportsUserData::Data {
   base::DictValue state;
+  // Firefox add-ons don't know the download yet.
+  bool waits_for_name = false;
 };
+
+SeenState* GetSeenState(download::DownloadItem& item) {
+  return static_cast<SeenState*>(item.GetUserData(&kSeenStateKey));
+}
+
+// Whether `item` is new and will have its name soon. A Firefox add-on's own
+// download() has no answer from the server yet, and its event doesn't wait for
+// that, as in Firefox.
+bool IsWithoutName(const download::DownloadItem& item) {
+  return item.GetState() == download::DownloadItem::IN_PROGRESS &&
+         item.GetTargetFilePath().empty() &&
+         (item.GetResponseHeaders() || !item.GetURL().SchemeIsHTTPOrHTTPS());
+}
 
 // Adds the event for the change from `previous` to `current`, if Firefox has
 // one, to `events`.
@@ -116,7 +133,10 @@ std::vector<base::DictValue> TakeFirefoxDownloadChanges(
     return events;
   }
   base::DictValue current = FirefoxDownloadState(item);
-  auto* seen = static_cast<SeenState*>(item.GetUserData(&kSeenStateKey));
+  SeenState* seen = GetSeenState(item);
+  if (seen && seen->waits_for_name) {
+    return events;
+  }
   if (!seen) {
     auto first = std::make_unique<SeenState>();
     first->state = std::move(current);
@@ -153,13 +173,27 @@ Event::WillDispatchCallback ForFirefoxAddOns(bool firefox_add_ons) {
 }
 
 Event::WillDispatchCallback FirefoxDownloadCreatedCallback(
-    const download::DownloadItem& item,
+    download::DownloadItem& item,
     const base::DictValue& chromium_item) {
   if (!MayNotifyFirefoxAddOn(item)) {
     return Event::WillDispatchCallback();
   }
+  if (SeenState* seen = GetSeenState(item); seen && IsWithoutName(item)) {
+    seen->waits_for_name = true;
+    return ForFirefoxAddOns(false);
+  }
   return base::BindRepeating(&WillDispatchCreated,
                              FirefoxDownloadItem(item, chromium_item.Clone()));
+}
+
+bool TakeFirefoxDownloadCreated(download::DownloadItem& item) {
+  SeenState* seen = GetSeenState(item);
+  if (!seen || !seen->waits_for_name || IsWithoutName(item)) {
+    return false;
+  }
+  seen->waits_for_name = false;
+  seen->state = FirefoxDownloadState(item);
+  return true;
 }
 
 }  // namespace extensions

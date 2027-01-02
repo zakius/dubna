@@ -21,6 +21,7 @@ namespace extensions {
 //   without one has a `result`, which is undefined if the script gave none.
 // - Those two and tabs.executeScript(): an object that a script gave is its
 //   structured clone, such as a Map, where Chromium passes JSON.
+//   tabs.executeScript() gives undefined for a script without a result.
 // - scripting.getRegisteredContentScripts(): the keys of each script are in
 //   Firefox's order. An add-on may compare scripts as JSON, and the browser's
 //   values come with their keys sorted.

@@ -66,6 +66,12 @@ void DownloadItemImpl::TakeFirstResponse(const DownloadCreateInfo& info) {
 
 void DownloadItemImpl::ResumeOnNewRequest() {
   firefox_add_on_ = true;
+  // Paused before the server answered: the request is still out.
+  if (state_ == RESUMING_INTERNAL && paused_) {
+    paused_ = false;
+    UpdateObservers();
+    return;
+  }
   // Only a GET request over HTTP can ask for the rest. A download whose target
   // isn't known yet, for example while the user picks it, goes on as it is.
   if (state_ == IN_PROGRESS_INTERNAL && paused_ && !AllDataSaved() &&

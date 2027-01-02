@@ -79,9 +79,11 @@ class ConfigService : public net::ProxyConfigService,
                       public FirefoxProxySource {
  public:
   ConfigService(content::BrowserContext* context,
-                std::unique_ptr<net::ProxyConfigService> inner)
+                std::unique_ptr<net::ProxyConfigService> inner,
+                AutomaticProxy::CreateParams create_params)
       : context_(context),
         inner_(std::move(inner)),
+        automatic_proxy_(std::move(create_params)),
         token_(base::UnguessableToken::Create().ToString()) {
     Wrappers()[token_] = weak_factory_.GetWeakPtr();
     inner_->AddObserver(this);
@@ -154,12 +156,23 @@ class ConfigService : public net::ProxyConfigService,
       return;
     }
     net::ProxyConfigWithAnnotation config;
-    if (inner_->GetLatestProxyConfig(&config) == CONFIG_PENDING ||
-        config.value().HasAutomaticSettings()) {
+    if (inner_->GetLatestProxyConfig(&config) == CONFIG_PENDING) {
       std::move(callback).Run(net::ProxyList());
       return;
     }
-    std::move(callback).Run(Fallback(url).proxy_list());
+    auto answer = base::BindOnce(
+        [](Callback callback, const net::ProxyInfo& own) {
+          std::move(callback).Run(own.proxy_list());
+        },
+        std::move(callback));
+    if (config.value().HasAutomaticSettings()) {
+      // The profile's network context has the same settings now, and has
+      // loaded its script or looked for one already.
+      LookUpProxy(*context_->GetDefaultStoragePartition()->GetNetworkContext(),
+                  url, std::move(answer));
+      return;
+    }
+    FindOwn(url, std::move(answer));
   }
 
   // Answers the network service, with the proxies that the request had in its
@@ -197,7 +210,16 @@ class ConfigService : public net::ProxyConfigService,
            uint64_t key,
            const std::string& cookie_store_id,
            Callback callback) {
-    net::ProxyInfo own = Fallback(url);
+    FindOwn(url, base::BindOnce(&ConfigService::AskWithOwn,
+                                weak_factory_.GetWeakPtr(), url, key,
+                                cookie_store_id, std::move(callback)));
+  }
+
+  void AskWithOwn(const GURL& url,
+                  uint64_t key,
+                  const std::string& cookie_store_id,
+                  Callback callback,
+                  const net::ProxyInfo& own) {
     FirefoxProxyRequests* requests = FirefoxProxyRequests::Get(context_);
     if (!requests) {
       std::move(callback).Run(own.proxy_list());
@@ -243,15 +265,21 @@ class ConfigService : public net::ProxyConfigService,
     return id;
   }
 
-  // The browser's own fixed proxies for `url`, or direct.
-  net::ProxyInfo Fallback(const GURL& url) {
+  // Runs `callback` with the browser's own proxies for `url`, or direct: at
+  // once when they are fixed. Otherwise this service, and so its context, may
+  // be gone by then.
+  void FindOwn(const GURL& url, ProxyCallback callback) {
     net::ProxyInfo info;
     info.UseDirect();
     net::ProxyConfigWithAnnotation config;
     if (inner_->GetLatestProxyConfig(&config) == CONFIG_VALID) {
+      if (config.value().HasAutomaticSettings()) {
+        automatic_proxy_.Find(url, config, std::move(callback));
+        return;
+      }
       config.value().proxy_rules().Apply(url, &info);
     }
-    return info;
+    std::move(callback).Run(info);
   }
 
   void OnListeningChanged() {
@@ -273,6 +301,7 @@ class ConfigService : public net::ProxyConfigService,
 
   raw_ptr<content::BrowserContext> context_;
   std::unique_ptr<net::ProxyConfigService> inner_;
+  AutomaticProxy automatic_proxy_;
   const std::string token_;
   bool listening_ = false;
   base::ObserverList<Observer>::Unchecked observers_;
@@ -378,8 +407,10 @@ class PartitionResolverFactory
 
 std::unique_ptr<net::ProxyConfigService> WrapConfigService(
     content::BrowserContext* context,
-    std::unique_ptr<net::ProxyConfigService> config_service) {
-  return std::make_unique<ConfigService>(context, std::move(config_service));
+    std::unique_ptr<net::ProxyConfigService> config_service,
+    AutomaticProxy::CreateParams create_params) {
+  return std::make_unique<ConfigService>(context, std::move(config_service),
+                                         std::move(create_params));
 }
 
 void WrapResolverFactory(

@@ -7,9 +7,14 @@
 #include <string_view>
 #include <utility>
 
+#include "base/files/file_path.h"
+#include "chrome/browser/download/download_prefs.h"
 #include "chrome/browser/extensions/api/downloads/firefox_download_store.h"
 #include "components/download/public/common/download_interrupt_reasons.h"
 #include "components/download/public/common/download_item.h"
+#include "content/public/browser/download_item_utils.h"
+#include "net/base/filename_util.h"
+#include "url/gurl.h"
 
 namespace extensions {
 
@@ -45,11 +50,34 @@ std::string_view FirefoxError(download::DownloadInterruptReason reason) {
   return "FILE_FAILED";
 }
 
+// The name that Firefox gives a download() before the server answers: the
+// add-on's, or else the address's. The browser may still change it, for a file
+// that is there already or for the name that the server sends.
+std::string ExpectedFilename(const DownloadItem& item) {
+  base::FilePath name = base::FilePath::FromUTF8Unsafe(
+                            item.GetSuggestedFilename())
+                            .NormalizePathSeparators();
+  if (name.empty()) {
+    name = net::GenerateFileName(item.GetURL(), /*content_disposition=*/"",
+                                 /*referrer_charset=*/"", /*suggested_name=*/"",
+                                 /*mime_type=*/"",
+                                 /*default_name=*/"download");
+  }
+  return DownloadPrefs::FromBrowserContext(
+             content::DownloadItemUtils::GetBrowserContext(&item))
+      ->DownloadPath()
+      .Append(name)
+      .AsUTF8Unsafe();
+}
+
 }  // namespace
 
 base::DictValue FirefoxDownloadState(const DownloadItem& item) {
-  // Chromium's IsPaused() stays true when a paused download is cancelled.
-  bool paused = item.IsPaused() && item.CanResume();
+  // Chromium's IsPaused() stays true when a paused download is cancelled. One
+  // that is paused before the server answers can't resume for Chromium, but
+  // for resume() it can (DownloadItemImpl::ResumeOnNewRequest()).
+  bool paused = item.IsPaused() &&
+                (item.CanResume() || item.GetState() == DownloadItem::IN_PROGRESS);
   bool complete = item.GetState() == DownloadItem::COMPLETE;
 
   base::DictValue state;
@@ -61,7 +89,7 @@ base::DictValue FirefoxDownloadState(const DownloadItem& item) {
     state.Set("state", "interrupted");
   }
   state.Set("paused", paused);
-  state.Set("canResume", item.CanResume());
+  state.Set("canResume", paused || item.CanResume());
 
   if (paused || item.GetState() == DownloadItem::CANCELLED) {
     state.Set("error", "USER_CANCELED");
@@ -89,6 +117,9 @@ base::DictValue FirefoxDownloadItem(const DownloadItem& item,
   chromium_item.Remove("error");
   chromium_item.Merge(std::move(state));
   chromium_item.Set("cookieStoreId", FirefoxDownloadCookieStoreId(item));
+  if (item.GetTargetFilePath().empty()) {
+    chromium_item.Set("filename", ExpectedFilename(item));
+  }
   return chromium_item;
 }
 
