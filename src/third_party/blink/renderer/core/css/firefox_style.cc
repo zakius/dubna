@@ -203,6 +203,10 @@ String TranslateFirefoxCSS(const String& css) {
 
 bool UsesFirefoxCSS(const CSSParserContext& context) {
   const Document* document = context.GetDocument();
+  // A content script's own CSS is as good as that of the add-on's pages.
+  if (context.FirefoxWorld()) {
+    return true;
+  }
   return document && IsFirefoxAddOnPage(document->GetExecutionContext());
 }
 
