@@ -5,6 +5,8 @@
 
 #include <algorithm>
 
+#include "base/strings/strcat.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
@@ -68,6 +70,14 @@ constexpr std::string_view kFirefoxPermissions[] = {
     "webRequestFilterResponse.serviceWorkerScript",
 };
 
+// PRIVILEGED_PERMS in Firefox's Extension.sys.mjs.
+constexpr std::string_view kPrivilegedPermissions[] = {
+    "activityLog",
+    "mozillaAddons",
+    "networkStatus",
+    "telemetry",
+};
+
 constexpr std::string_view kDevTools = "devtools";
 
 bool ListsDevTools(const Extension& extension, std::string_view key) {
@@ -115,6 +125,30 @@ bool IsUnknownPermissionForFirefoxAddOn(const Extension& extension,
                                         std::string_view name) {
   return IsFirefoxAddOn(extension) &&
          !std::ranges::contains(kFirefoxPermissions, name);
+}
+
+bool HasFirefoxPrivilegedPermission(const Extension& extension,
+                                    std::u16string* error) {
+  if (!IsFirefoxAddOn(extension) ||
+      !Manifest::IsUnpackedLocation(extension.location())) {
+    return false;
+  }
+  const base::ListValue* names =
+      extension.manifest()->value()->FindList(manifest_keys::kPermissions);
+  if (!names) {
+    return false;
+  }
+  for (const base::Value& name : *names) {
+    if (name.is_string() &&
+        std::ranges::contains(kPrivilegedPermissions, name.GetString())) {
+      *error = base::UTF8ToUTF16(base::StrCat(
+          {"Using the privileged permission '", name.GetString(),
+           "' requires a privileged add-on. See https://mzl.la/3NS9KJd for "
+           "more details about how to develop a privileged add-on."}));
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace extensions
