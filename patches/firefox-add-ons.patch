@@ -29405,18 +29405,19 @@
    if (per_context_dispatch) {
      num_blocking_sources = DispatchEventToTargets(browser_context, request,
                                                    listeners, *event_details);
-@@ -1797,6 +1899,10 @@
+@@ -1797,6 +1899,11 @@
        }
      }
    }
-+  // Firefox add-ons (dubna): an event page that runs gets one event, too. While
-+  // it loads, that is the lazy one, which waits until the page has loaded.
++  // Firefox add-ons (dubna): an event page that runs gets one event, too. Until
++  // it has loaded, that is the lazy one, which waits for it and then goes to
++  // all of the add-on's pages.
 +  FoldFirefoxEventPageTargets(targets);
 +
    for (const auto& [lazy_key, concrete_key] : fold_pairs) {
      RawListeners& lazy_listeners = targets[lazy_key];
      RawListeners& concrete_listeners = targets[concrete_key];
-@@ -1808,6 +1914,43 @@
+@@ -1808,6 +1915,50 @@
    return targets;
  }
  
@@ -29432,21 +29433,28 @@
 +  }
 +  for (auto lazy = targets.begin(); lazy != targets.end();) {
 +    const EventListener& listener = *lazy->second.front();
-+    std::optional<FirefoxEventPageProcess> page =
-+        lazy->first.IsLazy() && listener.firefox_add_on
-+            ? GetFirefoxEventPageProcess(listener.id.browser_context,
-+                                         listener.id.extension_id)
-+            : std::nullopt;
-+    DispatchTargetKey running_key = lazy->first;
-+    if (page) {
-+      running_key.render_process_id = page->id;
-+    }
-+    auto running = targets.find(running_key);
-+    if (!page || running == targets.end()) {
++    if (!lazy->first.IsLazy() || !listener.firefox_add_on ||
++        !HasFirefoxEventPage(ExtensionRegistry::Get(listener.id.browser_context)
++                                 ->enabled_extensions()
++                                 .GetByID(listener.id.extension_id))) {
 +      ++lazy;
 +      continue;
 +    }
-+    if (page->loading) {
++    const std::optional<FirefoxEventPageProcess> page =
++        GetFirefoxEventPageProcess(listener.id.browser_context,
++                                   listener.id.extension_id);
++    // The page's own process. An add-on's pages share one, so for a stopped
++    // page it is that of any other page of the add-on.
++    auto running = std::ranges::find_if(targets, [&](const auto& target) {
++      DispatchTargetKey key = lazy->first;
++      key.render_process_id = page ? page->id : target.first.render_process_id;
++      return !target.first.IsLazy() && target.first == key;
++    });
++    if (running == targets.end()) {
++      ++lazy;
++      continue;
++    }
++    if (!page || page->loading) {
 +      std::ranges::copy(running->second, std::back_inserter(lazy->second));
 +      targets.erase(running);
 +      ++lazy;
@@ -29460,7 +29468,7 @@
  int WebRequestEventRouter::DispatchEventToTargets(
      content::BrowserContext* browser_context,
      const WebRequestInfo* request,
-@@ -2206,6 +2349,18 @@
+@@ -2206,6 +2357,18 @@
  
    helpers::EventResponseDelta delta =
        CalculateDelta(&blocked_request, &response, extra_info_spec);
@@ -29479,7 +29487,7 @@
  
    activity_monitor::OnWebRequestApiUsed(
        blocked_request.browser_context, extension_id,
-@@ -2239,6 +2394,13 @@
+@@ -2239,6 +2402,13 @@
    process_manager_observations_.RemoveObservation(manager);
  }
  
@@ -29493,7 +29501,7 @@
  void WebRequestEventRouter::RenderProcessExited(
      content::RenderProcessHost* host,
      const content::ChildProcessTerminationInfo& info) {
-@@ -2349,9 +2511,14 @@
+@@ -2349,9 +2519,14 @@
        per_context_dispatch ? std::optional<int>(extra_info_spec) : std::nullopt;
  
    if (is_lazy) {
@@ -29509,7 +29517,7 @@
        // If listener is already active, we shouldn't add it to the inactive
        // list. NOTE: we return true since this was a no-op and not a failure.
        return true;
-@@ -2367,6 +2534,12 @@
+@@ -2367,6 +2542,12 @@
    listener->histogram_value = GetEventHistogramValue(event_name);
    listener->filter = std::move(filter);
    listener->extra_info_spec = extra_info_spec;
@@ -29522,7 +29530,7 @@
  
    if (is_lazy) {
      // Replace any inactive listener that already exists for this sub-event
-@@ -2398,7 +2571,14 @@
+@@ -2398,7 +2579,14 @@
    bool is_reactivated = false;
    bool is_service_worker_listener =
        service_worker_version_id != blink::mojom::kInvalidServiceWorkerVersionId;
@@ -29538,7 +29546,7 @@
      auto& listeners = data_[browser_context_id].inactive_listeners[event_name];
      // Search for any listener with the same sub-event name.
      // NOTE: The sub-event name will be the same for any listener registered in
-@@ -2408,13 +2588,20 @@
+@@ -2408,13 +2596,20 @@
      is_reactivated =
          ReplaceInactiveListeners(listeners, extension_id, sub_event_name,
                                   browser_context_id, *listener) > 0u;
@@ -29559,7 +29567,7 @@
  
    return true;
  }
-@@ -2639,6 +2826,11 @@
+@@ -2639,6 +2834,11 @@
      return;
    }
  
@@ -29571,7 +29579,7 @@
    for (auto& listener : matching_listeners) {
      CleanUpForListener(*listener, update_type);
  
-@@ -2773,6 +2965,12 @@
+@@ -2773,6 +2973,12 @@
      }
    }
  
@@ -29584,7 +29592,7 @@
    // Check declarative net request API rulesets.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
        ->ruleset_manager()
-@@ -2790,10 +2988,15 @@
+@@ -2790,10 +2996,15 @@
  
    int extra_info_spec = 0;
    for (const char* name : kWebRequestEvents) {
@@ -29601,7 +29609,7 @@
    }
  
    // SecurityInfo is not supported in declarative requests.
-@@ -2814,6 +3017,12 @@
+@@ -2814,6 +3025,12 @@
      return true;
    }
  
@@ -29614,7 +29622,7 @@
    // The RulesMonitorService instance is shared between the regular and
    // the OTR BrowserContext, so it doesn't matter which one we use.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
-@@ -2834,6 +3043,11 @@
+@@ -2834,6 +3051,11 @@
      return true;
    }
  
@@ -29626,7 +29634,7 @@
    // SecurityInfo is not supported in declarative requests.
    return false;
  }
-@@ -3028,6 +3242,28 @@
+@@ -3028,6 +3250,28 @@
    return blocked_request;
  }
  
@@ -29655,7 +29663,7 @@
  bool WebRequestEventRouter::IsPageLoad(const WebRequestInfo& request) const {
    return request.web_request_type == WebRequestResourceType::MAIN_FRAME;
  }
-@@ -3133,6 +3369,12 @@
+@@ -3133,6 +3377,12 @@
      return false;
    }
  
@@ -29668,7 +29676,7 @@
    // NOTE: keep the following filter matching logic in sync with the renderer
    // side in `WebRequestNatives::GetMatchingListeners()`.
    if (!listener.filter.urls.is_empty() &&
-@@ -3151,9 +3393,12 @@
+@@ -3151,9 +3401,12 @@
      return false;
    }
  
@@ -29683,7 +29691,7 @@
      return false;
    }
  
-@@ -3303,13 +3548,23 @@
+@@ -3303,13 +3556,23 @@
      helpers::MergeOnBeforeRequestResponses(
          *request, blocked_request.response_deltas, blocked_request.new_url,
          &extension_id, &ignored_actions);
@@ -29712,7 +29720,7 @@
    } else if (blocked_request.event == EventTypes::kOnHeadersReceived) {
      CHECK(!blocked_request.callback.is_null());
      helpers::MergeOnHeadersReceivedResponses(
-@@ -3545,6 +3800,55 @@
+@@ -3545,6 +3808,55 @@
                        0 /* extra_info_spec */);
  }
  
@@ -35480,7 +35488,7 @@
                                            const ElementDefinitionOptions*,
                                            ExceptionState&);
  
-+  // Whether whenDefined() made a promise for a Firefox content script.
++  // Firefox add-ons (dubna): whether whenDefined() made a promise for a Firefox content script.
 +  bool firefox_waits_ = false;
 +
 +  // Firefox add-ons (dubna): a Firefox add-on's content scripts and the page

@@ -101,9 +101,13 @@ std::optional<FirefoxEventPageProcess> GetFirefoxEventPageProcess(
 void CancelFirefoxSuspendForRequest(content::BrowserContext* context,
                                     const ExtensionId& extension_id) {
   ProcessManager* manager = ProcessManager::Get(context);
-  if (manager->IsBackgroundHostClosing(extension_id)) {
-    manager->CancelSuspend(
-        manager->GetBackgroundHostForExtension(extension_id)->extension());
+  if (!manager->IsBackgroundHostClosing(extension_id)) {
+    return;
+  }
+  const Extension* extension =
+      manager->GetBackgroundHostForExtension(extension_id)->extension();
+  if (HasFirefoxEventPage(extension)) {
+    manager->CancelSuspend(extension);
   }
 }
 
