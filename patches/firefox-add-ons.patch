@@ -35815,7 +35815,7 @@
  template <typename CharacterType>
 --- a/extensions/common/manifest_handlers/protocol_handler_info.cc
 +++ b/extensions/common/manifest_handlers/protocol_handler_info.cc
-@@ -9,6 +9,8 @@
+@@ -9,8 +9,11 @@
  #include "extensions/common/api/protocol_handlers.h"
  #include "extensions/common/error_utils.h"
  #include "extensions/common/extension_features.h"
@@ -35823,8 +35823,30 @@
 +#include "extensions/common/firefox_protocol_handlers.h"
  #include "extensions/common/manifest.h"
  #include "extensions/common/manifest_constants.h"
++#include "third_party/blink/public/common/custom_handlers/firefox_handler_schemes.h"
  #include "third_party/blink/public/common/custom_handlers/protocol_handler_utils.h"
-@@ -111,7 +113,8 @@
+ #include "third_party/blink/public/common/security/protocol_handler_security_level.h"
+ #include "url/origin.h"
+@@ -29,6 +32,7 @@
+                             const GURL& url,
+                             const url::Origin& extension_origin,
+                             blink::ProtocolHandlerSecurityLevel security_level,
++                            bool is_firefox_add_on,
+                             std::vector<InstallWarning>& warnings) {
+   // Implementation of the protocol handler arguments normalization steps
+   // defined in the spec.
+@@ -41,7 +45,9 @@
+   }
+ 
+   // Verify custom handler schemes for errors as described in steps 1 and 2
+-  if (!blink::IsValidCustomHandlerScheme(protocol, security_level)) {
++  // Firefox add-ons (dubna): Firefox takes more schemes.
++  if (!blink::IsValidCustomHandlerScheme(protocol, security_level) &&
++      !(is_firefox_add_on && blink::IsFirefoxHandlerScheme(protocol))) {
+     warnings.emplace_back(errors::kProtocolHandlerSchemeNotInSafeList);
+     is_valid = false;
+   }
+@@ -111,7 +117,8 @@
  
  std::unique_ptr<ProtocolHandlers> ParseEntryList(
      const Extension& extension,
@@ -35834,7 +35856,7 @@
    std::u16string warning;
    ProtocolHandlersManifestKeys manifest_keys;
    if (!ProtocolHandlersManifestKeys::ParseFromDictionary(
-@@ -130,6 +133,7 @@
+@@ -130,6 +137,7 @@
        blink::ProtocolHandlerSecurityLevel::kExtensionFeatures;
  
    std::unique_ptr<ProtocolHandlers> info = std::make_unique<ProtocolHandlers>();
@@ -35842,7 +35864,7 @@
    for (const auto& protocol_handler : *manifest_keys.protocol_handlers) {
      apps::ProtocolHandlerInfo handler;
      CHECK(!protocol_handler.protocol.empty());
-@@ -137,6 +141,15 @@
+@@ -137,13 +145,22 @@
      handler.protocol = protocol_handler.protocol;
      handler.name = protocol_handler.name;
      handler.url = GURL(protocol_handler.uri_template);
@@ -35858,7 +35880,15 @@
  
      // Validation of Protocol Handlers according to the Custom Handlers section
      // of the HTML spec.
-@@ -153,14 +166,24 @@
+     // https://html.spec.whatwg.org/#normalize-protocol-handler-parameters
+     if (IsValidProtocolHandler(handler.protocol, handler.name, handler.url,
+                                extension.origin(), security_level,
+-                               install_warnings)) {
++                               IsFirefoxAddOn(extension), install_warnings)) {
+       info->protocol_handlers.push_back(handler);
+     }
+   }
+@@ -153,14 +170,24 @@
  bool ProtocolHandlersParser::Parse(Extension* extension,
                                     std::u16string* error) {
    CHECK(extension);
@@ -38230,5 +38260,31 @@
 +    return base::JoinString(parts, u"\n\n");
 +  }
    return l10n_util::GetStringUTF16(id);
+ }
+ 
+--- a/components/custom_handlers/protocol_handler.cc
++++ b/components/custom_handlers/protocol_handler.cc
+@@ -16,6 +16,7 @@
+ #include "content/public/common/origin_util.h"
+ #include "services/network/public/cpp/features.h"
+ #include "services/network/public/cpp/is_potentially_trustworthy.h"
++#include "third_party/blink/public/common/custom_handlers/firefox_handler_schemes.h"
+ #include "third_party/blink/public/common/custom_handlers/protocol_handler_utils.h"
+ #include "third_party/blink/public/common/scheme_registry.h"
+ #include "third_party/blink/public/common/security/protocol_handler_security_level.h"
+@@ -108,6 +109,15 @@
+   if (!blink::IsAllowedCustomHandlerURL(url_, security_level_))
+     return false;
+ 
++  // Firefox add-ons (dubna): an extension's scheme was checked when its
++  // manifest was read, where only a Firefox add-on gets these.
++  if (extension_id_ &&
++      security_level_ ==
++          blink::ProtocolHandlerSecurityLevel::kExtensionFeatures &&
++      blink::IsFirefoxHandlerScheme(protocol_)) {
++    return true;
++  }
++
+   return blink::IsValidCustomHandlerScheme(protocol_, security_level_);
  }
  
