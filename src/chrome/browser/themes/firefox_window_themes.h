@@ -33,6 +33,21 @@ class Canvas;
 class Rect;
 }  // namespace gfx
 
+namespace views {
+class View;
+}  // namespace views
+
+// How large a window's contents are, and where the bottom of its toolbars is in
+// them. Both 0 while the window opens or closes.
+struct FirefoxThemeArea {
+  bool operator==(const FirefoxThemeArea&) const = default;
+  gfx::Size window;
+  int toolbars_bottom = 0;
+};
+
+// What of a window a theme's images can show behind.
+enum class FirefoxThemePart { kToolbar, kSelectedTab };
+
 // One of a Firefox theme's images: images.theme_frame or one of
 // images.additional_backgrounds.
 struct FirefoxThemeImage {
@@ -63,12 +78,18 @@ class FirefoxThemeSupplier : public CustomThemeSupplier {
   // Whether the images are on the toolbars alone, not on the whole window.
   static bool ImagesOnToolbars(const base::DictValue& details);
 
-  // The frame of a window as tall as `window` and with its toolbars' bottom at
-  // `toolbars_bottom`: the images over the frame's colour, for the frame
+  // The frame of a window: the images over the frame's colour, for the frame
   // image's ID `id`.
-  gfx::ImageSkia FrameImage(int id,
-                            const gfx::Size& window,
-                            int toolbars_bottom) const;
+  gfx::ImageSkia FrameImage(int id, const FirefoxThemeArea& area) const;
+
+  // Whether the images show behind `part`: its colour is translucent.
+  bool ShowsImagesBehind(FirefoxThemePart part) const;
+  // Paints the frame and the colour of `part` over it, into `rect` of the
+  // window's contents, whose coordinates `canvas` has.
+  void PaintBehind(gfx::Canvas& canvas,
+                   FirefoxThemePart part,
+                   const gfx::Rect& rect,
+                   const FirefoxThemeArea& area) const;
 
   // CustomThemeSupplier:
   bool GetColor(int id, SkColor* color) const override;
@@ -100,6 +121,8 @@ class FirefoxThemeSupplier : public CustomThemeSupplier {
   static gfx::SizeF ShownSize(const FirefoxThemeImage& image,
                               const Placement& placement,
                               const gfx::Rect& box);
+  // How tall the box is that the images are placed in.
+  int BoxHeight(const FirefoxThemeArea& area) const;
   // Paints the images, the first one on top, into `box`.
   void PaintImages(gfx::Canvas& canvas, const gfx::Rect& box) const;
 
@@ -110,6 +133,8 @@ class FirefoxThemeSupplier : public CustomThemeSupplier {
   // Backgrounds of the browser's own texts, which show only where those stay
   // readable.
   base::flat_map<ui::ColorId, SkColor> backgrounds_;
+  // The translucent colours of the parts that the images show behind.
+  base::flat_map<FirefoxThemePart, SkColor> translucent_;
   // The text in side panels, shown where it is readable.
   std::optional<SkColor> sidebar_text_;
 
@@ -150,6 +175,15 @@ struct FirefoxWindowThemes : public base::SupportsUserData::Data {
   // since pages keep the one they got, and always gives the window's look of
   // the moment.
   static ui::ThemeProvider* ShownProvider(BrowserWindowInterface& window);
+  // Paints what is behind `view`, which is `part` of `window`, where the images
+  // of its theme show there. False where they don't, and nothing is painted.
+  static bool PaintBehind(gfx::Canvas& canvas,
+                          const views::View& view,
+                          FirefoxThemePart part,
+                          const BrowserWindowInterface& window);
+  // After a layout of `window`: its images may have moved, also behind a view
+  // that stayed where it was.
+  static void OnLayout(const BrowserWindowInterface& window);
   // Dark or light, where the theme of `window` says which.
   static std::optional<ui::ColorProviderKey::ColorMode> ColorMode(
       const BrowserWindowInterface& window);
