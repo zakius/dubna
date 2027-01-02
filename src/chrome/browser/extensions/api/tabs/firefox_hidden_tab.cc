@@ -33,6 +33,8 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/sessions/session_service.h"
 #include "chrome/browser/sessions/session_service_factory.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/sessions/content/session_tab_helper.h"
 #include "components/sessions/core/session_id.h"
 #endif
@@ -202,10 +204,16 @@ bool HideFirefoxTab(tabs::TabInterface& tab, const ExtensionId& extension_id) {
   std::erase_if(HiddenTabs(),
                 [](const auto& entry) { return !entry.first.Get(); });
 
-  std::vector<tabs::TabInterface*> tabs = WithSplitView(tab);
-  if (IsFirefoxHiddenTab(tab) || !std::ranges::all_of(tabs, &CanHide)) {
+  if (IsFirefoxHiddenTab(tab) || !CanHide(&tab)) {
     return false;
   }
+#if !BUILDFLAG(IS_ANDROID)
+  if (!std::ranges::all_of(WithSplitView(tab), &CanHide)) {
+    tab.GetBrowserWindowInterface()->GetTabStripModel()->RemoveSplit(
+        *tab.GetSplit());
+  }
+#endif
+  std::vector<tabs::TabInterface*> tabs = WithSplitView(tab);
   for (tabs::TabInterface* hiding : tabs) {
     if (!HiddenTabs()
              .try_emplace(hiding->GetHandle(),
