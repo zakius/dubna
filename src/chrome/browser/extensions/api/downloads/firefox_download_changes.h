@@ -32,10 +32,18 @@ std::vector<base::DictValue> TakeFirefoxDownloadChanges(
 Event::WillDispatchCallback ForFirefoxAddOns(bool firefox_add_ons);
 
 // Gives a Firefox add-on Firefox's item in downloads.onCreated, whose item is
-// `chromium_item` for other extensions.
+// `chromium_item` for other extensions. In Firefox that item has its file name.
+// Chromium finds the name of a page's or the user's download a little later, or
+// when the user picks it, so a Firefox add-on gets the event then:
+// TakeFirefoxDownloadCreated().
 Event::WillDispatchCallback FirefoxDownloadCreatedCallback(
-    const download::DownloadItem& item,
+    download::DownloadItem& item,
     const base::DictValue& chromium_item);
+
+// Whether Firefox add-ons are to get downloads.onCreated for `item` now. To be
+// called for each change, before TakeFirefoxDownloadChanges(), which has no
+// events for a download that Firefox add-ons don't know yet.
+bool TakeFirefoxDownloadCreated(download::DownloadItem& item);
 
 }  // namespace extensions
 

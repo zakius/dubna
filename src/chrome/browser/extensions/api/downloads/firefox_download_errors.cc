@@ -197,7 +197,7 @@ std::string FirefoxDownloadError(
     return base::StrCat({"Download ", id,
                          " cannot be paused since it is in state ", state});
   }
-  if (function_name == "downloads.resume" && !item->CanResume()) {
+  if (function_name == "downloads.resume" && !*values.FindBool("canResume")) {
     return base::StrCat({"Download ", id, " cannot be resumed"});
   }
   if (function_name == "downloads.cancel" && complete) {
