@@ -72,6 +72,11 @@ std::optional<FirefoxEventPageProcess> GetFirefoxEventPageProcess(
     content::BrowserContext* context,
     const ExtensionId& extension_id);
 
+// A request that goes to the event page of `extension_id` cancels its suspend,
+// as any event does in Firefox. The caller knows that the add-on has one.
+void CancelFirefoxSuspendForRequest(content::BrowserContext* context,
+                                    const ExtensionId& extension_id);
+
 // Keeps the event page of a Firefox add-on alive while it exists.
 class FirefoxEventPageKeepalive {
  public:

@@ -98,6 +98,15 @@ std::optional<FirefoxEventPageProcess> GetFirefoxEventPageProcess(
                                  .loading = !host->has_loaded_once()};
 }
 
+void CancelFirefoxSuspendForRequest(content::BrowserContext* context,
+                                    const ExtensionId& extension_id) {
+  ProcessManager* manager = ProcessManager::Get(context);
+  if (manager->IsBackgroundHostClosing(extension_id)) {
+    manager->CancelSuspend(
+        manager->GetBackgroundHostForExtension(extension_id)->extension());
+  }
+}
+
 FirefoxEventPageKeepalive::FirefoxEventPageKeepalive(
     content::BrowserContext* context,
     const Extension& extension,
