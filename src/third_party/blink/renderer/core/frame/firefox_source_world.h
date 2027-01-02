@@ -58,14 +58,30 @@ class CORE_EXPORT FirefoxStyleTextScope {
   const Node* const previous_;
 };
 
+// While it exists, a copy of `text` goes into the copy of its parent, as with
+// cloneNode().
+class CORE_EXPORT FirefoxTextCopyScope {
+  STACK_ALLOCATED();
+
+ public:
+  explicit FirefoxTextCopyScope(const Node& text);
+  FirefoxTextCopyScope(const FirefoxTextCopyScope&) = delete;
+  FirefoxTextCopyScope& operator=(const FirefoxTextCopyScope&) = delete;
+  ~FirefoxTextCopyScope();
+
+ private:
+  const Node* const previous_;
+};
+
 // The text of `style`, a <style>, changed. Before its sheet is made.
 CORE_EXPORT void SetFirefoxStyleText(
     const Element& style,
     const ContainerNode::ChildrenChange& change);
 
 // Whether content scripts alone put the text in `style`, a <style>, in whatever
-// way. Unlike FirefoxSourceWriter() this grants nothing: Gecko's names work in
-// it (firefox_style.h).
+// way. A script's copy of a <style> is as the original. Unlike
+// FirefoxSourceWriter() this grants nothing: Gecko's names work in it
+// (firefox_style.h).
 bool HasFirefoxScriptText(const Element& style);
 
 // The world of the content script that wrote the `src`, `href` or text of

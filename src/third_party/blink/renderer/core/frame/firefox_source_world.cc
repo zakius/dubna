@@ -106,6 +106,7 @@ String MediaKey(const KURL& url) {
 }
 
 const Node* g_style_text_node = nullptr;
+const Node* g_copied_text = nullptr;
 
 void SetWriter(Writers& writers,
                const Element& element,
@@ -159,13 +160,24 @@ FirefoxStyleTextScope::~FirefoxStyleTextScope() {
   g_style_text_node = previous_;
 }
 
+FirefoxTextCopyScope::FirefoxTextCopyScope(const Node& text)
+    : previous_(g_copied_text) {
+  g_copied_text = &text;
+}
+
+FirefoxTextCopyScope::~FirefoxTextCopyScope() {
+  g_copied_text = previous_;
+}
+
 void SetFirefoxStyleText(const Element& style,
                          const ContainerNode::ChildrenChange& change) {
   const DOMWrapperWorld* world =
       FirefoxCurrentWorld(style.GetExecutionContext());
   const bool sets_all = g_style_text_node == &style;
   SetWriter(GetWriters(), style, sets_all ? world : nullptr);
-  if (!world) {
+  const Element* original =
+      g_copied_text ? g_copied_text->parentElement() : nullptr;
+  if (!world || (original && !HasFirefoxScriptText(*original))) {
     GetScriptStyles().erase(&style);
   } else if (sets_all || (change.IsChildInsertion() && style.HasOneChild())) {
     GetScriptStyles().insert(&style);

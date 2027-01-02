@@ -38049,3 +38049,22 @@
    if (unresolved_property == CSSPropertyID::kInvalid) {
      return false;
    }
+--- a/third_party/blink/renderer/core/dom/character_data.cc
++++ b/third_party/blink/renderer/core/dom/character_data.cc
+@@ -32,6 +32,7 @@
+ #include "third_party/blink/renderer/core/dom/text.h"
+ #include "third_party/blink/renderer/core/dom/text_diff_range.h"
+ #include "third_party/blink/renderer/core/editing/frame_selection.h"
++#include "third_party/blink/renderer/core/frame/firefox_source_world.h"
+ #include "third_party/blink/renderer/core/probe/core_probes.h"
+ #include "third_party/blink/renderer/core/timing/soft_navigation_heuristics.h"
+ #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+@@ -249,6 +250,8 @@
+                            ExceptionState& append_exception_state) const {
+   CharacterData* clone = CloneWithData(factory, data());
+   if (append_to) {
++    // Firefox add-ons (dubna): who wrote a <style> (firefox_source_world.h).
++    const FirefoxTextCopyScope firefox_text(*this);
+     append_to->AppendChild(clone, append_exception_state);
+   }
+   return clone;
