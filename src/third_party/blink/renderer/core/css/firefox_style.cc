@@ -16,10 +16,12 @@
 #include "third_party/blink/renderer/core/css/parser/css_parser.h"
 #include "third_party/blink/renderer/core/css/parser/css_parser_context.h"
 #include "third_party/blink/renderer/core/css/parser/css_parser_token.h"
+#include "third_party/blink/renderer/core/css/parser/css_property_parser.h"
 #include "third_party/blink/renderer/core/css/parser/css_tokenizer.h"
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/dom/element.h"
 #include "third_party/blink/renderer/core/frame/firefox_gecko_members.h"
+#include "third_party/blink/renderer/core/frame/firefox_source_world.h"
 #include "third_party/blink/renderer/core/page/page.h"
 #include "third_party/blink/renderer/core/svg/graphics/svg_image_chrome_client.h"
 #include "third_party/blink/renderer/core/svg/svg_marker_element.h"
@@ -161,6 +163,11 @@ std::string_view Translate(StringView name) {
   return other != kOtherName.end() ? other->second : std::string_view();
 }
 
+// Whether a script of a Firefox add-on runs, in its page or as a content script.
+bool IsFirefoxScript(const ExecutionContext* context) {
+  return IsFirefoxAddOnPage(context) || FirefoxCurrentWorld(context);
+}
+
 // Whether the rest of an @-moz-document rule's head is url-prefix(), with
 // nothing or an empty string in it. `tokenizer` stops behind the rule's brace.
 bool IsForAnyDocument(CSSTokenizer& tokenizer) {
@@ -288,6 +295,35 @@ const CSSValue& FirefoxContextPaint(const Document& document,
 
 String FirefoxCSSFor(const CSSParserContext& context, const String& css) {
   return UsesFirefoxCSS(context) ? TranslateFirefoxCSS(css) : css;
+}
+
+String FirefoxScriptCSS(const ExecutionContext* context, const String& css) {
+  return IsFirefoxScript(context) ? TranslateFirefoxCSS(css) : css;
+}
+
+CSSPropertyID FirefoxScriptPropertyID(const ExecutionContext* context,
+                                      StringView name) {
+  const bool is_camel_case = name.starts_with("Moz");
+  if ((!is_camel_case && !name.starts_with('-')) || !IsFirefoxScript(context)) {
+    return CSSPropertyID::kInvalid;
+  }
+  const String script_name = name.ToString();
+  StringBuilder css_name;
+  for (wtf_size_t i = 0; i < script_name.length(); ++i) {
+    if (is_camel_case && IsAsciiUpper(script_name[i])) {
+      css_name.Append('-');
+    }
+    css_name.Append(script_name[i]);
+  }
+  const std::string_view translated = Translate(css_name.ToString());
+  return translated.empty()
+             ? CSSPropertyID::kInvalid
+             : UnresolvedCSSPropertyID(context,
+                                       String(base::span(translated)));
+}
+
+String FirefoxStyleText(const Element& style, const String& css) {
+  return HasFirefoxScriptText(style) ? TranslateFirefoxCSS(css) : css;
 }
 
 String FirefoxCSSPropertyFor(const ExecutionContext* context, StringView name) {

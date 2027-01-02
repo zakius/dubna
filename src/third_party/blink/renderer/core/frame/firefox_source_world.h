@@ -59,7 +59,14 @@ class CORE_EXPORT FirefoxStyleTextScope {
 };
 
 // The text of `style`, a <style>, changed. Before its sheet is made.
-CORE_EXPORT void SetFirefoxStyleText(const Element& style);
+CORE_EXPORT void SetFirefoxStyleText(
+    const Element& style,
+    const ContainerNode::ChildrenChange& change);
+
+// Whether content scripts alone put the text in `style`, a <style>, in whatever
+// way. Unlike FirefoxSourceWriter() this grants nothing: Gecko's names work in
+// it (firefox_style.h).
+bool HasFirefoxScriptText(const Element& style);
 
 // The world of the content script that wrote the `src`, `href` or text of
 // `element`, or null when the page did.

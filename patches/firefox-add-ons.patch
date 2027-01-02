@@ -32670,7 +32670,27 @@
      // void setPropertyValue(DOMString property, [LegacyNullToEmptyString] DOMString value);
 --- a/third_party/blink/renderer/core/css/css_style_declaration.cc
 +++ b/third_party/blink/renderer/core/css/css_style_declaration.cc
-@@ -176,7 +176,8 @@
+@@ -37,6 +37,7 @@
+ #include "third_party/blink/renderer/core/css/css_property_names.h"
+ #include "third_party/blink/renderer/core/css/css_style_declaration.h"
+ #include "third_party/blink/renderer/core/css/css_value.h"
++#include "third_party/blink/renderer/core/css/firefox_style.h"
+ #include "third_party/blink/renderer/core/css/parser/css_parser.h"
+ #include "third_party/blink/renderer/core/css/parser/css_property_parser.h"
+ #include "third_party/blink/renderer/core/css/properties/css_property.h"
+@@ -132,6 +133,11 @@
+   if (unresolved_property == CSSPropertyID::kVariable) {
+     unresolved_property = CSSPropertyID::kInvalid;
+   }
++  // Firefox add-ons (dubna): Gecko's names (firefox_style.h). Not cached, as
++  // the page's scripts don't have them.
++  if (unresolved_property == CSSPropertyID::kInvalid) {
++    return FirefoxScriptPropertyID(execution_context, name);
++  }
+   // Only cache known-exposed properties (i.e. properties without any
+   // associated runtime flag). This is because the web-exposure of properties
+   // that are not known-exposed can change dynamically, for example when
+@@ -176,7 +182,8 @@
      return String();
    }
  
@@ -33302,7 +33322,15 @@
    // to the same sheet in the adoptedStyleSheets array.
 --- a/third_party/blink/renderer/core/css/css_style_sheet.cc
 +++ b/third_party/blink/renderer/core/css/css_style_sheet.cc
-@@ -42,6 +42,8 @@
+@@ -29,6 +29,7 @@
+ #include "third_party/blink/renderer/core/core_probes_inl.h"
+ #include "third_party/blink/renderer/core/css/css_import_rule.h"
+ #include "third_party/blink/renderer/core/css/css_rule_list.h"
++#include "third_party/blink/renderer/core/css/firefox_style.h"
+ #include "third_party/blink/renderer/core/css/media_list.h"
+ #include "third_party/blink/renderer/core/css/media_query_exp.h"
+ #include "third_party/blink/renderer/core/css/parser/css_parser.h"
+@@ -42,6 +43,8 @@
  #include "third_party/blink/renderer/core/dom/element.h"
  #include "third_party/blink/renderer/core/dom/node.h"
  #include "third_party/blink/renderer/core/dom/tree_scope.h"
@@ -33311,7 +33339,7 @@
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/html/html_link_element.h"
  #include "third_party/blink/renderer/core/html/html_style_element.h"
-@@ -185,6 +187,11 @@
+@@ -185,6 +188,11 @@
      : contents_(contents),
        owner_rule_(owner_rule),
        start_position_(TextPosition::MinimumPosition()) {
@@ -33323,7 +33351,7 @@
    contents_->RegisterClient(this);
  }
  
-@@ -228,6 +235,9 @@
+@@ -228,6 +236,9 @@
  #if DCHECK_IS_ON()
    DCHECK(IsAcceptableCSSStyleSheetParent(owner_node));
  #endif
@@ -33333,7 +33361,7 @@
    contents_->RegisterClient(this);
  }
  
-@@ -425,6 +435,21 @@
+@@ -425,6 +436,21 @@
    return enable_rule_access_for_inspector_ || contents_->IsOriginClean();
  }
  
@@ -33355,7 +33383,7 @@
  CSSRuleList* CSSStyleSheet::rules(ExceptionState& exception_state) {
    return cssRules(exception_state);
  }
-@@ -432,6 +457,9 @@
+@@ -432,6 +458,9 @@
  unsigned CSSStyleSheet::insertRule(const String& rule_string,
                                     unsigned index,
                                     ExceptionState& exception_state) {
@@ -33365,7 +33393,19 @@
    if (!CanAccessRules()) {
      exception_state.ThrowSecurityError(
          "Cannot access StyleSheet to insertRule");
-@@ -490,6 +518,9 @@
+@@ -454,7 +483,10 @@
+ 
+   StyleRuleBase* rule =
+       CSSParser::ParseRule(context, contents_.Get(), CSSNestingType::kNone,
+-                           /*parent_rule_for_nesting=*/nullptr, rule_string);
++                           /*parent_rule_for_nesting=*/nullptr,
++                           // Firefox add-ons (dubna): firefox_style.h.
++                           FirefoxScriptCSS(context->GetExecutionContext(),
++                                            rule_string));
+ 
+   if (!rule) {
+     exception_state.ThrowDOMException(
+@@ -490,6 +522,9 @@
  
  void CSSStyleSheet::deleteRule(unsigned index,
                                 ExceptionState& exception_state) {
@@ -33375,7 +33415,27 @@
    if (!CanAccessRules()) {
      exception_state.ThrowSecurityError(
          "Cannot access StyleSheet to deleteRule");
-@@ -584,6 +615,9 @@
+@@ -564,7 +599,9 @@
+         "Can't call replace on non-constructed CSSStyleSheets.");
+     return EmptyPromise();
+   }
+-  SetText(text, CSSImportRules::kIgnoreWithWarning);
++  // Firefox add-ons (dubna): firefox_style.h.
++  SetText(FirefoxScriptCSS(ExecutionContext::From(script_state), text),
++          CSSImportRules::kIgnoreWithWarning);
+   probe::DidReplaceStyleSheetText(OwnerDocument(), this, text);
+   // We currently parse synchronously, and since @import support was removed,
+   // nothing else happens asynchronously. This API is left as-is, so that future
+@@ -579,11 +616,17 @@
+         DOMExceptionCode::kNotAllowedError,
+         "Can't call replaceSync on non-constructed CSSStyleSheets.");
+   }
+-  SetText(text, CSSImportRules::kIgnoreWithWarning);
++  // Firefox add-ons (dubna): firefox_style.h.
++  SetText(FirefoxScriptCSS(contents_->ParserContext()->GetExecutionContext(),
++                           text),
++          CSSImportRules::kIgnoreWithWarning);
+   probe::DidReplaceStyleSheetText(OwnerDocument(), this, text);
  }
  
  CSSRuleList* CSSStyleSheet::cssRules(ExceptionState& exception_state) {
@@ -33385,7 +33445,7 @@
    if (!CanAccessRules()) {
      exception_state.ThrowSecurityError("Cannot access rules");
      return nullptr;
-@@ -599,6 +633,10 @@
+@@ -599,6 +642,10 @@
    return contents_->OriginalURL();
  }
  
@@ -33396,7 +33456,7 @@
  KURL CSSStyleSheet::BaseURL() const {
    return contents_->BaseURL();
  }
-@@ -640,6 +678,12 @@
+@@ -640,6 +687,12 @@
  
  bool CSSStyleSheet::SheetLoaded() {
    DCHECK(owner_node_);
@@ -35480,7 +35540,7 @@
    const CSSParserContext* context = local_parser_context.GetParserContext();
  
    CSSPropertyID resolved_property = ResolveCSSPropertyID(unresolved_property);
-@@ -230,8 +250,19 @@
+@@ -230,8 +250,20 @@
    }
  
    // OK, that didn't work either, so we'll need the full-blown parser.
@@ -35488,13 +35548,14 @@
 -                    context);
 +  const MutableCSSPropertyValueSet::SetResult result = ParseValue(
 +      declaration, unresolved_property, string, important, context);
-+  if (result != MutableCSSPropertyValueSet::kParseError ||
-+      !UsesFirefoxCSS(*context)) {
++  if (result != MutableCSSPropertyValueSet::kParseError) {
 +    return result;
 +  }
 +  // Firefox add-ons (dubna): Gecko's names (firefox_style.h).
 +  const String original = string.ToString();
-+  const String translated = TranslateFirefoxCSS(original);
++  const String translated =
++      FirefoxScriptCSS(context->GetExecutionContext(),
++                       FirefoxCSSFor(*context, original));
 +  return translated == original
 +             ? result
 +             : ParseValue(declaration, unresolved_property, translated,
@@ -35502,7 +35563,7 @@
  }
  
  // NOTE: This follows pretty much the exact same structure as ParseValue(),
-@@ -342,8 +373,10 @@
+@@ -342,8 +374,10 @@
  
  ImmutableCSSPropertyValueSet* CSSParser::ParseInlineStyleDeclaration(
      const String& style_string,
@@ -35515,7 +35576,7 @@
  }
  
  ImmutableCSSPropertyValueSet* CSSParser::ParseInlineStyleDeclaration(
-@@ -378,7 +411,6 @@
+@@ -378,7 +412,6 @@
      const ExecutionContext* execution_context) {
    // window.CSS.supports requires to parse as-if it was wrapped in parenthesis.
    String wrapped_condition = StrCat({"(", condition, ")"});
@@ -35523,12 +35584,12 @@
    DCHECK(execution_context);
    // Create parser context using document so it can check for origin trial
    // enabled property/value.
-@@ -388,6 +420,9 @@
+@@ -388,6 +421,9 @@
    // https://quirks.spec.whatwg.org/#css requires quirky values and colors
    // must not be supported in CSS.supports() method.
    context->SetMode(kHTMLStandardMode);
 +  // Firefox add-ons (dubna): Gecko's names (firefox_style.h).
-+  wrapped_condition = FirefoxCSSFor(*context, wrapped_condition);
++  wrapped_condition = FirefoxScriptCSS(execution_context, wrapped_condition);
 +  CSSParserTokenStream stream(wrapped_condition);
    CSSParserImpl parser(context);
    CSSSupportsParser::Result result =
@@ -36860,7 +36921,15 @@
        document.IsDOMParserDocument() ? ReportingDisposition::kSuppressReporting
 --- a/third_party/blink/renderer/core/css/style_engine.cc
 +++ b/third_party/blink/renderer/core/css/style_engine.cc
-@@ -91,6 +91,7 @@
+@@ -50,6 +50,7 @@
+ #include "third_party/blink/renderer/core/css/css_uri_value.h"
+ #include "third_party/blink/renderer/core/css/css_value_list.h"
+ #include "third_party/blink/renderer/core/css/document_style_environment_variables.h"
++#include "third_party/blink/renderer/core/css/firefox_style.h"
+ #include "third_party/blink/renderer/core/css/font_face.h"
+ #include "third_party/blink/renderer/core/css/font_face_cache.h"
+ #include "third_party/blink/renderer/core/css/invalidation/invalidation_set.h"
+@@ -91,6 +92,7 @@
  #include "third_party/blink/renderer/core/dom/processing_instruction.h"
  #include "third_party/blink/renderer/core/dom/scriptable_document_parser.h"
  #include "third_party/blink/renderer/core/dom/shadow_root.h"
@@ -36868,7 +36937,7 @@
  #include "third_party/blink/renderer/core/frame/frame_owner.h"
  #include "third_party/blink/renderer/core/frame/local_frame.h"
  #include "third_party/blink/renderer/core/frame/settings.h"
-@@ -364,6 +365,11 @@
+@@ -364,6 +366,11 @@
    }
  }
  
@@ -36880,12 +36949,22 @@
  CSSStyleSheet& StyleEngine::CreateInspectorStyleSheet() {
    auto* contents = MakeGarbageCollected<StyleSheetContents>(
        MakeGarbageCollected<CSSParserContext>(*document_));
-@@ -1235,6 +1241,8 @@
+@@ -1223,7 +1230,7 @@
+ 
+ CSSStyleSheet* StyleEngine::CreateSheet(
+     Element& element,
+-    const String& text,
++    const String& original_text,
+     TextPosition start_position,
+     PendingSheetType type,
+     RenderBlockingBehavior render_blocking_behavior) {
+@@ -1235,6 +1242,9 @@
    CSSStyleSheet* style_sheet = nullptr;
    CSSParserContext* inline_context = CSSStyleSheet::InlineParserContext(
        GetDocument(), NullUrl(), GetDocument().Encoding());
 +  // Firefox add-ons (dubna): who wrote it (firefox_source_world.h).
 +  inline_context->SetFirefoxWorld(FirefoxSourceWriter(element));
++  const String text = FirefoxStyleText(element, original_text);
    if (StyleSheetContents* cached =
            FindStyleSheetContents(text, inline_context)) {
      cached->SetRenderBlocking(render_blocking_behavior);
@@ -36944,7 +37023,7 @@
  void HTMLStyleElement::ChildrenChanged(const ChildrenChange& change) {
    HTMLElement::ChildrenChanged(change);
 +  // Firefox add-ons (dubna): who wrote it (firefox_source_world.h).
-+  SetFirefoxStyleText(*this);
++  SetFirefoxStyleText(*this, change);
    if (StyleElement::ChildrenChanged(*this) ==
        StyleElement::kProcessingFatalError)
      NotifyLoadedSheetAndAllCriticalSubresources(
@@ -37903,3 +37982,70 @@
  void WebSettingsImpl::SetPrintingMaximumShrinkFactor(float factor) {
    settings_->SetPrintingMaximumShrinkFactor(factor);
  }
+--- a/third_party/blink/renderer/build/scripts/core/css/templates/css_property_names.cc.tmpl
++++ b/third_party/blink/renderer/build/scripts/core/css/templates/css_property_names.cc.tmpl
+@@ -7,6 +7,7 @@
+ 
+ #include <string.h>
+ #include "third_party/blink/public/mojom/use_counter/metrics/css_property_id.mojom-blink.h"
++#include "third_party/blink/renderer/core/css/firefox_style.h"
+ #include "third_party/blink/renderer/core/css/hash_tools.h"
+ #include "third_party/blink/renderer/core/css/parser/css_property_parser.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+@@ -47,8 +48,12 @@
+ CSSPropertyID CssPropertyID(const ExecutionContext* execution_context,
+                             const StringView& string)
+ {
+-    return ResolveCSSPropertyID(UnresolvedCSSPropertyID(execution_context,
+-                                                        string));
++    const CSSPropertyID id = UnresolvedCSSPropertyID(execution_context, string);
++    // Firefox add-ons (dubna): Gecko's names (firefox_style.h).
++    return ResolveCSSPropertyID(
++        id == CSSPropertyID::kInvalid
++            ? FirefoxScriptPropertyID(execution_context, string)
++            : id);
+ }
+ 
+ mojom::blink::CSSSampleId GetCSSSampleId(CSSPropertyID id) {
+--- a/third_party/blink/renderer/core/css/abstract_property_set_css_style_declaration.cc
++++ b/third_party/blink/renderer/core/css/abstract_property_set_css_style_declaration.cc
+@@ -25,6 +25,7 @@
+ #include "third_party/blink/renderer/core/css/css_numeric_literal_value.h"
+ #include "third_party/blink/renderer/core/css/css_property_value_set.h"
+ #include "third_party/blink/renderer/core/css/css_style_sheet.h"
++#include "third_party/blink/renderer/core/css/firefox_style.h"
+ #include "third_party/blink/renderer/core/css/parser/css_property_parser.h"
+ #include "third_party/blink/renderer/core/css/style_attribute_mutation_scope.h"
+ #include "third_party/blink/renderer/core/css/style_engine.h"
+@@ -152,6 +153,10 @@
+     ExceptionState& exception_state) {
+   CSSPropertyID property_id =
+       UnresolvedCSSPropertyID(execution_context, property_name);
++  // Firefox add-ons (dubna): Gecko's names (firefox_style.h).
++  if (property_id == CSSPropertyID::kInvalid) {
++    property_id = FirefoxScriptPropertyID(execution_context, property_name);
++  }
+   if (!IsValidCSSPropertyID(property_id) || !IsPropertyValid(property_id)) {
+     return;
+   }
+--- a/third_party/blink/renderer/core/css/dom_window_css.cc
++++ b/third_party/blink/renderer/core/css/dom_window_css.cc
+@@ -31,6 +31,7 @@
+ 
+ #include "third_party/blink/renderer/core/css/css_markup.h"
+ #include "third_party/blink/renderer/core/css/css_property_value_set.h"
++#include "third_party/blink/renderer/core/css/firefox_style.h"
+ #include "third_party/blink/renderer/core/css/parser/css_parser.h"
+ #include "third_party/blink/renderer/core/css/parser/css_property_parser.h"
+ #include "third_party/blink/renderer/core/css/properties/css_property.h"
+@@ -46,6 +47,10 @@
+                             const String& value) {
+   CSSPropertyID unresolved_property =
+       UnresolvedCSSPropertyID(execution_context, property);
++  // Firefox add-ons (dubna): Gecko's names (firefox_style.h).
++  if (unresolved_property == CSSPropertyID::kInvalid) {
++    unresolved_property = FirefoxScriptPropertyID(execution_context, property);
++  }
+   if (unresolved_property == CSSPropertyID::kInvalid) {
+     return false;
+   }
