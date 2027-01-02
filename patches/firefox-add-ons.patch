@@ -13146,7 +13146,54 @@
  }
 --- a/components/sessions/core/tab_restore_service_impl.cc
 +++ b/components/sessions/core/tab_restore_service_impl.cc
-@@ -1926,6 +1926,11 @@ std::vector<LiveTab*> TabRestoreServiceImpl::RestoreMostRecentEntry(
+@@ -131,6 +131,11 @@
+ const SessionCommand::id_type kCommandAddTabExtraData = 14;
+ const SessionCommand::id_type kCommandCreateSplit = 15;
+ const SessionCommand::id_type kCommandSetTabSplitData = 16;
++// Firefox add-ons (dubna): what they keep with a window. The ID is far from
++// Chromium's own, which count up.
++const SessionCommand::id_type kCommandAddFirefoxWindowValue = 200;
++// The keys of those values in a window's extra data (firefox_session_values.cc).
++constexpr std::string_view kFirefoxValuePrefix = "firefox-value-";
+ 
+ // Number of entries (not commands) before we clobber the file and write
+ // everything.
+@@ -961,6 +966,14 @@
+         kCommandSetWindowUserTitle, window.id, window.user_title));
+   }
+ 
++  // Firefox add-ons (dubna): what they keep with the window.
++  for (const auto& [key, data] : window.extra_data) {
++    if (key.starts_with(kFirefoxValuePrefix)) {
++      command_storage_manager_->ScheduleCommand(CreateAddExtraDataCommand(
++          kCommandAddFirefoxWindowValue, window.id, key, data));
++    }
++  }
++
+   ScheduleCommandsForTabs(window.tabs);
+ }
+ 
+@@ -1603,6 +1616,19 @@
+         break;
+       }
+ 
++      // Firefox add-ons (dubna): what they keep with a window.
++      case kCommandAddFirefoxWindowValue: {
++        SessionID window_id = SessionID::InvalidValue();
++        std::string key;
++        std::string data;
++        if (!current_window ||
++            !RestoreAddExtraDataCommand(command, &window_id, &key, &data)) {
++          return;
++        }
++        current_window->first->extra_data[key] = std::move(data);
++        break;
++      }
++
+       case kCommandSetTabSplitData: {
+         if (!current_tab) {
+           // Should be in a tab when we get this.
+@@ -1926,6 +1952,11 @@
  
  void TabRestoreServiceImpl::RemoveEntryById(SessionID id) {
    helper_.RemoveEntryById(id);
