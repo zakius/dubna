@@ -217,6 +217,29 @@ FirefoxWindowThemes* ThemesFor(const BrowserWindowInterface& window) {
                                          profile->GetUserData(kUserDataKey));
 }
 
+// The contents of a window, null while it opens or closes.
+views::View* Contents(const BrowserWindowInterface& window) {
+  views::Widget* widget = window.GetWindow()
+                              ? views::Widget::GetWidgetForNativeWindow(
+                                    window.GetWindow()->GetNativeWindow())
+                              : nullptr;
+  return widget ? widget->client_view() : nullptr;
+}
+
+FirefoxThemeArea Measure(const views::View& contents) {
+  FirefoxThemeArea area{.window = contents.size()};
+  for (const int id : {VIEW_ID_TOOLBAR, VIEW_ID_BOOKMARK_BAR}) {
+    const views::View* bar = contents.GetViewByID(id);
+    if (bar && bar->IsDrawn()) {
+      area.toolbars_bottom = std::max(area.toolbars_bottom,
+                                      views::View::ConvertRectToTarget(
+                                          bar, &contents, bar->GetLocalBounds())
+                                          .bottom());
+    }
+  }
+  return area;
+}
+
 }  // namespace
 
 FirefoxThemeSupplier::FirefoxThemeSupplier(
@@ -272,13 +295,27 @@ FirefoxThemeSupplier::FirefoxThemeSupplier(
   if (const auto icons = given("icons"); icons || toolbar_text) {
     SetColor(TP::COLOR_TOOLBAR_BUTTON_ICON, icons ? *icons : *toolbar_text);
   }
-  if (const auto tab = given("tab_selected")) {
+  const auto tab = given("tab_selected");
+  if (tab) {
     const SkColor color = color_utils::GetResultingPaintColor(*tab, frame);
     SetColor(TP::COLOR_TAB_BACKGROUND_ACTIVE_FRAME_ACTIVE, color);
     SetColor(TP::COLOR_TAB_BACKGROUND_ACTIVE_FRAME_INACTIVE, color);
   }
-  if (const auto tab_text = given("tab_text")) {
+  const auto tab_text = given("tab_text");
+  if (tab_text) {
     SetColor(TP::COLOR_TAB_FOREGROUND_ACTIVE_FRAME_ACTIVE, *tab_text);
+  }
+
+  // As in Firefox, the images show behind a translucent toolbar and selected
+  // tab, and the theme's text there is right for them. Without one, the
+  // browser's own text is readable only on the plain colour.
+  const SkColor toolbar_given = given("toolbar").value_or(kDefaultToolbar);
+  if (toolbar_text && SkColorGetA(toolbar_given) != SK_AlphaOPAQUE) {
+    translucent_[FirefoxThemePart::kToolbar] = toolbar_given;
+  }
+  const SkColor tab_given = tab.value_or(toolbar_given);
+  if ((tab_text || toolbar_text) && SkColorGetA(tab_given) != SK_AlphaOPAQUE) {
+    translucent_[FirefoxThemePart::kSelectedTab] = tab_given;
   }
 
   // Chromium paints these over the button's icon, not behind it.
@@ -533,14 +570,34 @@ bool FirefoxThemeSupplier::ImagesOnToolbars(const base::DictValue& details) {
       });
 }
 
-gfx::ImageSkia FirefoxThemeSupplier::FrameImage(int id,
-                                                const gfx::Size& window,
-                                                int toolbars_bottom) const {
+int FirefoxThemeSupplier::BoxHeight(const FirefoxThemeArea& area) const {
+  return images_on_toolbars_ ? area.toolbars_bottom : area.window.height();
+}
+
+gfx::ImageSkia FirefoxThemeSupplier::FrameImage(
+    int id,
+    const FirefoxThemeArea& area) const {
   return gfx::CanvasImageSource::MakeImageSkia<FrameImageSource>(
       base::WrapRefCounted(this),
       colors_.at(id == IDR_THEME_FRAME ? TP::COLOR_FRAME_ACTIVE
                                        : TP::COLOR_FRAME_INACTIVE),
-      window.width(), images_on_toolbars_ ? toolbars_bottom : window.height());
+      area.window.width(), BoxHeight(area));
+}
+
+bool FirefoxThemeSupplier::ShowsImagesBehind(FirefoxThemePart part) const {
+  return !images_.empty() && translucent_.contains(part);
+}
+
+void FirefoxThemeSupplier::PaintBehind(gfx::Canvas& canvas,
+                                       FirefoxThemePart part,
+                                       const gfx::Rect& rect,
+                                       const FirefoxThemeArea& area) const {
+  canvas.FillRect(rect, colors_.at(TP::COLOR_FRAME_ACTIVE));
+  canvas.Save();
+  canvas.ClipRect(rect);
+  PaintImages(canvas, gfx::Rect(area.window.width(), BoxHeight(area)));
+  canvas.Restore();
+  canvas.FillRect(rect, translucent_.at(part));
 }
 
 // static
@@ -713,15 +770,17 @@ class FirefoxWindowThemes::WindowProvider
         !theme->supplier->HasCustomImage(id)) {
       return provider_->GetImageSkiaNamed(id);
     }
-    gfx::Size window;
-    int toolbars_bottom = 0;
-    MeasureWindow(window, toolbars_bottom);
+    FirefoxThemeArea area;
+    BrowserWindowInterface* window =
+        GlobalBrowserCollection::GetInstance()->FindBrowserWithID(
+            SessionID::FromSerializedValue(window_id_));
+    if (const views::View* contents = window ? Contents(*window) : nullptr) {
+      area = Measure(*contents);
+    }
     // The last one again while nothing changes: several views paint it.
     Frame& frame = frames_[id];
-    if (frame.supplier != theme->supplier || frame.window != window ||
-        frame.toolbars_bottom != toolbars_bottom) {
-      frame = {theme->supplier, window, toolbars_bottom,
-               theme->supplier->FrameImage(id, window, toolbars_bottom)};
+    if (frame.supplier != theme->supplier || frame.area != area) {
+      frame = {theme->supplier, area, theme->supplier->FrameImage(id, area)};
     }
     return &frame.image;
   }
@@ -746,6 +805,11 @@ class FirefoxWindowThemes::WindowProvider
     return themes_->FindShown(window_id_) || OwnTheme().ShouldUseCustomFrame();
   }
 
+  // Whether the area isn't what it was at the last call.
+  bool UpdateArea(const FirefoxThemeArea& area) {
+    return std::exchange(area_, area) != area;
+  }
+
   // Frees the frame's images, which are as large as the window was, once the
   // window has closed.
   void ForgetClosedWindow() {
@@ -758,39 +822,12 @@ class FirefoxWindowThemes::WindowProvider
  private:
   struct Frame {
     scoped_refptr<FirefoxThemeSupplier> supplier;
-    gfx::Size window;
-    int toolbars_bottom = 0;
+    FirefoxThemeArea area;
     gfx::ImageSkia image;
   };
 
   const BrowserThemeProviderDelegate& OwnTheme() const {
     return *ThemeServiceFactory::GetForProfile(&*profile_);
-  }
-
-  // Gives the size of the window's contents, and where the bottom of its
-  // toolbars is in them. Leaves both alone while the window opens or closes.
-  void MeasureWindow(gfx::Size& size, int& toolbars_bottom) const {
-    BrowserWindowInterface* window =
-        GlobalBrowserCollection::GetInstance()->FindBrowserWithID(
-            SessionID::FromSerializedValue(window_id_));
-    views::Widget* widget = window && window->GetWindow()
-                                ? views::Widget::GetWidgetForNativeWindow(
-                                      window->GetWindow()->GetNativeWindow())
-                                : nullptr;
-    views::View* contents = widget ? widget->client_view() : nullptr;
-    if (!contents) {
-      return;
-    }
-    size = contents->size();
-    for (const int id : {VIEW_ID_TOOLBAR, VIEW_ID_BOOKMARK_BAR}) {
-      const views::View* bar = contents->GetViewByID(id);
-      if (bar && bar->IsDrawn()) {
-        toolbars_bottom =
-            std::max(toolbars_bottom, views::View::ConvertRectToTarget(
-                                          bar, contents, bar->GetLocalBounds())
-                                          .bottom());
-      }
-    }
   }
 
   const raw_ref<const FirefoxWindowThemes> themes_;
@@ -799,6 +836,7 @@ class FirefoxWindowThemes::WindowProvider
   const std::unique_ptr<ui::ThemeProvider> provider_;
   // By the image's ID.
   mutable std::map<int, Frame> frames_;
+  FirefoxThemeArea area_;
 };
 
 FirefoxWindowThemes::FirefoxWindowThemes() = default;
@@ -843,6 +881,53 @@ ui::ThemeProvider* FirefoxWindowThemes::ShownProvider(
                                                 window_id);
   }
   return provider.get();
+}
+
+// static
+bool FirefoxWindowThemes::PaintBehind(gfx::Canvas& canvas,
+                                      const views::View& view,
+                                      FirefoxThemePart part,
+                                      const BrowserWindowInterface& window) {
+  const FirefoxWindowTheme* theme = Shown(window);
+  if (!theme || !theme->supplier->ShowsImagesBehind(part)) {
+    return false;
+  }
+  const views::View* contents = Contents(window);
+  if (!contents || !contents->Contains(&view)) {
+    return false;
+  }
+  const FirefoxThemeArea area = Measure(*contents);
+  const gfx::Rect all =
+      views::View::ConvertRectToTarget(&view, contents, view.GetLocalBounds());
+  // Around the page and its side panels, the colour is plain.
+  gfx::Rect toolbars = all;
+  toolbars.Intersect(gfx::Rect(area.window.width(), area.toolbars_bottom));
+  if (toolbars.IsEmpty()) {
+    return false;
+  }
+  canvas.Save();
+  canvas.Translate(-all.OffsetFromOrigin());
+  canvas.FillRect(all, view.GetColorProvider()->GetColor(kColorToolbar));
+  theme->supplier->PaintBehind(canvas, part, toolbars, area);
+  canvas.Restore();
+  return true;
+}
+
+// static
+void FirefoxWindowThemes::OnLayout(const BrowserWindowInterface& window) {
+  const FirefoxWindowTheme* theme = Shown(window);
+  views::View* contents =
+      theme && !theme->supplier->images().empty() ? Contents(window) : nullptr;
+  if (!contents) {
+    return;
+  }
+  const auto& providers = ThemesFor(window)->providers_;
+  const auto provider = providers.find(window.GetSessionID().id());
+  const FirefoxThemeArea area = Measure(*contents);
+  if (provider != providers.end() && provider->second->UpdateArea(area)) {
+    contents->SchedulePaintInRect(
+        gfx::Rect(area.window.width(), area.toolbars_bottom));
+  }
 }
 
 // static

@@ -3,6 +3,7 @@
 
 #include "chrome/browser/extensions/api/tabs/firefox_hide_tabs.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <utility>
@@ -72,15 +73,22 @@ ExtensionFunction::ResponseAction TabsHideFunction::Run() {
     return RespondNow(Error(std::move(tabs.error())));
   }
 
+  // Hiding one half of a split view hides the other, which may be in the list
+  // too.
+  std::erase_if(*tabs, [](const tabs::TabInterface* tab) {
+    return IsFirefoxHiddenTab(*tab);
+  });
   std::vector<int> hidden;
   for (tabs::TabInterface* tab : *tabs) {
-    if (!HideFirefoxTab(*tab, extension_id())) {
+    HideFirefoxTab(*tab, extension_id());
+    const int id = ExtensionTabUtil::GetTabId(tab->GetContents());
+    if (!IsFirefoxHiddenTab(*tab) || std::ranges::contains(hidden, id)) {
       continue;
     }
     // What the user does to the selected tabs doesn't reach a hidden one.
     TabStripModel* model = tab->GetBrowserWindowInterface()->GetTabStripModel();
     model->DeselectTabAt(model->GetIndexOfTab(tab));
-    hidden.push_back(ExtensionTabUtil::GetTabId(tab->GetContents()));
+    hidden.push_back(id);
   }
   return RespondNow(ArgumentList(api::tabs::Hide::Results::Create(hidden)));
 }

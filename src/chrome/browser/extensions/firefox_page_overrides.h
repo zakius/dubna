@@ -21,6 +21,14 @@ namespace extensions {
 // other such home page is the new tab page there.
 std::optional<GURL> FirefoxPrivateHomePage(Profile& profile);
 
+// The home page that a new window of `profile` opens, as in Firefox: a Firefox
+// add-on's, once the user chose to keep it. Empty for the new tab page, which
+// private windows always open.
+GURL FirefoxNewWindowPage(Profile& profile);
+
+// Whether the home page of `profile` is a Firefox add-on's.
+bool HasFirefoxHomePage(Profile& profile);
+
 // Whether the new tab page of `profile` is a Firefox add-on's.
 bool HasFirefoxNewTabPage(Profile& profile);
 

@@ -56,11 +56,12 @@ constexpr const char* kSecureDnsPrefs[] = {prefs::kDnsOverHttpsTemplates,
                                            prefs::kDnsOverHttpsMode};
 
 // kFirefoxDohState's keys: the folder of the profile whose add-on's value is
-// there, and the values of kSecureDnsPrefs that it wrote and that the user had,
-// without the ones that aren't set.
+// there, the values of kSecureDnsPrefs that it wrote and that the user had,
+// without the ones that aren't set, and its excludedDomains, if it has any.
 constexpr char kProfile[] = "profile";
 constexpr char kWritten[] = "written";
 constexpr char kUser[] = "user";
+constexpr char kExcluded[] = "excluded";
 
 PrefService& LocalState() {
   return *g_browser_process->local_state();
@@ -199,15 +200,18 @@ void Update(Profile& profile, bool is_set) {
   if (!is_set && (others || (mine && !as_written))) {
     return;
   }
-  base::DictValue written =
-      SecureDnsFor(profile.GetPrefs()->GetDict(kFirefoxDohSettings));
-  LocalState().SetDict(
-      kFirefoxDohState,
-      base::DictValue()
-          .Set(kProfile, ProfileFolder(profile))
-          .Set(kWritten, written.Clone())
-          .Set(kUser,
-               as_written ? state.FindDict(kUser)->Clone() : ReadSecureDns()));
+  const base::DictValue& config =
+      profile.GetPrefs()->GetDict(kFirefoxDohSettings);
+  base::DictValue written = SecureDnsFor(config);
+  auto new_state = base::DictValue()
+                       .Set(kProfile, ProfileFolder(profile))
+                       .Set(kWritten, written.Clone())
+                       .Set(kUser, as_written ? state.FindDict(kUser)->Clone()
+                                              : ReadSecureDns());
+  if (const base::ListValue* domains = config.FindList(kExcludedDomains)) {
+    new_state.Set(kExcluded, domains->Clone());
+  }
+  LocalState().SetDict(kFirefoxDohState, std::move(new_state));
   WriteSecureDns(written);
 }
 
@@ -415,6 +419,20 @@ std::string FirefoxDohLevelOfControl(Profile& profile, std::string level) {
     return "controlled_by_other_extensions";
   }
   return level;
+}
+
+std::vector<std::string> FirefoxDohExcludedDomains() {
+  std::vector<std::string> domains;
+  const base::ListValue* excluded =
+      LocalState().GetDict(kFirefoxDohState).FindList(kExcluded);
+  if (excluded && IsAsWritten() && !IsManaged()) {
+    for (const base::Value& domain : *excluded) {
+      if (domain.is_string()) {
+        domains.push_back(domain.GetString());
+      }
+    }
+  }
+  return domains;
 }
 
 }  // namespace extensions

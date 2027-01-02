@@ -15,6 +15,7 @@
 class BrowserWindowInterface;
 class ExtensionFunction;
 class GURL;
+class Profile;
 
 namespace blink::web_pref {
 struct WebPreferences;
@@ -51,13 +52,16 @@ std::optional<std::string> CheckFirefoxPrivateWindow(
 // - Gives Firefox's error for a list of URLs with a page of another add-on that
 //   isn't among its web_accessible_resources. Firefox opens such a page when it
 //   is the only URL, as a string, and so does this browser.
-// - A popup without a URL gets the new tab page. Chromium makes a window
-//   without any tab.
+// - A window without a URL opens the home page of a Firefox add-on that the
+//   user kept in `window_profile`, the new window's (firefox_page_overrides.h);
+//   a private window has none. Without one, a popup without a URL gets the new
+//   tab page: Chromium makes a window without any tab.
 // - A `left` or `top` that puts the window off the screen moves onto it. If
 //   only one of them is there, the other is 10 pixels from the last focused
 //   normal window's.
 std::optional<std::string> PrepareFirefoxWindow(
     const ExtensionFunction& function,
+    Profile& window_profile,
     std::optional<api::windows::Create::Params::CreateData>& create_data,
     std::vector<GURL>& urls);
 

@@ -513,11 +513,6 @@ std::optional<std::string> FirefoxBrowserSettingWarning(
     return "'nonPersistentCookies' has been deprecated and it has no effect "
            "anymore.";
   }
-  if (key == kFirefoxDohSettingsKey && value.is_dict() &&
-      value.GetDict().contains("excludedDomains")) {
-    return "'excludedDomains' of dns.dohSettings has no effect in this "
-           "browser.";
-  }
   return std::nullopt;
 }
 

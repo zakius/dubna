@@ -6,6 +6,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "base/types/expected.h"
 #include "base/values.h"
@@ -63,6 +64,11 @@ base::DictValue CurrentFirefoxDohSettings(Profile& profile);
 // `level`, an add-on's level of control over the profile's pref, for the
 // browser: a policy or another profile's add-on may have secure DNS.
 std::string FirefoxDohLevelOfControl(Profile& profile, std::string level);
+
+// The domains of the add-on's value that the system's DNS resolves, each with
+// its subdomains; none once the user or a policy changed secure DNS. They
+// follow kFirefoxDohState and the secure DNS prefs.
+std::vector<std::string> FirefoxDohExcludedDomains();
 
 }  // namespace extensions
 

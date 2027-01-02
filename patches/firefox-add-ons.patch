@@ -4916,7 +4916,7 @@
 +  // Firefox add-ons (dubna): a popup without a URL, and a window off the
 +  // screen (firefox_window_options.h).
 +  if (std::optional<std::string> firefox_error =
-+          PrepareFirefoxWindow(*this, create_data_, urls_)) {
++          PrepareFirefoxWindow(*this, *window_profile, create_data_, urls_)) {
 +    return RespondNow(Error(std::move(*firefox_error)));
 +  }
  
@@ -7411,13 +7411,16 @@
    // ExtensionDownloader differently and is distinct from server priority.)
 --- a/chrome/browser/net/BUILD.gn
 +++ b/chrome/browser/net/BUILD.gn
-@@ -298,6 +298,9 @@ source_set("impl") {
+@@ -298,6 +298,12 @@
  
    if (enable_extensions_core) {
      deps += [ "//extensions/browser/api/proxy:proxy_api" ]
 +
 +    # Firefox add-ons (dubna): Firefox's proxy.onRequest.
 +    deps += [ "//chrome/browser/extensions/api/proxy_internal" ]
++
++    # Firefox add-ons (dubna): excludedDomains of Firefox's dns.dohSettings.
++    deps += [ "//chrome/browser/extensions/api/preference" ]
    }
  
    if (enable_offline_pages) {
@@ -25943,7 +25946,43 @@
      }
 --- a/net/dns/host_resolver_manager.cc
 +++ b/net/dns/host_resolver_manager.cc
-@@ -1103,6 +1103,8 @@ std::optional<HostCache::Entry> HostResolverManager::MaybeServeFromCache(
+@@ -120,6 +120,7 @@
+ #include "net/url_request/url_request_context.h"
+ #include "url/scheme_host_port.h"
+ #include "url/url_constants.h"
++#include "url/url_util.h"
+ 
+ #if BUILDFLAG(ENABLE_MDNS)
+ #include "net/dns/mdns_client_impl.h"
+@@ -663,6 +664,17 @@
+                      : base::DictValue();
+ }
+ 
++void HostResolverManager::SetSecureDnsExcludedDomains(
++    std::vector<std::string> domains) {
++  DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++  if (domains == secure_dns_excluded_domains_) {
++    return;
++  }
++  secure_dns_excluded_domains_ = std::move(domains);
++  // The cache has answers that secure DNS gave, or that it has to give now.
++  InvalidateCaches();
++}
++
+ void HostResolverManager::SetDnsConfigOverrides(DnsConfigOverrides overrides) {
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
+ 
+@@ -794,7 +806,8 @@
+       out_job_key.host.GetHostnameWithoutBrackets());
+ 
+   out_job_key.secure_dns_mode =
+-      GetEffectiveSecureDnsMode(parameters.secure_dns_policy);
++      GetEffectiveSecureDnsMode(out_job_key.host.GetHostnameWithoutBrackets(),
++                                parameters.secure_dns_policy);
+   out_job_key.flags = HostResolver::ParametersToHostResolverFlags(parameters) |
+                       additional_resolver_flags_;
+ 
+@@ -1103,6 +1116,8 @@
    }
    if (cache_result) {
      *out_stale_info = std::move(staleness);
@@ -25952,6 +25991,30 @@
      source_net_log.AddEvent(
          NetLogEventType::HOST_RESOLVER_MANAGER_CACHE_HIT,
          [&] { return NetLogResults(cache_result->second); });
+@@ -1293,6 +1308,7 @@
+ }
+ 
+ SecureDnsMode HostResolverManager::GetEffectiveSecureDnsMode(
++    std::string_view hostname,
+     SecureDnsPolicy secure_dns_policy) {
+   // Use switch() instead of if() to ensure that all policies are handled.
+   switch (secure_dns_policy) {
+@@ -1303,6 +1319,15 @@
+       break;
+   }
+ 
++  // Firefox add-ons (dubna). A name that isn't from a URL can have capitals.
++  if (std::ranges::any_of(
++          secure_dns_excluded_domains_,
++          [name = base::ToLowerASCII(hostname)](const std::string& domain) {
++            return url::DomainIs(name, domain);
++          })) {
++    return SecureDnsMode::kOff;
++  }
++
+   if (dns_client_) {
+     return dns_client_->GetEffectiveConfig().secure_dns_mode;
+   }
 --- a/net/dns/public/resolve_error_info.h
 +++ b/net/dns/public/resolve_error_info.h
 @@ -31,6 +31,11 @@ struct NET_EXPORT ResolveErrorInfo {
@@ -37507,3 +37570,336 @@
    }
  
    std::string input_encoding;
+--- a/chrome/browser/net/stub_resolver_config_reader.cc
++++ b/chrome/browser/net/stub_resolver_config_reader.cc
+@@ -33,6 +33,7 @@
+ #include "components/safe_browsing/core/common/features.h"
+ #include "components/webui/flags/pref_service_flags_storage.h"
+ #include "content/public/browser/network_service_instance.h"
++#include "extensions/buildflags/buildflags.h"
+ #include "net/base/features.h"
+ #include "net/dns/public/dns_over_https_config.h"
+ #include "net/dns/public/secure_dns_mode.h"
+@@ -40,6 +41,12 @@
+ #include "services/network/public/mojom/host_resolver.mojom.h"
+ #include "services/network/public/mojom/network_service.mojom.h"
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++// Firefox add-ons (dubna): excludedDomains of Firefox's dns.dohSettings.
++#include "chrome/browser/extensions/api/preference/firefox_doh_settings.h"
++#include "chrome/browser/extensions/api/preference/firefox_stored_settings.h"
++#endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++
+ #if BUILDFLAG(IS_ANDROID)
+ #include "base/android/android_info.h"
+ #include "components/policy/core/common/management/android_enterprise_info.h"
+@@ -203,6 +210,10 @@
+   pref_change_registrar_.Add(prefs::kAdditionalDnsQueryTypesEnabled,
+                              pref_callback);
+   pref_change_registrar_.Add(prefs::kHappyEyeballsV3Enabled, pref_callback);
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++  // Firefox add-ons (dubna).
++  pref_change_registrar_.Add(extensions::kFirefoxDohState, pref_callback);
++#endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+ 
+   parental_controls_delay_timer_.Start(
+       FROM_HERE, kParentalControlsCheckDelay,
+@@ -469,6 +480,11 @@
+         insecure_dns_mode, GetHappyEyeballsV3Enabled(), secure_dns_mode,
+         doh_config, additional_dns_query_types_enabled,
+         fallback_doh_nameservers);
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++    // Firefox add-ons (dubna).
++    content::GetNetworkService()->SetSecureDnsExcludedDomains(
++        extensions::FirefoxDohExcludedDomains());
++#endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   }
+ 
+   return SecureDnsConfig(secure_dns_mode, std::move(doh_config),
+--- a/services/network/public/mojom/network_service.mojom
++++ b/services/network/public/mojom/network_service.mojom
+@@ -284,6 +284,10 @@
+                             bool additional_dns_types_enabled,
+                             array<IPEndPoint> fallback_doh_nameservers);
+ 
++  // Firefox add-ons (dubna): Firefox's dns.dohSettings. Secure DNS doesn't
++  // resolve `domains` (in lower case) and their subdomains, whatever its mode.
++  SetSecureDnsExcludedDomains(array<string> domains);
++
+   // Disables QUIC for the NetworkService. Affects all existing NetworkContexts,
+   // and all new ones that are created. Once called, QUIC cannot be re-enabled.
+   DisableQuic();
+--- a/services/network/network_service.h
++++ b/services/network/network_service.h
+@@ -185,6 +185,8 @@
+       const net::DnsOverHttpsConfig& dns_over_https_config,
+       bool additional_dns_types_enabled,
+       const std::vector<net::IPEndPoint>& fallback_doh_nameservers) override;
++  void SetSecureDnsExcludedDomains(
++      const std::vector<std::string>& domains) override;
+   void DisableQuic() override;
+   void SetUpHttpAuth(
+       mojom::HttpAuthStaticParamsPtr http_auth_static_params) override;
+--- a/services/network/network_service.cc
++++ b/services/network/network_service.cc
+@@ -812,6 +812,11 @@
+   }
+ }
+ 
++void NetworkService::SetSecureDnsExcludedDomains(
++    const std::vector<std::string>& domains) {
++  host_resolver_manager_->SetSecureDnsExcludedDomains(domains);
++}
++
+ void NetworkService::DisableQuic() {
+   quic_disabled_ = true;
+ 
+--- a/net/dns/host_resolver_manager.h
++++ b/net/dns/host_resolver_manager.h
+@@ -200,6 +200,10 @@
+   // read from the system for DnsClient resolution.
+   void SetDnsConfigOverrides(DnsConfigOverrides overrides);
+ 
++  // Firefox add-ons (dubna): domains, in lower case, that secure DNS doesn't
++  // resolve, nor their subdomains. Firefox's dns.dohSettings has them.
++  void SetSecureDnsExcludedDomains(std::vector<std::string> domains);
++
+   void SetIPv6ReachabilityOverride(bool reachability_override);
+ 
+   void SetIsHappyEyeballsV3Enabled(bool enabled);
+@@ -447,7 +451,9 @@
+ 
+   // Returns the secure dns mode to use for a job, taking into account the
+   // global DnsConfig mode and any per-request policy.
+-  SecureDnsMode GetEffectiveSecureDnsMode(SecureDnsPolicy secure_dns_policy);
++  // Firefox add-ons (dubna): and the domains without secure DNS.
++  SecureDnsMode GetEffectiveSecureDnsMode(std::string_view hostname,
++                                          SecureDnsPolicy secure_dns_policy);
+ 
+   // Returns true when a catch-all DNS block has been set for tests, unless
+   // `SetDisableSystemResolverForTesting` has been called to explicitly disable
+@@ -604,6 +610,9 @@
+   // If present, used by DnsTask and ServeFromHosts to resolve requests.
+   std::unique_ptr<DnsClient> dns_client_;
+ 
++  // Firefox add-ons (dubna): SetSecureDnsExcludedDomains().
++  std::vector<std::string> secure_dns_excluded_domains_;
++
+   raw_ptr<SystemDnsConfigChangeNotifier> system_dns_config_notifier_;
+ 
+   handles::NetworkHandle target_network_;
+--- a/components/printing/common/print.mojom
++++ b/components/printing/common/print.mojom
+@@ -151,6 +151,13 @@
+   int32 rasterize_pdf_dpi = 0;
+   // True if print backgrounds is requested by the user.
+   bool should_print_backgrounds = false;
++  // Firefox add-ons (dubna): Firefox's tabs.saveAsPDF(). Without one of the
++  // first two, `should_print_backgrounds` prints only the other.
++  bool print_background_colors = true;
++  bool print_background_images = true;
++  // How far content that is wider than the page shrinks: 1 cuts it off, 2
++  // halves it, and 0 is Blink's own limit.
++  float maximum_shrink_factor = 0;
+   // The document type of printed page(s) from render.
+   SkiaDocumentType printed_doc_type = kPDF;
+   // True if page size defined by css should be preferred.
+--- a/components/printing/renderer/print_render_frame_helper.cc
++++ b/components/printing/renderer/print_render_frame_helper.cc
+@@ -345,6 +345,12 @@
+   webkit_print_params.rasterize_pdf = print_params.rasterize_pdf;
+   webkit_print_params.print_scaling_option = print_params.print_scaling_option;
+ 
++  // Firefox add-ons (dubna).
++  webkit_print_params.background_colors = print_params.print_background_colors;
++  webkit_print_params.background_images = print_params.print_background_images;
++  webkit_print_params.maximum_shrink_factor =
++      print_params.maximum_shrink_factor;
++
+   webkit_print_params.printable_area_in_css_pixels = gfx::RectF(
+       ConvertUnitFloat(print_params.printable_area.x(), dpi, kPixelsPerInch),
+       ConvertUnitFloat(print_params.printable_area.y(), dpi, kPixelsPerInch),
+--- a/third_party/blink/public/web/web_print_params.h
++++ b/third_party/blink/public/web/web_print_params.h
+@@ -81,6 +81,11 @@
+   // Specifies how many pages per sheet. This parameter is for N-up mode.
+   size_t pages_per_sheet = 1;
+ 
++  // Firefox add-ons (dubna): see PrintParams in print.mojom.
++  bool background_colors = true;
++  bool background_images = true;
++  float maximum_shrink_factor = 0;
++
+   WebPrintParams() = default;
+ 
+   explicit WebPrintParams(const gfx::SizeF& paper_size)
+--- a/third_party/blink/renderer/core/page/print_context.cc
++++ b/third_party/blink/renderer/core/page/print_context.cc
+@@ -103,9 +103,15 @@
+ 
+   use_paginated_layout_ = print_params.use_paginated_layout;
+ 
+-  const Settings* settings = frame_->GetSettings();
++  Settings* settings = frame_->GetSettings();
+   DCHECK(settings);
+-  float maximum_shink_factor = settings->GetPrintingMaximumShrinkFactor();
++  // Firefox add-ons (dubna).
++  settings->SetPrintBackgroundColors(print_params.background_colors);
++  settings->SetPrintBackgroundImages(print_params.background_images);
++  float maximum_shink_factor =
++      print_params.maximum_shrink_factor > 0
++          ? print_params.maximum_shrink_factor
++          : settings->GetPrintingMaximumShrinkFactor();
+ 
+   LayoutView& layout_view = *frame_->GetDocument()->GetLayoutView();
+   layout_view.SetPaginationScaleFactor(1.0f / print_params.scale_factor);
+--- a/third_party/blink/renderer/core/frame/settings.json5
++++ b/third_party/blink/renderer/core/frame/settings.json5
+@@ -183,6 +183,15 @@
+       name: "shouldPrintBackgrounds",
+       initial: false,
+     },
++    // Firefox add-ons (dubna): what shouldPrintBackgrounds prints.
++    {
++      name: "printBackgroundColors",
++      initial: true,
++    },
++    {
++      name: "printBackgroundImages",
++      initial: true,
++    },
+     {
+       name: "shouldClearDocumentBackground",
+       initial: true,
+--- a/third_party/blink/renderer/core/style/fill_layer.h
++++ b/third_party/blink/renderer/core/style/fill_layer.h
+@@ -281,6 +281,9 @@
+ 
+   bool VisuallyEqual(const FillLayer&) const;
+ 
++  // Firefox add-ons (dubna): whether the page is printed with background colors
++  // but without this layer's image.
++  bool IsPrintedWithoutImage(const Document&, const ComputedStyle&) const;
+   bool ImageOccludesNextLayers(const Document&, const ComputedStyle&) const;
+   bool ClipOccludesNextLayers() const;
+   bool AllImagesAreInvalid() const;
+--- a/third_party/blink/renderer/core/style/fill_layer.cc
++++ b/third_party/blink/renderer/core/style/fill_layer.cc
+@@ -23,6 +23,8 @@
+ 
+ #include "base/memory/values_equivalent.h"
+ #include "third_party/blink/renderer/core/css/css_value.h"
++#include "third_party/blink/renderer/core/dom/document.h"
++#include "third_party/blink/renderer/core/frame/settings.h"
+ #include "third_party/blink/renderer/core/style/computed_style.h"
+ #include "third_party/blink/renderer/core/style/style_generated_image.h"
+ #include "third_party/blink/renderer/core/style/style_mask_source_image.h"
+@@ -505,8 +507,20 @@
+           repeat.y == EFillRepeat::kRoundFill);
+ }
+ 
++bool FillLayer::IsPrintedWithoutImage(const Document& document,
++                                      const ComputedStyle& style) const {
++  return document.Printing() && GetType() == EFillLayerType::kBackground &&
++         style.PrintColorAdjust() == EPrintColorAdjust::kEconomy &&
++         document.GetSettings() &&
++         !document.GetSettings()->GetPrintBackgroundImages();
++}
++
+ bool FillLayer::ImageOccludesNextLayers(const Document& document,
+                                         const ComputedStyle& style) const {
++  if (IsPrintedWithoutImage(document, style)) {
++    return false;
++  }
++
+   // We can't cover without an image, regardless of other parameters
+   if (!image_ || !image_->CanRender()) {
+     return false;
+--- a/third_party/blink/renderer/core/paint/box_painter_base.h
++++ b/third_party/blink/renderer/core/paint/box_painter_base.h
+@@ -105,6 +105,10 @@
+ 
+   static bool ShouldForceWhiteBackgroundForPrintEconomy(const Document&,
+                                                         const ComputedStyle&);
++  // Firefox add-ons (dubna): whether the page is printed with background images
++  // but without colors.
++  static bool IsPrintedWithoutBackgroundColor(const Document&,
++                                              const ComputedStyle&);
+ 
+   // Analyzes the fill layers to determine painting requirements.
+   // Returns a pair containing:
+--- a/third_party/blink/renderer/core/paint/box_painter_base.cc
++++ b/third_party/blink/renderer/core/paint/box_painter_base.cc
+@@ -581,6 +581,15 @@
+           !document.GetSettings()->GetShouldPrintBackgrounds());
+ }
+ 
++bool BoxPainterBase::IsPrintedWithoutBackgroundColor(
++    const Document& document,
++    const ComputedStyle& style) {
++  return document.Printing() &&
++         style.PrintColorAdjust() == EPrintColorAdjust::kEconomy &&
++         document.GetSettings() &&
++         !document.GetSettings()->GetPrintBackgroundColors();
++}
++
+ std::pair<bool, const FillLayer*> BoxPainterBase::AnalyzeFillLayersForPainting(
+     const FillLayer& fill_layer) {
+   bool is_non_associative = false;
+@@ -651,6 +660,15 @@
+       image = nullptr;
+       background_forced_to_white = true;
+     }
++  } else {
++    // Firefox add-ons (dubna): as in Firefox, white in place of a color.
++    if (layer.IsPrintedWithoutImage(doc, style)) {
++      image = nullptr;
++    }
++    if (is_bottom_layer && !color.IsFullyTransparent() &&
++        IsPrintedWithoutBackgroundColor(doc, style)) {
++      color = Color::kWhite;
++    }
+   }
+ 
+   // Background images are not allowed at the inline level in forced colors
+--- a/third_party/blink/renderer/core/paint/view_painter.cc
++++ b/third_party/blink/renderer/core/paint/view_painter.cc
+@@ -296,6 +296,10 @@
+ 
+   Color root_element_background_color =
+       style.VisitedDependentColor(GetCSSPropertyBackgroundColor());
++  // Firefox add-ons (dubna): the paper's color, as below.
++  if (BoxPainterBase::IsPrintedWithoutBackgroundColor(document, style)) {
++    root_element_background_color = Color();
++  }
+ 
+   const LayoutObject* root_object =
+       document.documentElement() ? document.documentElement()->GetLayoutObject()
+--- a/third_party/blink/renderer/core/exported/web_settings_impl.h
++++ b/third_party/blink/renderer/core/exported/web_settings_impl.h
+@@ -279,6 +279,8 @@
+   void SetNavigatorPlatformOverride(const String&);
+   void SetParserScriptingFlagPolicy(ParserScriptingFlagPolicy);
+   void SetPlaceRTLScrollbarsOnLeftSideInMainFrame(bool);
++  void SetPrintBackgroundColors(bool);
++  void SetPrintBackgroundImages(bool);
+   void SetPrintingMaximumShrinkFactor(float);
+   void SetResizable(bool);
+   void SetSelectionStrategy(SelectionStrategy);
+--- a/third_party/blink/renderer/core/exported/web_settings_impl.cc
++++ b/third_party/blink/renderer/core/exported/web_settings_impl.cc
+@@ -921,6 +921,14 @@
+   settings_->SetPlaceRTLScrollbarsOnLeftSideInMainFrame(enabled);
+ }
+ 
++void WebSettingsImpl::SetPrintBackgroundColors(bool enabled) {
++  settings_->SetPrintBackgroundColors(enabled);
++}
++
++void WebSettingsImpl::SetPrintBackgroundImages(bool enabled) {
++  settings_->SetPrintBackgroundImages(enabled);
++}
++
+ void WebSettingsImpl::SetPrintingMaximumShrinkFactor(float factor) {
+   settings_->SetPrintingMaximumShrinkFactor(factor);
+ }

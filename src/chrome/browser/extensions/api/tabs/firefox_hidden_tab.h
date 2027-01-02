@@ -32,14 +32,15 @@ namespace extensions {
 // - when the add-on that hid it is disabled or uninstalled, or updated to a
 //   version without the tabHide permission.
 //
-// The tabs of a split view are hidden and shown together.
+// The tabs of a split view are hidden and shown together. If one of them can't
+// be hidden, the other leaves the split view and hides alone.
 
 bool IsFirefoxHiddenTab(const tabs::TabInterface& tab);
 
 // Hides `tab` for the add-on `extension_id`. Returns false for a tab that is
 // hidden already, and for one that Firefox doesn't hide: the active tab, a
 // pinned one, and one that uses the camera or the microphone or shares the
-// screen. A tab that shares a split view with such a tab stays too.
+// screen.
 bool HideFirefoxTab(tabs::TabInterface& tab, const ExtensionId& extension_id);
 
 // Shows `tab` again. Does nothing for a tab that isn't hidden.
