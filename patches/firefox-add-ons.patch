@@ -7411,13 +7411,16 @@
    // ExtensionDownloader differently and is distinct from server priority.)
 --- a/chrome/browser/net/BUILD.gn
 +++ b/chrome/browser/net/BUILD.gn
-@@ -298,6 +298,9 @@ source_set("impl") {
+@@ -298,6 +298,12 @@
  
    if (enable_extensions_core) {
      deps += [ "//extensions/browser/api/proxy:proxy_api" ]
 +
 +    # Firefox add-ons (dubna): Firefox's proxy.onRequest.
 +    deps += [ "//chrome/browser/extensions/api/proxy_internal" ]
++
++    # Firefox add-ons (dubna): excludedDomains of Firefox's dns.dohSettings.
++    deps += [ "//chrome/browser/extensions/api/preference" ]
    }
  
    if (enable_offline_pages) {
@@ -25943,7 +25946,43 @@
      }
 --- a/net/dns/host_resolver_manager.cc
 +++ b/net/dns/host_resolver_manager.cc
-@@ -1103,6 +1103,8 @@ std::optional<HostCache::Entry> HostResolverManager::MaybeServeFromCache(
+@@ -120,6 +120,7 @@
+ #include "net/url_request/url_request_context.h"
+ #include "url/scheme_host_port.h"
+ #include "url/url_constants.h"
++#include "url/url_util.h"
+ 
+ #if BUILDFLAG(ENABLE_MDNS)
+ #include "net/dns/mdns_client_impl.h"
+@@ -663,6 +664,17 @@
+                      : base::DictValue();
+ }
+ 
++void HostResolverManager::SetSecureDnsExcludedDomains(
++    std::vector<std::string> domains) {
++  DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
++  if (domains == secure_dns_excluded_domains_) {
++    return;
++  }
++  secure_dns_excluded_domains_ = std::move(domains);
++  // The cache has answers that secure DNS gave, or that it has to give now.
++  InvalidateCaches();
++}
++
+ void HostResolverManager::SetDnsConfigOverrides(DnsConfigOverrides overrides) {
+   DCHECK_CALLED_ON_VALID_THREAD(thread_checker_);
+ 
+@@ -794,7 +806,8 @@
+       out_job_key.host.GetHostnameWithoutBrackets());
+ 
+   out_job_key.secure_dns_mode =
+-      GetEffectiveSecureDnsMode(parameters.secure_dns_policy);
++      GetEffectiveSecureDnsMode(out_job_key.host.GetHostnameWithoutBrackets(),
++                                parameters.secure_dns_policy);
+   out_job_key.flags = HostResolver::ParametersToHostResolverFlags(parameters) |
+                       additional_resolver_flags_;
+ 
+@@ -1103,6 +1116,8 @@
    }
    if (cache_result) {
      *out_stale_info = std::move(staleness);
@@ -25952,6 +25991,29 @@
      source_net_log.AddEvent(
          NetLogEventType::HOST_RESOLVER_MANAGER_CACHE_HIT,
          [&] { return NetLogResults(cache_result->second); });
+@@ -1293,6 +1308,7 @@
+ }
+ 
+ SecureDnsMode HostResolverManager::GetEffectiveSecureDnsMode(
++    std::string_view hostname,
+     SecureDnsPolicy secure_dns_policy) {
+   // Use switch() instead of if() to ensure that all policies are handled.
+   switch (secure_dns_policy) {
+@@ -1303,6 +1319,14 @@
+       break;
+   }
+ 
++  // Firefox add-ons (dubna).
++  if (std::ranges::any_of(secure_dns_excluded_domains_,
++                          [hostname](const std::string& domain) {
++                            return url::DomainIs(hostname, domain);
++                          })) {
++    return SecureDnsMode::kOff;
++  }
++
+   if (dns_client_) {
+     return dns_client_->GetEffectiveConfig().secure_dns_mode;
+   }
 --- a/net/dns/public/resolve_error_info.h
 +++ b/net/dns/public/resolve_error_info.h
 @@ -31,6 +31,11 @@ struct NET_EXPORT ResolveErrorInfo {
@@ -37507,3 +37569,121 @@
    }
  
    std::string input_encoding;
+--- a/chrome/browser/net/stub_resolver_config_reader.cc
++++ b/chrome/browser/net/stub_resolver_config_reader.cc
+@@ -33,6 +33,7 @@
+ #include "components/safe_browsing/core/common/features.h"
+ #include "components/webui/flags/pref_service_flags_storage.h"
+ #include "content/public/browser/network_service_instance.h"
++#include "extensions/buildflags/buildflags.h"
+ #include "net/base/features.h"
+ #include "net/dns/public/dns_over_https_config.h"
+ #include "net/dns/public/secure_dns_mode.h"
+@@ -40,6 +41,12 @@
+ #include "services/network/public/mojom/host_resolver.mojom.h"
+ #include "services/network/public/mojom/network_service.mojom.h"
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++// Firefox add-ons (dubna): excludedDomains of Firefox's dns.dohSettings.
++#include "chrome/browser/extensions/api/preference/firefox_doh_settings.h"
++#include "chrome/browser/extensions/api/preference/firefox_stored_settings.h"
++#endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++
+ #if BUILDFLAG(IS_ANDROID)
+ #include "base/android/android_info.h"
+ #include "components/policy/core/common/management/android_enterprise_info.h"
+@@ -203,6 +210,10 @@
+   pref_change_registrar_.Add(prefs::kAdditionalDnsQueryTypesEnabled,
+                              pref_callback);
+   pref_change_registrar_.Add(prefs::kHappyEyeballsV3Enabled, pref_callback);
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++  // Firefox add-ons (dubna).
++  pref_change_registrar_.Add(extensions::kFirefoxDohState, pref_callback);
++#endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+ 
+   parental_controls_delay_timer_.Start(
+       FROM_HERE, kParentalControlsCheckDelay,
+@@ -469,6 +480,11 @@
+         insecure_dns_mode, GetHappyEyeballsV3Enabled(), secure_dns_mode,
+         doh_config, additional_dns_query_types_enabled,
+         fallback_doh_nameservers);
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++    // Firefox add-ons (dubna).
++    content::GetNetworkService()->SetSecureDnsExcludedDomains(
++        extensions::FirefoxDohExcludedDomains());
++#endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   }
+ 
+   return SecureDnsConfig(secure_dns_mode, std::move(doh_config),
+--- a/services/network/public/mojom/network_service.mojom
++++ b/services/network/public/mojom/network_service.mojom
+@@ -284,6 +284,10 @@
+                             bool additional_dns_types_enabled,
+                             array<IPEndPoint> fallback_doh_nameservers);
+ 
++  // Firefox add-ons (dubna): Firefox's dns.dohSettings. Secure DNS doesn't
++  // resolve `domains` (in lower case) and their subdomains, whatever its mode.
++  SetSecureDnsExcludedDomains(array<string> domains);
++
+   // Disables QUIC for the NetworkService. Affects all existing NetworkContexts,
+   // and all new ones that are created. Once called, QUIC cannot be re-enabled.
+   DisableQuic();
+--- a/services/network/network_service.h
++++ b/services/network/network_service.h
+@@ -185,6 +185,8 @@
+       const net::DnsOverHttpsConfig& dns_over_https_config,
+       bool additional_dns_types_enabled,
+       const std::vector<net::IPEndPoint>& fallback_doh_nameservers) override;
++  void SetSecureDnsExcludedDomains(
++      const std::vector<std::string>& domains) override;
+   void DisableQuic() override;
+   void SetUpHttpAuth(
+       mojom::HttpAuthStaticParamsPtr http_auth_static_params) override;
+--- a/services/network/network_service.cc
++++ b/services/network/network_service.cc
+@@ -812,6 +812,11 @@
+   }
+ }
+ 
++void NetworkService::SetSecureDnsExcludedDomains(
++    const std::vector<std::string>& domains) {
++  host_resolver_manager_->SetSecureDnsExcludedDomains(domains);
++}
++
+ void NetworkService::DisableQuic() {
+   quic_disabled_ = true;
+ 
+--- a/net/dns/host_resolver_manager.h
++++ b/net/dns/host_resolver_manager.h
+@@ -200,6 +200,10 @@
+   // read from the system for DnsClient resolution.
+   void SetDnsConfigOverrides(DnsConfigOverrides overrides);
+ 
++  // Firefox add-ons (dubna): domains, in lower case, that secure DNS doesn't
++  // resolve, nor their subdomains. Firefox's dns.dohSettings has them.
++  void SetSecureDnsExcludedDomains(std::vector<std::string> domains);
++
+   void SetIPv6ReachabilityOverride(bool reachability_override);
+ 
+   void SetIsHappyEyeballsV3Enabled(bool enabled);
+@@ -447,7 +451,9 @@
+ 
+   // Returns the secure dns mode to use for a job, taking into account the
+   // global DnsConfig mode and any per-request policy.
+-  SecureDnsMode GetEffectiveSecureDnsMode(SecureDnsPolicy secure_dns_policy);
++  // Firefox add-ons (dubna): and the domains without secure DNS.
++  SecureDnsMode GetEffectiveSecureDnsMode(std::string_view hostname,
++                                          SecureDnsPolicy secure_dns_policy);
+ 
+   // Returns true when a catch-all DNS block has been set for tests, unless
+   // `SetDisableSystemResolverForTesting` has been called to explicitly disable
+@@ -604,6 +610,9 @@
+   // If present, used by DnsTask and ServeFromHosts to resolve requests.
+   std::unique_ptr<DnsClient> dns_client_;
+ 
++  // Firefox add-ons (dubna): SetSecureDnsExcludedDomains().
++  std::vector<std::string> secure_dns_excluded_domains_;
++
+   raw_ptr<SystemDnsConfigChangeNotifier> system_dns_config_notifier_;
+ 
+   handles::NetworkHandle target_network_;
