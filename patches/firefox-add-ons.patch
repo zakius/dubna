@@ -18410,29 +18410,53 @@
      *data += script.relative_path().AsUTF8Unsafe();
      *data += "\"></script>\n";
    }
-@@ -203,7 +212,8 @@
+@@ -203,7 +212,29 @@
    // Only allow incognito toplevel navigations to extension resources in
    // split mode. In spanning mode, the extension must run in a single process,
    // and an incognito tab prevents that.
 -  return IncognitoInfo::IsSplitMode(extension);
 +  // Firefox add-ons (dubna): firefox_private_page.h.
 +  return IncognitoInfo::IsSplitMode(extension) || IsFirefoxAddOn(*extension);
++}
++
++// Firefox add-ons (dubna): whether a style sheet may ask for `url` as
++// `destination`: a style sheet, an image or a font.
++bool IsUsedByStyleSheets(const GURL& url,
++                         network::mojom::RequestDestination destination) {
++  const base::FilePath path = base::FilePath::FromUTF8Unsafe(url.path());
++  std::string type;
++  net::GetWellKnownMimeTypeFromFile(path, &type);
++  switch (destination) {
++    case network::mojom::RequestDestination::kStyle:
++      return type == "text/css";
++    case network::mojom::RequestDestination::kImage:
++      return type.starts_with("image/");
++    case network::mojom::RequestDestination::kFont:
++      return type.contains("font") ||
++             path.MatchesExtension(FILE_PATH_LITERAL(".ttf")) ||
++             path.MatchesExtension(FILE_PATH_LITERAL(".otf"));
++    default:
++      return false;
++  }
  }
  
  // Returns true if an chrome-extension:// resource should be allowed to load.
-@@ -292,6 +302,25 @@
+@@ -292,6 +323,28 @@
      return true;
    }
  
 +  // Firefox add-ons (dubna): a content script loads its own add-on's files
 +  // (firefox_add_ons.h in Blink). Only the renderer knows whose request it is,
 +  // so the process must have run a content script of the add-on. Its CSS does
-+  // so with Manifest V3 too.
++  // so too, with Manifest V3 as well and where no script runs. What a style
++  // sheet can use holds no secret of the add-on, so the renderer's word is
++  // enough.
 +  if (extension && IsFirefoxAddOn(*extension) &&
-+      (ContentScriptsLoadOwnFiles(*extension) ||
-+       destination == network::mojom::RequestDestination::kStyle ||
-+       destination == network::mojom::RequestDestination::kImage ||
-+       destination == network::mojom::RequestDestination::kFont) &&
++      request.isolated_world_origin == extension->origin() &&
++      IsUsedByStyleSheets(request.url, destination)) {
++    return true;
++  }
++  if (extension && ContentScriptsLoadOwnFiles(*extension) &&
 +      request.isolated_world_origin == extension->origin()) {
 +    const content::RenderProcessHost* process =
 +        content::RenderProcessHost::FromID(child_id);
@@ -18446,7 +18470,7 @@
    // Allow the extension module embedder to grant permission for loads.
    if (ExtensionsBrowserClient::Get()->AllowCrossRendererResourceLoad(
            request, destination, page_transition, child_id, is_incognito,
-@@ -975,6 +1004,17 @@
+@@ -975,6 +1028,17 @@
          BuildHttpHeaders(content_security_policy, cross_origin_embedder_policy,
                           cross_origin_opener_policy, origin_trial_tokens,
                           send_cors_header, include_allow_service_worker_header);
@@ -34134,14 +34158,19 @@
    // Set upstream url based on the request's redirect info.
    KURL upstream_url;
    if (resource_request.GetRedirectInfo().has_value()) {
-@@ -943,6 +958,21 @@
+@@ -943,6 +958,26 @@
      probe::SetDevToolsIds(Probe(), request, options.initiator_info);
    }
  
 +  // Firefox add-ons (dubna): a content script or its CSS loads a file of its
-+  // add-on. fetch() and import() have said so already.
++  // add-on. fetch() and import() have said so already. Firefox refuses sound
++  // and video that the page couldn't load, and their players are told apart by
++  // address alone here (firefox_source_world.h).
 +  const DOMWrapperWorld* world = options.WorldForCsp();
-+  if (world && request.Url().ProtocolIs("chrome-extension") && document_ &&
++  const mojom::blink::RequestContextType context = request.GetRequestContext();
++  if (world && context != mojom::blink::RequestContextType::AUDIO &&
++      context != mojom::blink::RequestContextType::VIDEO &&
++      request.Url().ProtocolIs("chrome-extension") && document_ &&
 +      document_->domWindow()) {
 +    scoped_refptr<const SecurityOrigin> world_origin =
 +        world->IsolatedWorldSecurityOrigin(
@@ -36860,7 +36889,7 @@
    Document* document = Unwrap<Document>();
    DCHECK(document);
    if (back_forward_cache_aware == BackForwardCacheAware::kPossiblyDisallow) {
-@@ -291,12 +295,29 @@
+@@ -291,12 +295,32 @@
          SchedulingPolicy::Feature::kInjectedStyleSheet,
          {SchedulingPolicy::DisableBackForwardCache()});
    }
@@ -36872,19 +36901,22 @@
    DCHECK(!injection_key.IsEmpty());
 +  // Firefox add-ons (dubna): only for a sheet that loads something, since a
 +  // world slows the page's DOM a little.
++  const String css = source_code;
 +  if (firefox_world_id && document->GetExecutionContext() &&
-+      (String(source_code).contains("url(") ||
-+       String(source_code).contains("@import"))) {
++      (css.FindIgnoringAsciiCase("url(") != kNotFound ||
++       css.FindIgnoringAsciiCase("@import") != kNotFound ||
++       css.FindIgnoringAsciiCase("image-set(") != kNotFound)) {
 +    auto* context =
 +        MakeGarbageCollected<CSSParserContext>(*document, KURL(firefox_file));
 +    SetFirefoxSheetWorld(
 +        *context,
 +        DOMWrapperWorld::EnsureIsolatedWorld(
 +            document->GetExecutionContext()->GetIsolate(), firefox_world_id));
-+    auto* sheet = MakeGarbageCollected<StyleSheetContents>(context);
++    auto* sheet = MakeGarbageCollected<StyleSheetContents>(
++        context, KURL(firefox_file).GetString());
 +    // First, since a sheet of no document imports nothing.
 +    document->GetStyleEngine().InjectSheet(injection_key, sheet, origin);
-+    sheet->ParseString(source_code);
++    sheet->ParseString(css);
 +    return injection_key;
 +  }
 +  auto* parsed_sheet = MakeGarbageCollected<StyleSheetContents>(

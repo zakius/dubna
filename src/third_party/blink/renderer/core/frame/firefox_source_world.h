@@ -91,7 +91,8 @@ CORE_EXPORT void SetFirefoxFrameWorld(const Element& owner,
 
 // A media element loads its file later, and its player doesn't know the
 // element. `world`, a content script's, may load `url` as media in `context`.
-// The page still can't: its own element is refused before it has a player.
+// The page still can't: its CSP refuses its own element before it has a player.
+// A file of the add-on that isn't web accessible is refused to both.
 CORE_EXPORT void AllowFirefoxMedia(const ExecutionContext& context,
                                    const KURL& url,
                                    const DOMWrapperWorld* world);
