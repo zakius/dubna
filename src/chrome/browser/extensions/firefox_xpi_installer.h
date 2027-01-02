@@ -50,6 +50,10 @@ class InstallPromptData;
 // Android runs gets that far (firefox_xpi_platform.h). One that fails, a broken
 // signature among them, gets a load error, with Firefox's reason: loading it
 // unpacked would skip the prompt.
+//
+// From a private window, as in Firefox, it installs for the normal profile of
+// `profile`, without access to private windows, which only the user gives, and
+// the .xpi is deleted.
 bool InstallXpiDownload(Profile* profile, const download::DownloadItem& item);
 
 // Installs the .xpi at `xpi` as the update to `version` of the installed

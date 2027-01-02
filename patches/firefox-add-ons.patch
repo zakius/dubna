@@ -758,7 +758,7 @@
  }
 --- a/chrome/browser/download/chrome_download_manager_delegate.cc
 +++ b/chrome/browser/download/chrome_download_manager_delegate.cc
-@@ -145,6 +145,7 @@
+@@ -146,6 +146,7 @@
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  #include "chrome/browser/extensions/api/downloads/downloads_api.h"
@@ -766,13 +766,12 @@
  #include "extensions/browser/crx_installer.h"
  #include "extensions/browser/extension_util.h"
  #include "extensions/browser/webstore_installer.h"
-@@ -1205,6 +1206,12 @@ bool ChromeDownloadManagerDelegate::ShouldOpenDownload(
+@@ -1206,6 +1207,11 @@
      DownloadItem* item,
      content::DownloadOpenDelayedCallback callback) {
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
 +  // Firefox add-ons (dubna): a downloaded .xpi installs.
-+  if (!profile_->IsOffTheRecord() &&
-+      extensions::InstallXpiDownload(profile_, *item)) {
++  if (extensions::InstallXpiDownload(profile_, *item)) {
 +    return true;
 +  }
 +

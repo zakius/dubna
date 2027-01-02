@@ -35,6 +35,8 @@
 #include "chrome/grit/oganesson_strings.h"
 #include "components/download/public/common/download_item.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/download_item_utils.h"
+#include "content/public/browser/web_contents.h"
 #include "crypto/hash.h"
 #include "extensions/browser/crx_installer.h"
 #include "extensions/browser/disable_reason.h"
@@ -61,6 +63,7 @@
 #include "extensions/common/permissions/permission_message_provider.h"
 #include "extensions/common/permissions/permission_set.h"
 #include "ui/base/l10n/l10n_util.h"
+#include "ui/gfx/native_ui_types.h"
 
 #if BUILDFLAG(IS_ANDROID)
 #include "chrome/browser/extensions/firefox_xpi_platform.h"
@@ -613,6 +616,63 @@ void UnzipXpi(Profile* profile,
           xpi, ExtensionRegistrar::Get(profile)->unpacked_install_directory());
 }
 
+// The installer of `item`, a .xpi from a private window of `private_profile`,
+// for the normal profile, which holds every window's add-ons. Null when that
+// window has closed. Unlike CreateCrxInstaller()'s, its prompt keeps no pointer
+// to the private profile, which can go before the add-on is installed, and it
+// doesn't know the download's URL, so it can't log it.
+scoped_refptr<CrxInstaller> CreatePrivateWindowInstaller(
+    Profile& private_profile,
+    const download::DownloadItem& item) {
+  content::WebContents* contents =
+      content::DownloadItemUtils::GetWebContents(&item);
+  if (!contents) {
+    // A link that opens in a new tab closes that tab once it downloads.
+    BrowserWindowInterface* window =
+        browser_window_util::GetLastActiveNormalBrowserWithProfile(
+            private_profile, /*include_incognito_or_parent=*/false);
+    tabs::TabInterface* tab =
+        window ? TabListInterface::From(window)->GetActiveTab() : nullptr;
+    contents = tab ? tab->GetContents() : nullptr;
+  }
+  gfx::NativeWindow native_window =
+      contents ? contents->GetTopLevelNativeWindow() : gfx::NativeWindow();
+  if (!native_window) {
+    return nullptr;
+  }
+  Profile* profile = private_profile.GetOriginalProfile();
+  // The prompt goes with that window, and then nothing installs.
+  scoped_refptr<CrxInstaller> installer = CrxInstaller::Create(
+      profile, std::make_unique<ExtensionInstallPrompt>(
+                   profile, native_window,
+                   std::make_unique<InstallPromptData>(
+                       InstallPromptData::UNSET_PROMPT_TYPE)));
+  // As CreateCrxInstaller() sets them.
+  installer->set_error_on_unsupported_requirements(true);
+  installer->set_delete_source(true);
+  installer->set_was_triggered_by_user_download();
+  installer->set_original_mime_type(item.GetOriginalMimeType());
+  installer->set_apps_require_extension_mime_type(true);
+  return installer;
+}
+
+// Deletes the .xpi at `xpi`, from a private window, once it is unzipped, and
+// runs `install`: the private session leaves no file that the user didn't
+// choose to keep.
+void DeleteXpiThenInstall(const base::FilePath& xpi,
+                          InstallCallback install,
+                          const base::FilePath& unzip_dir,
+                          base::expected<CheckedXpi, std::u16string> checked) {
+  GetExtensionFileTaskRunner()->PostTask(FROM_HERE,
+                                         base::GetDeleteFileCallback(xpi));
+  std::move(install).Run(unzip_dir, std::move(checked));
+}
+
+// Not in a guest session, which has no extensions.
+bool TakesXpi(const Profile& profile) {
+  return !profile.IsOffTheRecord() || profile.IsIncognitoProfile();
+}
+
 // As for a .crx: not a file the user chose to save ("Save link as"). And only
 // after a user gesture, as Firefox asks for, so a page can't open the prompt
 // by itself.
@@ -652,24 +712,34 @@ void AddUnverifiedXpiWarning(content::BrowserContext* context,
 bool IsXpiInstall(Profile* profile,
                   const download::DownloadItem& item,
                   const base::FilePath& filename) {
-  return !profile->IsOffTheRecord() && IsXpiFromGesture(item, filename);
+  return TakesXpi(*profile) && IsXpiFromGesture(item, filename);
 }
 
 bool InstallXpiDownload(Profile* profile, const download::DownloadItem& item) {
   // The name the user sees: on Android the download is a content URI, whose
   // own path has no extension.
-  if (!IsXpiFromGesture(item, item.GetFileNameToReportUser())) {
+  if (!IsXpiInstall(profile, item, item.GetFileNameToReportUser())) {
     return false;
   }
+  const bool is_private = profile->IsIncognitoProfile();
   scoped_refptr<CrxInstaller> installer =
-      download_crx_util::CreateCrxInstaller(profile, item);
+      is_private ? CreatePrivateWindowInstaller(*profile, item)
+                 : download_crx_util::CreateCrxInstaller(profile, item);
+  if (!installer) {
+    return false;
+  }
+  profile = profile->GetOriginalProfile();
   // From any site, as in Firefox, after the install prompt.
   installer->set_off_store_install_allow_reason(
       CrxInstaller::OffStoreInstallAllowedBecausePref);
   const base::FilePath& xpi = item.GetFullPath();
-  UnzipXpi(profile, xpi,
-           base::BindOnce(&InstallUnzipped, installer, profile->GetWeakPtr(),
-                          HoldGarbageCollection(profile), xpi));
+  InstallCallback install =
+      base::BindOnce(&InstallUnzipped, installer, profile->GetWeakPtr(),
+                     HoldGarbageCollection(profile), xpi);
+  if (is_private) {
+    install = base::BindOnce(&DeleteXpiThenInstall, xpi, std::move(install));
+  }
+  UnzipXpi(profile, xpi, std::move(install));
   return true;
 }
 
