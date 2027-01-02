@@ -77,7 +77,7 @@ constexpr char kPageDOMObjectKey[] = "dubnaPageDOMObject";
 
 // In the link of an exported function, after what LinkValue() puts there:
 // allowCrossOriginArguments.
-constexpr uint32_t kAllowCrossOrigin = 2;
+constexpr uint32_t kAllowCrossOrigin = 3;
 
 // The interfaces that have `wrappedJSObject`, for themselves, their objects and
 // the interfaces below them. Each costs every content script some time at its

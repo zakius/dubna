@@ -42,9 +42,17 @@ v8::Local<v8::Private> Key(std::string_view name) {
   return v8::Private::ForApi(isolate, gin::StringToSymbol(isolate, name));
 }
 
-// Returns false, with an error thrown, if the running script may not use a view
-// by `worlds`.
-bool CheckUse(const Worlds& worlds) {
+// Whether the document that the original is from was there when the view was
+// made and is gone now. What the page still has of such a document is a view
+// that works again when the script asks the page for it, as in Firefox.
+bool IsDead(const Link& view) {
+  return !view.home.IsEmpty() && !blink::HasFirefoxPageFrame(view.home);
+}
+
+// Returns false, with an error thrown, if the running script may not use
+// `view`.
+bool CheckUse(const Link& view) {
+  const Worlds& worlds = view.worlds;
   if (!worlds.rules->is_page) {
     return true;
   }
@@ -56,7 +64,7 @@ bool CheckUse(const Worlds& worlds) {
     ThrowError(caller, "Permission denied to access object");
     return false;
   }
-  if (!IsAlive(worlds.viewer)) {
+  if (!IsAlive(worlds.viewer) || IsDead(view)) {
     ThrowDeadObjectError(worlds.viewer);
     return false;
   }
@@ -95,7 +103,7 @@ void CallView(const CallInfo& info) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
   Link link = ReadLink(info.DataV2().As<v8::Value>());
   const Worlds& worlds = link.worlds;
-  if (!CheckUse(worlds)) {
+  if (!CheckUse(link)) {
     return;
   }
   v8::LocalVector<v8::Value> args(isolate);
@@ -230,7 +238,7 @@ std::optional<Link> ViewLink(const CallInfo& info) {
   v8::Local<v8::Context> context = isolate->GetCurrentContext();
   Link link =
       ReadLink(GetPrivateObject(context, info[0].As<v8::Object>(), kLinkKey));
-  if (!CheckUse(link.worlds)) {
+  if (!CheckUse(link)) {
     return std::nullopt;
   }
   return link;
@@ -774,9 +782,13 @@ Worlds Connect(v8::Local<v8::Context> viewer,
 }
 
 v8::Local<v8::Value> LinkValue(const Worlds& worlds,
-                               v8::Local<v8::Value> original) {
-  v8::Local<v8::Value> parts[] = {original, worlds.anchor};
-  return v8::Array::New(v8::Isolate::GetCurrent(), parts, std::size(parts));
+                               v8::Local<v8::Value> original,
+                               v8::Local<v8::Object> home) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  v8::Local<v8::Value> parts[] = {
+      original, worlds.anchor,
+      home.IsEmpty() ? v8::Local<v8::Value>(v8::Undefined(isolate)) : home};
+  return v8::Array::New(isolate, parts, std::size(parts));
 }
 
 Link ReadLink(v8::Local<v8::Value> value) {
@@ -797,6 +809,10 @@ Link ReadLink(v8::Local<v8::Value> value) {
           .ToLocalChecked()
           .As<v8::External>()
           ->Value(v8::kExternalPointerTypeTagDefault));
+  if (v8::Local<v8::Value> home = parts->Get(current, 2).ToLocalChecked();
+      home->IsObject()) {
+    link.home = home.As<v8::Object>();
+  }
   return link;
 }
 
@@ -857,7 +873,8 @@ void AddPaired(const Worlds& worlds,
   for (uint32_t i = 0; !list.IsEmpty() && i < list.As<v8::Array>()->Length();
        ++i) {
     v8::Local<v8::Value> link = list->Get(context, i).ToLocalChecked();
-    if (IsAlive(ReadLink(link).worlds.viewer)) {
+    const Worlds other = ReadLink(link).worlds;
+    if (other.anchor != worlds.anchor && IsAlive(other.viewer)) {
       links.push_back(link);
     }
   }
@@ -982,13 +999,25 @@ v8::Local<v8::Object> KnownView(const Worlds& worlds,
 v8::Local<v8::Object> View(const Worlds& worlds,
                            v8::Local<v8::Object> original) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  const bool is_page = worlds.rules->is_page;
   v8::Local<v8::Object> known = KnownView(worlds, original);
-  if (!known.IsEmpty()) {
+  if (!known.IsEmpty() &&
+      !(is_page &&
+        IsDead(ReadLink(GetPrivateObject(worlds.viewer, known, kLinkKey))))) {
     return known;
   }
-  const bool is_page = worlds.rules->is_page;
+  v8::Local<v8::Object> home;
+  if (is_page) {
+    v8::Local<v8::Context> context =
+        blink::FirefoxPageContextOf(worlds.viewed, original);
+    // The page's own document goes with the viewer.
+    if (!context.IsEmpty() && context != worlds.viewed) {
+      v8::Context::Scope home_scope(context);
+      home = v8::Object::New(isolate);
+    }
+  }
   v8::Context::Scope scope(worlds.viewer);
-  v8::Local<v8::Value> link = LinkValue(worlds, original);
+  v8::Local<v8::Value> link = LinkValue(worlds, original, home);
   v8::Local<v8::Object> target;
   if (original->IsFunction()) {
     // Only a Proxy of a constructor is one.

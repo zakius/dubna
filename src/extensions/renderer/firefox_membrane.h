@@ -42,7 +42,8 @@ struct Rules {
   v8::MaybeLocal<v8::Value> (*to_viewed)(const Worlds& worlds,
                                          v8::Local<v8::Value> value);
   // Whether the views are of a page's objects. Blink takes such a view of a DOM
-  // object as that object, and Firefox's `wrappedJSObject` is the view itself.
+  // object as that object, Firefox's `wrappedJSObject` is the view itself, and
+  // the views of a document that is gone are dead.
   bool is_page = false;
   // The private key under which an original has the Links to its views, one for
   // each viewer: frames of one origin share their objects.
@@ -68,6 +69,9 @@ struct Worlds {
 struct Link {
   v8::Local<v8::Object> original;
   Worlds worlds;
+  // An object of the document that the original is from, or empty if nothing is
+  // known of it.
+  v8::Local<v8::Object> home;
 };
 
 // The private key of the Link that a view, its Proxy's target and a copy have
@@ -84,8 +88,10 @@ Worlds Connect(v8::Local<v8::Context> viewer,
                v8::Local<v8::Context> viewed,
                const Rules& rules);
 
-v8::Local<v8::Value> LinkValue(const Worlds& worlds,
-                               v8::Local<v8::Value> original);
+v8::Local<v8::Value> LinkValue(
+    const Worlds& worlds,
+    v8::Local<v8::Value> original,
+    v8::Local<v8::Object> home = v8::Local<v8::Object>());
 Link ReadLink(v8::Local<v8::Value> value);
 
 // The private `key` of `object`, an object of `context`'s world, or an empty

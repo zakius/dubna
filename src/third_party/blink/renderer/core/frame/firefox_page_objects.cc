@@ -109,6 +109,16 @@ v8::Local<v8::Context> FirefoxPageContextOf(v8::Local<v8::Context> context,
              : v8::Local<v8::Context>();
 }
 
+bool HasFirefoxPageFrame(v8::Local<v8::Object> object) {
+  v8::Local<v8::Context> context;
+  if (!object->GetCreationContext(v8::Isolate::GetCurrent())
+           .ToLocal(&context)) {
+    return false;
+  }
+  const LocalDOMWindow* window = ToLocalDOMWindow(context);
+  return window && window->GetFrame();
+}
+
 v8::Local<v8::Object> FirefoxDOMObjectIn(v8::Local<v8::Context> context,
                                          v8::Local<v8::Object> object) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
