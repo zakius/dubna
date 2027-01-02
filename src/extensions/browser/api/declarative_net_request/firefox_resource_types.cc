@@ -30,15 +30,14 @@ struct FirefoxType {
 
 // Chromium's index has a bit left for only one of these, WEBBUNDLE's: Firefox
 // has no web bundles, and calls a request for one "other". So that bit stands
-// for them all, and FirefoxTypeBit() tells them apart. "imageset" is an image,
-// as the renderer doesn't tell the browser which images come from a set.
+// for them all, and FirefoxTypeBit() tells them apart.
 //
 // An indexed ruleset keeps the positions in this list, so another order needs a
 // new kIndexedRulesetFormatVersion.
 constexpr FirefoxType kFirefoxTypes[] = {
     {dnr_api::ResourceType::kBeacon, flat_rule::ElementType_WEBBUNDLE,
      WebRequestResourceType::PING},
-    {dnr_api::ResourceType::kImageset, flat_rule::ElementType_IMAGE,
+    {dnr_api::ResourceType::kImageset, flat_rule::ElementType_WEBBUNDLE,
      WebRequestResourceType::IMAGE},
     {dnr_api::ResourceType::kJson, flat_rule::ElementType_WEBBUNDLE,
      WebRequestResourceType::SCRIPT},
@@ -123,7 +122,6 @@ ParseResult ComputeFirefoxElementTypes(const dnr_api::Rule& rule,
                                        uint16_t* firefox_types) {
   const auto& included = rule.condition.resource_types;
   const auto& excluded = rule.condition.excluded_resource_types;
-  // By name: a rule for "image" may exclude "imageset", which has the same bit.
   if (included && excluded &&
       std::ranges::find_first_of(*included, *excluded) != included->end()) {
     return ParseResult::ERROR_RESOURCE_TYPE_DUPLICATED;
