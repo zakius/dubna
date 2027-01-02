@@ -160,9 +160,19 @@ class ConfigService : public net::ProxyConfigService,
       std::move(callback).Run(net::ProxyList());
       return;
     }
-    FindOwn(url, base::BindOnce(&ConfigService::AnswerOwn,
-                                weak_factory_.GetWeakPtr(),
-                                std::move(callback)));
+    auto answer = base::BindOnce(
+        [](Callback callback, const net::ProxyInfo& own) {
+          std::move(callback).Run(own.proxy_list());
+        },
+        std::move(callback));
+    if (config.value().HasAutomaticSettings()) {
+      // The profile's network context has the same settings now, and has
+      // loaded its script or looked for one already.
+      LookUpProxy(*context_->GetDefaultStoragePartition()->GetNetworkContext(),
+                  url, std::move(answer));
+      return;
+    }
+    FindOwn(url, std::move(answer));
   }
 
   // Answers the network service, with the proxies that the request had in its
@@ -203,10 +213,6 @@ class ConfigService : public net::ProxyConfigService,
     FindOwn(url, base::BindOnce(&ConfigService::AskWithOwn,
                                 weak_factory_.GetWeakPtr(), url, key,
                                 cookie_store_id, std::move(callback)));
-  }
-
-  void AnswerOwn(Callback callback, const net::ProxyInfo& own) {
-    std::move(callback).Run(own.proxy_list());
   }
 
   void AskWithOwn(const GURL& url,
@@ -262,7 +268,7 @@ class ConfigService : public net::ProxyConfigService,
   // Runs `callback` with the browser's own proxies for `url`, or direct: at
   // once when they are fixed. Otherwise this service, and so its context, may
   // be gone by then.
-  void FindOwn(const GURL& url, AutomaticProxy::Callback callback) {
+  void FindOwn(const GURL& url, ProxyCallback callback) {
     net::ProxyInfo info;
     info.UseDirect();
     net::ProxyConfigWithAnnotation config;

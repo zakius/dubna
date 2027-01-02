@@ -30,6 +30,7 @@
 #include "chrome/browser/extensions/browser_window_util.h"
 #include "chrome/browser/extensions/extension_install_prompt.h"
 #include "chrome/browser/extensions/firefox_xpi_signature.h"
+#include "chrome/browser/prefs/incognito_mode_prefs.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/tab_list/tab_list_interface.h"
 #include "chrome/grit/oganesson_strings.h"
@@ -642,11 +643,15 @@ scoped_refptr<CrxInstaller> CreatePrivateWindowInstaller(
   }
   Profile* profile = private_profile.GetOriginalProfile();
   // The prompt goes with that window, and then nothing installs.
-  scoped_refptr<CrxInstaller> installer = CrxInstaller::Create(
-      profile, std::make_unique<ExtensionInstallPrompt>(
-                   profile, native_window,
-                   std::make_unique<InstallPromptData>(
-                       InstallPromptData::UNSET_PROMPT_TYPE)));
+  auto prompt = std::make_unique<ExtensionInstallPrompt>(
+      profile, native_window,
+      std::make_unique<InstallPromptData>(
+          InstallPromptData::UNSET_PROMPT_TYPE));
+  // Chromium confirms an install in a normal window, and crashes when a policy
+  // allows only private ones.
+  prompt->SetSkipPostInstallUI(!IncognitoModePrefs::CanOpenBrowser(profile));
+  scoped_refptr<CrxInstaller> installer =
+      CrxInstaller::Create(profile, std::move(prompt));
   // As CreateCrxInstaller() sets them.
   installer->set_error_on_unsupported_requirements(true);
   installer->set_delete_source(true);
@@ -725,8 +730,10 @@ bool InstallXpiDownload(Profile* profile, const download::DownloadItem& item) {
   scoped_refptr<CrxInstaller> installer =
       is_private ? CreatePrivateWindowInstaller(*profile, item)
                  : download_crx_util::CreateCrxInstaller(profile, item);
-  if (!installer) {
-    return false;
+  if (!installer) {  // The private window is gone.
+    GetExtensionFileTaskRunner()->PostTask(
+        FROM_HERE, base::GetDeleteFileCallback(item.GetFullPath()));
+    return true;
   }
   profile = profile->GetOriginalProfile();
   // From any site, as in Firefox, after the install prompt.

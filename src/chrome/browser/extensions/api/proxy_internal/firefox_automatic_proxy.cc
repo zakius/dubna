@@ -48,7 +48,7 @@ namespace {
 // Answers one lookup, without proxies if the network service goes away first.
 class Lookup : public network::mojom::ProxyLookupClient {
  public:
-  explicit Lookup(AutomaticProxy::Callback callback)
+  explicit Lookup(ProxyCallback callback)
       : callback_(std::move(callback)) {}
 
   ~Lookup() override {
@@ -67,7 +67,7 @@ class Lookup : public network::mojom::ProxyLookupClient {
   }
 
  private:
-  AutomaticProxy::Callback callback_;
+  ProxyCallback callback_;
 };
 
 }  // namespace
@@ -77,9 +77,19 @@ AutomaticProxy::AutomaticProxy(CreateParams create_params)
 
 AutomaticProxy::~AutomaticProxy() = default;
 
+void LookUpProxy(network::mojom::NetworkContext& context,
+                 const GURL& url,
+                 ProxyCallback callback) {
+  mojo::PendingRemote<network::mojom::ProxyLookupClient> client;
+  mojo::MakeSelfOwnedReceiver(std::make_unique<Lookup>(std::move(callback)),
+                              client.InitWithNewPipeAndPassReceiver());
+  context.LookUpProxyForURL(url, net::NetworkAnonymizationKey(),
+                            std::move(client));
+}
+
 void AutomaticProxy::Find(const GURL& url,
                           const net::ProxyConfigWithAnnotation& config,
-                          Callback callback) {
+                          ProxyCallback callback) {
   if (!context_ || !context_->IsConnected() ||
       !config.value().Equals(config_.value())) {
     config_ = config;
@@ -87,15 +97,12 @@ void AutomaticProxy::Find(const GURL& url,
     params->initial_proxy_config = config;
     context_ = base::MakeRefCounted<Context>(std::move(params));
   }
-  mojo::PendingRemote<network::mojom::ProxyLookupClient> client;
-  mojo::MakeSelfOwnedReceiver(
-      std::make_unique<Lookup>(base::BindOnce(
-          [](scoped_refptr<Context> context, Callback callback,
+  LookUpProxy(
+      context_->get(), url,
+      base::BindOnce(
+          [](scoped_refptr<Context> context, ProxyCallback callback,
              const net::ProxyInfo& info) { std::move(callback).Run(info); },
-          context_, std::move(callback))),
-      client.InitWithNewPipeAndPassReceiver());
-  context_->get().LookUpProxyForURL(url, net::NetworkAnonymizationKey(),
-                                    std::move(client));
+          context_, std::move(callback)));
 }
 
 }  // namespace extensions::firefox_proxy

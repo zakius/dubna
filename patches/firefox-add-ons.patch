@@ -796,7 +796,7 @@
  #include "extensions/browser/webstore_installer.h"
  #include "extensions/common/feature_switch.h"
  #endif
-@@ -388,6 +390,14 @@ DownloadTargetDeterminer::Result
+@@ -388,6 +390,14 @@
      // a local path.
      base::FilePath generated_filename = GenerateFileName();
      confirmation_reason_ = NeedsConfirmation(generated_filename);
@@ -811,7 +811,23 @@
      base::FilePath target_directory;
      if (confirmation_reason_ != DownloadConfirmationReason::NONE) {
        if (download_prefs_->IsDownloadPathManaged())
-@@ -792,6 +802,11 @@ void DownloadTargetDeterminer::RequestConfirmationDone(
+@@ -747,8 +757,13 @@
+           content::DownloadItemUtils::GetBrowserContext(download_);
+       bool isOffTheRecord =
+           Profile::FromBrowserContext(browser_context)->IsOffTheRecord();
+-      if (isOffTheRecord && (!download_->IsTransient() ||
+-                             !download_->AllowAutoOpenAfterCompletion())) {
++      // Firefox add-ons (dubna): a .xpi that installs is deleted, so nobody
++      // sees the file.
++      const bool installs = extensions::IsXpiInstall(
++          GetProfile(), *download_, virtual_path_.BaseName());
++      if (isOffTheRecord && !installs &&
++          (!download_->IsTransient() ||
++           !download_->AllowAutoOpenAfterCompletion())) {
+         delegate_->RequestIncognitoWarningConfirmation(
+             content::DownloadItemUtils::GetWebContents(download_),
+             base::BindOnce(&DownloadTargetDeterminer::
+@@ -792,6 +807,11 @@
    if (result == DownloadConfirmationResult::CONTINUE_WITHOUT_CONFIRMATION)
      confirmation_reason_ = DownloadConfirmationReason::NONE;
  
@@ -823,7 +839,7 @@
    virtual_path_ = virtual_path;
  #if BUILDFLAG(IS_MAC)
    file_tags_ = selected_file_info.file_tags;
-@@ -1284,6 +1299,13 @@ DownloadConfirmationReason DownloadTargetDeterminer::NeedsConfirmation(
+@@ -1284,6 +1304,13 @@
    if (download_prefs_->IsDownloadPathManaged() && !isDefaultPathDlpBlocked)
      return DownloadConfirmationReason::NONE;
  

@@ -17,17 +17,24 @@ class ProxyInfo;
 
 namespace extensions::firefox_proxy {
 
+using ProxyCallback = base::OnceCallback<void(const net::ProxyInfo&)>;
+
+// Runs `callback` later with the proxies that `context` has for `url`, or
+// without any if its settings forbid a request whose PAC script fails.
+void LookUpProxy(network::mojom::NetworkContext& context,
+                 const GURL& url,
+                 ProxyCallback callback);
+
 // Firefox add-ons (dubna's webextensions/README.md): what a PAC script or
-// auto-detection in the browser's settings says about a request, for
-// proxy.onRequest and webRequest's proxyInfo. Only the network service runs PAC
-// scripts, and a profile's own network contexts have the script of
-// firefox_proxy_config.h instead, so this asks a network context that has the
-// browser's settings and does nothing else. It exists once it's needed.
+// auto-detection in the browser's settings says about a request while an add-on
+// listens to proxy.onRequest. Only the network service runs PAC scripts, and a
+// profile's own network contexts then have the script of firefox_proxy_config.h
+// instead, so this asks a network context that has the browser's settings and
+// does nothing else. It exists once it's needed.
 class AutomaticProxy {
  public:
   using CreateParams =
       base::RepeatingCallback<network::mojom::NetworkContextParamsPtr()>;
-  using Callback = base::OnceCallback<void(const net::ProxyInfo&)>;
 
   // `create_params` gives the browser's default parameters of a network
   // context, with a PAC resolver and without proxy settings.
@@ -36,11 +43,10 @@ class AutomaticProxy {
   AutomaticProxy& operator=(const AutomaticProxy&) = delete;
   ~AutomaticProxy();
 
-  // Runs `callback` later with the proxies for `url` by `config`, or without
-  // any if `config` forbids a request whose PAC script fails.
+  // LookUpProxy() by `config`.
   void Find(const GURL& url,
             const net::ProxyConfigWithAnnotation& config,
-            Callback callback);
+            ProxyCallback callback);
 
  private:
   class Context;
