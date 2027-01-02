@@ -5,6 +5,7 @@
 #define THIRD_PARTY_BLINK_RENDERER_CORE_CSS_FIREFOX_STYLE_H_
 
 #include "third_party/blink/renderer/core/core_export.h"
+#include "third_party/blink/renderer/core/css/css_property_names.h"
 #include "third_party/blink/renderer/platform/wtf/text/string_view.h"
 #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
 
@@ -49,6 +50,21 @@ const CSSValue& FirefoxContextPaint(const Document& document,
 // The same for the text of a sheet, a style attribute or a value that `context`
 // is for, if that is a Firefox add-on's page. Any other comes back as it is.
 String FirefoxCSSFor(const CSSParserContext& context, const String& css);
+
+// The same for text that the running script hands over, if it is one of a
+// Firefox add-on's page or content scripts. A content script's text is the
+// add-on's wherever it goes, and the page's own stays as it is.
+String FirefoxScriptCSS(const ExecutionContext* context, const String& css);
+
+// Blink's property for `name`, by which such a script asks for one that Blink
+// has no property of: "MozUserSelect" or "-moz-user-select". kInvalid if there
+// is none.
+CORE_EXPORT CSSPropertyID
+FirefoxScriptPropertyID(const ExecutionContext* context, StringView name);
+
+// The text of `style`, a <style>, whose text children are `css`: translated if
+// content scripts put all of it there.
+String FirefoxStyleText(const Element& style, const String& css);
 
 // Blink's name for the property `name`, which a script of a Firefox add-on's
 // page asks for. Null if it has none or `context` isn't such a page.

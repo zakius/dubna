@@ -45,6 +45,9 @@ BLINK_EXPORT v8::Local<v8::Context> FirefoxPageContextOf(
     v8::Local<v8::Context> context,
     v8::Local<v8::Object> object);
 
+// Whether `object`'s document is still the one in its frame.
+BLINK_EXPORT bool HasFirefoxPageFrame(v8::Local<v8::Object> object);
+
 // The object that `context`'s world has for the DOM object `object` of another
 // world. Empty if `object` is no DOM object, or one that only its own world may
 // have: one that the document doesn't give to every world anyway, such as an

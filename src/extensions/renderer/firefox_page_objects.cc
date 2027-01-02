@@ -77,7 +77,7 @@ constexpr char kPageDOMObjectKey[] = "dubnaPageDOMObject";
 
 // In the link of an exported function, after what LinkValue() puts there:
 // allowCrossOriginArguments.
-constexpr uint32_t kAllowCrossOrigin = 2;
+constexpr uint32_t kAllowCrossOrigin = 4;
 
 // The interfaces that have `wrappedJSObject`, for themselves, their objects and
 // the interfaces below them. Each costs every content script some time at its
@@ -757,10 +757,19 @@ class Cloner {
     }
     v8::Isolate* isolate = v8::Isolate::GetCurrent();
     v8::Local<v8::Object> object = value.As<v8::Object>();
+    v8::Local<v8::Object> of_user_script;
+    v8::Local<v8::Context> user_script;
+    const bool is_of_user_script = ReadWholeFirefoxUserScriptObject(
+        worlds_.viewer, &object, &of_user_script, &user_script);
     v8::Local<v8::Value> known;
     if (clones_->Get(worlds_.viewer, object).ToLocal(&known) &&
         known->IsObject()) {
       return known;
+    }
+    if (is_of_user_script) {
+      return levels == 0 ? Fail()
+                         : CloneProperties(object, of_user_script, user_script,
+                                           levels);
     }
     // A view reads as the content script's objects do. Only what kind of object
     // it is has to come from the original.

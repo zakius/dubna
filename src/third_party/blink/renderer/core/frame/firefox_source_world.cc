@@ -17,6 +17,7 @@
 #include "third_party/blink/renderer/core/loader/frame_load_request.h"
 #include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
 #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_map.h"
+#include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
 #include "third_party/blink/renderer/platform/heap/persistent.h"
 #include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
 #include "third_party/blink/renderer/platform/weborigin/kurl.h"
@@ -45,6 +46,15 @@ Writers& GetSrcsetWriters() {
   DEFINE_STATIC_LOCAL(Persistent<Writers>, writers,
                       (MakeGarbageCollected<Writers>()));
   return *writers;
+}
+
+// The <style>s for HasFirefoxScriptText().
+using Styles = GCedHeapHashSet<WeakMember<const Element>>;
+
+Styles& GetScriptStyles() {
+  DEFINE_STATIC_LOCAL(Persistent<Styles>, styles,
+                      (MakeGarbageCollected<Styles>()));
+  return *styles;
 }
 
 const DOMWrapperWorld* FindWriter(const Writers& writers,
@@ -96,6 +106,7 @@ String MediaKey(const KURL& url) {
 }
 
 const Node* g_style_text_node = nullptr;
+const Node* g_copied_text = nullptr;
 
 void SetWriter(Writers& writers,
                const Element& element,
@@ -149,11 +160,32 @@ FirefoxStyleTextScope::~FirefoxStyleTextScope() {
   g_style_text_node = previous_;
 }
 
-void SetFirefoxStyleText(const Element& style) {
-  SetWriter(GetWriters(), style,
-            g_style_text_node == &style
-                ? FirefoxCurrentWorld(style.GetExecutionContext())
-                : nullptr);
+FirefoxTextCopyScope::FirefoxTextCopyScope(const Node& text)
+    : previous_(g_copied_text) {
+  g_copied_text = &text;
+}
+
+FirefoxTextCopyScope::~FirefoxTextCopyScope() {
+  g_copied_text = previous_;
+}
+
+void SetFirefoxStyleText(const Element& style,
+                         const ContainerNode::ChildrenChange& change) {
+  const DOMWrapperWorld* world =
+      FirefoxCurrentWorld(style.GetExecutionContext());
+  const bool sets_all = g_style_text_node == &style;
+  SetWriter(GetWriters(), style, sets_all ? world : nullptr);
+  const Element* original =
+      g_copied_text ? g_copied_text->parentElement() : nullptr;
+  if (!world || (original && !HasFirefoxScriptText(*original))) {
+    GetScriptStyles().erase(&style);
+  } else if (sets_all || (change.IsChildInsertion() && style.HasOneChild())) {
+    GetScriptStyles().insert(&style);
+  }
+}
+
+bool HasFirefoxScriptText(const Element& style) {
+  return GetScriptStyles().Contains(&style);
 }
 
 const DOMWrapperWorld* FirefoxSourceWriter(const Element& element) {
