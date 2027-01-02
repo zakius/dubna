@@ -17149,19 +17149,40 @@
  #include "extensions/common/mojom/code_injection.mojom-forward.h"
  #include "extensions/common/mojom/execution_world.mojom-shared.h"
  #include "extensions/common/user_script.h"
-@@ -162,6 +167,11 @@ std::unique_ptr<UserScript> ParseUserScript(
+@@ -50,9 +55,15 @@
+ 
+ // Sanitizes the given `world_id`, updating it if necessary.
+ // Returns true on success; on failure, returns false and populates `error_out`.
+-bool IsValidWorldId(api::user_scripts::ExecutionWorld world,
++bool IsValidWorldId(const Extension& extension,
++                    api::user_scripts::ExecutionWorld world,
+                     std::optional<std::string>& world_id,
+                     std::string* error_out) {
++  // Firefox add-ons (dubna): Firefox's limit and errors.
++  if (IsFirefoxAddOn(extension)) {
++    return firefox_user_scripts_api::IsValidWorldId(world, world_id, error_out);
++  }
++
+   if (!world_id) {
+     // Omitting world ID is valid.
+     return true;
+@@ -162,6 +173,15 @@
      api::user_scripts::RegisteredUserScript user_script,
      bool allowed_in_incognito,
      std::u16string* error) {
 +  // Firefox add-ons (dubna): what only Firefox takes.
 +  if (IsFirefoxAddOn(extension)) {
-+    firefox_user_scripts_api::PrepareScript(user_script);
++    if (auto firefox_error =
++            firefox_user_scripts_api::PrepareScript(user_script)) {
++      *error = base::UTF8ToUTF16(*firefox_error);
++      return nullptr;
++    }
 +  }
 +
    // Custom validation unique to user scripts.
    // `matches` must be specified for newly-registered scripts, despite being
    // an optional argument.
-@@ -173,7 +183,9 @@ std::unique_ptr<UserScript> ParseUserScript(
+@@ -173,7 +193,9 @@
    }
  
    // `js` must be existent and not empty.
@@ -17172,7 +17193,17 @@
      *error = ErrorUtils::FormatErrorMessageUTF16(
          kEmptySourceError, UserScript::TrimPrefixFromScriptID(user_script.id));
      return nullptr;
-@@ -264,6 +276,11 @@ api::user_scripts::RegisteredUserScript CreateRegisteredUserScriptInfo(
+@@ -189,7 +211,8 @@
+   }
+ 
+   std::string utf8_error;
+-  if (!IsValidWorldId(user_script.world, user_script.world_id, &utf8_error)) {
++  if (!IsValidWorldId(extension, user_script.world, user_script.world_id,
++                      &utf8_error)) {
+     *error = base::UTF8ToUTF16(utf8_error);
+     return nullptr;
+   }
+@@ -264,6 +287,11 @@
  }  // namespace
  
  ExtensionFunction::ResponseAction UserScriptsRegisterFunction::Run() {
@@ -17184,7 +17215,22 @@
    std::optional<api::user_scripts::Register::Params> params(
        api::user_scripts::Register::Params::Create(args()));
    EXTENSION_FUNCTION_VALIDATE(params);
-@@ -384,6 +401,11 @@ void UserScriptsRegisterFunction::OnUserScriptsRegistered(
+@@ -276,6 +304,14 @@
+           ->user_script_manager()
+           ->GetUserScriptLoaderForExtension(extension()->id());
+ 
++  // Firefox add-ons (dubna): Firefox's errors.
++  if (IsFirefoxAddOn(*extension())) {
++    if (auto firefox_error = firefox_user_scripts_api::CheckScripts(
++            *loader, scripts, /*is_update=*/false)) {
++      return RespondNow(Error(std::move(*firefox_error)));
++    }
++  }
++
+   // Create script ids for dynamic user scripts.
+   std::string error;
+   std::set<std::string> existing_script_ids =
+@@ -384,6 +420,11 @@
  }
  
  ExtensionFunction::ResponseAction UserScriptsGetScriptsFunction::Run() {
@@ -17196,7 +17242,20 @@
    std::optional<api::user_scripts::GetScripts::Params> params =
        api::user_scripts::GetScripts::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
-@@ -419,11 +441,22 @@ ExtensionFunction::ResponseAction UserScriptsGetScriptsFunction::Run() {
+@@ -391,6 +432,12 @@
+   std::optional<api::user_scripts::UserScriptFilter>& filter = params->filter;
+   std::set<std::string> id_filter;
+   if (filter && filter->ids) {
++    // Firefox add-ons (dubna): Firefox's errors.
++    if (IsFirefoxAddOn(*extension())) {
++      if (auto error = firefox_user_scripts_api::CheckIds(*filter->ids)) {
++        return RespondNow(Error(std::move(*error)));
++      }
++    }
+     id_filter.insert(std::make_move_iterator(filter->ids->begin()),
+                      std::make_move_iterator(filter->ids->end()));
+   }
+@@ -419,11 +466,22 @@
      registered_user_scripts.push_back(std::move(user_script));
    }
  
@@ -17219,12 +17278,16 @@
    std::optional<api::user_scripts::Unregister::Params> params(
        api::user_scripts::Unregister::Params::Create(args()));
    EXTENSION_FUNCTION_VALIDATE(params);
-@@ -435,6 +468,15 @@ ExtensionFunction::ResponseAction UserScriptsUnregisterFunction::Run() {
+@@ -435,6 +493,19 @@
      ids = filter->ids;
    }
  
-+  // Firefox add-ons (dubna): Firefox ignores an ID that no script has.
++  // Firefox add-ons (dubna): Firefox's errors, and it ignores an ID that no
++  // script has.
 +  if (ids && IsFirefoxAddOn(*extension())) {
++    if (auto firefox_error = firefox_user_scripts_api::CheckIds(*ids)) {
++      return RespondNow(Error(std::move(*firefox_error)));
++    }
 +    firefox_user_scripts_api::RemoveUnknownIds(
 +        *ExtensionSystem::Get(browser_context())
 +             ->user_script_manager()
@@ -17235,7 +17298,7 @@
    std::string error;
    bool removal_triggered = scripting::RemoveScripts(
        ids, UserScript::Source::kDynamicUserScript, browser_context(),
-@@ -461,6 +503,11 @@ void UserScriptsUnregisterFunction::OnUserScriptsUnregistered(
+@@ -461,6 +532,11 @@
  }
  
  ExtensionFunction::ResponseAction UserScriptsUpdateFunction::Run() {
@@ -17247,7 +17310,25 @@
    std::optional<api::user_scripts::Update::Params> params(
        api::user_scripts::Update::Params::Create(args()));
    EXTENSION_FUNCTION_VALIDATE(params);
-@@ -534,6 +581,20 @@ std::unique_ptr<UserScript> UserScriptsUpdateFunction::ApplyUpdate(
+@@ -470,6 +546,17 @@
+       params->scripts;
+   std::string error;
+ 
++  // Firefox add-ons (dubna): Firefox's errors.
++  if (IsFirefoxAddOn(*extension())) {
++    if (auto firefox_error = firefox_user_scripts_api::CheckScripts(
++            *ExtensionSystem::Get(browser_context())
++                 ->user_script_manager()
++                 ->GetUserScriptLoaderForExtension(extension()->id()),
++            scripts_to_update, /*is_update=*/true)) {
++      return RespondNow(Error(std::move(*firefox_error)));
++    }
++  }
++
+   // Add the prefix for dynamic user scripts onto the IDs of all `scripts`
+   // before continuing.
+   std::set<std::string> ids_to_update = scripting::CreateDynamicScriptIds(
+@@ -534,6 +621,20 @@
      original_script.exclude_matches = std::move(new_script.exclude_matches);
    }
  
@@ -17268,7 +17349,7 @@
    if (new_script.js) {
      original_script.js = std::move(new_script.js);
    }
-@@ -618,6 +679,11 @@ void UserScriptsUpdateFunction::OnUserScriptsUpdated(
+@@ -618,6 +719,11 @@
  }
  
  ExtensionFunction::ResponseAction UserScriptsConfigureWorldFunction::Run() {
@@ -17280,7 +17361,17 @@
    std::optional<api::user_scripts::ConfigureWorld::Params> params(
        api::user_scripts::ConfigureWorld::Params::Create(args()));
    EXTENSION_FUNCTION_VALIDATE(params);
-@@ -644,6 +710,16 @@ ExtensionFunction::ResponseAction UserScriptsConfigureWorldFunction::Run() {
+@@ -626,7 +732,8 @@
+   std::optional<std::string> world_id = std::move(params->properties.world_id);
+ 
+   std::string error;
+-  if (!IsValidWorldId(api::user_scripts::ExecutionWorld::kUserScript, world_id,
++  if (!IsValidWorldId(*extension(),
++                      api::user_scripts::ExecutionWorld::kUserScript, world_id,
+                       &error)) {
+     return RespondNow(Error(std::move(error)));
+   }
+@@ -644,6 +751,16 @@
  
    mojom::UserScriptWorldInfoPtr world_info =
        config_manager->GetUserScriptWorldInfo(extension()->id(), world_id);
@@ -17297,7 +17388,7 @@
    bool changed = false;
  
    std::optional<std::string> csp = std::move(params->properties.csp);
-@@ -666,6 +742,13 @@ ExtensionFunction::ResponseAction UserScriptsConfigureWorldFunction::Run() {
+@@ -666,6 +783,13 @@
  }
  
  ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
@@ -17311,19 +17402,27 @@
    std::optional<api::user_scripts::Execute::Params> params(
        api::user_scripts::Execute::Params::Create(args()));
    EXTENSION_FUNCTION_VALIDATE(params);
-@@ -683,12 +766,30 @@ ExtensionFunction::ResponseAction UserScriptsExecuteFunction::Run() {
-     }
-   }
+@@ -675,7 +799,12 @@
  
-+  // Firefox add-ons (dubna): an empty ID is the default world's, which Firefox
-+  // takes with every world.
-+  if (IsFirefoxAddOn(*extension()) && injection_.world_id == "") {
-+    injection_.world_id.reset();
-+  }
-+
+   // Validate injection sources.
+   if (injection_.js.empty()) {
+-    return RespondNow(Error(kEmptySourceErrorWithoutIdError));
++    // Firefox add-ons (dubna): Firefox's error.
++    return RespondNow(
++        Error(IsFirefoxAddOn(*extension())
++                  ? "The array of script sources provided to 'js' must not be "
++                    "empty."
++                  : kEmptySourceErrorWithoutIdError));
+   }
+   for (const api::user_scripts::ScriptSource& source : injection_.js) {
+     if ((source.code && source.file) || (!source.code && !source.file)) {
+@@ -685,10 +814,23 @@
+ 
    // Validate injection world id.
    std::string error;
-   if (!IsValidWorldId(injection_.world, injection_.world_id, &error)) {
+-  if (!IsValidWorldId(injection_.world, injection_.world_id, &error)) {
++  if (!IsValidWorldId(*extension(), injection_.world, injection_.world_id,
++                      &error)) {
      return RespondNow(Error(std::move(error)));
    }
  
@@ -17342,7 +17441,7 @@
    // Retrieve injection sources in order. Since file sources need to be loaded,
    // we use a nullopt for placeholder in the source list. After files are
    // successfully loaded, they should be converted to js source too.
-@@ -797,6 +898,20 @@ bool UserScriptsExecuteFunction::Execute(
+@@ -797,6 +939,20 @@
  
  void UserScriptsExecuteFunction::OnScriptExecuted(
      std::vector<ScriptExecutor::FrameResult> frame_results) {
@@ -17363,7 +17462,7 @@
    // If only a single frame was included and the injection failed, respond with
    // an error.
    if (frame_results.size() == 1 && !frame_results[0].error.empty()) {
-@@ -834,6 +949,11 @@ void UserScriptsExecuteFunction::OnScriptExecuted(
+@@ -834,6 +990,11 @@
  
  ExtensionFunction::ResponseAction
  UserScriptsGetWorldConfigurationsFunction::Run() {
@@ -17375,7 +17474,7 @@
    EXTENSION_FUNCTION_VALIDATE(extension());
  
    std::vector<mojom::UserScriptWorldInfoPtr> world_configurations =
-@@ -850,12 +970,23 @@ UserScriptsGetWorldConfigurationsFunction::Run() {
+@@ -850,12 +1011,23 @@
      result.push_back(std::move(converted));
    }
  
@@ -17399,6 +17498,16 @@
    std::optional<api::user_scripts::ResetWorldConfiguration::Params> params(
        api::user_scripts::ResetWorldConfiguration::Params::Create(args()));
    EXTENSION_FUNCTION_VALIDATE(params);
+@@ -866,7 +1038,8 @@
+   // that's a fragile guarantee and may change if e.g. we start using reserved
+   // world IDs. Validate to be on the safe side.
+   std::string error;
+-  if (!IsValidWorldId(api::user_scripts::ExecutionWorld::kUserScript,
++  if (!IsValidWorldId(*extension(),
++                      api::user_scripts::ExecutionWorld::kUserScript,
+                       params->world_id, &error)) {
+     return RespondNow(Error(std::move(error)));
+   }
 --- a/extensions/browser/api/user_scripts/user_scripts_api.h
 +++ b/extensions/browser/api/user_scripts/user_scripts_api.h
 @@ -5,6 +5,7 @@

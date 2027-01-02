@@ -32,11 +32,29 @@ std::optional<std::string> CheckTarget(
 // Whether CheckTarget() found that `target` names no frame at all.
 bool HasNoFrames(const api::user_scripts::InjectionTarget& target);
 
+// The error that Firefox gives for the IDs and the world IDs of `scripts`, the
+// argument of register(), or of update() if `is_update`. `loader` has the
+// scripts that are registered.
+std::optional<std::string> CheckScripts(
+    const ExtensionUserScriptLoader& loader,
+    const std::vector<api::user_scripts::RegisteredUserScript>& scripts,
+    bool is_update);
+
+// The error that Firefox gives for `ids`, those of a script filter.
+std::optional<std::string> CheckIds(const std::vector<std::string>& ids);
+
+// IsValidWorldId() of user_scripts_api.cc, with Firefox's limit, which counts
+// UTF-16 units, and its errors. An empty `world_id` is the default world, also
+// for a script of the page's world.
+bool IsValidWorldId(api::user_scripts::ExecutionWorld world,
+                    std::optional<std::string>& world_id,
+                    std::string* error);
+
 // Changes `script`, an argument of register() or what update() makes of a
-// script, to what Chromium takes: an empty `worldId` is the default world, also
-// for a script of the page's world, and a script with `includeGlobs` needs no
-// `matches`.
-void PrepareScript(api::user_scripts::RegisteredUserScript& script);
+// script, to what Chromium takes: a script with `includeGlobs` needs no
+// `matches`. Returns Firefox's error for a script with neither.
+std::optional<std::string> PrepareScript(
+    api::user_scripts::RegisteredUserScript& script);
 
 // getScripts()'s results for `scripts`, with the values that Firefox gives
 // where a script has none: null, and an empty `js` and `worldId`. An add-on may
