@@ -77,6 +77,8 @@ class FirefoxResponseFilters {
 
   // The network's response ended with `status`. Returns whether the request
   // must wait for the callback of Start(), since filters still have the body.
+  // When the page's body ended first, the callback has run already, and this
+  // object is gone.
   bool HoldCompletion(const network::URLLoaderCompletionStatus& status);
 
  private:

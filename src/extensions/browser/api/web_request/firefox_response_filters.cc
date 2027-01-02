@@ -170,6 +170,8 @@ bool FirefoxResponseFilters::HoldCompletion(
     return false;
   }
   network_status_ = status;
+  // The page's body may have ended first. May delete this object.
+  MaybeComplete();
   return true;
 }
 
