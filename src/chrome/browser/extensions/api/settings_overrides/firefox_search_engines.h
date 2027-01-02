@@ -4,6 +4,9 @@
 #ifndef CHROME_BROWSER_EXTENSIONS_API_SETTINGS_OVERRIDES_FIREFOX_SEARCH_ENGINES_H_
 #define CHROME_BROWSER_EXTENSIONS_API_SETTINGS_OVERRIDES_FIREFOX_SEARCH_ENGINES_H_
 
+#include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <string>
 
@@ -26,6 +29,10 @@ struct TemplateURLData;
 
 namespace favicon_base {
 struct FaviconRawBitmapResult;
+}
+
+namespace network {
+class SimpleURLLoader;
 }
 
 namespace extensions {
@@ -74,14 +81,18 @@ class FirefoxSearchEngines : public ExtensionRegistryObserver {
   void Remove(TemplateURL* engine);
 
   // Has the browser's icon database hold the icon at `icon_url`, a file of the
-  // add-on, where Settings and search.get() look for an engine's icon.
+  // add-on or a web address, where Settings and search.get() look for an
+  // engine's icon.
   void LoadIcon(const ExtensionId& extension_id, const GURL& icon_url);
   void OnStoredIcon(const ExtensionId& extension_id,
                     const GURL& icon_url,
                     const favicon_base::FaviconRawBitmapResult& stored);
-  void OnIconFileRead(const ExtensionId& extension_id,
-                      const GURL& icon_url,
-                      std::string bytes);
+  void OnIconDownloaded(const ExtensionId& extension_id,
+                        const GURL& icon_url,
+                        std::optional<std::string> bytes);
+  void DecodeIcon(const ExtensionId& extension_id,
+                  const GURL& icon_url,
+                  std::string bytes);
   void OnIcon(const ExtensionId& extension_id,
               const GURL& icon_url,
               const SkBitmap& icon);
@@ -95,6 +106,9 @@ class FirefoxSearchEngines : public ExtensionRegistryObserver {
 
   base::CallbackListSubscription service_loaded_;
   base::CancelableTaskTracker icon_tracker_;
+  // The icons on their way from the web.
+  std::map<ExtensionId, std::unique_ptr<network::SimpleURLLoader>>
+      icon_loaders_;
   base::ScopedObservation<ExtensionRegistry, ExtensionRegistryObserver>
       registry_observation_{this};
   base::WeakPtrFactory<FirefoxSearchEngines> weak_factory_{this};

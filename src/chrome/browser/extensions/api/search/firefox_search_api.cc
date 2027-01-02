@@ -3,23 +3,37 @@
 
 #include "chrome/browser/extensions/api/search/firefox_search_api.h"
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 
 #include "base/base64.h"
+#include "base/containers/span.h"
 #include "base/functional/bind.h"
 #include "base/memory/ref_counted_memory.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/memory/weak_ptr.h"
 #include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/extensions/browser_window_util.h"
 #include "chrome/browser/favicon/favicon_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search_engines/template_url_service_factory.h"
+#include "chrome/browser/ui/navigator/browser_navigator.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "components/favicon/core/favicon_service.h"
 #include "components/keyed_service/core/service_access_type.h"
 #include "components/search_engines/firefox_add_on_engine.h"
 #include "components/search_engines/template_url.h"
 #include "components/search_engines/template_url_service.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/web_contents.h"
+#include "net/http/http_request_headers.h"
+#include "services/network/public/cpp/resource_request_body.h"
+#include "ui/base/mojom/window_open_disposition.mojom.h"
+#include "ui/base/page_transition_types.h"
 #include "url/gurl.h"
 
 namespace extensions {
@@ -140,10 +154,7 @@ ExtensionFunction::ResponseAction SearchSearchFunction::Run() {
     const std::u16string name = base::UTF8ToUTF16(*properties.engine);
     for (const TemplateURL* engine : Engines(service)) {
       if (engine->short_name() == name) {
-        firefox_search_url_ = GURL(engine->url_ref().ReplaceSearchTerms(
-            TemplateURLRef::SearchTermsArgs(
-                base::UTF8ToUTF16(properties.query)),
-            service.search_terms_data()));
+        SetFirefoxEngine(*engine, service, properties.query);
         break;
       }
     }
@@ -162,6 +173,56 @@ ExtensionFunction::ResponseAction SearchSearchFunction::Run() {
   }
   firefox_args_ = base::ListValue().Append(query.ToValue());
   return SearchQueryFunction::Run();
+}
+
+void SearchQueryFunction::SetFirefoxEngine(const TemplateURL& engine,
+                                           const TemplateURLService& service,
+                                           const std::string& text) {
+  firefox_search_url_ = GURL(engine.url_ref().ReplaceSearchTerms(
+      TemplateURLRef::SearchTermsArgs(base::UTF8ToUTF16(text)),
+      service.search_terms_data(), &firefox_post_));
+}
+
+ExtensionFunction::ResponseAction SearchQueryFunction::PostFirefoxSearch(
+    content::WebContents& tab,
+    api::search::Disposition disposition) {
+  const std::string headers = base::StrCat(
+      {net::HttpRequestHeaders::kContentType, ": ", firefox_post_.first});
+  const scoped_refptr<network::ResourceRequestBody> body =
+      network::ResourceRequestBody::CreateFromCopyOfBytes(
+          base::as_byte_span(firefox_post_.second));
+  if (disposition == api::search::Disposition::kCurrentTab ||
+      disposition == api::search::Disposition::kNone) {
+    content::NavigationController::LoadURLParams load(firefox_search_url_);
+    load.transition_type = ui::PAGE_TRANSITION_FROM_API;
+    load.load_type = content::NavigationController::LOAD_TYPE_HTTP_POST;
+    load.post_data = body;
+    load.extra_headers = headers;
+    tab.GetController().LoadURLWithParams(load);
+    return RespondNow(NoArguments());
+  }
+  auto params = std::make_unique<NavigateParams>(
+      browser_window_util::GetBrowserForTabContents(tab), firefox_search_url_,
+      ui::PAGE_TRANSITION_FROM_API);
+  params->disposition =
+      disposition == api::search::Disposition::kNewWindow
+          ? ui::mojom::WindowOpenDisposition::kNewWindow
+          : ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+  params->window_action = NavigateParams::WindowAction::kShowWindow;
+  params->source_contents = &tab;
+  params->post_data = body;
+  params->extra_headers = headers;
+  // Navigate() may need the parameters until it is done.
+  NavigateParams* const raw_params = params.get();
+  Navigate(raw_params,
+           base::BindOnce(
+               [](scoped_refptr<SearchQueryFunction> function,
+                  std::unique_ptr<NavigateParams> params,
+                  base::WeakPtr<content::NavigationHandle> navigation) {
+                 function->OnNavigate();
+               },
+               base::WrapRefCounted(this), std::move(params)));
+  return did_respond() ? AlreadyResponded() : RespondLater();
 }
 
 void SearchSearchFunction::OnEnginesLoaded() {

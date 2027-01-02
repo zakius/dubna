@@ -2768,7 +2768,7 @@
  };
 --- a/chrome/browser/extensions/api/search/BUILD.gn
 +++ b/chrome/browser/extensions/api/search/BUILD.gn
-@@ -8,6 +8,8 @@ assert(enable_extensions_core)
+@@ -8,6 +8,8 @@
  
  source_set("search") {
    sources = [
@@ -2777,7 +2777,7 @@
      "search_api.cc",
      "search_api.h",
    ]
-@@ -23,6 +25,12 @@ source_set("search") {
+@@ -23,6 +25,14 @@
      "//chrome/browser/ui/navigator",
      "//chrome/common/extensions/api",
      "//components/search_engines",
@@ -2787,12 +2787,28 @@
 +    "//components/favicon/core",
 +    "//components/favicon_base",
 +    "//components/keyed_service/core",
++    "//net",
++    "//services/network/public/cpp",
    ]
    if (is_android) {
      deps += [ "//chrome/browser/ui/android/tab_model" ]
 --- a/chrome/browser/extensions/api/search/search_api.cc
 +++ b/chrome/browser/extensions/api/search/search_api.cc
-@@ -73,7 +73,9 @@ using extensions::api::search::Disposition;
+@@ -15,11 +15,13 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/common/extensions/api/search.h"
++#include "components/search_engines/template_url_service.h"
+ #include "components/search_engines/util.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/browser/api/constants.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "extensions/common/firefox_add_on.h"
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+ #include "ui/base/page_transition_types.h"
+ 
+@@ -73,7 +75,9 @@
  
  ExtensionFunction::ResponseAction SearchQueryFunction::Run() {
    std::optional<api::search::Query::Params> params =
@@ -2803,33 +2819,56 @@
    EXTENSION_FUNCTION_VALIDATE(params);
  
    // Convenience for input params.
-@@ -158,6 +160,10 @@ ExtensionFunction::ResponseAction SearchQueryFunction::Run() {
+@@ -158,9 +162,22 @@
    CHECK(url_service, base::NotFatalUntil::M161);
    GURL url =
        GetDefaultSearchURLForSearchTerms(url_service, base::UTF8ToUTF16(text));
-+  // Firefox add-ons (dubna): the engine of search.search().
++  // Firefox add-ons (dubna): the engine of search.search(), and an engine that
++  // takes the search's words by POST.
++  if (const TemplateURL* engine = url_service->GetDefaultSearchProvider();
++      engine && !firefox_search_url_.is_valid() && extension() &&
++      IsFirefoxAddOn(*extension())) {
++    SetFirefoxEngine(*engine, *url_service, text);
++  }
 +  if (firefox_search_url_.is_valid()) {
 +    url = firefox_search_url_;
 +  }
    if (!url.is_valid()) {
      return RespondNow(Error("Missing default search provider."));
    }
++  if (!firefox_post_.first.empty()) {
++    return PostFirefoxSearch(*web_contents, disposition);
++  }
+ 
+   switch (disposition) {
+     case Disposition::kCurrentTab:
 --- a/chrome/browser/extensions/api/search/search_api.h
 +++ b/chrome/browser/extensions/api/search/search_api.h
-@@ -5,8 +5,12 @@
+@@ -5,22 +5,52 @@
  #ifndef CHROME_BROWSER_EXTENSIONS_API_SEARCH_SEARCH_API_H_
  #define CHROME_BROWSER_EXTENSIONS_API_SEARCH_SEARCH_API_H_
  
 +#include <optional>
++#include <string>
++#include <utility>
 +
 +#include "base/values.h"
++#include "chrome/common/extensions/api/search.h"
  #include "extensions/browser/extension_function.h"
  #include "extensions/buildflags/buildflags.h"
 +#include "url/gurl.h"
  
  static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
  
-@@ -15,12 +19,19 @@ namespace extensions {
++class TemplateURL;
++class TemplateURLService;
++
++namespace content {
++class WebContents;
++}
++
+ namespace extensions {
+ 
  class SearchQueryFunction : public ExtensionFunction {
   public:
    DECLARE_EXTENSION_FUNCTION("search.query", SEARCH_QUERY)
@@ -2847,6 +2886,15 @@
 +  // query()'s arguments and its engine's URL, and then runs this.
 +  std::optional<base::ListValue> firefox_args_;
 +  GURL firefox_search_url_;
++  // The type and the body of a search by POST, else empty.
++  std::pair<std::string, std::string> firefox_post_;
++
++  void SetFirefoxEngine(const TemplateURL& engine,
++                        const TemplateURLService& service,
++                        const std::string& text);
++  // Opens `firefox_search_url_` with `firefox_post_`.
++  ResponseAction PostFirefoxSearch(content::WebContents& tab,
++                                   api::search::Disposition disposition);
 +
 + private:
    // Called after navigate is initiated.
@@ -2998,7 +3046,7 @@
      "settings_overrides_api.cc",
      "settings_overrides_api.h",
    ]
-@@ -27,5 +31,18 @@
+@@ -27,5 +31,23 @@
      "//chrome/common:constants",
      "//chrome/common/extensions",
      "//extensions/common/api",
@@ -3009,6 +3057,11 @@
 +    "//components/favicon_base",
 +    "//components/keyed_service/core",
 +    "//components/prefs",
++    "//content/public/browser",
++    "//net",
++    "//net/traffic_annotation",
++    "//services/network/public/cpp",
++    "//services/network/public/mojom",
 +    "//skia",
 +    "//ui/gfx",
 +    "//url",
@@ -13032,7 +13085,19 @@
  #include "components/search_engines/keyword_web_data_service.h"
  #include "components/search_engines/regulatory_extension_type.h"
  #include "components/search_engines/search_engine_choice/search_engine_choice_service.h"
-@@ -2634,6 +2635,12 @@ void TemplateURLService::ProcessTemplateURLChange(
+@@ -1409,7 +1410,10 @@
+         turl->policy_origin() !=
+             TemplateURLData::PolicyOrigin::kSearchAggregator &&
+         turl->IsSearchURL(potential_search_url, search_terms_data()) &&
+-        turl->favicon_url() != favicon_url) {
++        turl->favicon_url() != favicon_url &&
++        // Firefox add-ons (dubna): an add-on's engine keeps its own icon.
++        (AddOnOfFirefoxEngine(turl->sync_guid()).empty() ||
++         turl->favicon_url().is_empty())) {
+       TemplateURLData data(turl->data());
+       data.favicon_url = favicon_url;
+       UpdateData(turl, data);
+@@ -2634,6 +2638,12 @@
      return;
    }
  
@@ -13045,7 +13110,7 @@
    TemplateURLData data = turl->data();
    if (type == syncer::SyncChange::ACTION_DELETE ||
        type == syncer::SyncChange::ACTION_UPDATE) {
-@@ -3757,9 +3764,12 @@ void TemplateURLService::MergeInSyncTemplateURL(
+@@ -3757,9 +3767,12 @@
      // engines selected as part of regulatory program, as those also seem
      // local-only and should not be merged into Synced engines.
      // crbug.com/1414224.
@@ -21715,7 +21780,7 @@
    return true;
  }
  
-@@ -525,6 +595,20 @@
+@@ -525,6 +600,20 @@
    extension->permissions_parser()
        ->initial_required_permissions_->scriptable_hosts =
        scriptable_hosts.Clone();
@@ -37240,3 +37305,45 @@
  };
  
  class CORE_EXPORT SVGImageChromeClient final : public IsolatedSVGChromeClient {
+--- a/components/search_engines/template_url.cc
++++ b/components/search_engines/template_url.cc
+@@ -39,6 +39,7 @@
+ #include "components/google/core/common/google_util.h"
+ #include "components/omnibox/common/omnibox_feature_configs.h"
+ #include "components/omnibox/common/omnibox_features.h"
++#include "components/search_engines/firefox_add_on_engine.h"
+ #include "components/search_engines/regulatory_extension_type.h"
+ #include "components/search_engines/search_engine_utils.h"
+ #include "components/search_engines/search_engines_switches.h"
+@@ -511,6 +512,19 @@
+     return false;
+   }
+ 
++  // Firefox add-ons (dubna): a form as Firefox sends it, since a server may
++  // not read Chromium's. The values are encoded already: the manifest's by the
++  // add-on, the search's words by HandleReplacements().
++  if (!AddOnOfFirefoxEngine(owner_->sync_guid()).empty()) {
++    std::vector<std::string> pairs;
++    for (const PostParam& param : post_params) {
++      pairs.push_back(base::StrCat({param.name, "=", param.value}));
++    }
++    *post_content = {"application/x-www-form-urlencoded",
++                     base::JoinString(pairs, "&")};
++    return true;
++  }
++
+   const char kUploadDataMIMEType[] = "multipart/form-data; boundary=";
+   // Each name/value pair is stored in a body part which is preceded by a
+   // boundary delimiter line.
+@@ -1200,6 +1214,11 @@
+     is_in_query = query_start != std::u16string::npos &&
+                   (static_cast<std::u16string::size_type>(search_terms->index) >
+                    query_start);
++    // Firefox add-ons (dubna): EncodeFormData() sends these words like a query.
++    if (search_terms->is_post_param &&
++        !AddOnOfFirefoxEngine(owner_->sync_guid()).empty()) {
++      is_in_query = true;
++    }
+   }
+ 
+   std::string input_encoding;
