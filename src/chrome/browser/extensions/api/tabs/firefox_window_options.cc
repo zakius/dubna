@@ -9,7 +9,9 @@
 #include "chrome/browser/extensions/api/tabs/windows_util.h"
 #include "chrome/browser/extensions/browser_extension_window_controller.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
+#include "chrome/browser/extensions/firefox_page_overrides.h"
 #include "chrome/browser/extensions/window_controller.h"
+#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/tab_list/tab_list_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
@@ -147,8 +149,20 @@ std::optional<std::string> PrepareFirefoxWindow(
     const ExtensionFunction& function,
     std::optional<api::windows::Create::Params::CreateData>& create_data,
     std::vector<GURL>& urls) {
-  if (!function.extension() || !IsFirefoxAddOn(*function.extension()) ||
-      !create_data) {
+  if (!function.extension() || !IsFirefoxAddOn(*function.extension())) {
+    return std::nullopt;
+  }
+  const bool opens_private_window =
+      create_data && create_data->incognito.value_or(false);
+  const bool takes_tab = create_data && create_data->tab_id;
+  if (urls.empty() && !takes_tab && !opens_private_window) {
+    GURL home_page = FirefoxNewWindowPage(
+        *Profile::FromBrowserContext(function.browser_context()));
+    if (home_page.is_valid()) {
+      urls.push_back(std::move(home_page));
+    }
+  }
+  if (!create_data) {
     return std::nullopt;
   }
   if (create_data->tab_id) {

@@ -5,10 +5,12 @@
 
 #include "chrome/browser/extensions/settings_api_helpers.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/extensions/controlled_home_dialog_controller.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/common/url_constants.h"
 #include "components/prefs/pref_service.h"
 #include "components/url_formatter/url_fixer.h"
+#include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/firefox_private_page.h"
 #include "extensions/common/constants.h"
@@ -42,6 +44,22 @@ std::optional<GURL> FirefoxPrivateHomePage(Profile& profile) {
     }
   }
   return home;
+}
+
+GURL FirefoxNewWindowPage(Profile& profile) {
+  if (profile.IsOffTheRecord() || !HasFirefoxHomePage(profile)) {
+    return GURL();
+  }
+  bool kept = false;
+  ExtensionPrefs::Get(&profile)->ReadPrefAsBoolean(
+      GetExtensionOverridingHomepage(&profile)->id(),
+      ControlledHomeDialogController::kAcknowledgedPreference, &kept);
+  return kept ? profile.GetHomePage() : GURL();
+}
+
+bool HasFirefoxHomePage(Profile& profile) {
+  const Extension* add_on = GetExtensionOverridingHomepage(&profile);
+  return add_on && IsFirefoxAddOn(*add_on);
 }
 
 bool HasFirefoxNewTabPage(Profile& profile) {
