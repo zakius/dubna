@@ -17,6 +17,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
+#include "chrome/browser/extensions/api/find/find_plain_characters.h"
 #include "chrome/browser/extensions/api/find/find_script.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
 #include "chrome/browser/profiles/profile.h"
@@ -243,6 +244,7 @@ ExtensionFunction::ResponseAction FindFindFunction::Run() {
           .Set("queryphrase", params->queryphrase)
           .Set("caseSensitive", options.case_sensitive.value_or(false))
           .Set("matchDiacritics", options.match_diacritics.value_or(false))
+          .Set("plain", kFindPlainCharacters)
           .Set("entireWord", options.entire_word.value_or(false))
           .Set("includeRangeData", include_range_data_)
           .Set("includeRectData", include_rect_data_);

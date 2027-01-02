@@ -13,13 +13,28 @@ namespace extensions {
 //
 // It matches text as Firefox's nsFind.cpp does: a block element or <br> ends
 // the text, inline elements don't, a run of white space is one space, soft
-// hyphens don't count, and case and diacritics only on request.
+// hyphens don't count, and case and diacritics only on request. It reads open
+// shadow trees and the values of form fields too, each as a text of its own:
+// no match crosses from one into another. A script can't reach a closed shadow
+// tree.
 inline constexpr char kFindScript[] = R"js(((action, params) => {
   'use strict';
   const NAME = 'firefox-add-on-find';
   const state = globalThis.firefoxFind ??= {matches: [], sheet: null};
+  // The fields whose text createValueRange() addresses, and those that it
+  // doesn't take, by their `type`. Not a password's.
+  const TEXT_FIELDS = new Set(['textarea', 'text', 'search', 'url', 'tel']);
+  const OTHER_FIELDS =
+      new Set(['email', 'number', 'button', 'submit', 'reset']);
 
   // ---- Matching text
+
+  // find_plain_characters.h: by each character, the plain one.
+  const plain = new Map();
+  for (const line of params.plain?.trim().split('\n') ?? []) {
+    const [base, ...others] = line;
+    for (const other of others) plain.set(other, base);
+  }
 
   function fold(char) {
     if (/\s/.test(char)) return ' ';
@@ -27,6 +42,7 @@ inline constexpr char kFindScript[] = R"js(((action, params) => {
     if (!params.matchDiacritics) {
       // Back to NFC, as NFD also takes a Korean syllable apart.
       char = char.normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC');
+      char = plain.get(char) ?? char;
     }
     return params.caseSensitive ? char : char.toLowerCase();
   }
@@ -38,76 +54,146 @@ inline constexpr char kFindScript[] = R"js(((action, params) => {
     return result;
   }
 
-  // The document's visible text, folded. Unit i of `text` is from offsets[i] of
-  // the node of the last of `parts` that starts at or before i. '\n' is where
-  // no match can cross.
-  function readDocument() {
+  // The folded text of a document, a shadow tree or a field. Unit i of its text
+  // is from offsets[i] of the last of `parts`, {start, order, node, data}, that
+  // starts at or before i. '\n' is where no match can cross.
+  class FoldedText {
+    pieces = [];
+    offsets = [];
+    parts = [];
+    block = null;
+    last = '\n';
+
+    // Adds `data`, the text of `node`, which is in `block`. `order` is its
+    // place in the page.
+    add(node, data, block, order) {
+      if (block !== this.block) {
+        this.block = block;
+        this.addUnit('\n', 0);
+        this.last = '\n';
+      }
+      this.parts.push({start: this.offsets.length, order, node, data});
+      let offset = 0;
+      for (const char of data) {
+        const units = foldCached(char);
+        if (units !== ' ' || this.last !== ' ') {
+          for (let i = 0; i < units.length; ++i) this.addUnit(units[i], offset);
+        }
+        if (units) this.last = units;
+        offset += char.length;
+      }
+    }
+
+    addUnit(unit, offset) {
+      this.pieces.push(unit);
+      this.offsets.push(offset);
+    }
+  }
+
+  // The visible texts of the page.
+  function readPage() {
+    const texts = [];
+    const trees = new Map();  // The text of the document and each shadow tree.
+    let order = 0;
+
+    function newText() {
+      const text = new FoldedText();
+      texts.push(text);
+      return text;
+    }
+    function textOf(root) {
+      let text = trees.get(root);
+      if (!text) trees.set(root, text = newText());
+      return text;
+    }
+
+    // The parent as the page shows it.
+    function shownParent(node) {
+      return node.assignedSlot ?? node.parentElement ?? node.parentNode?.host;
+    }
+
     const elements = new Map();
     function describe(element) {
       let info = elements.get(element);
       if (!info) {
-        const inline = /^(inline|contents|ruby|table-cell$)/.test(
-            getComputedStyle(element).display);
+        const {display, visibility} = getComputedStyle(element);
+        const inline = /^(inline|contents|ruby|table-cell$)/.test(display);
+        const parent = shownParent(element);
+        // `display: contents`, as of a <slot>, has no box of its own.
+        const shown = display === 'contents' && parent ?
+            describe(parent).shown : element.checkVisibility();
         info = {
-          block: inline && element.parentElement ?
-              describe(element.parentElement).block : element,
-          visible: element.checkVisibility({visibilityProperty: true}),
+          block: inline && parent ? describe(parent).block : element,
+          shown,
+          visible: shown && visibility === 'visible',
         };
         elements.set(element, info);
       }
       return info;
     }
 
-    const pieces = [], offsets = [], parts = [];
-    function add(unit, offset) {
-      pieces.push(unit);
-      offsets.push(offset);
+    function visitChildren(parent, text) {
+      for (let node = parent.firstChild; node; node = node.nextSibling) {
+        visit(node, text);
+      }
     }
-    let block = null;
-    let last = '\n';
-    let position = -1;  // Of the text node among the document's.
-    const walker = document.createTreeWalker(
-        document, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-    while (walker.nextNode()) {
-      const node = walker.currentNode;
-      if (node.nodeType !== Node.TEXT_NODE) {
-        if (node.localName === 'br') block = null;
-        continue;
+
+    function visit(node, text) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const parent = shownParent(node);
+        const info = parent && describe(parent);
+        if (info?.visible) text.add(node, node.data, info.block, order++);
+        return;
       }
-      ++position;
-      if (!node.parentElement) continue;
-      const info = describe(node.parentElement);
-      if (!info.visible) continue;
-      if (info.block !== block) {
-        block = info.block;
-        add('\n', 0);
-        last = '\n';
-      }
-      parts.push({start: offsets.length, node, position});
-      let offset = 0;
-      for (const char of node.data) {
-        const units = foldCached(char);
-        if (units !== ' ' || last !== ' ') {
-          for (let i = 0; i < units.length; ++i) add(units[i], offset);
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      if (node.localName === 'br') {
+        text.block = null;
+      } else if (node.shadowRoot) {
+        visitChildren(node.shadowRoot, textOf(node.shadowRoot));
+      } else if (node instanceof HTMLTextAreaElement ||
+                 node instanceof HTMLInputElement) {
+        if ((TEXT_FIELDS.has(node.type) || OTHER_FIELDS.has(node.type)) &&
+            node.value && describe(node).visible) {
+          newText().add(node, node.value, node, order++);
         }
-        if (units) last = units;
-        offset += char.length;
+      } else {
+        const assigned = node instanceof HTMLSlotElement ?
+            node.assignedNodes() : [];
+        for (const child of assigned) visit(child, textOf(child.getRootNode()));
+        if (!assigned.length) visitChildren(node, text);
       }
     }
-    return {text: pieces.join(''), offsets, parts};
+
+    visitChildren(document, textOf(document));
+    return texts;
   }
 
-  function find(phrase) {
-    const query = Array.from(phrase, foldCached).join('').replace(/ +/g, ' ');
-    if (!query) return [];
-    const {text, offsets, parts} = readDocument();
+  // The range from offset `from` of the text of `start`, a text node or a
+  // field, to `to` of that of `end`. Null in a field without ranges.
+  function makeRange(start, from, end, to) {
+    if (start.nodeType === Node.ELEMENT_NODE) {
+      return TEXT_FIELDS.has(start.type) ? start.createValueRange(from, to) :
+                                           null;
+    }
+    const range = document.createRange();
+    range.setStart(start, from);
+    range.setEnd(end, to);
+    return range;
+  }
+
+  function rectsOf(range, field) {
+    return Array.from((range ?? field).getClientRects());
+  }
+
+  function findIn(folded, query, matches) {
+    const text = folded.pieces.join('');
+    const {offsets, parts} = folded;
     const inWord = (index) => /[\p{L}\p{N}_]/u.test(text[index] ?? '');
     const partOf = (index, from) => {
       while (from + 1 < parts.length && parts[from + 1].start <= index) ++from;
       return from;
     };
 
-    const matches = [];
     let part = 0;
     let index = 0;
     while ((index = text.indexOf(query, index)) !== -1) {
@@ -120,69 +206,86 @@ inline constexpr char kFindScript[] = R"js(((action, params) => {
       part = partOf(index, part);
       const start = parts[part];
       const end = parts[partOf(last, part)];
-      const endText = end.node.data.slice(offsets[last]);
-      const range = document.createRange();
-      range.setStart(start.node, offsets[index]);
+      const from = offsets[index];
       // The last character with the accents that follow it.
-      range.setEnd(end.node, offsets[last] + (params.matchDiacritics ?
-          /^./su : /^.\p{M}*/su).exec(endText)[0].length);
+      const to = offsets[last] + (params.matchDiacritics ?
+          /^./su : /^.\p{M}*/su).exec(end.data.slice(offsets[last]))[0].length;
       index = last + 1;
+      const range = makeRange(start.node, from, end.node, to);
       // Text that isn't drawn, such as what is inside of a <canvas>.
-      if (!range.getClientRects().length) continue;
-      matches.push({range, start: start.position, end: end.position});
+      if (!rectsOf(range, start.node).length) continue;
+      matches.push({
+        range, from, to, start: start.node, end: end.node, order: start.order,
+        text: start.node.nodeType === Node.TEXT_NODE ?
+            range.toString() : start.data.slice(from, to),
+      });
     }
-    return matches;
+  }
+
+  function find(phrase) {
+    const query = Array.from(phrase, foldCached).join('').replace(/ +/g, ' ');
+    const matches = [];
+    if (query) {
+      for (const text of readPage()) findIn(text, query, matches);
+    }
+    // In the order of the page, where a text can have another in its middle.
+    return matches.sort((a, b) => a.order - b.order || a.from - b.from);
   }
 
   // ---- What add-ons get
 
-  function toRangeData({range, start, end}) {
-    return {
-      text: range.toString(),
-      startTextNodePos: start,
-      startOffset: range.startOffset,
-      endTextNodePos: end,
-      endOffset: range.endOffset,
-    };
+  function toRangeData(matches) {
+    const positions = new Map();  // Of each text node among the document's.
+    const walker = document.createTreeWalker(document, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) positions.set(walker.currentNode, positions.size);
+    // As in Firefox, text in a shadow tree or a field is at the last one.
+    const last = Math.max(positions.size - 1, 0);
+    return matches.map(({text, start, from, end, to}) => ({
+      text,
+      startTextNodePos: positions.get(start) ?? last,
+      startOffset: from,
+      endTextNodePos: positions.get(end) ?? last,
+      endOffset: to,
+    }));
   }
 
-  // The rectangles of a match, one per line and text node, and the text in each.
-  function toRectData({range}) {
+  // The rectangles of the text of `node` between two offsets, one per line, and
+  // the text in each.
+  function addRects(node, data, from, to, rectList, textList) {
+    const rects = rectsOf(makeRange(node, from, node, to), node);
+    const texts = rects.map(() => '');
+    let line = 0;
+    for (let i = from; rects.length && i < to; ++i) {
+      const rect = makeRange(node, i, node, i + 1)?.getClientRects()[0];
+      while (rect && line + 1 < rects.length &&
+             (rect.top >= rects[line].bottom ||
+              rect.left >= rects[line].right ||
+              rect.right <= rects[line].left)) {
+        ++line;
+      }
+      texts[line] += data[i];
+    }
+    for (const {top, left, bottom, right} of rects) {
+      rectList.push({top, left, bottom, right});
+    }
+    textList.push(...texts);
+  }
+
+  function toRectData({range, text, start, from, end, to}) {
     const rectList = [], textList = [];
+    if (start.nodeType === Node.ELEMENT_NODE) {
+      addRects(start, start.value, from, to, rectList, textList);
+      return {text, rectsAndTexts: {rectList, textList}};
+    }
     const walker = document.createTreeWalker(
         range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
-    const single = range.commonAncestorContainer.nodeType === Node.TEXT_NODE;
-    for (let node = single ? walker.root : walker.nextNode(); node;
+    for (let node = start === end ? start : walker.nextNode(); node;
          node = walker.nextNode()) {
       if (!range.intersectsNode(node)) continue;
-      const part = document.createRange();
-      part.selectNodeContents(node);
-      if (node === range.startContainer) {
-        part.setStart(node, range.startOffset);
-      }
-      if (node === range.endContainer) part.setEnd(node, range.endOffset);
-      const rects = Array.from(part.getClientRects());
-      const texts = rects.map(() => '');
-      let line = 0;
-      for (let i = part.startOffset; rects.length && i < part.endOffset; ++i) {
-        const unit = document.createRange();
-        unit.setStart(node, i);
-        unit.setEnd(node, i + 1);
-        const rect = unit.getClientRects()[0];
-        while (rect && line + 1 < rects.length &&
-               (rect.top >= rects[line].bottom ||
-                rect.left >= rects[line].right ||
-                rect.right <= rects[line].left)) {
-          ++line;
-        }
-        texts[line] += node.data[i];
-      }
-      for (const {top, left, bottom, right} of rects) {
-        rectList.push({top, left, bottom, right});
-      }
-      textList.push(...texts);
+      addRects(node, node.data, node === start ? from : 0,
+               node === end ? to : node.length, rectList, textList);
     }
-    return {text: range.toString(), rectsAndTexts: {rectList, textList}};
+    return {text, rectsAndTexts: {rectList, textList}};
   }
 
   // Where the document of each of window.frames starts in this one.
@@ -221,15 +324,19 @@ inline constexpr char kFindScript[] = R"js(((action, params) => {
     document.adoptedStyleSheets.push(state.sheet);
     const highlight = new Highlight();
     highlight.priority = 0x7fffffff;
-    for (const {range} of matches) highlight.add(range);
+    for (const {range} of matches) {
+      if (range) highlight.add(range);
+    }
     CSS.highlights.set(NAME, highlight);
   }
 
-  function scrollTo(range) {
+  function scrollTo({range, start}) {
     // Scrolls the frames around this one too, which only an element can.
-    range.startContainer.parentElement.scrollIntoView(
+    const element = start.nodeType === Node.ELEMENT_NODE ? start :
+        start.parentElement ?? start.getRootNode().host;
+    element.scrollIntoView(
         {block: 'center', inline: 'nearest', behavior: 'instant'});
-    const {top, bottom} = range.getBoundingClientRect();
+    const {top, bottom} = (range ?? element).getBoundingClientRect();
     // The element can be longer than the window.
     if (top < 0 || bottom > innerHeight) {
       scrollBy({top: (top + bottom - innerHeight) / 2, behavior: 'instant'});
@@ -242,7 +349,7 @@ inline constexpr char kFindScript[] = R"js(((action, params) => {
     state.matches = find(params.queryphrase);
     const result = {count: state.matches.length};
     if (params.includeRangeData) {
-      result.rangeData = state.matches.map(toRangeData);
+      result.rangeData = toRangeData(state.matches);
     }
     if (params.includeRectData) {
       result.rectData = state.matches.map(toRectData);
@@ -259,7 +366,7 @@ inline constexpr char kFindScript[] = R"js(((action, params) => {
     if (matches.length) {
       highlight(matches);
       if (params.rangeIndex !== undefined && !params.noScroll) {
-        scrollTo(matches[0].range);
+        scrollTo(matches[0]);
       }
     }
   }
