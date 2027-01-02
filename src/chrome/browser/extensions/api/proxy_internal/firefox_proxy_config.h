@@ -8,6 +8,7 @@
 #include <string>
 
 #include "base/files/file_path.h"
+#include "chrome/browser/extensions/api/proxy_internal/firefox_automatic_proxy.h"
 #include "mojo/public/cpp/bindings/pending_receiver.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
 #include "services/proxy_resolver/public/mojom/proxy_resolver.mojom-forward.h"
@@ -26,8 +27,8 @@ class ProxyConfigService;
 // listens, the wrapper below sends a PAC script instead, which names it; the
 // network service hands that script to ChromeMojoProxyResolverFactory, which
 // passes it here, and each request's proxy is then asked of the add-ons. When
-// none answers, the browser's own settings apply, as far as they are fixed
-// proxies: a PAC script or auto-detection of the user's goes direct then.
+// none answers, the browser's own settings apply, a PAC script or
+// auto-detection among them (firefox_automatic_proxy.h).
 //
 // Every storage partition of the profile, a container's among them, has a
 // network context of its own, and all of them get that script. The resolver of
@@ -36,10 +37,12 @@ class ProxyConfigService;
 // picks a container's proxy by it must not miss any.
 namespace extensions::firefox_proxy {
 
-// Wraps a profile's proxy settings as described above.
+// Wraps a profile's proxy settings as described above. `create_params` is for
+// AutomaticProxy.
 std::unique_ptr<net::ProxyConfigService> WrapConfigService(
     content::BrowserContext* context,
-    std::unique_ptr<net::ProxyConfigService> config_service);
+    std::unique_ptr<net::ProxyConfigService> config_service,
+    AutomaticProxy::CreateParams create_params);
 
 // Makes the resolvers of a network context know its storage partition, the one
 // at `relative_partition_path` of `context`: wraps `factory`, the context's

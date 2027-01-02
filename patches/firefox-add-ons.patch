@@ -7464,16 +7464,18 @@
      // TODO(jam): delete this code 1 year after Network Service shipped to all
 --- a/chrome/browser/net/proxy_config_monitor.cc
 +++ b/chrome/browser/net/proxy_config_monitor.cc
-@@ -31,6 +31,8 @@
+@@ -31,6 +31,10 @@
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  #include "extensions/browser/api/proxy/proxy_api.h"
 +// Firefox add-ons (dubna): Firefox's proxy.onRequest.
++#include "base/functional/bind.h"
 +#include "chrome/browser/extensions/api/proxy_internal/firefox_proxy_config.h"
++#include "chrome/browser/net/system_network_context_manager.h"
  #endif // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  
  using content::BrowserThread;
-@@ -69,6 +71,12 @@ ProxyConfigMonitor::ProxyConfigMonitor(Profile* profile) {
+@@ -69,6 +73,15 @@
  
    proxy_config_service_ = ProxyServiceFactory::CreateProxyConfigService(
        pref_proxy_config_tracker_.get(), profile);
@@ -7481,7 +7483,10 @@
 +  // Firefox add-ons (dubna): while an add-on listens to proxy.onRequest, the
 +  // proxy of each request is asked of it.
 +  proxy_config_service_ = extensions::firefox_proxy::WrapConfigService(
-+      profile, std::move(proxy_config_service_));
++      profile, std::move(proxy_config_service_), base::BindRepeating([] {
++        return g_browser_process->system_network_context_manager()
++            ->CreateDefaultNetworkContextParams();
++      }));
 +#endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  
    proxy_config_service_->AddObserver(this);
