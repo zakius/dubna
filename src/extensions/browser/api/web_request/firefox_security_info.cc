@@ -333,7 +333,8 @@ void SetCertificateTransparency(const net::SSLInfo& ssl_info,
   result.Set("certificateTransparencyStatus", status);
 }
 
-// Firefox's SecurityInfo (SecurityInfo.sys.mjs) of a connection, without hsts.
+// Firefox's SecurityInfo (SecurityInfo.sys.mjs) of a connection, without hsts
+// and hpkp.
 base::DictValue DescribeConnection(const net::SSLInfo& ssl_info,
                                    bool certificate_chain,
                                    bool raw_der) {
@@ -506,6 +507,10 @@ ExtensionFunction::ResponseAction WebRequestGetSecurityInfoFunction::Run() {
       params->options && params->options->certificate_chain.value_or(false);
   const bool raw_der =
       params->options && params->options->raw_der.value_or(false);
+  base::DictValue security_info =
+      DescribeConnection(*request.ssl_info, certificate_chain, raw_der);
+  // Only Chrome's own builds pin the keys of a list of hosts.
+  security_info.Set("hpkp", false);
   PartitionOf(request, held.browser_context)
       ->GetNetworkContext()
       ->IsHSTSActiveForHost(
@@ -513,9 +518,7 @@ ExtensionFunction::ResponseAction WebRequestGetSecurityInfoFunction::Run() {
           request.web_request_type == WebRequestResourceType::MAIN_FRAME,
           mojo::WrapCallbackWithDefaultInvokeIfNotRun(
               base::BindOnce(&WebRequestGetSecurityInfoFunction::OnHstsKnown,
-                             this,
-                             DescribeConnection(*request.ssl_info,
-                                                certificate_chain, raw_der)),
+                             this, std::move(security_info)),
               false));
   return RespondLater();
 }

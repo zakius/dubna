@@ -8,11 +8,11 @@
 
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
-#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
 #include "extensions/common/manifest_handlers/protocol_handler_info.h"
+#include "third_party/blink/public/common/custom_handlers/firefox_handler_schemes.h"
 #include "third_party/blink/public/common/custom_handlers/protocol_handler_utils.h"
 #include "third_party/blink/public/common/security/protocol_handler_security_level.h"
 #include "url/firefox_url.h"
@@ -23,17 +23,11 @@ namespace extensions {
 
 namespace {
 
-// Firefox's ^(ext|web)\+[a-z0-9.+-]+$, or a scheme that any handler may have.
 bool IsAllowedScheme(std::string_view protocol) {
   if (protocol.starts_with("ext+") || protocol.starts_with("web+")) {
-    const std::string_view name = protocol.substr(4);
-    return !name.empty() && std::ranges::all_of(name, [](char c) {
-      return base::IsAsciiLower(c) || base::IsAsciiDigit(c) || c == '.' ||
-             c == '+' || c == '-';
-    });
+    return blink::IsFirefoxHandlerScheme(protocol);
   }
-  // No browser opens gopher: itself: the add-on loads without that handler.
-  return protocol == "gopher" ||
+  return blink::IsFirefoxHandlerScheme(protocol) ||
          blink::IsValidCustomHandlerScheme(
              protocol, blink::ProtocolHandlerSecurityLevel::kExtensionFeatures);
 }

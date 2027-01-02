@@ -53,9 +53,9 @@ void TakeFirefoxSecurityInfo(content::BrowserContext* context,
 // listeners hold the request. It gives undefined for any other request, for one
 // that no such listener of the add-on itself matches, for one that the add-on
 // may not see, and for a response that asks for a login, which comes without
-// its connection's security. What Chromium doesn't know is left out: hpkp,
-// usedPrivateDns, and the certificate transparency of a certificate from the
-// cache.
+// its connection's security. What Chromium doesn't know is left out:
+// usedPrivateDns, since the network service forgets how it found an address,
+// and the certificate transparency of a certificate from the cache.
 class WebRequestGetSecurityInfoFunction : public ExtensionFunction {
  public:
   DECLARE_EXTENSION_FUNCTION("webRequest.getSecurityInfo", UNKNOWN)

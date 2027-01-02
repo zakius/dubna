@@ -17,7 +17,7 @@ class Extension;
 // `index` of the manifest's protocol_handlers, whose `uri_template` may be a path
 // in the add-on, as in Firefox. Empty if Firefox refuses an add-on with this
 // entry; `error` then says why. Chromium's own checks come after this one: it
-// leaves out a handler at an http: address, and an ext+ scheme with digits.
+// leaves out a handler at an http: address, which sends the link unencrypted.
 GURL ReadFirefoxProtocolHandler(const Extension& extension,
                                 size_t index,
                                 const std::string& protocol,

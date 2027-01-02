@@ -68,13 +68,11 @@ bool IsFirefoxThirdParty(const WebRequestInfo& info);
 void KeepFirefoxOriginUrl(content::NavigationHandle& navigation);
 
 // WebRequestInfo's `firefox_origin_url`, which the request's frame can't tell:
-// the page that started the navigation `navigation_id`, or the script of the
-// worker that makes `request`. The browser knows a worker's script only by the
-// referrer, so this is empty where the referrer policy cuts it, which by
-// default is to another site. Empty for a page's other requests.
-GURL FirefoxOriginUrl(const network::ResourceRequest& request,
-                      std::optional<int64_t> navigation_id,
-                      content::ContentBrowserClient::URLLoaderFactoryType type);
+// the page that started the navigation `navigation_id`, or `worker_url`, the
+// script of the worker that makes the request (firefox_worker_url.h). Empty for
+// a page's other requests.
+GURL FirefoxOriginUrl(std::optional<int64_t> navigation_id,
+                      const GURL& worker_url);
 
 // WebRequestInfo's `firefox_type`: the type of `request` for Firefox add-ons
 // where it isn't Chromium's `type`. Their declarativeNetRequest rules match it

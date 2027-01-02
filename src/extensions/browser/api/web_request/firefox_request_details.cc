@@ -280,25 +280,14 @@ void KeepFirefoxOriginUrl(content::NavigationHandle& navigation) {
   }
 }
 
-GURL FirefoxOriginUrl(
-    const network::ResourceRequest& request,
-    std::optional<int64_t> navigation_id,
-    content::ContentBrowserClient::URLLoaderFactoryType type) {
-  if (navigation_id) {
-    const auto& urls = NavigationOrigin::Urls();
-    auto url = urls.find(*navigation_id);
-    return url == urls.end() ? GURL() : url->second;
+GURL FirefoxOriginUrl(std::optional<int64_t> navigation_id,
+                      const GURL& worker_url) {
+  if (!navigation_id) {
+    return worker_url;
   }
-  using Type = content::ContentBrowserClient::URLLoaderFactoryType;
-  if ((type != Type::kWorkerSubResource &&
-       type != Type::kServiceWorkerSubResource) ||
-      !request.request_initiator ||
-      !request.request_initiator->IsSameOriginWith(request.referrer) ||
-      // All that another site gets by default, and no more than the initiator.
-      request.referrer == request.request_initiator->GetURL()) {
-    return GURL();
-  }
-  return request.referrer;
+  const auto& urls = NavigationOrigin::Urls();
+  auto url = urls.find(*navigation_id);
+  return url == urls.end() ? GURL() : url->second;
 }
 
 std::optional<dnr_api::ResourceType> FirefoxRequestType(
@@ -317,6 +306,12 @@ std::optional<dnr_api::ResourceType> FirefoxRequestType(
     case WebRequestResourceType::STYLESHEET:
       if (request.destination == Destination::kXslt) {
         return dnr_api::ResourceType::kXslt;
+      }
+      return std::nullopt;
+    case WebRequestResourceType::IMAGE:
+      // request_conversion.cc in Blink sets it for srcset and <picture>.
+      if (request.original_destination == Destination::kImage) {
+        return dnr_api::ResourceType::kImageset;
       }
       return std::nullopt;
     case WebRequestResourceType::PING:

@@ -13,12 +13,11 @@ const kChromiumTypes = [
   'xmlhttprequest', 'ping', 'csp_report', 'media', 'websocket', 'webbundle',
   'other'
 ];
-// Firefox's other types, but for imageset, which is an image here. For each of
-// them the browser takes 'webbundle', which Firefox lacks, in a Firefox
-// add-on's filter (FirefoxFilterType() in firefox_request_details.h), and
-// matchesFilter() tells them apart.
+// Firefox's other types. For each of them the browser takes 'webbundle', which
+// Firefox lacks, in a Firefox add-on's filter (FirefoxFilterType() in
+// firefox_request_details.h), and matchesFilter() tells them apart.
 const kFirefoxTypes = [
-  'beacon', 'json', 'speculative', 'web_manifest', 'xml_dtd', 'xslt'
+  'beacon', 'imageset', 'json', 'speculative', 'web_manifest', 'xml_dtd', 'xslt'
 ];
 
 function convertTypes(types) {
@@ -27,8 +26,6 @@ function convertTypes(types) {
     const type = types[i];
     if ($Array.indexOf(kChromiumTypes, type) >= 0) {
       $Array.push(result, type);
-    } else if (type === 'imageset') {
-      $Array.push(result, 'image');
     } else if ($Array.indexOf(kFirefoxTypes, type) >= 0) {
       $Array.push(result, 'webbundle');
     } else {
