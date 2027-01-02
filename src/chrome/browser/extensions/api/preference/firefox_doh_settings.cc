@@ -427,7 +427,9 @@ std::vector<std::string> FirefoxDohExcludedDomains() {
       LocalState().GetDict(kFirefoxDohState).FindList(kExcluded);
   if (excluded && IsAsWritten() && !IsManaged()) {
     for (const base::Value& domain : *excluded) {
-      domains.push_back(domain.GetString());
+      if (domain.is_string()) {
+        domains.push_back(domain.GetString());
+      }
     }
   }
   return domains;

@@ -147,17 +147,15 @@ std::optional<std::string> CheckFirefoxPrivateWindow(
 
 std::optional<std::string> PrepareFirefoxWindow(
     const ExtensionFunction& function,
+    Profile& window_profile,
     std::optional<api::windows::Create::Params::CreateData>& create_data,
     std::vector<GURL>& urls) {
   if (!function.extension() || !IsFirefoxAddOn(*function.extension())) {
     return std::nullopt;
   }
-  const bool opens_private_window =
-      create_data && create_data->incognito.value_or(false);
   const bool takes_tab = create_data && create_data->tab_id;
-  if (urls.empty() && !takes_tab && !opens_private_window) {
-    GURL home_page = FirefoxNewWindowPage(
-        *Profile::FromBrowserContext(function.browser_context()));
+  if (urls.empty() && !takes_tab) {
+    GURL home_page = FirefoxNewWindowPage(window_profile);
     if (home_page.is_valid()) {
       urls.push_back(std::move(home_page));
     }

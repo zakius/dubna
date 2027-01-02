@@ -4916,7 +4916,7 @@
 +  // Firefox add-ons (dubna): a popup without a URL, and a window off the
 +  // screen (firefox_window_options.h).
 +  if (std::optional<std::string> firefox_error =
-+          PrepareFirefoxWindow(*this, create_data_, urls_)) {
++          PrepareFirefoxWindow(*this, *window_profile, create_data_, urls_)) {
 +    return RespondNow(Error(std::move(*firefox_error)));
 +  }
  
@@ -25999,15 +25999,16 @@
      SecureDnsPolicy secure_dns_policy) {
    // Use switch() instead of if() to ensure that all policies are handled.
    switch (secure_dns_policy) {
-@@ -1303,6 +1319,14 @@
+@@ -1303,6 +1319,15 @@
        break;
    }
  
-+  // Firefox add-ons (dubna).
-+  if (std::ranges::any_of(secure_dns_excluded_domains_,
-+                          [hostname](const std::string& domain) {
-+                            return url::DomainIs(hostname, domain);
-+                          })) {
++  // Firefox add-ons (dubna). A name that isn't from a URL can have capitals.
++  if (std::ranges::any_of(
++          secure_dns_excluded_domains_,
++          [name = base::ToLowerASCII(hostname)](const std::string& domain) {
++            return url::DomainIs(name, domain);
++          })) {
 +    return SecureDnsMode::kOff;
 +  }
 +
@@ -37689,7 +37690,7 @@
    handles::NetworkHandle target_network_;
 --- a/components/printing/common/print.mojom
 +++ b/components/printing/common/print.mojom
-@@ -151,6 +151,12 @@
+@@ -151,6 +151,13 @@
    int32 rasterize_pdf_dpi = 0;
    // True if print backgrounds is requested by the user.
    bool should_print_backgrounds = false;
@@ -37697,21 +37698,23 @@
 +  // first two, `should_print_backgrounds` prints only the other.
 +  bool print_background_colors = true;
 +  bool print_background_images = true;
-+  // Without it, content that is wider than the page is cut off.
-+  bool shrink_to_fit = true;
++  // How far content that is wider than the page shrinks: 1 cuts it off, 2
++  // halves it, and 0 is Blink's own limit.
++  float maximum_shrink_factor = 0;
    // The document type of printed page(s) from render.
    SkiaDocumentType printed_doc_type = kPDF;
    // True if page size defined by css should be preferred.
 --- a/components/printing/renderer/print_render_frame_helper.cc
 +++ b/components/printing/renderer/print_render_frame_helper.cc
-@@ -345,6 +345,11 @@
+@@ -345,6 +345,12 @@
    webkit_print_params.rasterize_pdf = print_params.rasterize_pdf;
    webkit_print_params.print_scaling_option = print_params.print_scaling_option;
  
 +  // Firefox add-ons (dubna).
 +  webkit_print_params.background_colors = print_params.print_background_colors;
 +  webkit_print_params.background_images = print_params.print_background_images;
-+  webkit_print_params.shrink_to_fit = print_params.shrink_to_fit;
++  webkit_print_params.maximum_shrink_factor =
++      print_params.maximum_shrink_factor;
 +
    webkit_print_params.printable_area_in_css_pixels = gfx::RectF(
        ConvertUnitFloat(print_params.printable_area.x(), dpi, kPixelsPerInch),
@@ -37725,14 +37728,14 @@
 +  // Firefox add-ons (dubna): see PrintParams in print.mojom.
 +  bool background_colors = true;
 +  bool background_images = true;
-+  bool shrink_to_fit = true;
++  float maximum_shrink_factor = 0;
 +
    WebPrintParams() = default;
  
    explicit WebPrintParams(const gfx::SizeF& paper_size)
 --- a/third_party/blink/renderer/core/page/print_context.cc
 +++ b/third_party/blink/renderer/core/page/print_context.cc
-@@ -103,9 +103,14 @@
+@@ -103,9 +103,15 @@
  
    use_paginated_layout_ = print_params.use_paginated_layout;
  
@@ -37744,8 +37747,9 @@
 +  settings->SetPrintBackgroundColors(print_params.background_colors);
 +  settings->SetPrintBackgroundImages(print_params.background_images);
 +  float maximum_shink_factor =
-+      print_params.shrink_to_fit ? settings->GetPrintingMaximumShrinkFactor()
-+                                 : 1;
++      print_params.maximum_shrink_factor > 0
++          ? print_params.maximum_shrink_factor
++          : settings->GetPrintingMaximumShrinkFactor();
  
    LayoutView& layout_view = *frame_->GetDocument()->GetLayoutView();
    layout_view.SetPaginationScaleFactor(1.0f / print_params.scale_factor);

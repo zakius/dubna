@@ -153,9 +153,11 @@ std::variant<printing::mojom::PrintPagesParamsPtr, std::string> GetPrintParams(
       *std::get<printing::mojom::PrintPagesParamsPtr>(result)->params;
   params.print_background_colors = colors;
   params.print_background_images = images;
-  // As in Firefox, a page that is shrunk to fit the paper isn't scaled too.
-  params.shrink_to_fit = settings.shrink_to_fit.value_or(true);
-  if (!params.shrink_to_fit) {
+  // As in Firefox, a page that is shrunk to fit the paper, down to 20%, isn't
+  // scaled too.
+  const bool shrink_to_fit = settings.shrink_to_fit.value_or(true);
+  params.maximum_shrink_factor = shrink_to_fit ? 5 : 1;
+  if (!shrink_to_fit) {
     // Firefox has no limits. These keep the page's layout and the number of
     // its pages within reason.
     params.scale_factor = std::clamp(settings.scaling.value_or(1), 0.01, 10.0);

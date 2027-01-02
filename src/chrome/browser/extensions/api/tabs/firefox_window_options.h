@@ -15,6 +15,7 @@
 class BrowserWindowInterface;
 class ExtensionFunction;
 class GURL;
+class Profile;
 
 namespace blink::web_pref {
 struct WebPreferences;
@@ -59,6 +60,7 @@ std::optional<std::string> CheckFirefoxPrivateWindow(
 //   normal window's.
 std::optional<std::string> PrepareFirefoxWindow(
     const ExtensionFunction& function,
+    Profile& window_profile,
     std::optional<api::windows::Create::Params::CreateData>& create_data,
     std::vector<GURL>& urls);
 
