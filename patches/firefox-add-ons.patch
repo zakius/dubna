@@ -37687,3 +37687,215 @@
    raw_ptr<SystemDnsConfigChangeNotifier> system_dns_config_notifier_;
  
    handles::NetworkHandle target_network_;
+--- a/components/printing/common/print.mojom
++++ b/components/printing/common/print.mojom
+@@ -151,6 +151,12 @@
+   int32 rasterize_pdf_dpi = 0;
+   // True if print backgrounds is requested by the user.
+   bool should_print_backgrounds = false;
++  // Firefox add-ons (dubna): Firefox's tabs.saveAsPDF(). Without one of the
++  // first two, `should_print_backgrounds` prints only the other.
++  bool print_background_colors = true;
++  bool print_background_images = true;
++  // Without it, content that is wider than the page is cut off.
++  bool shrink_to_fit = true;
+   // The document type of printed page(s) from render.
+   SkiaDocumentType printed_doc_type = kPDF;
+   // True if page size defined by css should be preferred.
+--- a/components/printing/renderer/print_render_frame_helper.cc
++++ b/components/printing/renderer/print_render_frame_helper.cc
+@@ -345,6 +345,11 @@
+   webkit_print_params.rasterize_pdf = print_params.rasterize_pdf;
+   webkit_print_params.print_scaling_option = print_params.print_scaling_option;
+ 
++  // Firefox add-ons (dubna).
++  webkit_print_params.background_colors = print_params.print_background_colors;
++  webkit_print_params.background_images = print_params.print_background_images;
++  webkit_print_params.shrink_to_fit = print_params.shrink_to_fit;
++
+   webkit_print_params.printable_area_in_css_pixels = gfx::RectF(
+       ConvertUnitFloat(print_params.printable_area.x(), dpi, kPixelsPerInch),
+       ConvertUnitFloat(print_params.printable_area.y(), dpi, kPixelsPerInch),
+--- a/third_party/blink/public/web/web_print_params.h
++++ b/third_party/blink/public/web/web_print_params.h
+@@ -81,6 +81,11 @@
+   // Specifies how many pages per sheet. This parameter is for N-up mode.
+   size_t pages_per_sheet = 1;
+ 
++  // Firefox add-ons (dubna): see PrintParams in print.mojom.
++  bool background_colors = true;
++  bool background_images = true;
++  bool shrink_to_fit = true;
++
+   WebPrintParams() = default;
+ 
+   explicit WebPrintParams(const gfx::SizeF& paper_size)
+--- a/third_party/blink/renderer/core/page/print_context.cc
++++ b/third_party/blink/renderer/core/page/print_context.cc
+@@ -103,9 +103,14 @@
+ 
+   use_paginated_layout_ = print_params.use_paginated_layout;
+ 
+-  const Settings* settings = frame_->GetSettings();
++  Settings* settings = frame_->GetSettings();
+   DCHECK(settings);
+-  float maximum_shink_factor = settings->GetPrintingMaximumShrinkFactor();
++  // Firefox add-ons (dubna).
++  settings->SetPrintBackgroundColors(print_params.background_colors);
++  settings->SetPrintBackgroundImages(print_params.background_images);
++  float maximum_shink_factor =
++      print_params.shrink_to_fit ? settings->GetPrintingMaximumShrinkFactor()
++                                 : 1;
+ 
+   LayoutView& layout_view = *frame_->GetDocument()->GetLayoutView();
+   layout_view.SetPaginationScaleFactor(1.0f / print_params.scale_factor);
+--- a/third_party/blink/renderer/core/frame/settings.json5
++++ b/third_party/blink/renderer/core/frame/settings.json5
+@@ -183,6 +183,15 @@
+       name: "shouldPrintBackgrounds",
+       initial: false,
+     },
++    // Firefox add-ons (dubna): what shouldPrintBackgrounds prints.
++    {
++      name: "printBackgroundColors",
++      initial: true,
++    },
++    {
++      name: "printBackgroundImages",
++      initial: true,
++    },
+     {
+       name: "shouldClearDocumentBackground",
+       initial: true,
+--- a/third_party/blink/renderer/core/style/fill_layer.h
++++ b/third_party/blink/renderer/core/style/fill_layer.h
+@@ -281,6 +281,9 @@
+ 
+   bool VisuallyEqual(const FillLayer&) const;
+ 
++  // Firefox add-ons (dubna): whether the page is printed with background colors
++  // but without this layer's image.
++  bool IsPrintedWithoutImage(const Document&, const ComputedStyle&) const;
+   bool ImageOccludesNextLayers(const Document&, const ComputedStyle&) const;
+   bool ClipOccludesNextLayers() const;
+   bool AllImagesAreInvalid() const;
+--- a/third_party/blink/renderer/core/style/fill_layer.cc
++++ b/third_party/blink/renderer/core/style/fill_layer.cc
+@@ -23,6 +23,8 @@
+ 
+ #include "base/memory/values_equivalent.h"
+ #include "third_party/blink/renderer/core/css/css_value.h"
++#include "third_party/blink/renderer/core/dom/document.h"
++#include "third_party/blink/renderer/core/frame/settings.h"
+ #include "third_party/blink/renderer/core/style/computed_style.h"
+ #include "third_party/blink/renderer/core/style/style_generated_image.h"
+ #include "third_party/blink/renderer/core/style/style_mask_source_image.h"
+@@ -505,8 +507,20 @@
+           repeat.y == EFillRepeat::kRoundFill);
+ }
+ 
++bool FillLayer::IsPrintedWithoutImage(const Document& document,
++                                      const ComputedStyle& style) const {
++  return document.Printing() && GetType() == EFillLayerType::kBackground &&
++         style.PrintColorAdjust() == EPrintColorAdjust::kEconomy &&
++         document.GetSettings() &&
++         !document.GetSettings()->GetPrintBackgroundImages();
++}
++
+ bool FillLayer::ImageOccludesNextLayers(const Document& document,
+                                         const ComputedStyle& style) const {
++  if (IsPrintedWithoutImage(document, style)) {
++    return false;
++  }
++
+   // We can't cover without an image, regardless of other parameters
+   if (!image_ || !image_->CanRender()) {
+     return false;
+--- a/third_party/blink/renderer/core/paint/box_painter_base.h
++++ b/third_party/blink/renderer/core/paint/box_painter_base.h
+@@ -105,6 +105,10 @@
+ 
+   static bool ShouldForceWhiteBackgroundForPrintEconomy(const Document&,
+                                                         const ComputedStyle&);
++  // Firefox add-ons (dubna): whether the page is printed with background images
++  // but without colors.
++  static bool IsPrintedWithoutBackgroundColor(const Document&,
++                                              const ComputedStyle&);
+ 
+   // Analyzes the fill layers to determine painting requirements.
+   // Returns a pair containing:
+--- a/third_party/blink/renderer/core/paint/box_painter_base.cc
++++ b/third_party/blink/renderer/core/paint/box_painter_base.cc
+@@ -581,6 +581,15 @@
+           !document.GetSettings()->GetShouldPrintBackgrounds());
+ }
+ 
++bool BoxPainterBase::IsPrintedWithoutBackgroundColor(
++    const Document& document,
++    const ComputedStyle& style) {
++  return document.Printing() &&
++         style.PrintColorAdjust() == EPrintColorAdjust::kEconomy &&
++         document.GetSettings() &&
++         !document.GetSettings()->GetPrintBackgroundColors();
++}
++
+ std::pair<bool, const FillLayer*> BoxPainterBase::AnalyzeFillLayersForPainting(
+     const FillLayer& fill_layer) {
+   bool is_non_associative = false;
+@@ -651,6 +660,15 @@
+       image = nullptr;
+       background_forced_to_white = true;
+     }
++  } else {
++    // Firefox add-ons (dubna): as in Firefox, white in place of a color.
++    if (layer.IsPrintedWithoutImage(doc, style)) {
++      image = nullptr;
++    }
++    if (is_bottom_layer && !color.IsFullyTransparent() &&
++        IsPrintedWithoutBackgroundColor(doc, style)) {
++      color = Color::kWhite;
++    }
+   }
+ 
+   // Background images are not allowed at the inline level in forced colors
+--- a/third_party/blink/renderer/core/paint/view_painter.cc
++++ b/third_party/blink/renderer/core/paint/view_painter.cc
+@@ -296,6 +296,10 @@
+ 
+   Color root_element_background_color =
+       style.VisitedDependentColor(GetCSSPropertyBackgroundColor());
++  // Firefox add-ons (dubna): the paper's color, as below.
++  if (BoxPainterBase::IsPrintedWithoutBackgroundColor(document, style)) {
++    root_element_background_color = Color();
++  }
+ 
+   const LayoutObject* root_object =
+       document.documentElement() ? document.documentElement()->GetLayoutObject()
+--- a/third_party/blink/renderer/core/exported/web_settings_impl.h
++++ b/third_party/blink/renderer/core/exported/web_settings_impl.h
+@@ -279,6 +279,8 @@
+   void SetNavigatorPlatformOverride(const String&);
+   void SetParserScriptingFlagPolicy(ParserScriptingFlagPolicy);
+   void SetPlaceRTLScrollbarsOnLeftSideInMainFrame(bool);
++  void SetPrintBackgroundColors(bool);
++  void SetPrintBackgroundImages(bool);
+   void SetPrintingMaximumShrinkFactor(float);
+   void SetResizable(bool);
+   void SetSelectionStrategy(SelectionStrategy);
+--- a/third_party/blink/renderer/core/exported/web_settings_impl.cc
++++ b/third_party/blink/renderer/core/exported/web_settings_impl.cc
+@@ -921,6 +921,14 @@
+   settings_->SetPlaceRTLScrollbarsOnLeftSideInMainFrame(enabled);
+ }
+ 
++void WebSettingsImpl::SetPrintBackgroundColors(bool enabled) {
++  settings_->SetPrintBackgroundColors(enabled);
++}
++
++void WebSettingsImpl::SetPrintBackgroundImages(bool enabled) {
++  settings_->SetPrintBackgroundImages(enabled);
++}
++
+ void WebSettingsImpl::SetPrintingMaximumShrinkFactor(float factor) {
+   settings_->SetPrintingMaximumShrinkFactor(factor);
+ }

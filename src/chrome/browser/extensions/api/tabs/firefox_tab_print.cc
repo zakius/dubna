@@ -122,33 +122,45 @@ std::variant<printing::mojom::PrintPagesParamsPtr, std::string> GetPrintParams(
   const auto to_inches = [unit](std::optional<double> size) {
     return size ? std::make_optional(*size * unit) : std::nullopt;
   };
-  // Blink shrinks a page that is too wide for the paper by itself. It scales
-  // by 10% to 200%.
-  const double scale = settings.shrink_to_fit.value_or(true)
-                           ? 1
-                           : std::clamp(settings.scaling.value_or(1), 0.1, 2.0);
+  const bool colors = settings.show_background_colors.value_or(false);
+  const bool images = settings.show_background_images.value_or(false);
   constexpr double kDefaultMargin = 0.5;
-  return print_to_pdf::GetPrintPagesParams(
-      url, /*landscape=*/settings.orientation.value_or(0) == 1,
-      /*display_header_footer=*/true,
-      // Chromium prints both or none.
-      /*print_background=*/settings.show_background_colors.value_or(false) ||
-          settings.show_background_images.value_or(false),
-      scale, to_inches(settings.paper_width), to_inches(settings.paper_height),
-      settings.margin_top.value_or(kDefaultMargin),
-      settings.margin_bottom.value_or(kDefaultMargin),
-      settings.margin_left.value_or(kDefaultMargin),
-      settings.margin_right.value_or(kDefaultMargin),
-      HeaderToHtml("top", settings.edge_top.value_or(0), settings,
-                   settings.header_left.value_or("&T"),
-                   settings.header_center.value_or(""),
-                   settings.header_right.value_or("&U")),
-      HeaderToHtml("bottom", settings.edge_bottom.value_or(0), settings,
-                   settings.footer_left.value_or("&PT"),
-                   settings.footer_center.value_or(""),
-                   settings.footer_right.value_or("&D")),
-      /*prefer_css_page_size=*/false, /*generate_tagged_pdf=*/std::nullopt,
-      /*generate_document_outline=*/std::nullopt);
+  std::variant<printing::mojom::PrintPagesParamsPtr, std::string> result =
+      print_to_pdf::GetPrintPagesParams(
+          url, /*landscape=*/settings.orientation.value_or(0) == 1,
+          /*display_header_footer=*/true,
+          /*print_background=*/colors || images,
+          /*scale=*/std::nullopt, to_inches(settings.paper_width),
+          to_inches(settings.paper_height),
+          settings.margin_top.value_or(kDefaultMargin),
+          settings.margin_bottom.value_or(kDefaultMargin),
+          settings.margin_left.value_or(kDefaultMargin),
+          settings.margin_right.value_or(kDefaultMargin),
+          HeaderToHtml("top", settings.edge_top.value_or(0), settings,
+                       settings.header_left.value_or("&T"),
+                       settings.header_center.value_or(""),
+                       settings.header_right.value_or("&U")),
+          HeaderToHtml("bottom", settings.edge_bottom.value_or(0), settings,
+                       settings.footer_left.value_or("&PT"),
+                       settings.footer_center.value_or(""),
+                       settings.footer_right.value_or("&D")),
+          /*prefer_css_page_size=*/false, /*generate_tagged_pdf=*/std::nullopt,
+          /*generate_document_outline=*/std::nullopt);
+  if (std::holds_alternative<std::string>(result)) {
+    return result;
+  }
+  printing::mojom::PrintParams& params =
+      *std::get<printing::mojom::PrintPagesParamsPtr>(result)->params;
+  params.print_background_colors = colors;
+  params.print_background_images = images;
+  // As in Firefox, a page that is shrunk to fit the paper isn't scaled too.
+  params.shrink_to_fit = settings.shrink_to_fit.value_or(true);
+  if (!params.shrink_to_fit) {
+    // Firefox has no limits. These keep the page's layout and the number of
+    // its pages within reason.
+    params.scale_factor = std::clamp(settings.scaling.value_or(1), 0.01, 10.0);
+  }
+  return result;
 }
 
 // The name that the dialog proposes: `name`, else the page's title, else from
