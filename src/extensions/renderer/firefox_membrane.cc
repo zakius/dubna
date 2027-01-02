@@ -42,6 +42,15 @@ v8::Local<v8::Private> Key(std::string_view name) {
   return v8::Private::ForApi(isolate, gin::StringToSymbol(isolate, name));
 }
 
+const Rules* AnchorRules(v8::Local<v8::Context> viewed,
+                         v8::Local<v8::Object> anchor) {
+  return static_cast<const Rules*>(
+      anchor->GetPrivate(viewed, Key(kRulesKey))
+          .ToLocalChecked()
+          .As<v8::External>()
+          ->Value(v8::kExternalPointerTypeTagDefault));
+}
+
 // Whether the document that the original is from was there when the view was
 // made and is gone now. What the page still has of such a document is a view
 // that works again when the script asks the page for it, as in Firefox.
@@ -355,9 +364,9 @@ v8::Local<v8::Object> ViewedReceiver(const Link& view,
 }
 
 // Whether `key` is Firefox's `wrappedJSObject`. Every wrapper has it there,
-// whatever the page has under that name.
-bool IsUnwrap(const Link& view, v8::Local<v8::Value> key) {
-  return view.worlds.rules->is_page && key->IsString() &&
+// whatever the other world has under that name.
+bool IsUnwrap(v8::Local<v8::Value> key) {
+  return key->IsString() &&
          key.As<v8::String>()->StringEquals(
              gin::StringToSymbol(v8::Isolate::GetCurrent(), "wrappedJSObject"));
 }
@@ -368,8 +377,8 @@ void GetTrap(const CallInfo& info) {
     return;
   }
   const Worlds& worlds = view->worlds;
-  if (IsUnwrap(*view, info[1])) {
-    info.GetReturnValue().Set(View(worlds, view->original));
+  if (IsUnwrap(info[1])) {
+    info.GetReturnValue().Set(View(Waive(worlds), view->original));
     return;
   }
   // V8 throws if a trap gives another value than such a property's.
@@ -423,7 +432,7 @@ void HasTrap(const CallInfo& info) {
   }
   const Worlds& worlds = view->worlds;
   bool has = false;
-  if (IsUnwrap(*view, info[1])) {
+  if (IsUnwrap(info[1])) {
     info.GetReturnValue().Set(true);
   } else if (InViewedWorld(worlds, [&] {
                return view->original->Has(worlds.viewed, info[1]).To(&has);
@@ -702,14 +711,6 @@ void PreventExtensionsTrap(const CallInfo& info) {
   info.GetReturnValue().Set(false);
 }
 
-// Array.isArray(), which looks through Proxies.
-bool IsArray(v8::Local<v8::Value> value) {
-  while (value->IsProxy()) {
-    value = value.As<v8::Proxy>()->GetTarget();
-  }
-  return value->IsArray();
-}
-
 struct Trap {
   const char* name;
   v8::FunctionCallback callback;
@@ -781,12 +782,23 @@ Worlds Connect(v8::Local<v8::Context> viewer,
   return worlds;
 }
 
+Worlds Waive(const Worlds& worlds) {
+  Worlds waived = worlds;
+  if (worlds.rules->waived) {
+    waived.rules = worlds.rules->waived;
+  }
+  return waived;
+}
+
 v8::Local<v8::Value> LinkValue(const Worlds& worlds,
                                v8::Local<v8::Value> original,
                                v8::Local<v8::Object> home) {
   v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  // The anchor has the first rules only.
+  const bool is_waived =
+      worlds.rules != AnchorRules(worlds.viewed, worlds.anchor);
   v8::Local<v8::Value> parts[] = {
-      original, worlds.anchor,
+      original, worlds.anchor, v8::Boolean::New(isolate, is_waived),
       home.IsEmpty() ? v8::Local<v8::Value>(v8::Undefined(isolate)) : home};
   return v8::Array::New(isolate, parts, std::size(parts));
 }
@@ -804,12 +816,11 @@ Link ReadLink(v8::Local<v8::Value> value) {
                       .ToLocalChecked()
                       .As<v8::Object>()
                       ->GetCreationContextChecked(isolate);
-  worlds.rules = static_cast<const Rules*>(
-      worlds.anchor->GetPrivate(worlds.viewed, Key(kRulesKey))
-          .ToLocalChecked()
-          .As<v8::External>()
-          ->Value(v8::kExternalPointerTypeTagDefault));
-  if (v8::Local<v8::Value> home = parts->Get(current, 2).ToLocalChecked();
+  worlds.rules = AnchorRules(worlds.viewed, worlds.anchor);
+  if (parts->Get(current, 2).ToLocalChecked()->IsTrue()) {
+    worlds.rules = worlds.rules->waived;
+  }
+  if (v8::Local<v8::Value> home = parts->Get(current, 3).ToLocalChecked();
       home->IsObject()) {
     link.home = home.As<v8::Object>();
   }
@@ -920,6 +931,13 @@ v8::Local<v8::Value> NewDeadObjectError(v8::Local<v8::Context> context) {
 void ThrowDeadObjectError(v8::Local<v8::Context> context) {
   v8::Context::Scope scope(context);
   v8::Isolate::GetCurrent()->ThrowException(NewDeadObjectError(context));
+}
+
+bool IsArray(v8::Local<v8::Value> value) {
+  while (value->IsProxy()) {
+    value = value.As<v8::Proxy>()->GetTarget();
+  }
+  return value->IsArray();
 }
 
 std::string ClassName(v8::Local<v8::Context> context,

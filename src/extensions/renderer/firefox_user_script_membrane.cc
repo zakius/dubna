@@ -25,6 +25,7 @@
 #include "v8/include/v8-object.h"
 #include "v8/include/v8-primitive.h"
 #include "v8/include/v8-promise.h"
+#include "v8/include/v8-proxy.h"
 #include "v8/include/v8-value.h"
 
 namespace extensions {
@@ -46,6 +47,7 @@ using firefox_membrane::SetPrivateObject;
 using firefox_membrane::ThrowError;
 using firefox_membrane::Try;
 using firefox_membrane::View;
+using firefox_membrane::Waive;
 using firefox_membrane::Worlds;
 
 // How deep a copy goes. An object below that is a view.
@@ -87,15 +89,74 @@ v8::MaybeLocal<v8::Value> ToUser(const Worlds& worlds,
 }
 
 v8::Local<v8::Value> ToApi(const Worlds& worlds, v8::Local<v8::Value> value);
+v8::Local<v8::Value> ToWaived(const Worlds& worlds, v8::Local<v8::Value> value);
+
+// The rules of `wrappedJSObject`: what comes out of such a view is one too, so
+// that the api_script finds the functions in it.
+const firefox_membrane::Rules& WaivedRules() {
+  static const base::NoDestructor<firefox_membrane::Rules> rules(
+      {.to_viewer = &ToWaived,
+       .error_to_viewer = &ToApi,
+       .to_viewed = &ToUser,
+       .view_key = "dubnaUserScriptWaivedView",
+       .traps_key = "dubnaUserScriptTraps"});
+  return *rules;
+}
 
 const firefox_membrane::Rules& UserScriptRules() {
   static const base::NoDestructor<firefox_membrane::Rules> rules(
       {.to_viewer = &ToApi,
        .error_to_viewer = &ToApi,
        .to_viewed = &ToUser,
+       .waived = &WaivedRules(),
        .view_key = "dubnaUserScriptView",
        .traps_key = "dubnaUserScriptTraps"});
   return *rules;
+}
+
+bool IsOfUserScript(const Link& link) {
+  return link.worlds.rules == &UserScriptRules() ||
+         link.worlds.rules == &WaivedRules();
+}
+
+// Whether the copy of `original`, the user script's, gets its properties one by
+// one.
+bool IsCopiedByProperty(const Worlds& worlds, v8::Local<v8::Object> original) {
+  return original->IsArray() || ClassName(worlds.viewed, original) == "Object";
+}
+
+// The first read of `wrappedJSObject` of a copy.
+void GetWaived(v8::Local<v8::Name> name,
+               const v8::PropertyCallbackInfo<v8::Value>& info) {
+  Link link = ReadLink(info.DataV2().As<v8::Value>());
+  info.GetReturnValue().Set(View(Waive(link.worlds), link.original));
+}
+
+// The user script's Object.prototype.
+v8::Local<v8::Object> UserObjectPrototype(const Worlds& worlds) {
+  v8::Context::Scope scope(worlds.viewed);
+  return v8::Object::New(v8::Isolate::GetCurrent())
+      ->GetPrototype()
+      .As<v8::Object>();
+}
+
+// Opaque()'s traps.
+void GetPrototypeOfOpaqueArray(const CallInfo& info) {
+  const Worlds worlds = ReadLink(info.DataV2().As<v8::Value>()).worlds;
+  info.GetReturnValue().Set(View(worlds, UserObjectPrototype(worlds)));
+}
+
+void GetOfOpaqueArray(const CallInfo& info) {
+  v8::Isolate* isolate = v8::Isolate::GetCurrent();
+  v8::Local<v8::Value> value;
+  // An array can't be without the property.
+  if (!info[1]->StrictEquals(gin::StringToSymbol(isolate, "length")) &&
+      info[0]
+          .As<v8::Object>()
+          ->Get(isolate->GetCurrentContext(), info[1])
+          .ToLocal(&value)) {
+    info.GetReturnValue().Set(value);
+  }
 }
 
 // Settles `resolver`, the promise of the api_script's that stands for the user
@@ -133,6 +194,13 @@ v8::Local<v8::Value> PromiseToApi(const Worlds& worlds,
 
 // Copies the user script's value for the api_script. An object that is in it
 // twice, or in itself, is one object in the copy too.
+//
+// As Firefox's Xray wrappers, a copy lacks what the user script could deceive
+// the api_script with: functions, getters, Proxies and properties that hide one
+// of Object.prototype's or Array.prototype's. Its `wrappedJSObject` has them.
+// In Firefox the api_script also sees later changes. A copy doesn't, since only
+// a Proxy could, and the browser's functions, such as runtime.sendMessage(),
+// refuse a Proxy.
 class Copier {
  public:
   explicit Copier(const Worlds& worlds) : worlds_(worlds) {
@@ -171,8 +239,11 @@ class Copier {
       return PromiseToApi(worlds_, value.As<v8::Promise>());
     }
     v8::Local<v8::Object> original = value.As<v8::Object>();
-    if (value->IsFunction() || value->IsProxy() || original->IsApiWrapper()) {
+    if (value->IsFunction() || original->IsApiWrapper()) {
       return View(worlds_, original);
+    }
+    if (value->IsProxy()) {
+      return Opaque(original);
     }
     // What export() made has a view.
     if (v8::Local<v8::Object> view = KnownView(worlds_, original);
@@ -187,8 +258,11 @@ class Copier {
     if (levels == 0) {
       return View(worlds_, original);
     }
-    if (original->IsArray() ||
-        ClassName(worlds_.viewed, original) == "Object") {
+    if (original->GetPrototype()->IsNull() &&
+        original == UserObjectPrototype(worlds_)) {
+      return View(worlds_, original);
+    }
+    if (IsCopiedByProperty(worlds_, original)) {
       return CopyProperties(original, levels);
     }
     copy = CloneFirefoxValue(worlds_.viewed, value, worlds_.viewer);
@@ -210,13 +284,31 @@ class Copier {
                  : v8::Object::New(v8::Isolate::GetCurrent());
     }
     Remember(original, copy);
+    v8::Isolate* isolate = v8::Isolate::GetCurrent();
     for (v8::Local<v8::Name> name : PropertyNames(worlds_.viewed, original)) {
       v8::Local<v8::Value> item;
       v8::Local<v8::Value> error;
-      // A property whose getter throws is left out.
-      if (!Try(worlds_.viewed, &error, [&] {
-            return original->Get(worlds_.viewed, name).ToLocal(&item);
-          })) {
+      bool is_hidden = true;
+      if (!Try(worlds_.viewer, &error,
+               [&] {
+                 return copy->Has(worlds_.viewer, name).To(&is_hidden);
+               }) ||
+          is_hidden || !Try(worlds_.viewed, &error, [&] {
+            // V8 made the descriptor, so its `value` is no getter.
+            v8::Local<v8::Value> descriptor;
+            return original->GetOwnPropertyDescriptor(worlds_.viewed, name)
+                       .ToLocal(&descriptor) &&
+                   descriptor->IsObject() &&
+                   descriptor.As<v8::Object>()
+                       ->HasOwnProperty(worlds_.viewed,
+                                        gin::StringToSymbol(isolate, "value"))
+                       .FromMaybe(false) &&
+                   descriptor.As<v8::Object>()
+                       ->Get(worlds_.viewed,
+                             gin::StringToSymbol(isolate, "value"))
+                       .ToLocal(&item);
+          }) ||
+          item->IsFunction() || item->IsProxy()) {
         continue;
       }
       item = Copy(item, levels - 1);
@@ -226,12 +318,47 @@ class Copier {
     return copy;
   }
 
+  // What Firefox gives for a Proxy: an object, or an array, in which nothing is
+  // to be seen.
+  v8::Local<v8::Value> Opaque(v8::Local<v8::Object> original) {
+    v8::Isolate* isolate = v8::Isolate::GetCurrent();
+    v8::Context::Scope scope(worlds_.viewer);
+    if (!firefox_membrane::IsArray(original)) {
+      v8::Local<v8::Object> opaque = v8::Object::New(isolate);
+      Remember(original, opaque);
+      return opaque;
+    }
+    v8::Local<v8::Object> target = v8::Array::New(isolate);
+    v8::Local<v8::Object> plain = v8::Object::New(isolate);
+    std::ignore = target->SetPrototype(worlds_.viewer, plain->GetPrototype());
+    Remember(original, target);
+    v8::Local<v8::Object> traps =
+        v8::Object::New(isolate, v8::Null(isolate), nullptr, nullptr, 0);
+    std::ignore = traps->CreateDataProperty(
+        worlds_.viewer, gin::StringToSymbol(isolate, "get"),
+        NewFunction(worlds_.viewer, &GetOfOpaqueArray,
+                    v8::Undefined(isolate)));
+    std::ignore = traps->CreateDataProperty(
+        worlds_.viewer, gin::StringToSymbol(isolate, "getPrototypeOf"),
+        NewFunction(worlds_.viewer, &GetPrototypeOfOpaqueArray,
+                    LinkValue(worlds_, original)));
+    v8::Local<v8::Proxy> opaque =
+        v8::Proxy::New(worlds_.viewer, target, traps).ToLocalChecked();
+    SetPrivateObject(worlds_.viewer, opaque, kLinkKey,
+                     LinkValue(worlds_, original));
+    return opaque;
+  }
+
   // The copy goes back to the user script as the original.
   void Remember(v8::Local<v8::Object> original, v8::Local<v8::Object> copy) {
     v8::Context::Scope scope(worlds_.viewer);
     std::ignore = copies_->Set(worlds_.viewer, original, copy);
-    SetPrivateObject(worlds_.viewer, copy, kLinkKey,
-                     LinkValue(worlds_, original));
+    v8::Local<v8::Value> link = LinkValue(worlds_, original);
+    SetPrivateObject(worlds_.viewer, copy, kLinkKey, link);
+    std::ignore = copy->SetLazyDataProperty(
+        worlds_.viewer,
+        gin::StringToSymbol(v8::Isolate::GetCurrent(), "wrappedJSObject"),
+        &GetWaived, link, v8::DontEnum);
   }
 
   const Worlds worlds_;
@@ -244,6 +371,23 @@ v8::Local<v8::Value> ToApi(const Worlds& worlds, v8::Local<v8::Value> value) {
     return value;
   }
   return Copier(worlds).Copy(value, kCopyLevels);
+}
+
+// The same through a `wrappedJSObject`.
+v8::Local<v8::Value> ToWaived(const Worlds& worlds,
+                              v8::Local<v8::Value> value) {
+  v8::Local<v8::Value> api_value = value;
+  if (value->IsObject()) {
+    // DOM objects, the window and promises are the same either way, and have no
+    // link.
+    const bool is_plain =
+        value->IsFunction() || value->IsProxy() ||
+        (!value->IsPromise() && !value.As<v8::Object>()->IsApiWrapper());
+    api_value = is_plain && value != worlds.viewed->Global()
+                    ? View(worlds, value.As<v8::Object>())
+                    : ToApi(worlds, value);
+  }
+  return api_value;
 }
 
 // ---- From the api_script to the user script.
@@ -528,7 +672,7 @@ bool ExportToFirefoxUserScript(v8::Local<v8::Context> api,
   if (target->IsObject()) {
     link = GetPrivateObject(api, target.As<v8::Object>(), kLinkKey);
   }
-  if (link.IsEmpty() || ReadLink(link).worlds.rules != &UserScriptRules()) {
+  if (link.IsEmpty() || !IsOfUserScript(ReadLink(link))) {
     return false;
   }
   *result = ExportAsView(ReadLink(link).worlds, value);
@@ -537,7 +681,7 @@ bool ExportToFirefoxUserScript(v8::Local<v8::Context> api,
   }
   // `target` may be the api_script's copy of the user script's object.
   v8::Local<v8::Object> object =
-      View(ReadLink(link).worlds, ReadLink(link).original);
+      View(Waive(ReadLink(link).worlds), ReadLink(link).original);
   bool defined = false;
   if (!object->CreateDataProperty(api, name.As<v8::String>(), *result)
            .To(&defined)) {
@@ -550,6 +694,29 @@ bool ExportToFirefoxUserScript(v8::Local<v8::Context> api,
     *result = v8::Local<v8::Value>();
   }
   return true;
+}
+
+bool ReadWholeFirefoxUserScriptObject(v8::Local<v8::Context> api,
+                                      v8::Local<v8::Object>* object,
+                                      v8::Local<v8::Object>* original,
+                                      v8::Local<v8::Context>* user) {
+  v8::Local<v8::Object> link_value = GetPrivateObject(api, *object, kLinkKey);
+  if (link_value.IsEmpty() || !IsOfUserScript(ReadLink(link_value))) {
+    return false;
+  }
+  Link link = ReadLink(link_value);
+  if (!link.original->IsProxy() &&
+      IsCopiedByProperty(link.worlds, link.original)) {
+    *object = View(Waive(link.worlds), link.original);
+    *original = link.original;
+    *user = link.worlds.viewed;
+    return true;
+  }
+  if ((*object)->IsProxy() && !(*object)->IsFunction()) {
+    // A Date and the like behind `wrappedJSObject` clone as their copies.
+    *object = ToApi(link.worlds, link.original).As<v8::Object>();
+  }
+  return false;
 }
 
 }  // namespace extensions

@@ -22,9 +22,12 @@ namespace extensions {
 // instead.
 //
 // To the api_script:
-// - a function, a class's DOM object, a Proxy and the user script's global
-//   become a view: a Proxy whose traps act on the original in its own world;
-// - an array, a plain object, a Date, a Map and the like become a copy;
+// - a function, a class's DOM object and the user script's global become a view:
+//   a Proxy whose traps act on the original in its own world;
+// - an array, a plain object, a Date, a Map and the like become a copy, without
+//   what Firefox hides: functions, getters, Proxies and names of
+//   Object.prototype's. Its `wrappedJSObject` is a view of all of it;
+// - a Proxy becomes an empty object or array, with a `wrappedJSObject` too;
 // - a DOM node, the window and a promise become the api_script's world's own;
 // - a view of the page's object (firefox_page_objects.h) becomes the
 //   api_script's.
@@ -53,6 +56,15 @@ bool ExportToFirefoxUserScript(
     v8::Local<v8::Value> target,
     v8::Local<v8::Value>* result,
     v8::Local<v8::Value> name = v8::Local<v8::Value>());
+
+// For cloneInto() of `object`, the api_script's copy or view of a user script's
+// object: as in Firefox, the clone has what the copy hides. Returns whether the
+// original is an array or a plain object, and then sets `object` to the view
+// that shows all of it, `original` to the original and `user` to its context.
+bool ReadWholeFirefoxUserScriptObject(v8::Local<v8::Context> api,
+                                      v8::Local<v8::Object>* object,
+                                      v8::Local<v8::Object>* original,
+                                      v8::Local<v8::Context>* user);
 
 }  // namespace extensions
 
