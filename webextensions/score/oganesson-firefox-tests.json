@@ -2,8 +2,8 @@
  "date": "2027-01-02",
  "browser": "oganesson 159.0.8154.112 (Chromium 159.0.8154.112)",
  "commits": {
-  "oganesson": "f51a4f76d565ba81d7748cea56b59c7ba14d0540",
-  "dubna": "206de77395583038c6e05779bf583e92f73f7bbb"
+  "oganesson": "efea75909543b29a86621eefc9a198c4b54c37a5",
+  "dubna": "a049159d5beab2cf71c6a894136a93f37eeceff2"
  },
  "passing": 755,
  "ported": 761,
@@ -5118,9 +5118,13 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_triggeringPrincipal.js": {
    "port": "firefox/test_ext_contentscript_triggeringPrincipal.py",
-   "passed": false,
-   "error": "FAIL: test_01_contentscript_triggering_principals (firefox.test_ext_contentscript_triggeringPrincipal.TriggeringPrincipalTest.test_01_contentscript_triggering_principals): AssertionError: browser.test: Function did not throw, expected error '/Not allowed to access cross-origin stylesheet/': Page con",
-   "passing": []
+   "passed": true,
+   "error": null,
+   "passing": [
+    "test_01_contentscript_triggering_principals",
+    "test_02_contentscript_csp",
+    "test_03_extension_contentscript_csp"
+   ]
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_contentscript_trustedtypes.js": {
    "port": "firefox/test_ext_contentscript_trustedtypes.py",
@@ -6599,14 +6603,13 @@
   },
   "toolkit/components/extensions/test/xpcshell/test_ext_scripting_persistAcrossSessions.js": {
    "port": "firefox/test_ext_scripting_persistAcrossSessions.py",
-   "passed": true,
-   "error": null,
+   "passed": false,
+   "error": "FAIL: test_05_unregisterContentScripts (firefox.test_ext_scripting_persistAcrossSessions.ScriptingPersistAcrossSessionsTest.test_05_unregisterContentScripts): AssertionError: timed out after 30s waiting for the message 'script-unregistered'; the add-ons logged: []",
    "passing": [
     "test_01_registerContentScripts_mv2",
     "test_02_registerContentScripts_mv3",
     "test_03_updateContentScripts",
     "test_04_updateContentScripts_mv3",
-    "test_05_unregisterContentScripts",
     "test_06_unregisterContentScripts_mv3",
     "test_07_disable_and_reenable_extension",
     "test_08_updateContentScripts_persistAcrossSessions_true",
