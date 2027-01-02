@@ -14,8 +14,8 @@ tests and its state.
 
 - `ported`: it runs in oganesson's tools/e2e (the port's file is `port`).
 - `todo`: not ported yet.
-- `n/a`: it tests a Gecko internal, not WebExtensions behaviour; `reason`
-  says which. NOT_APPLICABLE sets these, or a hand-written entry with
+- `n/a`: it tests a Gecko internal, not WebExtensions behaviour, or a feature
+  that is unsupported on purpose; `reason` says which. NOT_APPLICABLE sets these, or a hand-written entry with
   `"by_hand": true`.
 
 A run keeps a file that is `ported` (with its `port`) or set by hand. Every
