@@ -15,6 +15,7 @@
 #include "base/location.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/no_destructor.h"
+#include "base/one_shot_event.h"
 #include "base/strings/escape.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
@@ -26,8 +27,10 @@
 #include "extensions/browser/extension_api_frame_id_map.h"
 #include "extensions/browser/extension_function.h"
 #include "extensions/browser/extension_registry.h"
+#include "extensions/browser/extension_system.h"
 #include "extensions/browser/extension_user_script_loader.h"
 #include "extensions/browser/extensions_browser_client.h"
+#include "extensions/browser/user_script_manager.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_user_scripts.h"
 #include "extensions/common/permissions/permissions_data.h"
@@ -345,7 +348,17 @@ bool Turn::HasCome(ExtensionFunction& function) {
   Line& line = Lines()[line_];
   if (line.empty()) {
     line.push_back(nullptr);
-    return true;
+    const base::OneShotEvent* loaded =
+        ExtensionSystem::Get(function.browser_context())
+            ->user_script_manager()
+            ->GetUserScriptLoaderForExtension(function.extension()->id())
+            ->firefox_initial_scripts_loaded();
+    if (!loaded || loaded->is_signaled()) {
+      return true;
+    }
+    loaded->Post(FROM_HERE,
+                 base::BindOnce(&RunAgain, base::WrapRefCounted(&function)));
+    return false;
   }
   line.push_back(&function);
   return false;

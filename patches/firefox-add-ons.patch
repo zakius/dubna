@@ -18499,7 +18499,7 @@
  #include "extensions/common/manifest_handlers/content_scripts_handler.h"
  #include "extensions/common/manifest_handlers/default_locale_handler.h"
  #include "extensions/common/message_bundle.h"
-@@ -304,6 +306,9 @@ void LoadUserScripts(
+@@ -304,6 +306,9 @@
            l10n_file_util::LoadMessageBundleSubstitutionMap(
                host_info.file_path, script->host_id().id,
                host_info.default_locale, host_info.gzip_permission);
@@ -18509,7 +18509,7 @@
  
        for (const std::unique_ptr<UserScript::Content>& script_file :
             script->css_scripts()) {
-@@ -519,6 +524,14 @@ std::unique_ptr<UserScript> CopyDynamicScriptInfo(const UserScript& script) {
+@@ -519,6 +524,14 @@
        content->set_content(std::move(inline_code));
      }
    }
@@ -18524,7 +18524,7 @@
  
    return script_metadata;
  }
-@@ -564,6 +577,8 @@ ExtensionUserScriptLoader::ExtensionUserScriptLoader(
+@@ -564,6 +577,8 @@
                        &extension)}),
        helper_(browser_context, extension.id(), state_store),
        content_verifier_(std::move(content_verifier)) {
@@ -18533,7 +18533,18 @@
    // TODO(crbug.com/415850597): Could we immediately call
    // OnExtensionSystemReady() if the ExtensionSystem is ready now to be more
    // efficient?
-@@ -831,6 +846,11 @@ void ExtensionUserScriptLoader::DynamicScriptsStorageHelper::SetDynamicScripts(
+@@ -605,6 +620,10 @@
+   }
+ 
+   if (has_dynamic_scripts) {
++    // Firefox add-ons (dubna): their calls wait for these scripts.
++    if (host_info_.firefox_add_on) {
++      firefox_initial_scripts_loaded_ = std::make_unique<base::OneShotEvent>();
++    }
+     helper_.GetDynamicScripts(base::BindOnce(
+         &ExtensionUserScriptLoader::OnInitialDynamicScriptsReadFromStateStore,
+         weak_factory_.GetWeakPtr(), std::move(manifest_scripts),
+@@ -831,6 +850,11 @@
      return;
    }
  
@@ -18545,7 +18556,7 @@
    base::ListValue scripts_value;
    URLPatternSet persistent_patterns;
    for (const std::unique_ptr<UserScript>& script : scripts) {
-@@ -844,6 +864,15 @@ void ExtensionUserScriptLoader::DynamicScriptsStorageHelper::SetDynamicScripts(
+@@ -844,6 +868,15 @@
  
      scripts_value.Append(std::move(value));
      persistent_patterns.AddPatterns(script->url_patterns());
@@ -18561,7 +18572,7 @@
    }
  
    scripting::SetPersistentScriptURLPatterns(browser_context_, extension_id_,
-@@ -919,6 +948,16 @@ void ExtensionUserScriptLoader::OnInitialDynamicScriptsReadFromStateStore(
+@@ -919,6 +952,16 @@
      }
    }
  
@@ -18578,9 +18589,32 @@
    AddScripts(std::move(scripts_to_add),
               base::BindOnce(
                   &ExtensionUserScriptLoader::OnInitialExtensionScriptsLoaded,
+@@ -944,6 +987,10 @@
+         std::make_move_iterator(initial_dynamic_scripts.begin()),
+         std::make_move_iterator(initial_dynamic_scripts.end()));
+   }
++  // Firefox add-ons (dubna): see AddScriptsForExtensionLoad().
++  if (firefox_initial_scripts_loaded_) {
++    firefox_initial_scripts_loaded_->Signal();
++  }
+ 
+   std::move(callback).Run(loader, error);
+ }
 --- a/extensions/browser/extension_user_script_loader.h
 +++ b/extensions/browser/extension_user_script_loader.h
-@@ -43,6 +43,9 @@ class ExtensionUserScriptLoader : public UserScriptLoader {
+@@ -5,9 +5,11 @@
+ #ifndef EXTENSIONS_BROWSER_EXTENSION_USER_SCRIPT_LOADER_H_
+ #define EXTENSIONS_BROWSER_EXTENSION_USER_SCRIPT_LOADER_H_
+ 
++#include <memory>
+ #include <set>
+ 
+ #include "base/memory/raw_ptr.h"
++#include "base/one_shot_event.h"
+ #include "extensions/browser/user_script_loader.h"
+ #include "extensions/common/extension.h"
+ #include "extensions/common/extension_l10n_util.h"
+@@ -43,6 +45,9 @@
      base::Version version;
      std::string default_locale;
      extension_l10n_util::GzippedMessagesPermission gzip_permission;
@@ -18590,6 +18624,30 @@
    };
  
    // Constructs a loader associated with the given `extension`. If the
+@@ -124,6 +129,13 @@
+   // `pending_dynamic_script_ids_`.
+   std::set<std::string> GetPersistentDynamicScriptIDs() const;
+ 
++  // Firefox add-ons (dubna): signaled once the browser has read the scripts
++  // that the add-on registered in earlier sessions. Null if there are none, and
++  // for other extensions.
++  const base::OneShotEvent* firefox_initial_scripts_loaded() const {
++    return firefox_initial_scripts_loaded_.get();
++  }
++
+   // A wrapper around the method to load user scripts. Waits for the user
+   // scripts to load and returns the scripts that were loaded. Exposed only for
+   // tests.
+@@ -245,6 +257,9 @@
+   // The IDs of loaded dynamic scripts that persist across sessions.
+   std::set<std::string> persistent_dynamic_script_ids_;
+ 
++  // See firefox_initial_scripts_loaded().
++  std::unique_ptr<base::OneShotEvent> firefox_initial_scripts_loaded_;
++
+   // Contains info needed for localization for this loader's host.
+   PathAndLocaleInfo host_info_;
+ 
 --- a/extensions/browser/extension_web_contents_observer.h
 +++ b/extensions/browser/extension_web_contents_observer.h
 @@ -34,6 +34,7 @@ class SessionTabHelper;
