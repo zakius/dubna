@@ -37,9 +37,8 @@ namespace extensions {
 // counts as starting until kMaxWait after its load. As in Firefox, a listener
 // that it adds only later isn't waited for, unless it was remembered before:
 // one slow start (up to kMaxLate) doesn't make the browser forget it.
-// An add-on with webRequest always has a persistent page
-// (firefox_background.h), or a service worker, whose listeners Chromium
-// remembers itself.
+// This is for persistent pages: an event page's listeners and a service
+// worker's are lazy ones, which Chromium remembers itself.
 class FirefoxWebRequestStart : public ExtensionRegistryObserver,
                                public ExtensionHostRegistry::Observer {
  public:

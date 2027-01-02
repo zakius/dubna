@@ -17256,7 +17256,7 @@
  #include <optional>
  #include <set>
  #include <string>
-@@ -59,6 +60,7 @@ class HttpResponseHeaders;
+@@ -59,6 +60,7 @@
  
  namespace extensions {
  
@@ -17264,7 +17264,7 @@
  class WebRequestRulesRegistry;
  class WebRequestEventDetails;
  struct WebRequestInfo;
-@@ -212,6 +214,19 @@ class WebRequestEventRouter : public KeyedService,
+@@ -212,6 +214,19 @@
                       const WebRequestInfo* request,
                       const net::HttpRequestHeaders& headers);
  
@@ -17284,7 +17284,7 @@
    // Dispatches the onHeadersReceived event. This is fired for HTTP(s)
    // requests only, and allows modification of incoming response headers.
    // Returns net::ERR_IO_PENDING if an extension is intercepting the request,
-@@ -319,6 +334,19 @@ class WebRequestEventRouter : public KeyedService,
+@@ -319,6 +334,19 @@
                             int worker_thread_id,
                             int64_t service_worker_version_id);
  
@@ -17304,7 +17304,7 @@
    // Adds a listener to the given event. `event_name` specifies the event being
    // listened to. `sub_event_name` is an internal event uniquely generated in
    // the extension process to correspond to the given filter and
-@@ -479,6 +507,8 @@ class WebRequestEventRouter : public KeyedService,
+@@ -479,6 +507,8 @@
    }
  
    friend class WebRequestAPI;
@@ -17313,7 +17313,7 @@
  
    struct EventListener {
      struct ID {
-@@ -522,7 +552,9 @@ class WebRequestEventRouter : public KeyedService,
+@@ -522,7 +552,9 @@
  
      bool HasSecurityInfo() const {
        using extension_web_request_api_helpers::ExtraInfoSpec;
@@ -17324,7 +17324,7 @@
      }
  
      bool IsBlocking() const {
-@@ -536,6 +568,10 @@ class WebRequestEventRouter : public KeyedService,
+@@ -536,6 +568,13 @@
      events::HistogramValue histogram_value = events::UNKNOWN;
      RequestFilter filter;
      int extra_info_spec = 0;
@@ -17332,10 +17332,33 @@
 +    bool firefox_security_info = false;
 +    // Firefox add-ons (dubna): is one's (firefox_request_details.h).
 +    bool firefox_add_on = false;
++    // Firefox add-ons (dubna): an active listener of an event page, which wakes
++    // the page for its event once that has stopped.
++    bool wakes_firefox_event_page = false;
      absl::flat_hash_set<uint64_t> blocked_requests;
    };
  
-@@ -880,6 +916,13 @@ class WebRequestEventRouter : public KeyedService,
+@@ -798,6 +837,10 @@
+   // names private nested types (`RawListeners`, `DispatchTargetKey`).
+   static std::map<DispatchTargetKey, RawListeners>
+   GroupListenersByDispatchTarget(const RawListeners& listeners);
++  // Firefox add-ons (dubna): joins the lazy target of an event page that runs
++  // with the one of its process.
++  static void FoldFirefoxEventPageTargets(
++      std::map<DispatchTargetKey, RawListeners>& targets);
+ 
+   // Finds the pending target in `blocked_request` matching `key`, returning
+   // std::nullopt if not found. If an exact match fails, falls back to
+@@ -852,6 +895,8 @@
+       content::BrowserContext& browser_context,
+       const WorkerId& worker_id) override;
+   void OnProcessManagerShutdown(ProcessManager* manager) override;
++  // Firefox add-ons (dubna): no request waits for an event page that is gone.
++  void OnBackgroundHostClose(const ExtensionId& extension_id) override;
+ 
+   // content::RenderProcessHostObserver:
+   void RenderProcessExited(
+@@ -880,6 +925,13 @@
                                      const WebRequestInfo* request,
                                      int* extra_info_spec);
  
@@ -17349,7 +17372,7 @@
    // Returns true if the given `listener` matches the `request`.
    // This needs to be a class method because `EventListener` is a private
    // struct.
-@@ -946,6 +989,13 @@ class WebRequestEventRouter : public KeyedService,
+@@ -946,6 +998,13 @@
                              uint64_t request_id,
                              RequestStage request_stage);
  
@@ -17363,7 +17386,7 @@
    // Sets the flag that `event_type` has been signaled for `request_id`.
    // Returns the value of the flag before setting it.
    bool GetAndSetSignaled(content::BrowserContext* browser_context,
-@@ -1049,6 +1099,9 @@ class WebRequestEventRouter : public KeyedService,
+@@ -1049,6 +1108,9 @@
    mojo::AssociatedReceiverSet<mojom::WebRequestHost, content::ChildProcessId>
        receivers_;
  
@@ -21140,11 +21163,11 @@
      return false;
    }
    is_persistent_ = background_persistent->GetBool();
-+  // Firefox add-ons (dubna): Firefox wakes an event page for a blocking
-+  // webRequest listener, Chromium doesn't, and refuses to load an event page
-+  // that asks for webRequest. Such an add-on (AdGuard, Ghostery) runs as a
-+  // persistent background page instead.
-+  if (!is_persistent_ && PermissionsParser::HasAPIPermission(
++  // dubna: Chromium refuses an event page that asks for webRequest. It runs as a
++  // persistent background page instead. A Firefox add-on's stays an event page,
++  // which its listeners wake (extension_web_request_event_router.cc).
++  if (!is_persistent_ && !IsFirefoxAddOn(*extension) &&
++      PermissionsParser::HasAPIPermission(
 +                             extension, APIPermissionID::kWebRequest)) {
 +    is_persistent_ = true;
 +  }
@@ -21169,7 +21192,17 @@
    const base::Value* async_listener_registration =
        extension->manifest()->FindPath(
            keys::kBackgroundAsyncListenerRegistration);
-@@ -414,6 +446,13 @@
+@@ -392,7 +424,8 @@
+     return false;
+   }
+   // Lazy background pages are incompatible with the webRequest API.
+-  if (info->has_lazy_background_page() &&
++  // Firefox add-ons (dubna): not theirs (LoadBackgroundPersistent()).
++  if (info->has_lazy_background_page() && !IsFirefoxAddOn(*extension) &&
+       PermissionsParser::HasAPIPermission(extension,
+                                           APIPermissionID::kWebRequest)) {
+     *error = errors::kWebRequestConflictsWithLazyBackground;
+@@ -414,6 +447,13 @@
      const Extension& extension,
      std::string* error,
      std::vector<InstallWarning>* warnings) const {
@@ -22875,12 +22908,16 @@
  }  // namespace extensions
 --- a/extensions/renderer/api/web_request_natives.h
 +++ b/extensions/renderer/api/web_request_natives.h
-@@ -49,6 +49,14 @@ class WebRequestNatives : public ObjectBackedNativeHandler {
+@@ -49,6 +49,18 @@
    void IsPerContextEventDispatchEnabled(
        const v8::FunctionCallbackInfo<v8::Value>& args);
  
 +  // Firefox add-ons (dubna): firefox_web_request.js.
 +  void IsFirefoxAddOn(const v8::FunctionCallbackInfo<v8::Value>& args);
++
++  // TrackFirefoxListenerResult(result): firefox_pending_listeners.h.
++  void TrackFirefoxListenerResult(
++      const v8::FunctionCallbackInfo<v8::Value>& args);
 +
 +  // LacksFirefoxBlockingPermission(eventName): whether a blocking listener of
 +  // the event is an error in Firefox.
@@ -23668,7 +23705,25 @@
    // Inform the bindings system that the contexts will be removed to allow time
    // to clear out context-specific data, and then remove the contexts
    // themselves.
-@@ -1310,6 +1333,9 @@
+@@ -1149,6 +1172,8 @@
+   // the browser know when we are starting and stopping the event dispatch, so
+   // that it still considers the extension idle despite any activity the suspend
+   // event creates.
++  // Firefox add-ons (dubna): firefox_event_page_idle.h.
++  SetFirefoxEventPageSuspending(extension_id, true);
+   DispatchEventHelper(GenerateHostIdFromExtensionId(extension_id),
+                       kOnSuspendEvent, base::ListValue(), nullptr);
+   std::move(callback).Run();
+@@ -1156,6 +1181,8 @@
+ 
+ void Dispatcher::CancelSuspendExtension(const ExtensionId& extension_id) {
+   CHECK(!extension_id.empty());
++  // Firefox add-ons (dubna): firefox_event_page_idle.h.
++  SetFirefoxEventPageSuspending(extension_id, false);
+   DispatchEventHelper(GenerateHostIdFromExtensionId(extension_id),
+                       kOnSuspendCanceledEvent, base::ListValue(), nullptr);
+ }
+@@ -1310,6 +1337,9 @@
    CHECK(event_args);
    DispatchEventHelper(*params->host_id, params->event_name, event_args->data,
                        std::move(params->filtering_info));
@@ -23678,7 +23733,7 @@
    std::move(callback).Run(event_has_listener_in_background_context);
  }
  
-@@ -1339,6 +1365,8 @@
+@@ -1339,6 +1369,8 @@
  }
  
  void Dispatcher::ShouldSuspend(ShouldSuspendCallback callback) {
@@ -24590,7 +24645,7 @@
  }
 --- a/extensions/renderer/resources/web_request_event.js
 +++ b/extensions/renderer/resources/web_request_event.js
-@@ -15,6 +15,10 @@ const isServiceWorkerContext =
+@@ -15,6 +15,10 @@
      requireNative('service_worker_natives').IsServiceWorkerContext();
  const usePerContextEventDispatch =
      webRequestNatives.IsPerContextEventDispatchEnabled();
@@ -24601,7 +24656,7 @@
  
  // Returns an ID that is either globally unique (in this process) or unique
  // within this given context. Note that we use separate prefixes ('g' and 's')
-@@ -176,6 +180,11 @@ function maybeReportEventHandlingDone(dispatch) {
+@@ -176,6 +180,11 @@
  // one; may send the completion signal.
  function decrementBlockCount(dispatch, response, extraInfoSpec) {
    try {
@@ -24613,7 +24668,41 @@
      if (response !== undefined && response !== null) {
        // TODO(crbug.com/494684626): Drop the subEventName parameter with the
        // legacy per-listener path. Until then, pass `eventName` for both.
-@@ -264,13 +273,18 @@ function createEventDispatchHandler(eventName) {
+@@ -209,6 +218,7 @@
+   $Array.push(listener.blockedDispatches, dispatch);
+   try {
+     const result = $Function.apply(listener.callback, null, [filteredDetails]);
++    trackFirefoxResult(result);
+     if (allowAsyncResponsesForAllEvents && result instanceof $Promise.self) {
+       // The dispatch stays tracked until the promise settles or the listener
+       // is removed. Promise rejections unblock the dispatch without a
+@@ -230,6 +240,14 @@
+   }
+ }
+ 
++// Firefox add-ons (dubna): a promise that a listener returned puts the suspend
++// of an event page off, as for any other event (firefox_pending_listeners.h).
++function trackFirefoxResult(result) {
++  if (firefoxWebRequest) {
++    webRequestNatives.TrackFirefoxListenerResult(result);
++  }
++}
++
+ // Runs an async blocking listener, which responds through a callback rather
+ // than a return value.
+ function runAsyncBlockingListener(dispatch, listener, filteredDetails) {
+@@ -241,8 +259,8 @@
+     onEventHandled(listener, dispatch, response);
+   };
+   try {
+-    $Function.apply(
+-        listener.callback, null, [filteredDetails, handledCallback]);
++    trackFirefoxResult($Function.apply(
++        listener.callback, null, [filteredDetails, handledCallback]));
+   } catch (e) {
+     reportError(e);
+     onEventHandled(listener, dispatch, undefined);
+@@ -264,13 +282,18 @@
        __proto__: null,
        eventName: eventName,
        requestId: details.requestId,
@@ -24633,7 +24722,7 @@
          payload.instanceId, payload.awaitResponse);
  
      for (let i = 0; i < matchingIds.length; ++i) {
-@@ -278,7 +292,16 @@ function createEventDispatchHandler(eventName) {
+@@ -278,7 +301,16 @@
        if (!listener) {
          continue;
        }
@@ -24650,7 +24739,17 @@
  
        if (listener.isBlocking) {
          // Blocking listener (return value).
-@@ -457,8 +480,18 @@ WebRequestEventImpl.prototype.addListener = function(
+@@ -289,7 +321,8 @@
+       } else {
+         // Non-blocking listener.
+         try {
+-          $Function.apply(listener.callback, null, [filteredDetails]);
++          trackFirefoxResult(
++              $Function.apply(listener.callback, null, [filteredDetails]));
+         } catch (e) {
+           reportError(e);
+         }
+@@ -457,8 +490,18 @@
  // browser under the parent event and records it locally for dispatch matching.
  WebRequestEventImpl.prototype.addListenerContextDispatch_ = function(
      cb, opt_filter, opt_extraInfo) {
@@ -24671,7 +24770,7 @@
  
    const parentEvent = getOrCreateParentEvent(this.eventName);
    const listener = {
-@@ -476,6 +506,8 @@ WebRequestEventImpl.prototype.addListenerContextDispatch_ = function(
+@@ -476,6 +519,8 @@
      droppedKeys: computeDroppedKeys(opt_extraInfo),
      hasExtraHeaders: hasExtraInfo(opt_extraInfo, 'extraHeaders'),
      hasSecurityInfoRawDer: hasExtraInfo(opt_extraInfo, 'securityInfoRawDer'),
@@ -24680,7 +24779,7 @@
      // Dispatches that still await this listener's asynchronous response.
      blockedDispatches: [],
    };
-@@ -569,13 +601,25 @@ function WebRequestEvent() {
+@@ -569,13 +614,25 @@
    }
  }
  
@@ -28229,7 +28328,7 @@
  interface ProxyResolverRequestClient {
 --- a/extensions/renderer/api/web_request_natives.cc
 +++ b/extensions/renderer/api/web_request_natives.cc
-@@ -19,7 +19,11 @@
+@@ -19,8 +19,13 @@
  #include "extensions/common/api/web_request/web_request_resource_type.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_features.h"
@@ -28239,9 +28338,11 @@
 +#include "extensions/common/mojom/api_permission_id.mojom-shared.h"
 +#include "extensions/common/permissions/permissions_data.h"
  #include "extensions/renderer/api/web_request_event_handling_tracker.h"
++#include "extensions/renderer/bindings/firefox_pending_listeners.h"
  #include "extensions/renderer/native_extension_bindings_system.h"
  #include "extensions/renderer/script_context.h"
-@@ -84,6 +88,14 @@
+ #include "url/gurl.h"
+@@ -84,6 +89,18 @@
        "IsPerContextEventDispatchEnabled",
        base::BindRepeating(&WebRequestNatives::IsPerContextEventDispatchEnabled,
                            base::Unretained(this)));
@@ -28250,13 +28351,17 @@
 +                       base::BindRepeating(&WebRequestNatives::IsFirefoxAddOn,
 +                                           base::Unretained(this)));
 +  RouteHandlerFunction(
++      "TrackFirefoxListenerResult",
++      base::BindRepeating(&WebRequestNatives::TrackFirefoxListenerResult,
++                          base::Unretained(this)));
++  RouteHandlerFunction(
 +      "LacksFirefoxBlockingPermission",
 +      base::BindRepeating(&WebRequestNatives::LacksFirefoxBlockingPermission,
 +                          base::Unretained(this)));
    RouteHandlerFunction("TrackListener",
                         base::BindRepeating(&WebRequestNatives::TrackListener,
                                             base::Unretained(this)));
-@@ -109,6 +121,8 @@
+@@ -109,6 +126,8 @@
        extension && extension->manifest_version() >= 3 &&
        Manifest::IsPolicyLocation(extension->location());
    always_allowed_async_handlers |= IsBundledUBlock(extension);
@@ -28265,7 +28370,7 @@
  
    args.GetReturnValue().Set(always_allowed_async_handlers);
  }
-@@ -126,6 +140,36 @@
+@@ -126,6 +145,42 @@
        extensions_features::kWebRequestPerContextEventDispatch));
  }
  
@@ -28276,6 +28381,12 @@
 +  const Extension* extension = context()->extension();
 +  args.GetReturnValue().Set(extension &&
 +                            extensions::IsFirefoxAddOn(*extension));
++}
++
++void WebRequestNatives::TrackFirefoxListenerResult(
++    const v8::FunctionCallbackInfo<v8::Value>& args) {
++  CHECK_EQ(1, args.Length());
++  extensions::TrackFirefoxListenerResult(context()->v8_context(), args[0]);
 +}
 +
 +void WebRequestNatives::LacksFirefoxBlockingPermission(
@@ -28302,7 +28413,7 @@
  void WebRequestNatives::TrackListener(
      const v8::FunctionCallbackInfo<v8::Value>& args) {
    CHECK_EQ(6, args.Length());
-@@ -198,6 +242,10 @@
+@@ -198,6 +253,10 @@
      return;
    }
  
@@ -28313,7 +28424,7 @@
    // Iterate over tracked listeners, considering only `event_name`'s.
    v8::LocalVector<v8::Value> matches(isolate);
    for (const auto& [listener_id, listener] : tracked_listeners_) {
-@@ -216,6 +264,10 @@
+@@ -216,6 +275,10 @@
        continue;
      }
      const WebRequestParsedFilter& filter = listener.filter;
@@ -29126,7 +29237,15 @@
  #include "extensions/browser/api/web_request/permission_helper.h"
  #include "extensions/browser/api/web_request/web_request_api_constants.h"
  #include "extensions/browser/api/web_request/web_request_api_helpers.h"
-@@ -64,6 +69,9 @@
+@@ -53,6 +58,7 @@
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/extension_util.h"
+ #include "extensions/browser/extensions_browser_client.h"
++#include "extensions/browser/firefox_event_page.h"
+ #include "extensions/browser/process_map.h"
+ #include "extensions/browser/rules_registry_ids.h"
+ #include "extensions/browser/safe_browsing_delegate.h"
+@@ -64,6 +70,9 @@
  #include "extensions/common/event_args.h"
  #include "extensions/common/extension_features.h"
  #include "extensions/common/extension_id.h"
@@ -29136,7 +29255,7 @@
  #include "extensions/common/mojom/event_dispatcher.mojom.h"
  
  #if BUILDFLAG(ENABLE_GUEST_VIEW)
-@@ -526,11 +534,13 @@
+@@ -526,11 +535,13 @@
  }  // namespace
  
  WebRequestEventRouter::WebRequestEventRouter(content::BrowserContext* context)
@@ -29151,7 +29270,7 @@
    // TODO(crbug.com/40264286): This overlaps with OnOTRBrowserContextDestroyed.
    // We should decide whether this can be cleaned up.
    OnBrowserContextShutdown(browser_context_);
-@@ -710,7 +720,10 @@
+@@ -710,7 +721,10 @@
            response->cancel, response->new_url);
      case WebRequestEventRouter::EventTypes::kOnBeforeSendHeaders: {
        net::HttpRequestHeaders* old_headers = blocked_request->request_headers;
@@ -29163,7 +29282,7 @@
        return helpers::CalculateOnBeforeSendHeadersDelta(
            blocked_request->browser_context, response->extension_id,
            response->extension_install_time, response->cancel, old_headers,
-@@ -1004,6 +1017,11 @@
+@@ -1004,6 +1018,11 @@
    RawListeners listeners = GetMatchingListeners(
        browser_context, web_request::OnBeforeRequest::kEventName, request,
        &extra_info_spec);
@@ -29175,7 +29294,7 @@
    if (!listeners.empty() && !GetAndSetSignaled(browser_context, request->id,
                                                 EventTypes::kOnBeforeRequest)) {
      std::unique_ptr<WebRequestEventDetails> event_details(
-@@ -1073,6 +1091,14 @@
+@@ -1073,6 +1092,14 @@
            ClearPendingCallbacks(*request);
            DCHECK_EQ(1u, actions.size());
            DCHECK(action.redirect_url);
@@ -29190,7 +29309,7 @@
            OnDNRActionMatched(browser_context, *request, action);
            *new_url = GetNewUrl(action.extension_id, action.redirect_url.value(),
                                 browser_context);
-@@ -1202,6 +1228,73 @@
+@@ -1202,6 +1229,73 @@
    DispatchEvent(browser_context, request, listeners, std::move(event_details));
  }
  
@@ -29264,7 +29383,7 @@
  int WebRequestEventRouter::OnHeadersReceived(
      content::BrowserContext* browser_context,
      WebRequestInfo* request,
-@@ -1237,6 +1330,8 @@
+@@ -1237,6 +1331,8 @@
          CreateEventDetails(*request, extra_info_spec));
      event_details->SetResponseHeaders(*request, original_response_headers);
      event_details->SetSecurityInfo(*request);
@@ -29273,7 +29392,7 @@
  
      initialize_blocked_requests |= DispatchEvent(
          browser_context, request, listeners, std::move(event_details));
-@@ -1618,6 +1713,12 @@
+@@ -1618,6 +1714,12 @@
  
    int num_blocking_sources = 0;
  
@@ -29286,7 +29405,70 @@
    if (per_context_dispatch) {
      num_blocking_sources = DispatchEventToTargets(browser_context, request,
                                                    listeners, *event_details);
-@@ -2206,6 +2307,18 @@
+@@ -1797,6 +1899,11 @@
+       }
+     }
+   }
++  // Firefox add-ons (dubna): an event page that runs gets one event, too. Until
++  // it has loaded, that is the lazy one, which waits for it and then goes to
++  // all of the add-on's pages.
++  FoldFirefoxEventPageTargets(targets);
++
+   for (const auto& [lazy_key, concrete_key] : fold_pairs) {
+     RawListeners& lazy_listeners = targets[lazy_key];
+     RawListeners& concrete_listeners = targets[concrete_key];
+@@ -1808,6 +1915,50 @@
+   return targets;
+ }
+ 
++// static
++void WebRequestEventRouter::FoldFirefoxEventPageTargets(
++    std::map<DispatchTargetKey, RawListeners>& targets) {
++  for (const auto& [key, listeners] : targets) {
++    if (std::ranges::any_of(listeners,
++                            &EventListener::wakes_firefox_event_page)) {
++      const EventListener::ID& id = listeners.front()->id;
++      CancelFirefoxSuspendForRequest(id.browser_context, id.extension_id);
++    }
++  }
++  for (auto lazy = targets.begin(); lazy != targets.end();) {
++    const EventListener& listener = *lazy->second.front();
++    if (!lazy->first.IsLazy() || !listener.firefox_add_on ||
++        !HasFirefoxEventPage(ExtensionRegistry::Get(listener.id.browser_context)
++                                 ->enabled_extensions()
++                                 .GetByID(listener.id.extension_id))) {
++      ++lazy;
++      continue;
++    }
++    const std::optional<FirefoxEventPageProcess> page =
++        GetFirefoxEventPageProcess(listener.id.browser_context,
++                                   listener.id.extension_id);
++    // The page's own process. An add-on's pages share one, so for a stopped
++    // page it is that of any other page of the add-on.
++    auto running = std::ranges::find_if(targets, [&](const auto& target) {
++      DispatchTargetKey key = lazy->first;
++      key.render_process_id = page ? page->id : target.first.render_process_id;
++      return !target.first.IsLazy() && target.first == key;
++    });
++    if (running == targets.end()) {
++      ++lazy;
++      continue;
++    }
++    if (!page || page->loading) {
++      std::ranges::copy(running->second, std::back_inserter(lazy->second));
++      targets.erase(running);
++      ++lazy;
++    } else {
++      std::ranges::copy(lazy->second, std::back_inserter(running->second));
++      lazy = targets.erase(lazy);
++    }
++  }
++}
++
+ int WebRequestEventRouter::DispatchEventToTargets(
+     content::BrowserContext* browser_context,
+     const WebRequestInfo* request,
+@@ -2206,6 +2357,18 @@
  
    helpers::EventResponseDelta delta =
        CalculateDelta(&blocked_request, &response, extra_info_spec);
@@ -29305,7 +29487,37 @@
  
    activity_monitor::OnWebRequestApiUsed(
        blocked_request.browser_context, extension_id,
-@@ -2367,6 +2480,12 @@
+@@ -2239,6 +2402,13 @@
+   process_manager_observations_.RemoveObservation(manager);
+ }
+ 
++void WebRequestEventRouter::OnBackgroundHostClose(
++    const ExtensionId& extension_id) {
++  ResolvePendingTargetsForTeardown([&](const DispatchTargetKey& key) {
++    return key.extension_id == extension_id && key.web_view_instance_id == 0;
++  });
++}
++
+ void WebRequestEventRouter::RenderProcessExited(
+     content::RenderProcessHost* host,
+     const content::ChildProcessTerminationInfo& info) {
+@@ -2349,9 +2519,14 @@
+       per_context_dispatch ? std::optional<int>(extra_info_spec) : std::nullopt;
+ 
+   if (is_lazy) {
+-    if (FindEventListenerBySubEventName(
++    if (EventListener* active = FindEventListenerBySubEventName(
+             browser_context_id, extension_id, event_name, sub_event_name,
+             registration_filter, registration_extra_info_spec)) {
++      // Firefox add-ons (dubna): only an event page adds a lazy listener.
++      active->wakes_firefox_event_page =
++          active->firefox_add_on &&
++          active->id.service_worker_version_id ==
++              blink::mojom::kInvalidServiceWorkerVersionId;
+       // If listener is already active, we shouldn't add it to the inactive
+       // list. NOTE: we return true since this was a no-op and not a failure.
+       return true;
+@@ -2367,6 +2542,12 @@
    listener->histogram_value = GetEventHistogramValue(event_name);
    listener->filter = std::move(filter);
    listener->extra_info_spec = extra_info_spec;
@@ -29318,8 +29530,28 @@
  
    if (is_lazy) {
      // Replace any inactive listener that already exists for this sub-event
-@@ -2410,11 +2529,16 @@
+@@ -2398,7 +2579,14 @@
+   bool is_reactivated = false;
+   bool is_service_worker_listener =
+       service_worker_version_id != blink::mojom::kInvalidServiceWorkerVersionId;
+-  if (is_service_worker_listener) {
++  // Firefox add-ons (dubna): an event page that woke adds its listeners again.
++  // A tab of the add-on with the same listener doesn't take the page's place.
++  const std::optional<FirefoxEventPageProcess> event_page =
++      listener->firefox_add_on && !web_view_instance_id
++          ? GetFirefoxEventPageProcess(browser_context, extension_id)
++          : std::nullopt;
++  if (is_service_worker_listener ||
++      (event_page && event_page->id == listener->id.render_process_id)) {
+     auto& listeners = data_[browser_context_id].inactive_listeners[event_name];
+     // Search for any listener with the same sub-event name.
+     // NOTE: The sub-event name will be the same for any listener registered in
+@@ -2408,13 +2596,20 @@
+     is_reactivated =
+         ReplaceInactiveListeners(listeners, extension_id, sub_event_name,
                                   browser_context_id, *listener) > 0u;
++    listener->wakes_firefox_event_page =
++        is_reactivated && !is_service_worker_listener;
    }
  
 +  const EventListener& added = *listener;
@@ -29335,7 +29567,19 @@
  
    return true;
  }
-@@ -2773,6 +2897,12 @@
+@@ -2639,6 +2834,11 @@
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): RemoveLazyListener() removes an event page's.
++  if (matching_listeners.front()->wakes_firefox_event_page) {
++    update_type = ListenerUpdateType::kDeactivate;
++  }
++
+   for (auto& listener : matching_listeners) {
+     CleanUpForListener(*listener, update_type);
+ 
+@@ -2773,6 +2973,12 @@
      }
    }
  
@@ -29348,7 +29592,7 @@
    // Check declarative net request API rulesets.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
        ->ruleset_manager()
-@@ -2790,10 +2920,15 @@
+@@ -2790,10 +2996,15 @@
  
    int extra_info_spec = 0;
    for (const char* name : kWebRequestEvents) {
@@ -29365,7 +29609,7 @@
    }
  
    // SecurityInfo is not supported in declarative requests.
-@@ -2814,6 +2949,12 @@
+@@ -2814,6 +3025,12 @@
      return true;
    }
  
@@ -29378,7 +29622,7 @@
    // The RulesMonitorService instance is shared between the regular and
    // the OTR BrowserContext, so it doesn't matter which one we use.
    return declarative_net_request::RulesMonitorService::Get(browser_context)
-@@ -2834,6 +2975,11 @@
+@@ -2834,6 +3051,11 @@
      return true;
    }
  
@@ -29390,7 +29634,7 @@
    // SecurityInfo is not supported in declarative requests.
    return false;
  }
-@@ -3028,6 +3174,28 @@
+@@ -3028,6 +3250,28 @@
    return blocked_request;
  }
  
@@ -29419,7 +29663,7 @@
  bool WebRequestEventRouter::IsPageLoad(const WebRequestInfo& request) const {
    return request.web_request_type == WebRequestResourceType::MAIN_FRAME;
  }
-@@ -3133,6 +3301,12 @@
+@@ -3133,6 +3377,12 @@
      return false;
    }
  
@@ -29432,7 +29676,7 @@
    // NOTE: keep the following filter matching logic in sync with the renderer
    // side in `WebRequestNatives::GetMatchingListeners()`.
    if (!listener.filter.urls.is_empty() &&
-@@ -3151,9 +3325,12 @@
+@@ -3151,9 +3401,12 @@
      return false;
    }
  
@@ -29447,7 +29691,7 @@
      return false;
    }
  
-@@ -3303,13 +3480,23 @@
+@@ -3303,13 +3556,23 @@
      helpers::MergeOnBeforeRequestResponses(
          *request, blocked_request.response_deltas, blocked_request.new_url,
          &extension_id, &ignored_actions);
@@ -29476,7 +29720,7 @@
    } else if (blocked_request.event == EventTypes::kOnHeadersReceived) {
      CHECK(!blocked_request.callback.is_null());
      helpers::MergeOnHeadersReceivedResponses(
-@@ -3545,6 +3732,55 @@
+@@ -3545,6 +3808,55 @@
                        0 /* extra_info_spec */);
  }
  
@@ -30484,16 +30728,17 @@
  KURL Element::GetURLAttributeAsKURL(const QualifiedName& name) const {
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
-@@ -24,6 +24,8 @@
+@@ -24,6 +24,9 @@
   * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   */
  
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
 +#include "third_party/blink/renderer/core/frame/firefox_page_objects.h"
 +#include "third_party/blink/renderer/core/frame/firefox_url.h"
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  
  #include <memory>
-@@ -324,7 +326,10 @@
+@@ -324,7 +327,10 @@
    // calling one (mirroring the check made before event listeners are
    // invoked, see JSBasedEventListener::Invoke()), return undefined.
    if (!current_event_ ||
@@ -30505,7 +30750,7 @@
      return ScriptValue(script_state->GetIsolate(),
                         v8::Undefined(script_state->GetIsolate()));
    }
-@@ -337,8 +342,14 @@
+@@ -337,8 +343,14 @@
    return current_event_.Get();
  }
  
@@ -30521,7 +30766,7 @@
  }
  
  TrustedTypePolicyFactory* LocalDOMWindow::GetTrustedTypesForWorld(
-@@ -437,7 +448,7 @@
+@@ -437,7 +449,7 @@
  }
  
  KURL LocalDOMWindow::CompleteURL(const String& url) const {
@@ -30530,7 +30775,7 @@
  }
  
  void LocalDOMWindow::DisableEval(const String& error_message) {
-@@ -1926,7 +1937,7 @@
+@@ -1926,7 +1938,7 @@
  }
  
  String LocalDOMWindow::origin() const {
@@ -30539,7 +30784,19 @@
  }
  
  Document* LocalDOMWindow::document() const {
-@@ -2645,6 +2656,7 @@
+@@ -2196,7 +2208,10 @@
+ 
+ CustomElementRegistry* LocalDOMWindow::customElements(
+     ScriptState* script_state) const {
+-  if (!script_state->World().IsMainWorld()) {
++  // Firefox add-ons (dubna): their content scripts share the page's registry,
++  // which keeps each side's classes to itself (custom_element_registry.h).
++  if (!script_state->World().IsMainWorld() &&
++      !IsFirefoxContentScript(*this, &script_state->World())) {
+     return nullptr;
+   }
+   return customElements();
+@@ -2645,6 +2660,7 @@
    visitor->Trace(visualViewport_);
    visitor->Trace(event_listener_observers_);
    visitor->Trace(current_event_);
@@ -35213,3 +35470,256 @@
    SkColor background_color =
        GetBadgeBackgroundColor(badge_.get(), get_color_provider_callback_.Run());
    cc::PaintFlags rect_flags;
+--- a/third_party/blink/renderer/core/html/custom/custom_element_registry.h
++++ b/third_party/blink/renderer/core/html/custom/custom_element_registry.h
+@@ -77,6 +77,11 @@
+   whenDefined(ScriptState*, const AtomicString& name, ExceptionState&);
+   void upgrade(Node* root);
+ 
++  // Firefox add-ons (dubna): whether the script that runs may take the
++  // internals of the element `name`. Only the content script that defined it
++  // may, or anyone when the page did.
++  bool MayAttachInternals(const AtomicString& name) const;
++
+   const LocalDOMWindow* GetOwnerWindow() const { return owner_.Get(); }
+ 
+   bool IsGlobalRegistry() const { return is_global_registry_; }
+@@ -97,6 +102,19 @@
+                                           const ElementDefinitionOptions*,
+                                           ExceptionState&);
+ 
++  // Firefox add-ons (dubna): whether whenDefined() made a promise for a Firefox content script.
++  bool firefox_waits_ = false;
++
++  // Firefox add-ons (dubna): a Firefox add-on's content scripts and the page
++  // define elements in one registry, as in Firefox. A name is taken for all of
++  // them, but get() and whenDefined() give a class only to the world it is
++  // from: to another one it is a way into the script that wrote it. As in
++  // Firefox, that one gets a function that it can do nothing with.
++  bool IsFromCurrentWorld(const AtomicString& name) const;
++  // The key in `when_defined_promise_map_` of `world`'s promise for `name`.
++  AtomicString WhenDefinedKey(const DOMWrapperWorld& world,
++                              const AtomicString& name) const;
++
+   void CollectCandidates(const CustomElementDescriptor&,
+                          HeapVector<Member<Element>>*);
+ 
+@@ -112,6 +130,10 @@
+   using NameMap = HeapHashMap<AtomicString, Member<CustomElementDefinition>>;
+   NameMap name_map_;
+ 
++  // Firefox add-ons (dubna): the worlds of the names that their content scripts
++  // defined. Every other name is the page's.
++  HashMap<AtomicString, int32_t> firefox_worlds_;
++
+   Member<const LocalDOMWindow> owner_;
+ 
+   using UpgradeCandidateSet = GCedHeapHashSet<WeakMember<Element>>;
+--- a/third_party/blink/renderer/core/html/custom/custom_element_registry.cc
++++ b/third_party/blink/renderer/core/html/custom/custom_element_registry.cc
+@@ -11,11 +11,13 @@
+ #include "third_party/blink/renderer/bindings/core/v8/script_custom_element_definition_builder.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
++#include "third_party/blink/renderer/bindings/core/v8/v8_custom_element_constructor.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_element_definition_options.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/dom/element.h"
+ #include "third_party/blink/renderer/core/dom/element_traversal.h"
+ #include "third_party/blink/renderer/core/dom/shadow_root.h"
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/web_feature.h"
+ #include "third_party/blink/renderer/core/html/custom/ce_reactions_scope.h"
+@@ -30,6 +32,7 @@
+ #include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
+ #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+ #include "third_party/blink/renderer/platform/bindings/script_state.h"
++#include "third_party/blink/renderer/platform/bindings/v8_throw_exception.h"
+ #include "third_party/blink/renderer/platform/instrumentation/tracing/trace_event.h"
+ #include "third_party/blink/renderer/platform/instrumentation/use_counter.h"
+ #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
+@@ -82,6 +85,19 @@
+   return true;
+ }
+ 
++// What a script gets for a class of another world (IsFromCurrentWorld()).
++V8CustomElementConstructor* OtherWorldsConstructor(ScriptState* script_state) {
++  ScriptState::Scope scope(script_state);
++  return V8CustomElementConstructor::Create(
++      v8::Function::New(script_state->GetContext(),
++                        [](const v8::FunctionCallbackInfo<v8::Value>& info) {
++                          V8ThrowException::ThrowTypeError(
++                              info.GetIsolate(),
++                              "Permission denied to access object");
++                        })
++          .ToLocalChecked());
++}
++
+ }  // namespace
+ 
+ // static
+@@ -250,8 +266,31 @@
+   for (Element* candidate : candidates)
+     definition->EnqueueUpgradeReaction(*candidate);
+ 
++  // Firefox add-ons (dubna): see IsFromCurrentWorld().
++  const bool is_firefox_script =
++      IsFirefoxContentScript(*owner_, &script_state->World());
++  if (is_firefox_script) {
++    firefox_worlds_.insert(name, script_state->World().GetWorldId());
++  }
++  const AtomicString own_key = WhenDefinedKey(script_state->World(), name);
++  Vector<AtomicString> other_keys;
++  if (is_firefox_script || firefox_waits_) {
++    for (const AtomicString& key : when_defined_promise_map_.Keys()) {
++      if (key != own_key &&
++          (key == name || key.GetString().starts_with(StrCat({name, " "})))) {
++        other_keys.push_back(key);
++      }
++    }
++  }
++  for (const AtomicString& key : other_keys) {
++    auto* resolver = when_defined_promise_map_.Take(key).Get();
++    if (resolver->GetScriptState()->ContextIsValid()) {
++      resolver->Resolve(OtherWorldsConstructor(resolver->GetScriptState()));
++    }
++  }
++
+   // 16: when-defined promise processing
+-  const auto& entry = when_defined_promise_map_.find(name);
++  const auto& entry = when_defined_promise_map_.find(own_key);
+   if (entry != when_defined_promise_map_.end()) {
+     auto* resolver = entry->value.Get();
+     when_defined_promise_map_.erase(entry);
+@@ -271,6 +310,13 @@
+     // e.g. |undefined| for v8.
+     return ScriptValue();
+   }
++  // Firefox add-ons (dubna): IsFromCurrentWorld().
++  if (!IsFromCurrentWorld(name)) {
++    v8::Isolate* isolate = owner_->GetIsolate();
++    return ScriptValue(
++        isolate, OtherWorldsConstructor(ScriptState::ForCurrentRealm(isolate))
++                     ->CallbackObject());
++  }
+   return definition->GetConstructorForScript();
+ }
+ 
+@@ -305,6 +351,27 @@
+   return nullptr;
+ }
+ 
++bool CustomElementRegistry::IsFromCurrentWorld(const AtomicString& name) const {
++  const DOMWrapperWorld& world = DOMWrapperWorld::Current(owner_->GetIsolate());
++  const auto it = firefox_worlds_.find(name);
++  return it != firefox_worlds_.end() ? it->value == world.GetWorldId()
++                                     : !IsFirefoxContentScript(*owner_, &world);
++}
++
++bool CustomElementRegistry::MayAttachInternals(const AtomicString& name) const {
++  return !firefox_worlds_.Contains(name) || IsFromCurrentWorld(name);
++}
++
++AtomicString CustomElementRegistry::WhenDefinedKey(
++    const DOMWrapperWorld& world,
++    const AtomicString& name) const {
++  // A name has no space.
++  return IsFirefoxContentScript(*owner_, &world)
++             ? AtomicString(
++                   StrCat({name, " ", String::Number(world.GetWorldId())}))
++             : name;
++}
++
+ bool CustomElementRegistry::NameIsDefined(const AtomicString& name) const {
+   return name_map_.Contains(name);
+ }
+@@ -364,16 +431,24 @@
+   if (ThrowIfInvalidName(name, false, exception_state))
+     return EmptyPromise();
+   if (CustomElementDefinition* definition = DefinitionForName(name)) {
++    // Firefox add-ons (dubna): IsFromCurrentWorld().
++    if (!IsFromCurrentWorld(name)) {
++      return ToResolvedPromise<V8CustomElementConstructor>(
++          script_state, OtherWorldsConstructor(script_state));
++    }
+     return ToResolvedPromise<V8CustomElementConstructor>(
+         script_state, definition->GetV8CustomElementConstructor());
+   }
+-  const auto it = when_defined_promise_map_.find(name);
++  // Firefox add-ons (dubna): a promise for each world.
++  const AtomicString key = WhenDefinedKey(script_state->World(), name);
++  const auto it = when_defined_promise_map_.find(key);
+   if (it != when_defined_promise_map_.end())
+     return it->value->Promise();
+   auto* new_resolver =
+       MakeGarbageCollected<ScriptPromiseResolver<V8CustomElementConstructor>>(
+           script_state, exception_state.GetContext());
+-  when_defined_promise_map_.insert(name, new_resolver);
++  when_defined_promise_map_.insert(key, new_resolver);
++  firefox_waits_ |= key != name;
+   return new_resolver->Promise();
+ }
+ 
+--- a/third_party/blink/renderer/bindings/core/v8/v8_html_constructor.cc
++++ b/third_party/blink/renderer/bindings/core/v8/v8_html_constructor.cc
+@@ -9,6 +9,7 @@
+ #include "third_party/blink/renderer/bindings/core/v8/v8_html_element.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/dom/element.h"
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/html/custom/custom_element_construction_stack.h"
+ #include "third_party/blink/renderer/core/html/custom/custom_element_registry.h"
+@@ -38,7 +39,10 @@
+     return;
+   }
+ 
+-  if (!script_state->World().IsMainWorld()) {
++  // Firefox add-ons (dubna): their content scripts define elements, too.
++  if (!script_state->World().IsMainWorld() &&
++      !IsFirefoxContentScript(*ExecutionContext::From(script_state),
++                              &script_state->World())) {
+     V8ThrowException::ThrowTypeError(isolate, "Illegal constructor");
+     return;
+   }
+--- a/third_party/blink/renderer/bindings/core/v8/script_custom_element_definition.cc
++++ b/third_party/blink/renderer/bindings/core/v8/script_custom_element_definition.cc
+@@ -22,6 +22,7 @@
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/events/error_event.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
++#include "third_party/blink/renderer/core/frame/firefox_own_file.h"
+ #include "third_party/blink/renderer/core/html/custom/custom_element.h"
+ #include "third_party/blink/renderer/core/html/custom/custom_element_registry.h"
+ #include "third_party/blink/renderer/core/html/html_element.h"
+@@ -76,7 +77,10 @@
+   }
+   // HTMLElement's constructor rejects non-main worlds only after user code
+   // runs, so never enter a non-main-world constructor (e.g. from page parsing).
+-  if (!script_state_->World().IsMainWorld()) {
++  // Firefox add-ons (dubna): it takes their content scripts.
++  if (!script_state_->World().IsMainWorld() &&
++      !IsFirefoxContentScript(*ExecutionContext::From(script_state_),
++                              &script_state_->World())) {
+     return false;
+   }
+   return true;
+--- a/third_party/blink/renderer/core/html/html_element.cc
++++ b/third_party/blink/renderer/core/html/html_element.cc
+@@ -4748,6 +4748,15 @@
+     return nullptr;
+   }
+ 
++  // Firefox add-ons (dubna): an element's internals, with its closed shadow
++  // root, are for the content script that defined it.
++  if (!registry->MayAttachInternals(localName())) {
++    exception_state.ThrowDOMException(
++        DOMExceptionCode::kNotSupportedError,
++        "The element was defined by another script.");
++    return nullptr;
++  }
++
+   // 5. If this's attached internals is true, then throw an "NotSupportedError"
+   // DOMException.
+   if (DidAttachInternals()) {

@@ -6,6 +6,8 @@
 
 #include <stdint.h>
 
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -29,6 +31,7 @@ class RenderFrameHost;
 namespace extensions {
 
 class Extension;
+class FirefoxEventPageKeepalive;
 struct WebRequestInfo;
 
 // Firefox add-ons (dubna's webextensions/README.md): Firefox's
@@ -52,9 +55,11 @@ class FirefoxResponseFilters {
   // Fails the filters that got no response.
   ~FirefoxResponseFilters();
 
-  // Adds a filter. Only before Start().
+  // Adds a filter. Only before Start(). `keepalive`, or null, goes once the
+  // filter is done.
   void Add(mojo::PendingRemote<mojom::FirefoxResponseFilter> filter,
-           mojo::PendingReceiver<mojom::FirefoxResponseFilterHost> host);
+           mojo::PendingReceiver<mojom::FirefoxResponseFilterHost> host,
+           std::unique_ptr<FirefoxEventPageKeepalive> keepalive);
 
   // The request is redirected: a filter is for one response, so those asked for
   // so far fail. They hear of it when the request gets its response, as in
@@ -72,12 +77,15 @@ class FirefoxResponseFilters {
 
   // The network's response ended with `status`. Returns whether the request
   // must wait for the callback of Start(), since filters still have the body.
+  // When the page's body ended first, the callback has run already, and this
+  // object is gone.
   bool HoldCompletion(const network::URLLoaderCompletionStatus& status);
 
  private:
   struct Filter {
     mojo::PendingRemote<mojom::FirefoxResponseFilter> filter;
     mojo::PendingReceiver<mojom::FirefoxResponseFilterHost> host;
+    std::unique_ptr<FirefoxEventPageKeepalive> keepalive;
   };
   struct FailedFilter {
     mojo::PendingRemote<mojom::FirefoxResponseFilter> filter;
@@ -99,6 +107,7 @@ class FirefoxResponseFilters {
   // The filters are numbered as they start. This is the last one, which writes
   // the page's body.
   int page_filter_ = 0;
+  std::map<int, std::unique_ptr<FirefoxEventPageKeepalive>> keepalives_;
   bool closed_ = false;
   // Not set while the network service still decodes the body.
   std::optional<net::Error> decoded_ = net::OK;

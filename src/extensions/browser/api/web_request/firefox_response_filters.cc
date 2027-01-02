@@ -8,6 +8,7 @@
 #include "base/byte_size.h"
 #include "base/functional/bind.h"
 #include "base/memory/scoped_refptr.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
@@ -21,6 +22,7 @@
 #include "extensions/browser/api/web_request/web_request_info.h"
 #include "extensions/browser/api/web_request/web_request_permissions.h"
 #include "extensions/browser/extension_web_contents_observer.h"
+#include "extensions/browser/firefox_event_page.h"
 #include "extensions/common/api/web_request/web_request_resource_type.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/firefox_add_on.h"
@@ -81,8 +83,10 @@ FirefoxResponseFilters::~FirefoxResponseFilters() {
 
 void FirefoxResponseFilters::Add(
     mojo::PendingRemote<mojom::FirefoxResponseFilter> filter,
-    mojo::PendingReceiver<mojom::FirefoxResponseFilterHost> host) {
-  filters_.emplace_back(std::move(filter), std::move(host));
+    mojo::PendingReceiver<mojom::FirefoxResponseFilterHost> host,
+    std::unique_ptr<FirefoxEventPageKeepalive> keepalive) {
+  filters_.emplace_back(std::move(filter), std::move(host),
+                        std::move(keepalive));
 }
 
 void FirefoxResponseFilters::OnRedirect(const WebRequestInfo& request) {
@@ -143,6 +147,7 @@ void FirefoxResponseFilters::Start(
       continue;
     }
     ++page_filter_;
+    keepalives_[page_filter_] = std::move(filter.keepalive);
     pumps->PostTask(
         FROM_HERE,
         base::BindOnce(&FirefoxResponseFilterPump::Start,
@@ -165,6 +170,8 @@ bool FirefoxResponseFilters::HoldCompletion(
     return false;
   }
   network_status_ = status;
+  // The page's body may have ended first. May delete this object.
+  MaybeComplete();
   return true;
 }
 
@@ -183,6 +190,7 @@ void FirefoxResponseFilters::OnDecoded(net::Error result) {
 void FirefoxResponseFilters::OnFilterDone(int filter,
                                           bool closed,
                                           uint64_t size) {
+  keepalives_.erase(filter);
   closed_ |= closed;
   if (filter == page_filter_) {
     page_body_size_ = size;
@@ -264,7 +272,13 @@ void AddFirefoxResponseFilter(
     Fail(std::move(filter), kInvalidRequestId);
     return;
   }
-  filters->Add(std::move(filter), std::move(host));
+  // As in Firefox, an event page doesn't suspend while it has a filter.
+  filters->Add(std::move(filter), std::move(host),
+               HasFirefoxEventPage(extension)
+                   ? std::make_unique<FirefoxEventPageKeepalive>(
+                         context, *extension,
+                         base::StrCat({"filterResponseData ", request_id}))
+                   : nullptr);
 }
 
 }  // namespace extensions

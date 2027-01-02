@@ -25,6 +25,7 @@
 #include "extensions/renderer/bindings/api_signature.h"
 #include "extensions/renderer/bindings/js_runner.h"
 #include "extensions/renderer/extension_frame_helper.h"
+#include "extensions/renderer/firefox_event_page_idle.h"
 #include "extensions/renderer/module_system.h"
 #include "extensions/renderer/script_context.h"
 #include "gin/converter.h"
@@ -74,6 +75,11 @@ RequestResult HandleFirefoxFilterResponseData(
           mojom::APIPermissionID::kWebRequestFilterResponse)) {
     return Throw(isolate,
                  "Missing required \"webRequestFilterResponse\" permission");
+  }
+  if (IsFirefoxEventPageSuspending(context)) {
+    return Throw(isolate,
+                 "filterResponseData method call forbidden while background "
+                 "extension global is suspending");
   }
   // A service worker, or a frame that is gone.
   if (!script_context->GetRenderFrame()) {
