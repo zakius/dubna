@@ -72,7 +72,9 @@ InjectionResults(const ExtensionFunction& function,
 // An add-on's place in the line of its calls that read or change its registered
 // scripts. Firefox runs those one after the other, so an add-on may register a
 // script and list or update it without waiting. Chromium reads the script's
-// files first, and meanwhile starts the next call.
+// files first, and meanwhile starts the next call. The first call also waits
+// until the browser has read what the add-on registered in earlier sessions:
+// Firefox does that before the add-on starts.
 class Turn {
  public:
   Turn();
