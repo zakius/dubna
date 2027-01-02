@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "base/i18n/language_tag.h"
@@ -19,6 +20,17 @@ namespace {
 // As much of a page as Firefox reads.
 constexpr size_t kMaximumTextLength = 60 * 1024;
 
+// Firefox names Chinese by its script, Chromium by a region.
+std::string FirefoxLanguageCode(std::string_view language) {
+  if (language == "zh-CN") {
+    return "zh";
+  }
+  if (language == "zh-TW") {
+    return "zh-Hant";
+  }
+  return std::string(language);
+}
+
 }  // namespace
 
 void TranslateAgent::DetectFirefoxLanguage(
@@ -32,14 +44,14 @@ void TranslateAgent::DetectFirefoxLanguage(
   float score = 0;
   if (std::optional<base::i18n::LanguageTag> language =
           DetermineTextLanguage(text, /*is_model_reliable=*/nullptr, score)) {
-    std::move(callback).Run(std::string(language->tag_string()));
+    std::move(callback).Run(FirefoxLanguageCode(language->tag_string()));
     return;
   }
   // Too little text to tell: what the page says of itself.
-  std::move(callback).Run(last_details_ &&
-                                  !last_details_->adopted_language.empty()
-                              ? last_details_->adopted_language
-                              : "und");
+  std::move(callback).Run(
+      last_details_ && !last_details_->adopted_language.empty()
+          ? FirefoxLanguageCode(last_details_->adopted_language)
+          : "und");
 }
 
 }  // namespace translate

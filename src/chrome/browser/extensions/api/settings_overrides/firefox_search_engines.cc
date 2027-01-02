@@ -36,6 +36,7 @@
 #include "components/search_engines/template_url_data.h"
 #include "components/search_engines/template_url_prepopulate_data_resolver.h"
 #include "components/search_engines/template_url_service.h"
+#include "content/public/browser/storage_partition.h"
 #include "extensions/browser/disable_reason.h"
 #include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_system.h"
@@ -51,6 +52,11 @@
 #include "extensions/common/icons/extension_icon_set.h"
 #include "extensions/common/manifest.h"
 #include "extensions/common/manifest_handlers/icons_handler.h"
+#include "net/traffic_annotation/network_traffic_annotation.h"
+#include "services/network/public/cpp/resource_request.h"
+#include "services/network/public/cpp/shared_url_loader_factory.h"
+#include "services/network/public/cpp/simple_url_loader.h"
+#include "services/network/public/mojom/fetch_api.mojom-shared.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/image/image.h"
@@ -65,6 +71,24 @@ constexpr char kTurnedOffPref[] = "firefox_search_turned_off";
 
 constexpr int kIconSize = 32;
 constexpr size_t kMaxIconFileSize = 1024 * 1024;
+constexpr base::TimeDelta kIconTimeout = base::Seconds(30);
+
+constexpr net::NetworkTrafficAnnotationTag kIconTrafficAnnotation =
+    net::DefineNetworkTrafficAnnotation("firefox_add_on_search_icon", R"(
+        semantics {
+          sender: "Search engine of a Firefox add-on"
+          description:
+            "Downloads the icon of the search engine that a Firefox add-on "
+            "brings, from the address in the add-on's manifest."
+          trigger: "The add-on starts and the browser has no such icon yet."
+          data: "None."
+          destination: WEBSITE
+        }
+        policy {
+          cookies_allowed: NO
+          setting: "Remove the add-on, or turn it off."
+          policy_exception_justification: "Not implemented."
+        })");
 
 // The key as the add-on wrote it, with its messages filled in. The parsed one
 // (settings_overrides_handler.h) is Chromium's, stricter than Firefox's, and
@@ -118,23 +142,35 @@ std::string WithParams(std::string_view url, std::string_view params) {
   return base::StrCat({url.substr(0, end), separator, params, url.substr(end)});
 }
 
-// Chromium separates POST parameters with commas, and takes none without "=".
+// Chromium separates POST parameters with commas, and takes none without one
+// "=", so those in a value are encoded.
 std::string PostParams(std::string_view params) {
-  std::vector<std::string_view> pairs = base::SplitStringPiece(
-      params, "&", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
-  std::erase_if(pairs,
-                [](std::string_view pair) { return !pair.contains('='); });
+  std::vector<std::string> pairs;
+  for (std::string_view pair : base::SplitStringPiece(
+           params, "&", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
+    const auto [name, text] = base::SplitStringOnce(pair, '=').value_or(
+        std::make_pair(pair, std::string_view()));
+    if (name.empty()) {
+      continue;
+    }
+    std::string value(text);
+    base::ReplaceSubstringsAfterOffset(&value, 0, "=", "%3D");
+    pairs.push_back(base::StrCat({name, "=", value}));
+    base::ReplaceSubstringsAfterOffset(&pairs.back(), 0, ",", "%2C");
+  }
   return base::JoinString(pairs, ",");
 }
 
-// The engine's icon, else the add-on's own, as in Firefox.
+// The engine's icon, else the add-on's own, as in Firefox. Only Manifest V2
+// has one on the web.
 GURL IconOf(const Extension& extension, const base::DictValue& provider) {
   std::string_view icon = StringOf(provider, "favicon_url");
-  if (!icon.empty()) {
-    GURL web_address(icon);
-    return web_address.SchemeIsHTTPOrHTTPS()
-               ? web_address
-               : extension.ResolveExtensionURL(icon);
+  const GURL web_address(icon);
+  if (!icon.empty() && !web_address.SchemeIsHTTPOrHTTPS()) {
+    return extension.ResolveExtensionURL(icon);
+  }
+  if (web_address.is_valid() && extension.manifest_version() < 3) {
+    return web_address;
   }
   const ExtensionIconSet& icons = IconsInfo::GetIcons(&extension);
   std::string path = icons.Get(kIconSize, ExtensionIconSet::Match::kBigger);
@@ -411,8 +447,8 @@ TemplateURL* FirefoxSearchEngines::AddOrUpdate(const Extension& extension,
 
   if (!engine ||
       !TemplateURL::MatchesData(engine, &data, service_->search_terms_data()) ||
-      // The browser gives an engine its site's icon once the user has searched.
-      (engine->favicon_url().SchemeIs(kExtensionScheme) &&
+      // One without an icon gets its site's once the user has searched.
+      (data.favicon_url.is_valid() &&
        engine->favicon_url() != data.favicon_url)) {
     bool was_picked = false;
     if (engine) {
@@ -429,7 +465,7 @@ TemplateURL* FirefoxSearchEngines::AddOrUpdate(const Extension& extension,
     }
   }
 
-  if (data.favicon_url.SchemeIs(kExtensionScheme)) {
+  if (data.favicon_url.is_valid()) {
     LoadIcon(extension.id(), data.favicon_url);
   }
   return engine;
@@ -466,6 +502,25 @@ void FirefoxSearchEngines::OnStoredIcon(
   if (stored.is_valid() || !extension) {
     return;
   }
+  if (icon_url.SchemeIsHTTPOrHTTPS()) {
+    auto request = std::make_unique<network::ResourceRequest>();
+    request->url = icon_url;
+    request->credentials_mode = network::mojom::CredentialsMode::kOmit;
+    std::unique_ptr<network::SimpleURLLoader>& loader =
+        icon_loaders_[extension_id];
+    loader = network::SimpleURLLoader::Create(std::move(request),
+                                              kIconTrafficAnnotation);
+    loader->SetTimeoutDuration(kIconTimeout);
+    // `loader` is this object's, and drops the callback as it goes.
+    loader->DownloadToString(
+        profile_->GetDefaultStoragePartition()
+            ->GetURLLoaderFactoryForBrowserProcess()
+            .get(),
+        base::BindOnce(&FirefoxSearchEngines::OnIconDownloaded,
+                       base::Unretained(this), extension_id, icon_url),
+        kMaxIconFileSize);
+    return;
+  }
   // A renderer decodes the icon, which comes from the add-on.
   ExtensionResource file = extension->GetResource(
       file_util::ExtensionURLToRelativeFilePath(icon_url));
@@ -478,13 +533,13 @@ void FirefoxSearchEngines::OnStoredIcon(
   }
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE, {base::MayBlock()}, base::BindOnce(&ReadIconFile, file),
-      base::BindOnce(&FirefoxSearchEngines::OnIconFileRead,
+      base::BindOnce(&FirefoxSearchEngines::DecodeIcon,
                      weak_factory_.GetWeakPtr(), extension_id, icon_url));
 }
 
-void FirefoxSearchEngines::OnIconFileRead(const ExtensionId& extension_id,
-                                          const GURL& icon_url,
-                                          std::string bytes) {
+void FirefoxSearchEngines::DecodeIcon(const ExtensionId& extension_id,
+                                      const GURL& icon_url,
+                                      std::string bytes) {
   // The renderer looks at the bytes for the kind of image, not at this type.
   ImageLoader::Get(profile_)->firefox_svg_images()->LoadDataUrl(
       extension_id,
@@ -492,6 +547,15 @@ void FirefoxSearchEngines::OnIconFileRead(const ExtensionId& extension_id,
       gfx::Size(kIconSize, kIconSize),
       base::BindOnce(&FirefoxSearchEngines::OnIcon, weak_factory_.GetWeakPtr(),
                      extension_id, icon_url));
+}
+
+void FirefoxSearchEngines::OnIconDownloaded(const ExtensionId& extension_id,
+                                            const GURL& icon_url,
+                                            std::optional<std::string> bytes) {
+  icon_loaders_.erase(extension_id);
+  if (bytes) {
+    DecodeIcon(extension_id, icon_url, *std::move(bytes));
+  }
 }
 
 void FirefoxSearchEngines::OnIcon(const ExtensionId& extension_id,

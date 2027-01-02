@@ -54,6 +54,14 @@ bool IsAvailableToFirefoxAddOn(const Extension& extension,
 bool IsUnknownPermissionForFirefoxAddOn(const Extension& extension,
                                         std::string_view name);
 
+// Whether `extension` is a Firefox add-on loaded unpacked that asks for one of
+// the permissions Firefox keeps for Mozilla's own add-ons, such as
+// networkStatus. It then doesn't load, with Firefox's `error`, so that its
+// developer learns of it. This browser has none of them, and one from an .xpi
+// loads without, as in Firefox.
+bool HasFirefoxPrivilegedPermission(const Extension& extension,
+                                    std::u16string* error);
+
 // The warning for a permission that can only be optional.
 inline constexpr char kFirefoxOptionalOnlyPermission[] =
     "Permission '*' can only be listed in optional_permissions. This "
