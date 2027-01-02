@@ -15649,7 +15649,18 @@
  #include "extensions/common/mojom/css_origin.mojom-shared.h"
  #include "extensions/common/mojom/run_location.mojom-shared.h"
  #include "extensions/common/utils/content_script_utils.h"
-@@ -133,6 +135,9 @@ bool ExecuteCodeFunction::Execute(const std::string& code_string,
+@@ -125,6 +127,10 @@
+     std::vector<mojom::CSSSourcePtr> sources;
+     sources.push_back(
+         mojom::CSSSource::New(code_string, std::move(injection_key)));
++    // Firefox add-ons (dubna): what the file's addresses are relative to.
++    if (details_->file && extension() && IsFirefoxAddOn(*extension())) {
++      sources.back()->firefox_file = script_url_;
++    }
+     injection = mojom::CodeInjection::NewCss(
+         mojom::CSSInjection::New(std::move(sources), css_origin, operation));
+   } else {
+@@ -133,6 +139,9 @@
      sources.push_back(mojom::JSSource::New(code_string, script_url_));
      // tabs.executeScript does not support waiting for promises (only
      // scripting.executeScript does).
@@ -15659,7 +15670,7 @@
      injection = mojom::CodeInjection::NewJs(mojom::JSInjection::New(
          std::move(sources), mojom::ExecutionWorld::kIsolated,
          /*world_id=*/std::nullopt,
-@@ -140,7 +145,8 @@ bool ExecuteCodeFunction::Execute(const std::string& code_string,
+@@ -140,7 +149,8 @@
                       : blink::mojom::WantResultOption::kNoResult,
          user_gesture() ? blink::mojom::UserActivationOption::kActivate
                         : blink::mojom::UserActivationOption::kDoNotActivate,
@@ -15669,7 +15680,7 @@
    }
  
    executor->ExecuteScript(
-@@ -170,6 +176,13 @@ ExtensionFunction::ResponseAction ExecuteCodeFunction::Run() {
+@@ -170,6 +180,13 @@
      return RespondNow(Error(kCSSOriginForNonCSSError));
    }
  
@@ -15683,7 +15694,7 @@
    std::string error;
    if (!CanExecuteScriptOnPage(&error))
      return RespondNow(Error(std::move(error)));
-@@ -225,6 +238,11 @@ void ExecuteCodeFunction::OnExecuteCodeFinished(
+@@ -225,6 +242,11 @@
      std::vector<ScriptExecutor::FrameResult> results) {
    DCHECK(!results.empty());
  
@@ -15695,7 +15706,7 @@
    auto root_frame_result = std::ranges::find(
        results, root_frame_id_, &ScriptExecutor::FrameResult::frame_id);
  
-@@ -255,6 +273,14 @@ void ExecuteCodeFunction::OnExecuteCodeFinished(
+@@ -255,6 +277,14 @@
      return;
    }
  
@@ -16282,7 +16293,19 @@
  #include "extensions/common/manifest_constants.h"
  #include "extensions/common/mojom/css_origin.mojom-shared.h"
  #include "extensions/common/mojom/execution_world.mojom-shared.h"
-@@ -176,6 +179,9 @@ ConvertRegisteredContentScriptToSerializedUserScript(
+@@ -136,6 +139,11 @@
+         std::move(file_source.data),
+         InjectionKeyForFile(host_id, extension.GetResourceURL(base::EscapePath(
+                                          file_source.file_name)))));
++    // Firefox add-ons (dubna): what the file's addresses are relative to.
++    if (IsFirefoxAddOn(extension)) {
++      css_sources.back()->firefox_file =
++          extension.GetResourceURL(base::EscapePath(file_source.file_name));
++    }
+   }
+ 
+   return css_sources;
+@@ -176,6 +184,9 @@
        content_script.match_origin_as_fallback;
    serialized_script.run_at = content_script.run_at;
    serialized_script.world = convert_execution_world(content_script.world);
@@ -16292,7 +16315,7 @@
  
    return serialized_script;
  }
-@@ -205,6 +211,12 @@ std::unique_ptr<UserScript> ParseUserScript(
+@@ -205,6 +216,12 @@
  api::scripting::RegisteredContentScript CreateRegisteredContentScriptInfo(
      const UserScript& script) {
    CHECK_EQ(UserScript::Source::kDynamicContentScript, script.GetSource());
@@ -16305,7 +16328,7 @@
  
    // To convert a `UserScript`, we first go through our script_internal
    // serialization; this allows us to do simple conversions and avoid any
-@@ -256,6 +268,9 @@ api::scripting::RegisteredContentScript CreateRegisteredContentScriptInfo(
+@@ -256,6 +273,9 @@
        serialized_script.match_origin_as_fallback;
    content_script.run_at = serialized_script.run_at;
    content_script.world = convert_execution_world(serialized_script.world);
@@ -16315,7 +16338,7 @@
  
    return content_script;
  }
-@@ -282,6 +297,19 @@ ExtensionFunction::ResponseAction ScriptingExecuteScriptFunction::Run() {
+@@ -282,6 +302,19 @@
      injection_.func = std::move(injection_.function);
    }
  
@@ -16335,7 +16358,7 @@
    if ((injection_.files && injection_.func) ||
        (!injection_.files && !injection_.func)) {
      return RespondNow(
-@@ -390,6 +418,19 @@ bool ScriptingExecuteScriptFunction::Execute(
+@@ -390,6 +423,19 @@
  
  void ScriptingExecuteScriptFunction::OnScriptExecuted(
      std::vector<ScriptExecutor::FrameResult> frame_results) {
@@ -16355,7 +16378,7 @@
    // If only a single frame was included and the injection failed, respond with
    // an error.
    if (frame_results.size() == 1 && !frame_results[0].error.empty()) {
-@@ -435,6 +476,18 @@ ExtensionFunction::ResponseAction ScriptingInsertCSSFunction::Run() {
+@@ -435,6 +481,18 @@
  
    injection_ = std::move(params->injection);
  
@@ -16374,7 +16397,7 @@
    if ((injection_.files && injection_.css) ||
        (!injection_.files && !injection_.css)) {
      return RespondNow(Error(kExactlyOneOfCssAndFilesError));
-@@ -542,6 +595,18 @@ ExtensionFunction::ResponseAction ScriptingRemoveCSSFunction::Run() {
+@@ -542,6 +600,18 @@
  
    api::scripting::CSSInjection& injection = params->injection;
  
@@ -16393,7 +16416,7 @@
    if ((injection.files && injection.css) ||
        (!injection.files && !injection.css)) {
      return RespondNow(Error(kExactlyOneOfCssAndFilesError));
-@@ -623,6 +688,10 @@ ScriptingRegisterContentScriptsFunction::
+@@ -623,6 +693,10 @@
  
  ExtensionFunction::ResponseAction
  ScriptingRegisterContentScriptsFunction::Run() {
@@ -16404,7 +16427,7 @@
    std::optional<api::scripting::RegisterContentScripts::Params> params =
        api::scripting::RegisterContentScripts::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
-@@ -634,6 +703,14 @@ ScriptingRegisterContentScriptsFunction::Run() {
+@@ -634,6 +708,14 @@
            ->user_script_manager()
            ->GetUserScriptLoaderForExtension(extension()->id());
  
@@ -16419,7 +16442,7 @@
    // Create script ids for dynamic content scripts.
    std::string error;
    std::set<std::string> existing_script_ids =
-@@ -687,7 +764,10 @@ ScriptingRegisterContentScriptsFunction::Run() {
+@@ -687,7 +769,10 @@
  
    GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(
        FROM_HERE,
@@ -16431,7 +16454,7 @@
                       script_parsing::GetSymlinkPolicy(extension()),
                       std::move(parsed_scripts)),
        base::BindOnce(&ScriptingRegisterContentScriptsFunction::
-@@ -764,6 +844,10 @@ ScriptingGetRegisteredContentScriptsFunction::
+@@ -764,6 +849,10 @@
  
  ExtensionFunction::ResponseAction
  ScriptingGetRegisteredContentScriptsFunction::Run() {
@@ -16442,7 +16465,7 @@
    std::optional<api::scripting::GetRegisteredContentScripts::Params> params =
        api::scripting::GetRegisteredContentScripts::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
-@@ -772,6 +856,11 @@ ScriptingGetRegisteredContentScriptsFunction::Run() {
+@@ -772,6 +861,11 @@
        params->filter;
    std::set<std::string> id_filter;
    if (filter && filter->ids) {
@@ -16454,7 +16477,7 @@
      for (const std::string& id : *(filter->ids)) {
        id_filter.insert(scripting::AddPrefixToDynamicScriptId(
            id, UserScript::Source::kDynamicContentScript));
-@@ -791,6 +880,10 @@ ScriptingGetRegisteredContentScriptsFunction::Run() {
+@@ -791,6 +885,10 @@
      if (script->GetSource() != UserScript::Source::kDynamicContentScript) {
        continue;
      }
@@ -16465,7 +16488,7 @@
  
      if (!id_filter.empty() && !id_filter.contains(script->id())) {
        continue;
-@@ -818,18 +911,41 @@ ScriptingUnregisterContentScriptsFunction::
+@@ -818,18 +916,41 @@
  
  ExtensionFunction::ResponseAction
  ScriptingUnregisterContentScriptsFunction::Run() {
@@ -16507,7 +16530,7 @@
  
    std::string error;
    bool removal_triggered = scripting::RemoveScripts(
-@@ -863,6 +979,10 @@ ScriptingUpdateContentScriptsFunction::
+@@ -863,6 +984,10 @@
      ~ScriptingUpdateContentScriptsFunction() = default;
  
  ExtensionFunction::ResponseAction ScriptingUpdateContentScriptsFunction::Run() {
@@ -16518,7 +16541,7 @@
    std::optional<api::scripting::UpdateContentScripts::Params> params =
        api::scripting::UpdateContentScripts::Params::Create(args());
    EXTENSION_FUNCTION_VALIDATE(params);
-@@ -871,6 +991,18 @@ ExtensionFunction::ResponseAction ScriptingUpdateContentScriptsFunction::Run() {
+@@ -871,6 +996,18 @@
        params->scripts;
    std::string error;
  
@@ -16537,7 +16560,7 @@
    // Add the prefix for dynamic content scripts onto the IDs of all
    // `scripts_to_update` before continuing.
    std::set<std::string> ids_to_update = scripting::CreateDynamicScriptIds(
-@@ -888,6 +1020,12 @@ ExtensionFunction::ResponseAction ScriptingUpdateContentScriptsFunction::Run() {
+@@ -888,6 +1025,12 @@
            ->GetUserScriptLoaderForExtension(extension()->id());
  
    std::set<std::string> updated_script_ids_to_persist;
@@ -16550,7 +16573,7 @@
    UserScriptList parsed_scripts = scripting::UpdateScripts(
        scripts_to_update, UserScript::Source::kDynamicContentScript, *loader,
        base::BindRepeating(&CreateRegisteredContentScriptInfo),
-@@ -906,7 +1044,10 @@ ExtensionFunction::ResponseAction ScriptingUpdateContentScriptsFunction::Run() {
+@@ -906,7 +1049,10 @@
  
    GetExtensionFileTaskRunner()->PostTaskAndReplyWithResult(
        FROM_HERE,
@@ -16562,7 +16585,7 @@
                       script_parsing::GetSymlinkPolicy(extension()),
                       std::move(parsed_scripts)),
        base::BindOnce(
-@@ -953,6 +1094,16 @@ std::unique_ptr<UserScript> ScriptingUpdateContentScriptsFunction::ApplyUpdate(
+@@ -953,6 +1099,16 @@
      original_script.run_at = new_script.run_at;
    }
  
@@ -18397,14 +18420,19 @@
  }
  
  // Returns true if an chrome-extension:// resource should be allowed to load.
-@@ -292,6 +302,20 @@
+@@ -292,6 +302,25 @@
      return true;
    }
  
 +  // Firefox add-ons (dubna): a content script loads its own add-on's files
 +  // (firefox_add_ons.h in Blink). Only the renderer knows whose request it is,
-+  // so the process must have run a content script of the add-on.
-+  if (extension && ContentScriptsLoadOwnFiles(*extension) &&
++  // so the process must have run a content script of the add-on. Its CSS does
++  // so with Manifest V3 too.
++  if (extension && IsFirefoxAddOn(*extension) &&
++      (ContentScriptsLoadOwnFiles(*extension) ||
++       destination == network::mojom::RequestDestination::kStyle ||
++       destination == network::mojom::RequestDestination::kImage ||
++       destination == network::mojom::RequestDestination::kFont) &&
 +      request.isolated_world_origin == extension->origin()) {
 +    const content::RenderProcessHost* process =
 +        content::RenderProcessHost::FromID(child_id);
@@ -18418,7 +18446,7 @@
    // Allow the extension module embedder to grant permission for loads.
    if (ExtensionsBrowserClient::Get()->AllowCrossRendererResourceLoad(
            request, destination, page_transition, child_id, is_incognito,
-@@ -975,6 +999,17 @@
+@@ -975,6 +1004,17 @@
          BuildHttpHeaders(content_security_policy, cross_origin_embedder_policy,
                           cross_origin_opener_policy, origin_trial_tokens,
                           send_cors_header, include_allow_service_worker_header);
@@ -24312,7 +24340,7 @@
  #include "extensions/renderer/injection_host.h"
  #include "extensions/renderer/renderer_extension_registry.h"
  #include "extensions/renderer/script_context.h"
-@@ -116,11 +118,22 @@ PermissionsData::PageAccess ProgrammaticScriptInjector::CanExecuteOnFrame(
+@@ -116,11 +118,22 @@
    }
    DCHECK_EQ(injection_host->id().type, mojom::HostID::HostType::kExtensions);
  
@@ -24339,6 +24367,18 @@
  }
  
  std::vector<blink::WebScriptSource> ProgrammaticScriptInjector::GetJsSources(
+@@ -157,8 +170,9 @@
+     blink::WebStyleSheetKey style_sheet_key;
+     if (source->key)
+       style_sheet_key = blink::WebString::FromAscii(*source->key);
+-    sources.push_back(
+-        CSSSource{blink::WebString::FromUtf8(source->code), style_sheet_key});
++    sources.push_back(CSSSource{blink::WebString::FromUtf8(source->code),
++                                style_sheet_key,
++                                source->firefox_file.value_or(GURL())});
+   }
+ 
+   return sources;
 --- a/extensions/renderer/resources/BUILD.gn
 +++ b/extensions/renderer/resources/BUILD.gn
 @@ -88,6 +88,15 @@ generate_grd("build_grdp") {
@@ -24942,20 +24982,30 @@
    render_frame_->GetWebFrame()->RequestExecuteScript(
        blink_world_id, sources, injector_->IsUserGesture(), execution_option,
        blink::mojom::LoadEventBlockingOption::kBlock,
-@@ -450,8 +512,12 @@
+@@ -450,9 +512,21 @@
                                                            blink_css_origin);
          break;
        case mojom::CSSInjection::Operation::kAdd:
 +        // Firefox add-ons (dubna): Gecko's names (web_firefox_style.h).
          web_frame->GetDocument().InsertStyleSheet(
 -            source.code, &source.key, blink_css_origin,
+-            blink::BackForwardCacheAware::kPossiblyDisallow);
 +            IsFirefoxAddOnHost(host_id())
 +                ? blink::TranslateFirefoxStyle(source.code)
 +                : source.code,
 +            &source.key, blink_css_origin,
-             blink::BackForwardCacheAware::kPossiblyDisallow);
++            blink::BackForwardCacheAware::kPossiblyDisallow,
++            // As in Firefox, the code of insertCSS() is the page's.
++            source.firefox_file,
++            IsFirefoxAddOnHost(host_id()) && source.firefox_file.is_valid()
++                ? IsolatedWorldManager::GetInstance()
++                      .GetOrCreateIsolatedWorldForHost(
++                          *injection_host_, mojom::ExecutionWorld::kIsolated,
++                          std::nullopt)
++                : blink::kMainDOMWorldId);
          break;
      }
+   }
 --- a/extensions/renderer/script_injection_manager.cc
 +++ b/extensions/renderer/script_injection_manager.cc
 @@ -81,6 +81,10 @@
@@ -25414,9 +25464,9 @@
 -    sources.push_back(CSSSource{user_script_set_->GetCssSource(*file),
 -                                blink::WebStyleSheetKey()});
 +    // Firefox add-ons (dubna): firefox_open_pages.h.
-+    sources.push_back(
-+        CSSSource{user_script_set_->GetCssSource(*file),
-+                  FirefoxContentStyleSheetKey(host_id_, file->url())});
++    sources.push_back(CSSSource{
++        user_script_set_->GetCssSource(*file),
++        FirefoxContentStyleSheetKey(host_id_, file->url()), file->url()});
      injected_stylesheets->insert(stylesheet_path);
    }
    *num_injected_stylesheets += sources.size();
@@ -31545,15 +31595,16 @@
      request.SetTrustTokenParams(*trust_token_params_);
 --- a/third_party/blink/renderer/core/css/parser/css_parser_context.cc
 +++ b/third_party/blink/renderer/core/css/parser/css_parser_context.cc
-@@ -2,6 +2,7 @@
+@@ -2,6 +2,8 @@
  // Use of this source code is governed by a BSD-style license that can be
  // found in the LICENSE file.
  
++#include "third_party/blink/renderer/core/frame/firefox_source_world.h"
 +#include "third_party/blink/renderer/core/frame/firefox_url.h"
  #include "third_party/blink/renderer/core/css/parser/css_parser_context.h"
  
  #include "third_party/blink/renderer/core/css/css_custom_ident_value.h"
-@@ -48,6 +49,7 @@
+@@ -48,6 +50,7 @@
                         use_counter_document,
                         other->resource_fetch_restriction_) {
    is_ad_related_ = other->is_ad_related_;
@@ -31561,14 +31612,6 @@
  }
  
  CSSParserContext::CSSParserContext(const CSSParserContext* other,
-@@ -67,6 +69,7 @@
-                        use_counter_document,
-                        other->resource_fetch_restriction_) {
-   is_ad_related_ = other->is_ad_related_;
-+  firefox_world_ = other->firefox_world_;
- }
- 
- CSSParserContext::CSSParserContext(CSSParserMode mode,
 @@ -167,7 +170,8 @@
           is_ad_related_ == other.is_ad_related_ &&
           is_html_document_ == other.is_html_document_ &&
@@ -31579,7 +31622,20 @@
           resource_fetch_restriction_ == other.resource_fetch_restriction_;
  }
  
-@@ -205,6 +209,13 @@
+@@ -193,6 +197,12 @@
+   return context;
+ }
+ 
++const DOMWrapperWorld* CSSParserContext::JavascriptWorld() const {
++  // Firefox add-ons (dubna): who wrote the CSS (firefox_source_world.h).
++  return firefox_world_ ? firefox_world_.Get()
++                        : FirefoxPageWorld(GetExecutionContext(), world_);
++}
++
+ bool CSSParserContext::IsOriginClean() const {
+   return origin_clean_;
+ }
+@@ -205,6 +215,13 @@
    if (url.IsNull()) {
      return KURL();
    }
@@ -31593,7 +31649,7 @@
    if (!Charset().IsValid()) {
      return KURL(BaseURL(), url);
    }
-@@ -283,6 +294,7 @@
+@@ -283,6 +300,7 @@
  void CSSParserContext::Trace(Visitor* visitor) const {
    visitor->Trace(document_);
    visitor->Trace(world_);
@@ -31846,15 +31902,25 @@
    return false;
 --- a/third_party/blink/renderer/core/css/style_rule_import.cc
 +++ b/third_party/blink/renderer/core/css/style_rule_import.cc
-@@ -27,6 +27,7 @@
+@@ -27,6 +27,8 @@
  #include "third_party/blink/renderer/core/css/style_sheet_contents.h"
  #include "third_party/blink/renderer/core/dom/document.h"
  #include "third_party/blink/renderer/core/execution_context/security_context.h"
++#include "third_party/blink/renderer/core/frame/firefox_source_world.h"
 +#include "third_party/blink/renderer/core/frame/firefox_url.h"
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/inspector/inspector_audits_issue.h"
  #include "third_party/blink/renderer/core/loader/resource/css_style_sheet_resource.h"
-@@ -161,13 +162,18 @@
+@@ -128,6 +130,8 @@
+     if (cached_style_sheet->GetResourceRequest().IsAdResource()) {
+       context->SetIsAdRelated();
+     }
++    // Firefox add-ons (dubna): a file of the add-on that another one imports.
++    SetFirefoxSheetWorld(*context, parent_context->FirefoxWorld());
+ 
+     style_sheet_ = MakeGarbageCollected<StyleSheetContents>(
+         context, cached_style_sheet->Url(), this);
+@@ -161,13 +165,18 @@
    }
  
    KURL abs_url;
@@ -32948,6 +33014,19 @@
  KURL CSSStyleSheet::BaseURL() const {
    return contents_->BaseURL();
  }
+@@ -640,6 +678,12 @@
+ 
+ bool CSSStyleSheet::SheetLoaded() {
+   DCHECK(owner_node_);
++  // Firefox add-ons (dubna): what an injected sheet imports has loaded. It
++  // stays in the loading state, since its document can't become pending.
++  if (auto* document = DynamicTo<Document>(owner_node_.Get())) {
++    document->GetStyleEngine().InjectedSheetLoaded();
++    return false;
++  }
+   SetLoadCompleted(owner_node_->SheetLoaded());
+   return load_completed_;
+ }
 --- a/third_party/blink/renderer/core/html/html_frame_element_base.cc
 +++ b/third_party/blink/renderer/core/html/html_frame_element_base.cc
 @@ -35,6 +35,7 @@
@@ -32971,7 +33050,7 @@
  
 --- a/third_party/blink/renderer/core/loader/image_loader.cc
 +++ b/third_party/blink/renderer/core/loader/image_loader.cc
-@@ -43,6 +43,10 @@
+@@ -43,12 +43,17 @@
  #include "third_party/blink/renderer/core/dom/events/event.h"
  #include "third_party/blink/renderer/core/dom/increment_load_event_delay_count.h"
  #include "third_party/blink/renderer/core/execution_context/agent.h"
@@ -32982,7 +33061,14 @@
  #include "third_party/blink/renderer/core/frame/deprecation/deprecation.h"
  #include "third_party/blink/renderer/core/frame/frame_owner.h"
  #include "third_party/blink/renderer/core/frame/local_frame.h"
-@@ -202,7 +206,12 @@
+ #include "third_party/blink/renderer/core/frame/local_frame_client.h"
+ #include "third_party/blink/renderer/core/frame/settings.h"
+ #include "third_party/blink/renderer/core/html/cross_origin_attribute.h"
++#include "third_party/blink/renderer/core/html/forms/html_input_element.h"
+ #include "third_party/blink/renderer/core/html/html_embed_element.h"
+ #include "third_party/blink/renderer/core/html/html_image_element.h"
+ #include "third_party/blink/renderer/core/html/html_object_element.h"
+@@ -202,7 +207,12 @@
                return false;
              }
              Image* image = GetContent()->GetImage();
@@ -32996,7 +33082,7 @@
                // If the image is of a type that doesn't need decode,
                // resolve the promise.
                request->Resolve();
-@@ -468,6 +477,13 @@
+@@ -468,6 +478,18 @@
    } else {
      url = ImageSourceToKURL(image_source_url);
    }
@@ -33005,12 +33091,17 @@
 +      FirefoxImageReader(*document.GetExecutionContext(), world, url);
 +  // And who wrote the address (firefox_source_world.h).
 +  const auto* image_element = DynamicTo<HTMLImageElement>(element_.Get());
-+  world = image_element ? image_element->FirefoxImageWorld(world)
-+                        : FirefoxSourceWorld(*element_, world);
++  if (image_element) {
++    world = image_element->FirefoxImageWorld(world);
++  } else if (IsA<HTMLInputElement>(element_.Get())) {
++    world = FirefoxSourceWorld(*element_, world);
++  } else {  // Such as a video's poster.
++    world = FirefoxPageWorld(element_->GetExecutionContext(), world);
++  }
    ImageResourceContent* new_image_content = nullptr;
    if (!url.IsNull() && !url.IsEmpty()) {
      // Unlike raw <img>, we block mixed content inside of <picture> or
-@@ -603,6 +619,9 @@
+@@ -603,6 +625,9 @@
        pending_error_event_.Cancel();
  
      UpdateImageState(new_image_content);
@@ -33020,7 +33111,7 @@
  
      UpdateLayoutObject();
      // If newImage exists and is cached, addObserver() will result in the load
-@@ -723,7 +742,10 @@
+@@ -723,7 +748,10 @@
            RuntimeEnabledFeatures::SvgUseNestedResourceDocumentsEnabled()
                ? element_->OriginatingTreeScope().GetDocument()
                : document;
@@ -33815,7 +33906,24 @@
    void WebContentsDestroyed() override;
 --- a/extensions/renderer/script_injector.h
 +++ b/extensions/renderer/script_injector.h
-@@ -74,6 +74,10 @@
+@@ -18,6 +18,7 @@
+ #include "extensions/common/user_script.h"
+ #include "third_party/blink/public/web/web_document.h"
+ #include "third_party/blink/public/web/web_script_source.h"
++#include "url/gurl.h"
+ 
+ class InjectionHost;
+ 
+@@ -45,6 +46,8 @@
+   struct CSSSource {
+     blink::WebString code;
+     blink::WebStyleSheetKey key;
++    // Firefox add-ons (dubna): the add-on's file that it is, if it is one.
++    GURL firefox_file;
+   };
+ 
+   virtual ~ScriptInjector() = default;
+@@ -74,6 +77,10 @@
    // Returns the associated `PromiseResultOption` for script evaluation.
    virtual blink::mojom::PromiseResultOption ShouldWaitForPromise() const = 0;
  
@@ -34005,13 +34113,19 @@
  #include "third_party/blink/renderer/platform/weborigin/scheme_registry.h"
  #include "third_party/blink/renderer/platform/wtf/std_lib_extras.h"
  #include "third_party/blink/renderer/platform/wtf/text/atomic_string.h"
-@@ -921,6 +922,14 @@
+@@ -921,6 +922,20 @@
  }
  
  void FrameFetchContext::WillSendRequest(ResourceRequest& resource_request) {
 +  // Firefox add-ons (dubna): the client would refuse a file that isn't web
 +  // accessible, by the page's origin alone.
-+  if (IsFirefoxContentScriptFile(
++  const network::mojom::RequestDestination destination =
++      resource_request.GetRequestDestination();
++  const bool may_be_css =
++      destination == network::mojom::RequestDestination::kStyle ||
++      destination == network::mojom::RequestDestination::kImage ||
++      destination == network::mojom::RequestDestination::kFont;
++  if ((may_be_css ? IsFirefoxStyleSheetFile : IsFirefoxContentScriptFile)(
 +          resource_request.Url(),
 +          resource_request.IsolatedWorldOrigin().get())) {
 +    return;
@@ -34020,6 +34134,28 @@
    // Set upstream url based on the request's redirect info.
    KURL upstream_url;
    if (resource_request.GetRedirectInfo().has_value()) {
+@@ -943,6 +958,21 @@
+     probe::SetDevToolsIds(Probe(), request, options.initiator_info);
+   }
+ 
++  // Firefox add-ons (dubna): a content script or its CSS loads a file of its
++  // add-on. fetch() and import() have said so already.
++  const DOMWrapperWorld* world = options.WorldForCsp();
++  if (world && request.Url().ProtocolIs("chrome-extension") && document_ &&
++      document_->domWindow()) {
++    scoped_refptr<const SecurityOrigin> world_origin =
++        world->IsolatedWorldSecurityOrigin(
++            document_->domWindow()->GetAgentClusterID());
++    if ((options.initiator_info.name == fetch_initiator_type_names::kCSS
++             ? IsFirefoxStyleSheetFile
++             : IsFirefoxContentScriptFile)(request.Url(), world_origin.get())) {
++      request.SetIsolatedWorldOrigin(std::move(world_origin));
++    }
++  }
++
+   // CSP may change the url, if Upgrade-Insecure-Request is enforced for
+   // mixed content.
+   ModifyRequestForMixedContentUpgrade(request);
 --- a/third_party/blink/renderer/core/loader/modulescript/module_script_loader.cc
 +++ b/third_party/blink/renderer/core/loader/modulescript/module_script_loader.cc
 @@ -28,6 +28,8 @@
@@ -34979,19 +35115,7 @@
  }
  
  // NOTE: This follows pretty much the exact same structure as ParseValue(),
-@@ -252,8 +283,9 @@
-       execution_context ? execution_context->GetSecureContextMode()
-                         : SecureContextMode::kInsecureContext;
- 
--  const LocalCSSParserContext local_parser_context(
--      secure_context_mode, context_sheet, execution_context, parser_mode);
-+  LocalCSSParserContext local_parser_context(secure_context_mode, context_sheet,
-+                                             execution_context, parser_mode);
-+  local_parser_context.SetFirefoxWorldFor(string);
-   const CSSParserContext* context = local_parser_context.GetParserContext();
- 
-   // Fast-path parser.
-@@ -342,8 +374,10 @@
+@@ -342,8 +373,10 @@
  
  ImmutableCSSPropertyValueSet* CSSParser::ParseInlineStyleDeclaration(
      const String& style_string,
@@ -35004,7 +35128,7 @@
  }
  
  ImmutableCSSPropertyValueSet* CSSParser::ParseInlineStyleDeclaration(
-@@ -378,7 +412,6 @@
+@@ -378,7 +411,6 @@
      const ExecutionContext* execution_context) {
    // window.CSS.supports requires to parse as-if it was wrapped in parenthesis.
    String wrapped_condition = StrCat({"(", condition, ")"});
@@ -35012,7 +35136,7 @@
    DCHECK(execution_context);
    // Create parser context using document so it can check for origin trial
    // enabled property/value.
-@@ -388,6 +421,9 @@
+@@ -388,6 +420,9 @@
    // https://quirks.spec.whatwg.org/#css requires quirky values and colors
    // must not be supported in CSS.supports() method.
    context->SetMode(kHTMLStandardMode);
@@ -35809,7 +35933,16 @@
  #include "third_party/blink/renderer/core/frame/local_frame.h"
  #include "third_party/blink/renderer/core/frame/local_frame_client.h"
  #include "third_party/blink/renderer/core/html/cross_origin_attribute.h"
-@@ -340,7 +341,7 @@
+@@ -95,6 +96,8 @@
+   if (cached_style_sheet->GetResourceRequest().IsAdResource()) {
+     parser_context->SetIsAdRelated();
+   }
++  // Firefox add-ons (dubna): a content script's link to a file of its add-on.
++  SetFirefoxSheetWorld(*parser_context, FirefoxSourceWriter(*owner_));
+ 
+   if (StyleSheetContents* parsed_sheet =
+           cached_style_sheet->CreateParsedStyleSheetFromCache(parser_context)) {
+@@ -340,7 +343,7 @@
      return;
    }
  
@@ -35818,7 +35951,7 @@
        owner_->RelAttribute(),
        GetCrossOriginAttributeValue(
            owner_->FastGetAttribute(html_names::kCrossoriginAttr)),
-@@ -352,6 +353,11 @@
+@@ -352,6 +355,11 @@
        owner_->FastGetAttribute(html_names::kImagesrcsetAttr),
        owner_->FastGetAttribute(html_names::kImagesizesAttr),
        owner_->FastGetAttribute(html_names::kBlockingAttr), reason);
@@ -36112,15 +36245,25 @@
    if (DidAttachInternals()) {
 --- a/third_party/blink/renderer/core/css/css_image_value.cc
 +++ b/third_party/blink/renderer/core/css/css_image_value.cc
-@@ -97,7 +97,10 @@
+@@ -26,6 +26,7 @@
+ #include "third_party/blink/renderer/core/css/style_engine.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
++#include "third_party/blink/renderer/core/frame/firefox_source_world.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_client.h"
+ #include "third_party/blink/renderer/core/loader/resource/image_resource_content.h"
+@@ -97,7 +98,12 @@
      resource_request.SetIsAdResource();
    }
    ExecutionContext* execution_context = document.GetExecutionContext();
 -  ResourceLoaderOptions options(execution_context->GetCurrentWorld());
 +  // Firefox add-ons (dubna): who wrote the address (firefox_source_world.h).
-+  ResourceLoaderOptions options(url_data.FirefoxWorld()
-+                                    ? url_data.FirefoxWorld()
-+                                    : execution_context->GetCurrentWorld());
++  ResourceLoaderOptions options(
++      url_data.FirefoxWorld()
++          ? url_data.FirefoxWorld()
++          : FirefoxPageWorld(execution_context,
++                             execution_context->GetCurrentWorld()));
    options.initiator_info.name = initiator_name_.empty()
                                      ? fetch_initiator_type_names::kCSS
                                      : initiator_name_;
@@ -36195,23 +36338,26 @@
  }  // namespace blink
 --- a/third_party/blink/renderer/core/css/parser/css_parser_context.h
 +++ b/third_party/blink/renderer/core/css/parser/css_parser_context.h
-@@ -119,7 +119,14 @@
+@@ -119,7 +119,17 @@
    const Document* GetDocument() const;
    ExecutionContext* GetExecutionContext() const;
  
 -  const DOMWrapperWorld* JavascriptWorld() const { return world_.Get(); }
-+  const DOMWrapperWorld* JavascriptWorld() const {
-+    return firefox_world_ ? firefox_world_.Get() : world_.Get();
-+  }
++  const DOMWrapperWorld* JavascriptWorld() const;
 +
 +  // Firefox add-ons (dubna): the world of the content script that wrote this
 +  // CSS, or null when the page did (firefox_source_world.h).
 +  const DOMWrapperWorld* FirefoxWorld() const { return firefox_world_.Get(); }
 +  void SetFirefoxWorld(const DOMWrapperWorld* world) { firefox_world_ = world; }
++  // A sheet that is a file of its add-on.
++  void SetFirefoxFile(const DOMWrapperWorld* world, const KURL& url) {
++    firefox_world_ = world;
++    base_url_ = url;
++  }
  
    bool IsForMarkupSanitization() const;
  
-@@ -153,6 +160,7 @@
+@@ -153,6 +163,7 @@
    KURL base_url_;
  
    const Member<const DOMWrapperWorld> world_;
@@ -36298,7 +36444,19 @@
  #include "third_party/blink/renderer/core/frame/frame_owner.h"
  #include "third_party/blink/renderer/core/frame/local_frame.h"
  #include "third_party/blink/renderer/core/frame/settings.h"
-@@ -1235,6 +1236,8 @@
+@@ -364,6 +365,11 @@
+   }
+ }
+ 
++void StyleEngine::InjectedSheetLoaded() {
++  MarkUserStyleDirty();
++  MarkDocumentDirty();
++}
++
+ CSSStyleSheet& StyleEngine::CreateInspectorStyleSheet() {
+   auto* contents = MakeGarbageCollected<StyleSheetContents>(
+       MakeGarbageCollected<CSSParserContext>(*document_));
+@@ -1235,6 +1241,8 @@
    CSSStyleSheet* style_sheet = nullptr;
    CSSParserContext* inline_context = CSSStyleSheet::InlineParserContext(
        GetDocument(), NullUrl(), GetDocument().Encoding());
@@ -36329,37 +36487,21 @@
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/frame/local_frame.h"
  #include "third_party/blink/renderer/core/frame/local_frame_client.h"
-@@ -89,6 +90,17 @@
- 
- namespace {
- 
-+// Firefox add-ons (dubna): who wrote the address (firefox_source_world.h). A
-+// javascript: URL is a script of the world that starts it, as before.
-+void SetFirefoxWorld(const HTMLFrameOwnerElement& owner,
-+                     const KURL& url,
-+                     FrameLoadRequest& request) {
-+  if (!url.ProtocolIsJavaScript()) {
-+    request.SetJavascriptWorld(
-+        FirefoxSourceWorld(owner, request.JavascriptWorld()));
-+  }
-+}
-+
- bool DoesParentAllowLazyLoadingChildren(Document& document) {
-   LocalFrame* containing_frame = document.GetFrame();
-   if (!containing_frame)
-@@ -737,6 +749,7 @@
+@@ -737,6 +738,8 @@
  
    if (ContentFrame()) {
      FrameLoadRequest frame_load_request(GetDocument().domWindow(), request);
-+    SetFirefoxWorld(*this, url_to_request, frame_load_request);
++    // Firefox add-ons (dubna): who wrote it (firefox_source_world.h).
++    SetFirefoxFrameWorld(*this, frame_load_request);
      frame_load_request.SetIsContainerInitiated(true);
      frame_load_request.SetClientNavigationReason(
          ClientNavigationReason::kFrameNavigation);
-@@ -798,6 +811,7 @@
+@@ -798,6 +801,8 @@
    }
  
    FrameLoadRequest frame_load_request(GetDocument().domWindow(), request);
-+  SetFirefoxWorld(*this, url_to_request, frame_load_request);
++  // Firefox add-ons (dubna): who wrote it (firefox_source_world.h).
++  SetFirefoxFrameWorld(*this, frame_load_request);
    frame_load_request.SetIsContainerInitiated(true);
    frame_load_request.SetClientNavigationReason(
        ClientNavigationReason::kInitialFrameNavigation);
@@ -36472,7 +36614,31 @@
  #include "third_party/blink/renderer/core/loader/threadable_loader.h"
  #include "third_party/blink/renderer/core/loader/threadable_loader_client.h"
  #include "third_party/blink/renderer/platform/exported/wrapped_resource_request.h"
-@@ -409,8 +410,20 @@
+@@ -196,6 +197,9 @@
+   if (!client_)
+     return true;
+ 
++  // Firefox add-ons (dubna): a player asks there for the rest of the file.
++  loader_->FollowFirefoxMediaTo(redirect_response.CurrentRequestUrl(), new_url);
++
+   WebURL wrapped_new_url(new_url);
+   WrappedResourceResponse wrapped_redirect_response(redirect_response);
+   return client_->WillFollowRedirect(wrapped_new_url,
+@@ -357,6 +361,13 @@
+   Cancel();
+ }
+ 
++void WebAssociatedURLLoaderImpl::FollowFirefoxMediaTo(const KURL& from,
++                                                      const KURL& to) {
++  if (const ExecutionContext* context = observer_->GetExecutionContext()) {
++    FollowFirefoxMedia(*context, from, to);
++  }
++}
++
+ void WebAssociatedURLLoaderImpl::LoadAsynchronously(
+     const WebURLRequest& request,
+     WebAssociatedURLLoaderClient* client) {
+@@ -409,8 +420,20 @@
        std::move(task_runner));
  
    if (allow_load) {
@@ -36526,3 +36692,270 @@
  
    ClassicPendingScript* pending_script =
        MakeGarbageCollected<ClassicPendingScript>(
+--- a/third_party/blink/renderer/core/html/lazy_load_frame_observer.cc
++++ b/third_party/blink/renderer/core/html/lazy_load_frame_observer.cc
+@@ -9,6 +9,7 @@
+ #include "base/trace_event/trace_event.h"
+ #include "third_party/blink/public/platform/web_effective_connection_type.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
++#include "third_party/blink/renderer/core/frame/firefox_source_world.h"
+ #include "third_party/blink/renderer/core/frame/frame.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_client.h"
+@@ -123,6 +124,8 @@
+ 
+   FrameLoadRequest request(element_->GetDocument().domWindow(),
+                            scoped_request_info->resource_request);
++  // Firefox add-ons (dubna): who wrote it (firefox_source_world.h).
++  SetFirefoxFrameWorld(*element_, request);
+ 
+   if (load_type_ == LoadType::kFirst) {
+     To<LocalFrame>(element_->ContentFrame())
+--- a/third_party/blink/renderer/core/loader/preload_helper.cc
++++ b/third_party/blink/renderer/core/loader/preload_helper.cc
+@@ -24,6 +24,7 @@
+ #include "third_party/blink/renderer/core/css/parser/sizes_attribute_parser.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/execution_context/agent.h"
++#include "third_party/blink/renderer/core/frame/firefox_source_world.h"
+ #include "third_party/blink/renderer/core/frame/frame_console.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+@@ -512,8 +513,10 @@
+   resource_request.SetFetchPriorityHint(
+       GetFetchPriorityAttributeValue(params.fetch_priority_hint));
+ 
++  // Firefox add-ons (dubna): always the page's (firefox_source_world.h).
+   ResourceLoaderOptions options(
+-      document.GetExecutionContext()->GetCurrentWorld());
++      FirefoxPageWorld(document.GetExecutionContext(),
++                       document.GetExecutionContext()->GetCurrentWorld()));
+ 
+   options.initiator_info.name = fetch_initiator_type_names::kLink;
+   options.parser_disposition = parser_disposition;
+@@ -847,8 +850,10 @@
+   resource_request.SetFetchPriorityHint(
+       GetFetchPriorityAttributeValue(params.fetch_priority_hint));
+ 
++  // Firefox add-ons (dubna): always the page's (firefox_source_world.h).
+   ResourceLoaderOptions options(
+-      document.GetExecutionContext()->GetCurrentWorld());
++      FirefoxPageWorld(document.GetExecutionContext(),
++                       document.GetExecutionContext()->GetCurrentWorld()));
+   options.initiator_info.name = fetch_initiator_type_names::kLink;
+ 
+   FetchParameters link_fetch_params(std::move(resource_request), options);
+@@ -1065,8 +1070,10 @@
+   resource_request.SetRequestDestination(
+       network::mojom::RequestDestination::kCompressionDictionary);
+ 
++  // Firefox add-ons (dubna): always the page's (firefox_source_world.h).
+   ResourceLoaderOptions options(
+-      document.GetExecutionContext()->GetCurrentWorld());
++      FirefoxPageWorld(document.GetExecutionContext(),
++                       document.GetExecutionContext()->GetCurrentWorld()));
+   options.initiator_info.name = fetch_initiator_type_names::kLink;
+ 
+   FetchParameters link_fetch_params(std::move(resource_request), options);
+--- a/third_party/blink/renderer/core/svg/svg_resource.cc
++++ b/third_party/blink/renderer/core/svg/svg_resource.cc
+@@ -15,6 +15,7 @@
+ #include "third_party/blink/renderer/core/dom/id_target_observer.h"
+ #include "third_party/blink/renderer/core/dom/tree_scope.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
++#include "third_party/blink/renderer/core/frame/firefox_source_world.h"
+ #include "third_party/blink/renderer/core/layout/svg/layout_svg_resource_container.h"
+ #include "third_party/blink/renderer/core/loader/resource/image_resource_content.h"
+ #include "third_party/blink/renderer/core/svg/graphics/svg_image.h"
+@@ -433,7 +434,9 @@
+   // other checkpoints were asynchronous per https://crbug.com/961428
+   ScriptForbiddenScope forbid_script;
+   ExecutionContext* execution_context = document.GetExecutionContext();
+-  ResourceLoaderOptions options(execution_context->GetCurrentWorld());
++  // Firefox add-ons (dubna): always the page's (firefox_source_world.h).
++  ResourceLoaderOptions options(FirefoxPageWorld(
++      execution_context, execution_context->GetCurrentWorld()));
+   options.initiator_info.name = fetch_initiator_type_names::kCSS;
+   FetchParameters params(ResourceRequest(url_), options);
+ 
+@@ -483,7 +486,9 @@
+   // other checkpoints were asynchronous per https://crbug.com/961428
+   ScriptForbiddenScope forbid_script;
+   ExecutionContext* execution_context = document.GetExecutionContext();
+-  ResourceLoaderOptions options(execution_context->GetCurrentWorld());
++  // Firefox add-ons (dubna): always the page's (firefox_source_world.h).
++  ResourceLoaderOptions options(FirefoxPageWorld(
++      execution_context, execution_context->GetCurrentWorld()));
+   options.initiator_info.name = fetch_initiator_type_names::kCSS;
+   FetchParameters params(ResourceRequest(url_), options);
+   params.SetContentSecurityCheck(
+--- a/third_party/blink/renderer/core/svg/svg_use_element.cc
++++ b/third_party/blink/renderer/core/svg/svg_use_element.cc
+@@ -35,6 +35,7 @@
+ #include "third_party/blink/renderer/core/dom/shadow_root.h"
+ #include "third_party/blink/renderer/core/dom/xml_document.h"
+ #include "third_party/blink/renderer/core/frame/deprecation/deprecation.h"
++#include "third_party/blink/renderer/core/frame/firefox_source_world.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/layout/svg/layout_svg_transformable_container.h"
+ #include "third_party/blink/renderer/core/svg/graphics/svg_image.h"
+@@ -249,7 +250,9 @@
+ 
+   auto* context_document = &GetDocument();
+   ExecutionContext* execution_context = context_document->GetExecutionContext();
+-  ResourceLoaderOptions options(execution_context->GetCurrentWorld());
++  // Firefox add-ons (dubna): always the page's (firefox_source_world.h).
++  ResourceLoaderOptions options(FirefoxPageWorld(
++      execution_context, execution_context->GetCurrentWorld()));
+   options.initiator_info.name = fetch_initiator_type_names::kUse;
+   FetchParameters params(ResourceRequest(element_url_), options);
+   params.MutableResourceRequest().SetMode(
+--- a/third_party/blink/renderer/core/svg/svg_fe_image_element.cc
++++ b/third_party/blink/renderer/core/svg/svg_fe_image_element.cc
+@@ -24,6 +24,7 @@
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/dom/id_target_observer.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
++#include "third_party/blink/renderer/core/frame/firefox_source_world.h"
+ #include "third_party/blink/renderer/core/frame/web_feature.h"
+ #include "third_party/blink/renderer/core/loader/resource/image_resource_content.h"
+ #include "third_party/blink/renderer/core/svg/graphics/filters/svg_fe_image.h"
+@@ -77,7 +78,9 @@
+   if (!GetExecutionContext())
+     return;
+ 
+-  ResourceLoaderOptions options(GetExecutionContext()->GetCurrentWorld());
++  // Firefox add-ons (dubna): always the page's (firefox_source_world.h).
++  ResourceLoaderOptions options(FirefoxPageWorld(
++      GetExecutionContext(), GetExecutionContext()->GetCurrentWorld()));
+   options.initiator_info.name = localName();
+   FetchParameters params(
+       ResourceRequest(GetDocument().CompleteURL(HrefString())), options);
+--- a/third_party/blink/renderer/core/exported/web_document.cc
++++ b/third_party/blink/renderer/core/exported/web_document.cc
+@@ -57,6 +57,7 @@
+ #include "third_party/blink/renderer/core/editing/ephemeral_range.h"
+ #include "third_party/blink/renderer/core/editing/iterators/text_iterator.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
++#include "third_party/blink/renderer/core/frame/firefox_source_world.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/visual_viewport.h"
+ #include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"
+@@ -75,6 +76,7 @@
+ #include "third_party/blink/renderer/core/script_tools/model_context_supplement.h"
+ #include "third_party/blink/renderer/core/script_tools/script_tool_types.h"
+ #include "third_party/blink/renderer/core/speculation_rules/document_speculation_rules.h"
++#include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+ #include "third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
+@@ -283,7 +285,9 @@
+     const WebString& source_code,
+     const WebStyleSheetKey* key,
+     WebCssOrigin origin,
+-    BackForwardCacheAware back_forward_cache_aware) {
++    BackForwardCacheAware back_forward_cache_aware,
++    const WebURL& firefox_file,
++    int32_t firefox_world_id) {
+   Document* document = Unwrap<Document>();
+   DCHECK(document);
+   if (back_forward_cache_aware == BackForwardCacheAware::kPossiblyDisallow) {
+@@ -291,12 +295,29 @@
+         SchedulingPolicy::Feature::kInjectedStyleSheet,
+         {SchedulingPolicy::DisableBackForwardCache()});
+   }
+-  auto* parsed_sheet = MakeGarbageCollected<StyleSheetContents>(
+-      MakeGarbageCollected<CSSParserContext>(*document));
+-  parsed_sheet->ParseString(source_code);
+   const WebStyleSheetKey& injection_key =
+       key && !key->IsNull() ? *key : GenerateStyleSheetKey();
+   DCHECK(!injection_key.IsEmpty());
++  // Firefox add-ons (dubna): only for a sheet that loads something, since a
++  // world slows the page's DOM a little.
++  if (firefox_world_id && document->GetExecutionContext() &&
++      (String(source_code).contains("url(") ||
++       String(source_code).contains("@import"))) {
++    auto* context =
++        MakeGarbageCollected<CSSParserContext>(*document, KURL(firefox_file));
++    SetFirefoxSheetWorld(
++        *context,
++        DOMWrapperWorld::EnsureIsolatedWorld(
++            document->GetExecutionContext()->GetIsolate(), firefox_world_id));
++    auto* sheet = MakeGarbageCollected<StyleSheetContents>(context);
++    // First, since a sheet of no document imports nothing.
++    document->GetStyleEngine().InjectSheet(injection_key, sheet, origin);
++    sheet->ParseString(source_code);
++    return injection_key;
++  }
++  auto* parsed_sheet = MakeGarbageCollected<StyleSheetContents>(
++      MakeGarbageCollected<CSSParserContext>(*document));
++  parsed_sheet->ParseString(source_code);
+   document->GetStyleEngine().InjectSheet(injection_key, parsed_sheet, origin);
+   return injection_key;
+ }
+--- a/third_party/blink/public/web/web_document.h
++++ b/third_party/blink/public/web/web_document.h
+@@ -47,6 +47,7 @@
+ #include "third_party/blink/public/platform/web_common.h"
+ #include "third_party/blink/public/platform/web_security_origin.h"
+ #include "third_party/blink/public/platform/web_string.h"
++#include "third_party/blink/public/platform/web_url.h"
+ #include "third_party/blink/public/web/web_css_origin.h"
+ #include "third_party/blink/public/web/web_draggable_region.h"
+ #include "third_party/blink/public/web/web_node.h"
+@@ -153,7 +154,11 @@
+       const WebString& source_code,
+       const WebStyleSheetKey* = nullptr,
+       WebCssOrigin = WebCssOrigin::kAuthor,
+-      BackForwardCacheAware = BackForwardCacheAware::kAllow);
++      BackForwardCacheAware = BackForwardCacheAware::kAllow,
++      // Firefox add-ons (dubna): a file of an add-on, and the add-on's isolated
++      // world, for what the sheet loads (firefox_source_world.h).
++      const WebURL& firefox_file = WebURL(),
++      int32_t firefox_world_id = 0);
+ 
+   // Removes the CSS which was previously inserted by a call to
+   // InsertStyleSheet().
+--- a/third_party/blink/renderer/core/loader/web_associated_url_loader_impl.h
++++ b/third_party/blink/renderer/core/loader/web_associated_url_loader_impl.h
+@@ -17,6 +17,7 @@
+ class ThreadableLoader;
+ class WebAssociatedURLLoaderClient;
+ class ExecutionContext;
++class KURL;
+ 
+ // This class is used to implement WebFrame::createAssociatedURLLoader.
+ class CORE_EXPORT WebAssociatedURLLoaderImpl final
+@@ -40,6 +41,9 @@
+   // Called by ClientAdapter to handle completion of loading.
+   void ClientAdapterDone();
+ 
++  // Firefox add-ons (dubna): FollowFirefoxMedia() (firefox_source_world.h).
++  void FollowFirefoxMediaTo(const KURL& from, const KURL& to);
++
+  private:
+   class ClientAdapter;
+   class Observer;
+--- a/third_party/blink/renderer/core/css/style_engine.h
++++ b/third_party/blink/renderer/core/css/style_engine.h
+@@ -313,6 +313,8 @@
+                    WebCssOrigin = WebCssOrigin::kAuthor);
+   void RemoveInjectedSheet(const StyleSheetKey&,
+                            WebCssOrigin = WebCssOrigin::kAuthor);
++  // Firefox add-ons (dubna): what an injected sheet imports has loaded.
++  void InjectedSheetLoaded();
+   CSSStyleSheet& CreateInspectorStyleSheet();
+   RuleSet* WatchedSelectorsRuleSet() {
+     DCHECK(global_rule_set_);
+--- a/extensions/common/mojom/code_injection.mojom
++++ b/extensions/common/mojom/code_injection.mojom
+@@ -26,6 +26,9 @@
+   // A generated injection key for the CSS, which can be used to remove it
+   // later.
+   string? key;
++
++  // Firefox add-ons (dubna): the add-on's file that it is, if it is one.
++  [MinVersion=1] url.mojom.Url? firefox_file;
+ };
+ 
+ // A struct representing a collection of JS code to inject in the renderer.

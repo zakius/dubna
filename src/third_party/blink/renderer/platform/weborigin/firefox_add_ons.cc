@@ -48,11 +48,15 @@ bool IsFirefoxAddOn(const String& id) {
   return add_ons.ids.Contains(id);
 }
 
+bool IsFirefoxStyleSheetFile(const KURL& url, const SecurityOrigin* world) {
+  return world && world->Protocol() == "chrome-extension" &&
+         IsFirefoxAddOn(world->Host()) &&
+         world->IsSameOriginWith(
+             SecurityOrigin::Create(ResolveFirefoxURL(url)).get());
+}
+
 bool IsFirefoxContentScriptFile(const KURL& url, const SecurityOrigin* world) {
-  if (!world || world->Protocol() != "chrome-extension" ||
-      !IsFirefoxAddOn(world->Host()) ||
-      !world->IsSameOriginWith(
-          SecurityOrigin::Create(ResolveFirefoxURL(url)).get())) {
+  if (!IsFirefoxStyleSheetFile(url, world)) {
     return false;
   }
   AddOns& add_ons = GetAddOns();

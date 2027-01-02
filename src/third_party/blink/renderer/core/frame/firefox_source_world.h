@@ -10,9 +10,11 @@
 
 namespace blink {
 
+class CSSParserContext;
 class DOMWrapperWorld;
 class ExecutionContext;
 class KURL;
+struct FrameLoadRequest;
 
 // Firefox add-ons (dubna's webextensions/README.md): whose load it is, the
 // page's or a content script's. The page's CSP doesn't hold for a content
@@ -29,6 +31,13 @@ class KURL;
 // The world of the Firefox content script that runs now, or null.
 CORE_EXPORT const DOMWrapperWorld* FirefoxCurrentWorld(
     const ExecutionContext* context);
+
+// The world of a load that the page wrote, where Chromium would take `current`,
+// that of the script that runs. The same one unless that is a Firefox content
+// script's.
+CORE_EXPORT const DOMWrapperWorld* FirefoxPageWorld(
+    const ExecutionContext* context,
+    const DOMWrapperWorld* current);
 
 // An attribute of `element` changes. Before the element acts on it.
 CORE_EXPORT void SetFirefoxSource(
@@ -67,12 +76,29 @@ CORE_EXPORT const DOMWrapperWorld* FirefoxSrcsetWorld(
     const Element& element,
     const DOMWrapperWorld* current);
 
+// `context` is that of a sheet that CSS or a link of `writer`, a content
+// script's world or null, loaded. What the sheet loads is the add-on's too when
+// it is the add-on's file, and a web site's sheet has nothing of it (Firefox's
+// sheet principals). The file's address gets the scheme that getURL() writes,
+// for those who read one that the sheet has as a relative one.
+CORE_EXPORT void SetFirefoxSheetWorld(CSSParserContext& context,
+                                      const DOMWrapperWorld* writer);
+
+// The same for what `owner`, an <iframe>, loads. A javascript: URL runs in the
+// world that starts it, as in Chromium, and srcdoc's text is the page's.
+CORE_EXPORT void SetFirefoxFrameWorld(const Element& owner,
+                                      FrameLoadRequest& request);
+
 // A media element loads its file later, and its player doesn't know the
 // element. `world`, a content script's, may load `url` as media in `context`.
 // The page still can't: its own element is refused before it has a player.
 CORE_EXPORT void AllowFirefoxMedia(const ExecutionContext& context,
                                    const KURL& url,
                                    const DOMWrapperWorld* world);
+// It was redirected.
+CORE_EXPORT void FollowFirefoxMedia(const ExecutionContext& context,
+                                    const KURL& from,
+                                    const KURL& to);
 CORE_EXPORT const DOMWrapperWorld* FirefoxMediaWorld(
     const ExecutionContext& context,
     const KURL& url);

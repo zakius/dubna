@@ -26,6 +26,11 @@ PLATFORM_EXPORT bool IsFirefoxAddOn(const String& id);
 PLATFORM_EXPORT bool IsFirefoxContentScriptFile(const KURL& url,
                                                 const SecurityOrigin* world);
 
+// The same for what CSS loads. In Firefox an add-on's sheet loads its files with
+// Manifest V3 too, where a content script's own requests need the list.
+PLATFORM_EXPORT bool IsFirefoxStyleSheetFile(const KURL& url,
+                                             const SecurityOrigin* world);
+
 // The address a load of `url` is really for: see url::ResolveFirefoxURL().
 PLATFORM_EXPORT KURL ResolveFirefoxURL(const KURL& url);
 
