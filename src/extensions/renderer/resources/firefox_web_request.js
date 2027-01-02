@@ -13,9 +13,9 @@ const kChromiumTypes = [
   'xmlhttprequest', 'ping', 'csp_report', 'media', 'websocket', 'webbundle',
   'other'
 ];
-// Firefox's other types. For each of them the browser takes 'webbundle', which Firefox lacks, in a Firefox
-// add-on's filter (FirefoxFilterType() in firefox_request_details.h), and
-// matchesFilter() tells them apart.
+// Firefox's other types. For each of them the browser takes 'webbundle', which
+// Firefox lacks, in a Firefox add-on's filter (FirefoxFilterType() in
+// firefox_request_details.h), and matchesFilter() tells them apart.
 const kFirefoxTypes = [
   'beacon', 'imageset', 'json', 'speculative', 'web_manifest', 'xml_dtd', 'xslt'
 ];

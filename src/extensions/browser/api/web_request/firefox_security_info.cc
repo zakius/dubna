@@ -16,8 +16,6 @@
 #include "base/containers/span.h"
 #include "base/functional/bind.h"
 #include "base/hash/sha1.h"
-#include "base/memory/scoped_refptr.h"
-#include "base/no_destructor.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/time/time.h"
@@ -42,7 +40,6 @@
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "net/cert/cert_status_flags.h"
 #include "net/cert/ct_policy_status.h"
-#include "net/cert/key_pinning_state_chrome.h"
 #include "net/cert/time_conversions.h"
 #include "net/cert/x509_certificate.h"
 #include "net/cert/x509_util.h"
@@ -336,17 +333,8 @@ void SetCertificateTransparency(const net::SSLInfo& ssl_info,
   result.Set("certificateTransparencyStatus", status);
 }
 
-// Whether the browser's own list pins the keys of `host`, which the network
-// service checks too. Chromium's component updater could replace that list, but
-// these browsers don't ask Google for components.
-bool HasPinnedKeys(const std::string& host) {
-  static const base::NoDestructor<scoped_refptr<net::KeyPinningStateChrome>>
-      pins(net::KeyPinningStateChrome::CreateForCompiledIn());
-  return (*pins)->HasPublicKeyPins(host);
-}
-
 // Firefox's SecurityInfo (SecurityInfo.sys.mjs) of a connection, without hsts
-// and hpkp, which are its host's.
+// and hpkp.
 base::DictValue DescribeConnection(const net::SSLInfo& ssl_info,
                                    bool certificate_chain,
                                    bool raw_der) {
@@ -521,7 +509,8 @@ ExtensionFunction::ResponseAction WebRequestGetSecurityInfoFunction::Run() {
       params->options && params->options->raw_der.value_or(false);
   base::DictValue security_info =
       DescribeConnection(*request.ssl_info, certificate_chain, raw_der);
-  security_info.Set("hpkp", HasPinnedKeys(request.url.GetHost()));
+  // Only Chrome's own builds pin the keys of a list of hosts.
+  security_info.Set("hpkp", false);
   PartitionOf(request, held.browser_context)
       ->GetNetworkContext()
       ->IsHSTSActiveForHost(

@@ -17487,8 +17487,18 @@
    std::optional<api::user_scripts::Execute::Params> params(
        api::user_scripts::Execute::Params::Create(args()));
    EXTENSION_FUNCTION_VALIDATE(params);
-@@ -675,7 +799,12 @@
+@@ -673,9 +797,22 @@
  
+   injection_ = std::move(params->injection);
+ 
++  // Firefox add-ons (dubna): Firefox checks the world first.
++  std::string firefox_error;
++  if (IsFirefoxAddOn(*extension()) &&
++      !IsValidWorldId(*extension(), injection_.world, injection_.world_id,
++                      &firefox_error)) {
++    return RespondNow(Error(std::move(firefox_error)));
++  }
++
    // Validate injection sources.
    if (injection_.js.empty()) {
 -    return RespondNow(Error(kEmptySourceErrorWithoutIdError));
@@ -17501,7 +17511,7 @@
    }
    for (const api::user_scripts::ScriptSource& source : injection_.js) {
      if ((source.code && source.file) || (!source.code && !source.file)) {
-@@ -685,10 +814,23 @@
+@@ -685,10 +822,23 @@
  
    // Validate injection world id.
    std::string error;
@@ -17526,7 +17536,7 @@
    // Retrieve injection sources in order. Since file sources need to be loaded,
    // we use a nullopt for placeholder in the source list. After files are
    // successfully loaded, they should be converted to js source too.
-@@ -797,6 +939,20 @@
+@@ -797,6 +947,20 @@
  
  void UserScriptsExecuteFunction::OnScriptExecuted(
      std::vector<ScriptExecutor::FrameResult> frame_results) {
@@ -17547,7 +17557,7 @@
    // If only a single frame was included and the injection failed, respond with
    // an error.
    if (frame_results.size() == 1 && !frame_results[0].error.empty()) {
-@@ -834,6 +990,11 @@
+@@ -834,6 +998,11 @@
  
  ExtensionFunction::ResponseAction
  UserScriptsGetWorldConfigurationsFunction::Run() {
@@ -17559,7 +17569,7 @@
    EXTENSION_FUNCTION_VALIDATE(extension());
  
    std::vector<mojom::UserScriptWorldInfoPtr> world_configurations =
-@@ -850,12 +1011,23 @@
+@@ -850,12 +1019,23 @@
      result.push_back(std::move(converted));
    }
  
@@ -17583,7 +17593,7 @@
    std::optional<api::user_scripts::ResetWorldConfiguration::Params> params(
        api::user_scripts::ResetWorldConfiguration::Params::Create(args()));
    EXTENSION_FUNCTION_VALIDATE(params);
-@@ -866,7 +1038,8 @@
+@@ -866,7 +1046,8 @@
    // that's a fragile guarantee and may change if e.g. we start using reserved
    // world IDs. Validate to be on the safe side.
    std::string error;
@@ -38374,7 +38384,16 @@
          std::move(client_security_state),
 --- a/content/browser/devtools/service_worker_devtools_agent_host.cc
 +++ b/content/browser/devtools/service_worker_devtools_agent_host.cc
-@@ -27,6 +27,7 @@
+@@ -4,6 +4,8 @@
+ 
+ #include "content/browser/devtools/service_worker_devtools_agent_host.h"
+ 
++#include <optional>
++
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/memory/ptr_util.h"
+@@ -27,6 +29,7 @@
  #include "content/common/features.h"
  #include "content/public/browser/browser_task_traits.h"
  #include "content/public/browser/browser_thread.h"
@@ -38382,15 +38401,21 @@
  #include "content/public/common/child_process_id_util.h"
  #include "ipc/constants.mojom.h"
  #include "mojo/public/cpp/bindings/pending_remote.h"
-@@ -457,6 +458,8 @@
+@@ -457,11 +460,14 @@
        /*dip_reporter=*/mojo::NullRemote(),
        ContentBrowserClient::URLLoaderFactoryType::kServiceWorkerScript, GetId(),
        version->network_restrictions_id());
 +  // Firefox add-ons (dubna): firefox_worker_url.h.
-+  const ScopedFirefoxWorkerUrl firefox_url(version->script_url());
++  std::optional<ScopedFirefoxWorkerUrl> firefox_url(version->script_url());
    auto subresource_bundle = EmbeddedWorkerInstance::CreateFactoryBundle(
        rph, worker_route_id_, version->key(), client_security_state_.Clone(),
        std::move(coep_reporter_for_subresource_loader), std::move(dip_reporter),
+       ContentBrowserClient::URLLoaderFactoryType::kServiceWorkerSubResource,
+       GetId(), version->network_restrictions_id());
++  firefox_url.reset();
+ 
+   version->embedded_worker()->UpdateLoaderFactories(
+       std::move(script_bundle), std::move(subresource_bundle));
 --- a/third_party/blink/renderer/platform/loader/fetch/url_loader/request_conversion.cc
 +++ b/third_party/blink/renderer/platform/loader/fetch/url_loader/request_conversion.cc
 @@ -405,6 +405,13 @@
@@ -38527,16 +38552,14 @@
    controller_->UpdateHoverCard(nullptr, HoverCardUpdateType::kEvent);
    controller_->OnMouseEventInTab(this, event);
  
-@@ -815,6 +818,15 @@
+@@ -815,6 +818,13 @@
    } else if (event.IsOnlyLeftMouseButton() &&
               !(event.IsShiftDown() || shift_pressed_on_mouse_down_) &&
               !IsSelectionModifierDown(event)) {
 +    // Firefox add-ons (dubna): browserSettings.closeTabsByDoubleClick.
 +    if (HitTestPoint(event.location()) &&
 +        firefox_double_click_.ClosesTab(
-+            event, *controller_->GetBrowserWindowInterface()
-+                        ->GetProfile()
-+                        ->GetPrefs())) {
++            event, controller_->GetBrowserWindowInterface())) {
 +      controller_->CloseTab(this, CloseTabSource::kFromMouse);
 +      return;
 +    }
@@ -38565,23 +38588,7 @@
    std::unique_ptr<GlowHoverController> hover_controller_;
 --- a/chrome/browser/ui/views/tabs/common/tab_view.cc
 +++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
-@@ -17,6 +17,7 @@
- #include "chrome/browser/glic/browser_ui/tab_underline_controller.h"
- #include "chrome/browser/glic/browser_ui/tab_underline_view.h"
- #include "chrome/browser/glic/public/glic_enabling.h"
-+#include "chrome/browser/profiles/profile.h"
- #include "chrome/browser/themes/theme_properties.h"
- #include "chrome/browser/ui/browser_element_identifiers.h"
- #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-@@ -61,6 +62,7 @@
- #include "chrome/grit/generated_resources.h"
- #include "chrome/grit/theme_resources.h"
- #include "components/contextual_tasks/public/features.h"
-+#include "components/prefs/pref_service.h"
- #include "components/tab_groups/tab_group_id.h"
- #include "components/tabs/public/tab_alert.h"
- #include "components/tabs/public/tab_collection_types.h"
-@@ -678,6 +680,7 @@
+@@ -678,6 +678,7 @@
  
    auto* controller = collection_node_->GetController();
    shift_pressed_on_mouse_down_ = event.IsShiftDown();
@@ -38589,7 +38596,7 @@
    RecordMousePressedInTab();
    UpdateHoverCard(nullptr, HoverCardUpdateType::kEvent);
  
-@@ -736,7 +739,16 @@
+@@ -736,7 +737,14 @@
    } else if (event.IsOnlyLeftMouseButton() &&
               !(event.IsShiftDown() || shift_pressed_on_mouse_down_) &&
               !IsSelectionModifierDown(event)) {
@@ -38597,9 +38604,7 @@
 +    // Firefox add-ons (dubna): browserSettings.closeTabsByDoubleClick.
 +    if (HitTestPoint(event.location()) &&
 +        firefox_double_click_.ClosesTab(
-+            event, *controller->GetBrowserWindowInterface()
-+                        ->GetProfile()
-+                        ->GetPrefs())) {
++            event, controller->GetBrowserWindowInterface())) {
 +      controller->CloseTab(GetTabInterface(), CloseTabSource::kFromMouse);
 +    } else {
 +      controller->SelectTab(GetTabInterface(), GetGestureDetail(event));
