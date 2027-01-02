@@ -11,12 +11,18 @@
 #include "base/containers/fixed_flat_set.h"
 #include "base/containers/span.h"
 #include "third_party/blink/public/web/web_firefox_style.h"
+#include "third_party/blink/renderer/core/css/css_identifier_value.h"
+#include "third_party/blink/renderer/core/css/css_value_list.h"
 #include "third_party/blink/renderer/core/css/parser/css_parser.h"
 #include "third_party/blink/renderer/core/css/parser/css_parser_context.h"
 #include "third_party/blink/renderer/core/css/parser/css_parser_token.h"
 #include "third_party/blink/renderer/core/css/parser/css_tokenizer.h"
 #include "third_party/blink/renderer/core/dom/document.h"
+#include "third_party/blink/renderer/core/dom/element.h"
 #include "third_party/blink/renderer/core/frame/firefox_gecko_members.h"
+#include "third_party/blink/renderer/core/page/page.h"
+#include "third_party/blink/renderer/core/svg/graphics/svg_image_chrome_client.h"
+#include "third_party/blink/renderer/core/svg/svg_marker_element.h"
 #include "third_party/blink/renderer/platform/graphics/color.h"
 #include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
 
@@ -155,6 +161,30 @@ std::string_view Translate(StringView name) {
   return other != kOtherName.end() ? other->second : std::string_view();
 }
 
+// Whether the rest of an @-moz-document rule's head is url-prefix(), with
+// nothing or an empty string in it. `tokenizer` stops behind the rule's brace.
+bool IsForAnyDocument(CSSTokenizer& tokenizer) {
+  auto next = [&tokenizer] {
+    CSSParserToken token = tokenizer.TokenizeSingleWithComments();
+    while (token.GetType() == kWhitespaceToken ||
+           token.GetType() == kCommentToken) {
+      token = tokenizer.TokenizeSingleWithComments();
+    }
+    return token;
+  };
+  const CSSParserToken name = next();
+  if (name.GetType() != kFunctionToken ||
+      !EqualIgnoringAsciiCase(name.Value(), "url-prefix")) {
+    return false;
+  }
+  CSSParserToken argument = tokenizer.TokenizeSingleWithComments();
+  if (argument.GetType() == kStringToken && argument.Value().empty()) {
+    argument = next();
+  }
+  return argument.GetType() == kRightParenthesisToken &&
+         next().GetType() == kLeftBraceToken;
+}
+
 }  // namespace
 
 String TranslateFirefoxCSS(const String& css) {
@@ -184,12 +214,23 @@ String TranslateFirefoxCSS(const String& css) {
       continue;
     }
     const std::string_view name = Translate(token.Value());
-    if (name.empty()) {
-      continue;
-    }
     const wtf_size_t start =
         tokenizer.PreviousOffset() + (token.GetType() == kAtKeywordToken);
     const wtf_size_t length = token.Value().length();
+    // How a sheet addresses Firefox alone. Gecko takes no other condition from
+    // an author's sheet.
+    if (token.GetType() == kAtKeywordToken &&
+        EqualIgnoringAsciiCase(token.Value(), "-moz-document")) {
+      if (IsForAnyDocument(tokenizer)) {
+        result.Append(StringView(css, copied, start - copied));
+        result.Append("media all");
+        copied = tokenizer.PreviousOffset();
+      }
+      continue;
+    }
+    if (name.empty()) {
+      continue;
+    }
     if (tokenizer.StringRangeAt(start, length) != token.Value()) {
       continue;  // Written with an escape.
     }
@@ -204,10 +245,45 @@ String TranslateFirefoxCSS(const String& css) {
 bool UsesFirefoxCSS(const CSSParserContext& context) {
   const Document* document = context.GetDocument();
   // A content script's own CSS is as good as that of the add-on's pages.
-  if (context.FirefoxWorld()) {
+  return context.FirefoxWorld() ||
+         (document && IsFirefoxAddOnDocument(*document));
+}
+
+bool IsFirefoxAddOnDocument(const Document& document) {
+  if (IsFirefoxAddOnPage(document.GetExecutionContext())) {
     return true;
   }
-  return document && IsFirefoxAddOnPage(document->GetExecutionContext());
+  const auto* image = document.GetPage()
+                          ? DynamicTo<IsolatedSVGChromeClient>(
+                                document.GetPage()->GetChromeClient())
+                          : nullptr;
+  return image && image->IsFirefoxAddOn();
+}
+
+const CSSValue& FirefoxContextPaint(const Document& document,
+                                    const Element& element,
+                                    const CSSValue& value,
+                                    bool is_fill) {
+  const auto* list = DynamicTo<CSSValueList>(value);
+  const auto* paint =
+      DynamicTo<CSSIdentifierValue>(list ? list->Item(0) : value);
+  if (!paint ||
+      (paint->GetValueID() != CSSValueID::kContextFill &&
+       paint->GetValueID() != CSSValueID::kContextStroke) ||
+      !IsFirefoxAddOnDocument(document)) {
+    return value;
+  }
+  for (const Element* parent = &element; parent;
+       parent = parent->ParentOrShadowHostElement()) {
+    if (IsA<SVGMarkerElement>(parent)) {
+      return *paint;
+    }
+  }
+  if (list) {
+    return list->Item(1);
+  }
+  return *CSSIdentifierValue::Create(is_fill ? CSSValueID::kBlack
+                                             : CSSValueID::kNone);
 }
 
 String FirefoxCSSFor(const CSSParserContext& context, const String& css) {

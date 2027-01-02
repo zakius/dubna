@@ -36478,7 +36478,15 @@
        CSSParserMode,
 --- a/third_party/blink/renderer/core/css/properties/css_parsing_utils.cc
 +++ b/third_party/blink/renderer/core/css/properties/css_parsing_utils.cc
-@@ -1836,9 +1836,10 @@
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/core/css/firefox_style.h"
+ #include "third_party/blink/renderer/core/css/properties/css_parsing_utils.h"
+ 
+ #include <cmath>
+@@ -1836,9 +1837,10 @@
                                   const CSSParserContext& context) {
    AtomicString url_string = url.ToAtomicString();
    return MakeGarbageCollected<CSSUrlData>(
@@ -36492,6 +36500,35 @@
  }
  
  }  // namespace
+@@ -9780,9 +9782,26 @@
+                           CSSParserLocalContext& local_context) {
+   switch (stream.Peek().Id()) {
+     case CSSValueID::kNone:
+-    case CSSValueID::kContextFill:
+-    case CSSValueID::kContextStroke:
+       return ConsumeIdent(stream);
++    case CSSValueID::kContextFill:
++    case CSSValueID::kContextStroke: {
++      CSSValue* paint = ConsumeIdent(stream);
++      // Firefox add-ons (dubna): FirefoxContextPaint().
++      if (!context.GetDocument() ||
++          !IsFirefoxAddOnDocument(*context.GetDocument())) {
++        return paint;
++      }
++      CSSValue* fallback = stream.Peek().Id() == CSSValueID::kNone
++                               ? ConsumeIdent(stream)
++                               : ConsumeColor(stream, context, local_context);
++      if (!fallback) {
++        return paint;
++      }
++      CSSValueList* values = CSSValueList::CreateSpaceSeparated();
++      values->Append(*paint);
++      values->Append(*fallback);
++      return values;
++    }
+     default:
+       break;
+   }
 --- a/third_party/blink/renderer/core/css/style_element.cc
 +++ b/third_party/blink/renderer/core/css/style_element.cc
 @@ -32,6 +32,7 @@
@@ -37049,3 +37086,145 @@
  };
  
  // A struct representing a collection of JS code to inject in the renderer.
+--- a/third_party/blink/renderer/core/svg/graphics/svg_image.h
++++ b/third_party/blink/renderer/core/svg/graphics/svg_image.h
+@@ -120,6 +120,10 @@
+   static bool IsInSVGImage(const Node*);
+ 
+   bool IsSVGImage() const override { return true; }
++
++  // Firefox add-ons (dubna): call it before SetData(), which makes the document
++  // (css/firefox_style.h).
++  void SetIsFirefoxAddOn() { is_firefox_add_on_ = true; }
+   gfx::Size SizeWithConfig(SizeConfig) const override;
+ 
+   void CheckLoaded() const;
+@@ -297,6 +301,7 @@
+   PhysicalSize intrinsic_size_;
+   bool has_pending_timeline_rewind_;
+   mutable AnimationState animation_state_ = AnimationState::kUnknown;
++  bool is_firefox_add_on_ = false;
+ 
+   bool did_encounter_xsl_ = false;
+ 
+--- a/third_party/blink/renderer/core/svg/graphics/svg_image.cc
++++ b/third_party/blink/renderer/core/svg/graphics/svg_image.cc
+@@ -921,6 +921,8 @@
+ 
+   CHECK(!document_host_);
+   chrome_client_ = MakeGarbageCollected<SVGImageChromeClient>(this);
++  // Firefox add-ons (dubna): css/firefox_style.h.
++  chrome_client_->SetIsFirefoxAddOn(is_firefox_add_on_);
+   chrome_client_->InitAnimationTimer(
+       agent_group_scheduler_->CompositorTaskRunner());
+ 
+--- a/third_party/blink/renderer/core/loader/resource/image_resource_info.h
++++ b/third_party/blink/renderer/core/loader/resource/image_resource_info.h
+@@ -66,6 +66,10 @@
+ 
+   virtual std::optional<WebURLRequest::Priority> RequestPriority() const = 0;
+ 
++  // Firefox add-ons (dubna): whether the image is a file of such an add-on, or
++  // one that a page of the add-on shows.
++  virtual bool IsFirefoxAddOn() const { return false; }
++
+   void Trace(Visitor* visitor) const override {}
+ };
+ 
+--- a/third_party/blink/renderer/core/loader/resource/image_resource.cc
++++ b/third_party/blink/renderer/core/loader/resource/image_resource.cc
+@@ -59,8 +59,10 @@
+ #include "third_party/blink/renderer/platform/loader/fetch/unique_identifier.h"
+ #include "third_party/blink/renderer/platform/network/http_parsers.h"
+ #include "third_party/blink/renderer/platform/network/network_utils.h"
++#include "third_party/blink/renderer/platform/weborigin/firefox_add_ons.h"
+ #include "third_party/blink/renderer/platform/weborigin/kurl.h"
+ #include "third_party/blink/renderer/platform/weborigin/reporting_disposition.h"
++#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ #include "third_party/blink/renderer/platform/wtf/functional.h"
+ #include "third_party/blink/renderer/platform/wtf/shared_buffer.h"
+ #include "third_party/blink/renderer/platform/wtf/std_lib_extras.h"
+@@ -206,6 +208,12 @@
+   const ResourceResponse& GetResponse() const override {
+     return resource_->GetResponse();
+   }
++  bool IsFirefoxAddOn() const override {
++    const scoped_refptr<const SecurityOrigin> requestor =
++        resource_->GetResourceRequest().RequestorOrigin();
++    return IsFirefoxAddOnOrigin(*SecurityOrigin::Create(Url())) ||
++           (requestor && IsFirefoxAddOnOrigin(*requestor));
++  }
+   bool IsCacheValidator() const override {
+     return resource_->IsCacheValidator();
+   }
+--- a/third_party/blink/renderer/core/loader/resource/image_resource_content.cc
++++ b/third_party/blink/renderer/core/loader/resource/image_resource_content.cc
+@@ -408,7 +408,12 @@
+   }
+   const bool is_cors_same_origin = response.IsCorsSameOrigin();
+   if (response.MimeType() == "image/svg+xml") {
+-    return SVGImage::Create(this, is_multipart, is_cors_same_origin);
++    scoped_refptr<SVGImage> image =
++        SVGImage::Create(this, is_multipart, is_cors_same_origin);
++    if (info_->IsFirefoxAddOn()) {
++      image->SetIsFirefoxAddOn();
++    }
++    return image;
+   }
+   return BitmapImage::Create(this, is_multipart, is_cors_same_origin);
+ }
+--- a/third_party/blink/renderer/core/exported/web_image.cc
++++ b/third_party/blink/renderer/core/exported/web_image.cc
+@@ -102,6 +102,9 @@
+   scoped_refptr<SVGImage> svg_image =
+       SVGImage::Create(/*observer=*/nullptr, /*is_multipart=*/false,
+                        /*is_cors_same_origin=*/true);
++  // Firefox add-ons (dubna): the browser has their icons drawn here, and the
++  // data doesn't tell whose it is. A site's icon may look as in Firefox too.
++  svg_image->SetIsFirefoxAddOn();
+   const bool data_complete = true;
+   Image::SizeAvailability size_available =
+       svg_image->SetData(data, data_complete);
+--- a/third_party/blink/renderer/core/css/resolver/style_builder_converter.cc
++++ b/third_party/blink/renderer/core/css/resolver/style_builder_converter.cc
+@@ -23,6 +23,7 @@
+  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
++#include "third_party/blink/renderer/core/css/firefox_style.h"
+ #include "third_party/blink/renderer/core/css/resolver/style_builder_converter.h"
+ 
+ #include <algorithm>
+@@ -3088,9 +3089,12 @@
+                                                 const CSSValue& value,
+                                                 bool for_visited_link,
+                                                 CSSPropertyID property_id) {
+-  const CSSValue* local_value = &value;
++  // Firefox add-ons (dubna): firefox_style.h.
++  const CSSValue* local_value =
++      &FirefoxContextPaint(state.GetDocument(), state.GetElement(), value,
++                           property_id != CSSPropertyID::kStroke);
+   SVGPaint paint;
+-  if (const auto* list = DynamicTo<CSSValueList>(value)) {
++  if (const auto* list = DynamicTo<CSSValueList>(local_value)) {
+     DCHECK_EQ(list->length(), 2u);
+     paint.resource = ConvertElementReference(state, list->Item(0), property_id);
+     local_value = &list->Item(1);
+--- a/third_party/blink/renderer/core/svg/graphics/svg_image_chrome_client.h
++++ b/third_party/blink/renderer/core/svg/graphics/svg_image_chrome_client.h
+@@ -53,6 +53,15 @@
+   // Used to pipe a UMA metric through from parsing stage to when
+   // the embedding document of an SVGImage reports UMA stats.
+   virtual void SetDidEncounterXSL() {}
++
++  // Firefox add-ons (dubna): see SVGImage::SetIsFirefoxAddOn().
++  void SetIsFirefoxAddOn(bool is_firefox_add_on) {
++    is_firefox_add_on_ = is_firefox_add_on;
++  }
++  bool IsFirefoxAddOn() const { return is_firefox_add_on_; }
++
++ private:
++  bool is_firefox_add_on_ = false;
+ };
+ 
+ class CORE_EXPORT SVGImageChromeClient final : public IsolatedSVGChromeClient {

@@ -11,23 +11,40 @@
 namespace blink {
 
 class CSSParserContext;
+class CSSValue;
+class Document;
+class Element;
 class ExecutionContext;
 
 // Firefox add-ons (dubna's webextensions/README.md): CSS has names that only
-// Gecko knows, such as -moz-appearance, -moz-available and ::-moz-selection, and
-// Blink drops a declaration or rule with one. In the pages and style sheets of a
-// Firefox add-on, Blink's counterpart takes the place of each that has one.
-// Where Gecko keeps its own name, such as -moz-linear-gradient(), a script that
-// reads the style gets Blink's.
+// Gecko knows, such as -moz-appearance, -moz-available and ::-moz-selection,
+// and Blink drops a declaration or rule with one. In the pages and style sheets
+// of a Firefox add-on, Blink's counterpart takes the place of each that has
+// one. Where Gecko keeps its own name, such as -moz-linear-gradient(), a script
+// that reads the style gets Blink's.
 //
 // The text is translated before it is parsed, so a web page's parsing doesn't
-// change. -moz-element(), XUL's boxes and the parts of Gecko's own controls, such
-// as ::-moz-range-thumb, have no counterpart.
+// change. -moz-element(), XUL's boxes and the parts of Gecko's own controls,
+// such as ::-moz-range-thumb, have no counterpart.
 String TranslateFirefoxCSS(const String& css);
 
-// Whether `context` is for a Firefox add-on's page. Its base URL doesn't tell: a
-// web page can give itself any, and would learn which add-ons are installed.
+// Whether `context` is for a Firefox add-on's page. Its base URL doesn't tell:
+// a web page can give itself any, and would learn which add-ons are installed.
 bool UsesFirefoxCSS(const CSSParserContext& context);
+
+// Whether `document` is a Firefox add-on's page, or an SVG image that is its
+// file or that its page made.
+bool IsFirefoxAddOnDocument(const Document& document);
+
+// The paint that `value`, a `fill` or `stroke` of `element`, comes to. Gecko
+// lets a colour follow context-fill and context-stroke, and uses it, or black
+// for a fill, where there is no context: outside a <marker>. Firefox's own
+// buttons give an SVG image a context, but an add-on's image never gets one.
+// Many add-ons draw their icons so, and Blink would paint nothing.
+const CSSValue& FirefoxContextPaint(const Document& document,
+                                    const Element& element,
+                                    const CSSValue& value,
+                                    bool is_fill);
 
 // The same for the text of a sheet, a style attribute or a value that `context`
 // is for, if that is a Firefox add-on's page. Any other comes back as it is.

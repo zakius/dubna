@@ -18,6 +18,7 @@ class SecurityOrigin;
 PLATFORM_EXPORT void RememberFirefoxAddOn(const String& id,
                                           bool content_scripts_load_own_files);
 PLATFORM_EXPORT bool IsFirefoxAddOn(const String& id);
+PLATFORM_EXPORT bool IsFirefoxAddOnOrigin(const SecurityOrigin& origin);
 
 // Whether `url` is a file that a content script may load because it is its own
 // add-on's, listed in web_accessible_resources or not. `world` is the origin of
@@ -26,8 +27,8 @@ PLATFORM_EXPORT bool IsFirefoxAddOn(const String& id);
 PLATFORM_EXPORT bool IsFirefoxContentScriptFile(const KURL& url,
                                                 const SecurityOrigin* world);
 
-// The same for what CSS loads. In Firefox an add-on's sheet loads its files with
-// Manifest V3 too, where a content script's own requests need the list.
+// The same for what CSS loads. In Firefox an add-on's sheet loads its files
+// with Manifest V3 too, where a content script's own requests need the list.
 PLATFORM_EXPORT bool IsFirefoxStyleSheetFile(const KURL& url,
                                              const SecurityOrigin* world);
 

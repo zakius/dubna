@@ -42,22 +42,17 @@ gfx::PointF ScrollMax(const LocalDOMWindow* window) {
     return gfx::PointF();
   }
   window->document()->UpdateStyleAndLayout(DocumentUpdateReason::kJavaScript);
-  const ScrollOffset max = frame->View()->LayoutViewport()->MaximumScrollOffset();
+  const ScrollOffset max =
+      frame->View()->LayoutViewport()->MaximumScrollOffset();
   return gfx::PointF(
       AdjustForAbsoluteZoom::AdjustScroll(max.x(), frame->LayoutZoomFactor()),
       AdjustForAbsoluteZoom::AdjustScroll(max.y(), frame->LayoutZoomFactor()));
 }
 
-bool IsFirefoxAddOnOrigin(const SecurityOrigin& origin) {
-  return origin.Protocol() == "chrome-extension" &&
-         IsFirefoxAddOn(origin.Host());
-}
-
 }  // namespace
 
 std::optional<gfx::PointF> FirefoxScrollMax(v8::Local<v8::Value> value) {
-  Element* element =
-      V8Element::ToWrappable(v8::Isolate::GetCurrent(), value);
+  Element* element = V8Element::ToWrappable(v8::Isolate::GetCurrent(), value);
   if (!element) {
     return std::nullopt;
   }
