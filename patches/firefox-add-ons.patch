@@ -430,15 +430,16 @@
    return want_asynchronous_matches;
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -694,6 +694,7 @@
+@@ -694,6 +694,8 @@
  #endif
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
 +#include "chrome/browser/extensions/api/contextual_identities/firefox_container_icons.h"
++#include "chrome/browser/extensions/api/preference/firefox_content_color_scheme.h"
  #include "chrome/browser/extensions/chrome_content_browser_client_extensions_part.h"
  #include "chrome/browser/extensions/chrome_extension_cookies.h"
  #include "chrome/browser/extensions/extension_util.h"
-@@ -711,6 +712,7 @@
+@@ -711,6 +713,7 @@
  #include "extensions/common/constants.h"
  #include "extensions/common/extension.h"
  #include "extensions/common/extension_set.h"
@@ -446,7 +447,22 @@
  #include "extensions/common/manifest_handlers/background_info.h"
  #include "extensions/common/mojom/api_permission_id.mojom.h"
  #include "extensions/common/mojom/context_type.mojom.h"
-@@ -6288,6 +6290,8 @@
+@@ -4189,6 +4192,14 @@
+           : blink::mojom::PreferredColorScheme::kLight;
+ #endif
+ 
++#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++  // Firefox add-ons (dubna): browserSettings.overrideContentColorScheme.
++  preferred_color_scheme =
++      extensions::FirefoxContentColorScheme(*profile.GetPrefs(),
++                                            security_principal)
++          .value_or(preferred_color_scheme);
++#endif
++
+ #if BUILDFLAG(ENABLE_GUEST_VIEW)
+   // Guest contents uses the same color scheme as the owner contents.
+   content::WebContents* owner_contents =
+@@ -6288,6 +6299,8 @@
                policy::policy_prefs::kForceGoogleSafeSearch),
            profile->GetPrefs()->GetInteger(
                policy::policy_prefs::kForceYouTubeRestrict),
@@ -455,7 +471,7 @@
            profile->GetPrefs()->GetString(prefs::kAllowedDomainsForApps)
  #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
                ,
-@@ -6828,8 +6832,11 @@
+@@ -6828,8 +6841,11 @@
    // gets approval from ChildProcessSecurityPolicy. Keep this logic in sync with
    // ExtensionWebContentsObserver::RenderFrameCreated.
    Manifest::Type type = extension->GetType();
@@ -467,7 +483,7 @@
        extensions::util::AllowFileAccess(extension->id(), browser_context)) {
      factories->emplace(
          url::kFileScheme,
-@@ -6998,6 +7005,8 @@
+@@ -6998,6 +7014,8 @@
    if (extension) {
      InitializeFileURLLoaderFactoryForExtension(
          render_process_id, browser_context, extension, factories);
@@ -476,7 +492,7 @@
    }
  
    // This logic should match
-@@ -7657,7 +7666,9 @@
+@@ -7657,7 +7675,9 @@
        web_contents, browser_context, auth_info, request_id,
        is_request_for_primary_main_frame_navigation, is_request_for_navigation,
        url, response_headers, do_not_prompt_for_login, guest,
@@ -901,7 +917,7 @@
      "api/identity/extension_token_key.cc",
      "api/identity/extension_token_key.h",
      "api/identity/gaia_remote_consent_flow.cc",
-@@ -175,11 +207,124 @@
+@@ -175,11 +207,128 @@
      "api/storage/syncable_settings_storage.h",
      "api/tab_capture/tab_capture_registry.cc",
      "api/tab_capture/tab_capture_registry.h",
@@ -909,6 +925,10 @@
 +    # Firefox add-ons (dubna): browserSettings.contextMenuShowEvent.
 +    "api/preference/firefox_context_menu_show_event.cc",
 +    "api/preference/firefox_context_menu_show_event.h",
++
++    # Firefox add-ons (dubna): browserSettings.overrideContentColorScheme.
++    "api/preference/firefox_content_color_scheme.cc",
++    "api/preference/firefox_content_color_scheme.h",
 +
 +    # Firefox add-ons (dubna): proxy.settings with Firefox's value.
 +    "api/preference/firefox_proxy_transformer.cc",
@@ -1026,7 +1046,7 @@
      "api/tabs/tabs_util.cc",
      "api/tabs/tabs_util.h",
      "api/tabs/tabs_windows_api.cc",
-@@ -190,6 +335,9 @@
+@@ -190,6 +339,9 @@
      "api/tabs/windows_event_router.h",
      "api/tabs/windows_util.cc",
      "api/tabs/windows_util.h",
@@ -1036,7 +1056,7 @@
      "api/top_sites/top_sites_api.cc",
      "api/top_sites/top_sites_api.h",
      "api/webstore_private/chrome_webstore_private_api_delegate.cc",
-@@ -265,6 +413,62 @@
+@@ -265,6 +417,62 @@
      "context_menu_helpers.h",
      "context_menu_matcher.cc",
      "context_menu_matcher.h",
@@ -1099,7 +1119,7 @@
      "corrupted_extension_reinstaller.cc",
      "corrupted_extension_reinstaller.h",
      "corrupted_extension_reinstaller_factory.cc",
-@@ -329,6 +533,47 @@
+@@ -329,6 +537,47 @@
      "extension_special_storage_policy.h",
      "extension_tab_util.cc",
      "extension_tab_util.h",
@@ -1147,7 +1167,7 @@
      "extension_telemetry_service_verdict_handler.cc",
      "extension_telemetry_service_verdict_handler.h",
      "extension_ui_util.cc",
-@@ -346,6 +591,10 @@
+@@ -346,6 +595,10 @@
      "extension_view_host.h",
      "extension_view_host_factory.cc",
      "extension_view_host_factory.h",
@@ -1158,7 +1178,7 @@
      "external_component_loader.cc",
      "external_component_loader.h",
      "external_install_error.h",
-@@ -389,6 +638,31 @@
+@@ -389,6 +642,31 @@
      "low_trust_policy_install_block_manager.h",
      "managed_toolbar_pin_mode.h",
      "menu_icon_loader.h",
@@ -1190,7 +1210,7 @@
      "menu_manager.cc",
      "menu_manager.h",
      "menu_manager_factory.cc",
-@@ -636,6 +910,9 @@
+@@ -636,6 +914,9 @@
      "//extensions/browser:webstore_installer",
      "//extensions/browser/api/content_settings",
      "//extensions/browser/api/cookies",
@@ -1200,7 +1220,7 @@
      "//extensions/browser/api/storage:settings_namespace",
      "//extensions/browser/api/storage:settings_observer",
      "//extensions/browser/api/system_display:display_info_provider",
-@@ -658,6 +935,18 @@
+@@ -658,6 +939,18 @@
      "//ui/menus",
      "//ui/native_window_tracker",
      "//ui/shell_dialogs",
@@ -1219,7 +1239,7 @@
    ]
    public_deps = [
      "//chrome/browser/extensions/api/messaging",
-@@ -736,6 +1025,55 @@
+@@ -736,6 +1029,55 @@
        "api/tabs/tabs_event_router_platform_delegate_non_android.h",
        "chrome_app_icon_loader.cc",
        "chrome_app_icon_loader.h",
@@ -1275,7 +1295,7 @@
      ]
      public_deps += [
        "//chrome/browser/ui/tabs:utils",
-@@ -743,6 +1081,7 @@
+@@ -743,6 +1085,7 @@
      ]
      deps += [
        "//chrome/browser/indigo",
@@ -1283,7 +1303,7 @@
        "//chrome/browser/ui:browser_commands",
        "//chrome/browser/ui:browser_init_state",
        "//chrome/browser/ui:browser_tabstrip",
-@@ -982,6 +1321,9 @@
+@@ -982,6 +1325,9 @@
        "//chrome/browser/ui/waap:window_creation",
        "//chrome/browser/ui/waap:window_metrics_manager",
        "//chrome/browser/ui/web_applications",
@@ -1293,7 +1313,7 @@
        "//chrome/browser/ui/window_sizer",
        "//chrome/browser/ui/zoom",
        "//chrome/browser/webauthn",
-@@ -1082,6 +1424,7 @@
+@@ -1082,6 +1428,7 @@
        "//components/unified_consent",
        "//components/url_formatter",
        "//components/url_matcher",
@@ -8047,7 +8067,15 @@
  }
 --- a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
 +++ b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
-@@ -47,6 +47,7 @@
+@@ -36,6 +36,7 @@
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/simple_message_box.h"
++#include "chrome/browser/ui/tabs/firefox_tab_settings.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/tab_group_menu_utils.h"
+ #include "chrome/browser/ui/tabs/split_tab_metrics.h"
+@@ -47,6 +48,7 @@
  #include "components/bookmarks/browser/bookmark_model.h"
  #include "components/bookmarks/browser/bookmark_node.h"
  #include "components/bookmarks/browser/bookmark_utils.h"
@@ -8055,7 +8083,7 @@
  #include "components/policy/core/common/policy_pref_names.h"
  #include "components/saved_tab_groups/public/saved_tab_group.h"
  #include "components/saved_tab_groups/public/saved_tab_group_tab.h"
-@@ -264,13 +265,17 @@ std::vector<UrlAndId> GetURLsToOpen(
+@@ -264,13 +266,17 @@
      }
    };
    for (const BookmarkNode* node : nodes) {
@@ -8074,6 +8102,19 @@
            AddUrlIfLegal(child->url(), child->id());
          }
        }
+@@ -422,6 +428,12 @@
+     return;
+   }
+ 
++  // Firefox add-ons (dubna): browserSettings.openBookmarksInNewTabs.
++  if (url_and_ids.size() == 1) {
++    initial_disposition = FirefoxBookmarkDisposition(
++        browser, url_and_ids.front().url, initial_disposition);
++  }
++
+   std::optional<base::Uuid> bookmark_folder_node_id;
+   if (nodes.size() == 1 && nodes[0]->is_folder()) {
+     bookmark_folder_node_id = nodes[0]->uuid();
 --- a/chrome/browser/ui/browser_live_tab_context.cc
 +++ b/chrome/browser/ui/browser_live_tab_context.cc
 @@ -19,6 +19,7 @@
@@ -8594,7 +8635,15 @@
  #include "chrome/browser/favicon/favicon_service_factory.h"
  #include "chrome/browser/feedback/public/feedback_source.h"
  #include "chrome/browser/feedback/show_feedback_page.h"
-@@ -559,6 +560,14 @@ void ChromeOmniboxClient::ProcessExtensionMatch(
+@@ -79,6 +80,7 @@
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/omnibox/omnibox_popup_closer.h"
+ #include "chrome/browser/ui/views/search_engines/dse_reset_dialog.h"
++#include "chrome/browser/ui/tabs/firefox_tab_settings.h"
+ #include "chrome/common/channel_info.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/bookmarks/browser/bookmark_model.h"
+@@ -559,6 +561,20 @@
        disposition);
  }
  
@@ -8606,10 +8655,16 @@
 +         extensions::IsFirefoxAddOnPage(GURL(engine->url()), profile_);
 +}
 +
++ui::mojom::WindowOpenDisposition ChromeOmniboxClient::FirefoxResultDisposition(
++    ui::mojom::WindowOpenDisposition disposition) {
++  return FirefoxUrlbarDisposition(*profile_->GetPrefs(),
++                                  location_bar_->GetWebContents(), disposition);
++}
++
  void ChromeOmniboxClient::OnInputStateChanged() {
    if (!location_bar_->GetWebContents()) {
      return;
-@@ -1023,6 +1032,10 @@ void ChromeOmniboxClient::OnAutocompleteAccept(
+@@ -1023,6 +1039,10 @@
              *navigation,
              chrome_navigation_initiator::kOmniboxDefaultSearchEngine);
        }
@@ -8622,17 +8677,19 @@
          navigation.get(), profile_, text,
 --- a/chrome/browser/ui/omnibox/chrome_omnibox_client.h
 +++ b/chrome/browser/ui/omnibox/chrome_omnibox_client.h
-@@ -97,6 +97,7 @@ class ChromeOmniboxClient final : public OmniboxClient {
+@@ -97,6 +97,9 @@
        const TemplateURL* template_url,
        const AutocompleteMatch& match,
        ui::mojom::WindowOpenDisposition disposition) override;
 +  bool IsFirefoxAddOnKeyword(const std::u16string& keyword) override;
++  ui::mojom::WindowOpenDisposition FirefoxResultDisposition(
++      ui::mojom::WindowOpenDisposition disposition) override;
    void OnInputStateChanged() override;
    void OnFocusChanged(OmniboxFocusState state,
                        OmniboxFocusChangeReason reason) override;
 --- a/chrome/browser/ui/omnibox/omnibox_edit_model.cc
 +++ b/chrome/browser/ui/omnibox/omnibox_edit_model.cc
-@@ -1157,7 +1157,12 @@ void OmniboxEditModel::AcceptKeyword(
+@@ -1157,7 +1157,12 @@
      // through. Space & click entries will rerun autocomplete to avoid showing
      // stale results and reflect the user's intentional input change or keyword
      // entry.
@@ -8646,26 +8703,38 @@
        view_->UpdatePopup();
      }
    }
+@@ -2712,6 +2717,8 @@
+   if (is_open_tab_match || is_tab_switch_action) {
+     disposition = ui::mojom::WindowOpenDisposition::kSwitchToTab;
+   }
++  // Firefox add-ons (dubna): browserSettings.openUrlbarResultsInNewTabs.
++  disposition = controller_->client()->FirefoxResultDisposition(disposition);
+ 
+   TRACE_EVENT("omnibox", "OmniboxEditModel::OpenMatch", "match", match,
+               "disposition", disposition, "alternate_nav_url",
 --- a/chrome/browser/ui/prefs/pref_watcher.cc
 +++ b/chrome/browser/ui/prefs/pref_watcher.cc
-@@ -40,6 +40,10 @@
+@@ -40,6 +40,11 @@
  #include "components/browser_ui/accessibility/android/font_size_prefs_android.h"
  #endif
  
 +#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
++#include "chrome/browser/extensions/api/preference/firefox_content_color_scheme.h"
 +#include "chrome/browser/extensions/api/preference/firefox_context_menu_show_event.h"
 +#endif
 +
  #if BUILDFLAG(IS_LINUX)
  #include "ui/linux/linux_ui.h"
  #include "ui/linux/primary_paste_pref_observer.h"
-@@ -93,6 +97,10 @@ const char* const kWebPrefsToObserve[] = {
+@@ -93,6 +98,12 @@
  #endif
      prefs::kPageColorsBlockList,
      prefs::kXSLTDeprecationBannerSuppressed,
 +#if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
-+    // Firefox add-ons (dubna): browserSettings.contextMenuShowEvent.
++    // Firefox add-ons (dubna): browserSettings.contextMenuShowEvent and
++    // overrideContentColorScheme.
 +    extensions::kFirefoxContextMenuOnMouseUp,
++    extensions::kFirefoxContentColorScheme,
 +#endif
  };
  
@@ -8691,19 +8760,23 @@
            template_url_starter_pack_data::StarterPackId::kNone) &&
 --- a/chrome/browser/ui/tabs/BUILD.gn
 +++ b/chrome/browser/ui/tabs/BUILD.gn
-@@ -349,6 +349,8 @@ if (!is_android) {
+@@ -349,6 +349,11 @@
  
    source_set("tab_strip") {
      sources = [
 +      # Firefox add-ons (dubna): tabs.moveInSuccession()'s successors.
 +      "firefox_tab_successors.h",
++
++      # Firefox add-ons (dubna): what browserSettings do to tabs.
++      "firefox_tab_settings.h",
        "tab_close_types_data.h",
        "tab_strip_model.h",
        "tab_strip_model_delegate.h",
-@@ -374,6 +376,7 @@ if (!is_android) {
+@@ -374,6 +379,8 @@
  
    source_set("tab_strip_impl") {
      sources = [
++      "firefox_tab_settings.cc",
 +      "firefox_tab_successors.cc",
        "tab_close_types_data.cc",
        "tab_strip_model.cc",
@@ -12911,7 +12984,7 @@
  }  // namespace download
 --- a/components/omnibox/browser/omnibox_client.cc
 +++ b/components/omnibox/browser/omnibox_client.cc
-@@ -144,6 +144,10 @@ void OmniboxClient::ProcessExtensionMatch(
+@@ -144,6 +144,15 @@
      const AutocompleteMatch& match,
      ui::mojom::WindowOpenDisposition disposition) {}
  
@@ -12919,17 +12992,27 @@
 +  return false;
 +}
 +
++ui::mojom::WindowOpenDisposition OmniboxClient::FirefoxResultDisposition(
++    ui::mojom::WindowOpenDisposition disposition) {
++  return disposition;
++}
++
  void OmniboxClient::OnUserPastedInOmniboxResultingInValidURL() {}
  
  gfx::Image OmniboxClient::GetFaviconForPageUrl(
 --- a/components/omnibox/browser/omnibox_client.h
 +++ b/components/omnibox/browser/omnibox_client.h
-@@ -254,6 +254,9 @@ class OmniboxClient {
+@@ -254,6 +254,14 @@
        const AutocompleteMatch& match,
        ui::mojom::WindowOpenDisposition disposition);
  
 +  // Whether `keyword` is a Firefox add-on's (dubna).
 +  virtual bool IsFirefoxAddOnKeyword(const std::u16string& keyword);
++
++  // Where a result opens that the user opens with `disposition`, by a Firefox
++  // add-on's browserSettings (dubna).
++  virtual ui::mojom::WindowOpenDisposition FirefoxResultDisposition(
++      ui::mojom::WindowOpenDisposition disposition);
 +
    // Called to notify clients that the omnibox input state has changed.
    virtual void OnInputStateChanged() {}
@@ -38232,7 +38315,6 @@
      append_to->AppendChild(clone, append_exception_state);
    }
    return clone;
-
 --- a/content/browser/worker_host/dedicated_worker_host.cc
 +++ b/content/browser/worker_host/dedicated_worker_host.cc
 @@ -50,6 +50,7 @@
@@ -38399,3 +38481,151 @@
    return blink::IsValidCustomHandlerScheme(protocol_, security_level_);
  }
  
+--- a/chrome/browser/ui/views/tabs/tab.h
++++ b/chrome/browser/ui/views/tabs/tab.h
+@@ -11,6 +11,7 @@
+ 
+ #include "base/gtest_prod_util.h"
+ #include "base/memory/raw_ptr.h"
++#include "chrome/browser/ui/tabs/firefox_tab_settings.h"
+ #include "chrome/browser/ui/tabs/tab_data.h"
+ #include "chrome/browser/ui/tabs/tab_enums.h"
+ #include "chrome/browser/ui/views/tabs/hovercard/hover_card_anchor_target.h"
+@@ -357,6 +358,9 @@
+   // Whether the shift key was pressed at the start of the click. Used on mouse
+   // up.
+   bool shift_pressed_on_mouse_down_ = false;
++
++  // Firefox add-ons (dubna): browserSettings.closeTabsByDoubleClick.
++  FirefoxTabDoubleClick firefox_double_click_;
+   bool should_fill_background_tab_color_ = false;
+ 
+   std::unique_ptr<TabCloseButtonObserver> tab_close_button_observer_;
+--- a/chrome/browser/ui/views/tabs/tab.cc
++++ b/chrome/browser/ui/views/tabs/tab.cc
+@@ -25,6 +25,7 @@
+ #include "chrome/browser/glic/browser_ui/tab_underline_controller.h"
+ #include "chrome/browser/glic/browser_ui/tab_underline_view.h"
+ #include "chrome/browser/glic/public/glic_enabling.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/themes/theme_properties.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+@@ -61,6 +62,7 @@
+ #include "chrome/common/chrome_features.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/contextual_tasks/public/features.h"
++#include "components/prefs/pref_service.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tabs/public/tab_alert.h"
+ #include "components/tabs/public/tab_group.h"
+@@ -732,6 +734,7 @@
+ 
+ bool Tab::OnMousePressed(const ui::MouseEvent& event) {
+   shift_pressed_on_mouse_down_ = event.IsShiftDown();
++  firefox_double_click_.OnMousePressed(event, IsActive());
+   controller_->UpdateHoverCard(nullptr, HoverCardUpdateType::kEvent);
+   controller_->OnMouseEventInTab(this, event);
+ 
+@@ -815,6 +818,15 @@
+   } else if (event.IsOnlyLeftMouseButton() &&
+              !(event.IsShiftDown() || shift_pressed_on_mouse_down_) &&
+              !IsSelectionModifierDown(event)) {
++    // Firefox add-ons (dubna): browserSettings.closeTabsByDoubleClick.
++    if (HitTestPoint(event.location()) &&
++        firefox_double_click_.ClosesTab(
++            event, *controller_->GetBrowserWindowInterface()
++                        ->GetProfile()
++                        ->GetPrefs())) {
++      controller_->CloseTab(this, CloseTabSource::kFromMouse);
++      return;
++    }
+     // If the tab was already selected mouse pressed doesn't change the
+     // selection. Reset it now to handle the case where multiple tabs were
+     // selected.
+--- a/chrome/browser/ui/views/tabs/common/tab_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_view.h
+@@ -12,6 +12,7 @@
+ #include "base/callback_list.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/scoped_observation.h"
++#include "chrome/browser/ui/tabs/firefox_tab_settings.h"
+ #include "chrome/browser/ui/tabs/tab_data.h"
+ #include "chrome/browser/ui/tabs/tab_style.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+@@ -249,6 +250,9 @@
+   bool collapsed_ = false;
+   bool pinned_ = false;
+   bool shift_pressed_on_mouse_down_ = false;
++
++  // Firefox add-ons (dubna): browserSettings.closeTabsByDoubleClick.
++  FirefoxTabDoubleClick firefox_double_click_;
+   bool should_fill_background_tab_color_ = false;
+ 
+   std::unique_ptr<GlowHoverController> hover_controller_;
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -17,6 +17,7 @@
+ #include "chrome/browser/glic/browser_ui/tab_underline_controller.h"
+ #include "chrome/browser/glic/browser_ui/tab_underline_view.h"
+ #include "chrome/browser/glic/public/glic_enabling.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/themes/theme_properties.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -61,6 +62,7 @@
+ #include "chrome/grit/generated_resources.h"
+ #include "chrome/grit/theme_resources.h"
+ #include "components/contextual_tasks/public/features.h"
++#include "components/prefs/pref_service.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tabs/public/tab_alert.h"
+ #include "components/tabs/public/tab_collection_types.h"
+@@ -678,6 +680,7 @@
+ 
+   auto* controller = collection_node_->GetController();
+   shift_pressed_on_mouse_down_ = event.IsShiftDown();
++  firefox_double_click_.OnMousePressed(event, IsActive());
+   RecordMousePressedInTab();
+   UpdateHoverCard(nullptr, HoverCardUpdateType::kEvent);
+ 
+@@ -736,7 +739,16 @@
+   } else if (event.IsOnlyLeftMouseButton() &&
+              !(event.IsShiftDown() || shift_pressed_on_mouse_down_) &&
+              !IsSelectionModifierDown(event)) {
+-    controller->SelectTab(GetTabInterface(), GetGestureDetail(event));
++    // Firefox add-ons (dubna): browserSettings.closeTabsByDoubleClick.
++    if (HitTestPoint(event.location()) &&
++        firefox_double_click_.ClosesTab(
++            event, *controller->GetBrowserWindowInterface()
++                        ->GetProfile()
++                        ->GetPrefs())) {
++      controller->CloseTab(GetTabInterface(), CloseTabSource::kFromMouse);
++    } else {
++      controller->SelectTab(GetTabInterface(), GetGestureDetail(event));
++    }
+   }
+   // Cancel the initialized drag (noop if not started). This is considered
+   // a cancel because the drag handler assumes mouse capture when the drag
+--- a/chrome/browser/extensions/api/preference/firefox_stored_settings.h
++++ b/chrome/browser/extensions/api/preference/firefox_stored_settings.h
+@@ -16,12 +16,13 @@
+ 
+ namespace extensions {
+ 
+-// Firefox's browserSettings that this browser has no equal for, such as
+-// zoomFullPage. An add-on may set one, and get() gives its value back until its
+-// clear() or its removal, as in Firefox, but nothing else reads it: an add-on
+-// that checks set()'s result or the value works on, where one told "no" shows
+-// its user an error. Each setting has a pref that add-ons control, whose
+-// default is what Chromium does.
++// Firefox's browserSettings that Chromium has no pref for. An add-on may set
++// one, and get() gives its value back until its clear() or its removal, as in
++// Firefox. Some have their own code that reads the pref
++// (firefox_content_color_scheme.h, firefox_tab_settings.h); nothing reads the
++// others, such as zoomFullPage: an add-on that checks set()'s result or the
++// value works on, where one told "no" shows its user an error. Each setting
++// has a pref that add-ons control, whose default is what Chromium does.
+ //
+ // Of Firefox's privacy settings only a part of cookieConfig is stored. An
+ // add-on that stores resistFingerprinting would tell its user of a protection
